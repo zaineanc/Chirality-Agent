@@ -1,0 +1,40 @@
+import os
+import sys
+
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, PROJECT_ROOT)
+os.chdir(PROJECT_ROOT)
+
+MENU = """
+Metafor Agent v3 — Oil & Gas
+  1  Update data sources, then email the operator report
+  2  Start the web UI (backend :8000, frontend :3000)
+  3  Update data sources only
+  4  Email the operator report only (uses the existing data)
+"""
+
+
+def main():
+    print(MENU)
+    choice = input("What would you like to do? ").strip()
+
+    # Imports are inside each branch so the web UI doesn't load the embedding model twice
+    match choice:
+        case "1":
+            from backend.mailer import run_email_report
+            run_email_report()
+        case "2":
+            from backend.run_processes import startup_frontend_and_backend
+            startup_frontend_and_backend()
+        case "3":
+            from backend.ingestion import update_all_sources
+            update_all_sources()
+        case "4":
+            from backend.mailer import run_email_report
+            run_email_report(update_data=False)
+        case _:
+            print("Not a valid input.")
+
+
+if __name__ == "__main__":
+    main()

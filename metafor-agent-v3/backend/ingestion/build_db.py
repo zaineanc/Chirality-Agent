@@ -1,0 +1,89 @@
+import time
+import hashlib
+import faiss
+import numpy as np
+from ..config import EMBEDDING_MODEL
+from ..rag.model import model
+from .sources import SOURCES
+from .vector_store import save_db, load_db
+
+
+def _embedding_text(chunk):
+    # The title is embedded with each chunk so searches like "gas plant facilities" land on the right report
+    return f"{chunk['title']}\n{chunk['text']}"
+
+
+def _text_key(text):
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+
+def _previous_embeddings(key):
+    """{text hash: vector} from the source's current DB, if it was built with the same embedding model."""
+    db = load_db(key)
+    if db is None:
+        return {}
+    index, chunks, embedding_model = db
+    if embedding_model != EMBEDDING_MODEL:
+        return {}
+    vectors = index.reconstruct_n(0, index.ntotal)
+    return {_text_key(_embedding_text(c)): v for c, v in zip(chunks, vectors)}
+
+
+def update_source(source):
+    """Download a source and rebuild its vector DB. Chunks whose text is unchanged since the
+    last update reuse their embeddings; only new or changed chunks are embedded.
+    The old DB is only replaced once the new one is complete."""
+    started = time.time()
+    print(f"[{source.key}] Fetching documents...")
+    documents = source.fetch_documents()
+    if not documents:
+        raise ValueError(f"{source.key}: no documents fetched")
+
+    chunks = []
+    for piece in source.split_documents(documents):
+        meta = piece.metadata
+        chunks.append({
+            "text": piece.page_content,
+            "title": meta["title"],
+            "url": meta["url"],
+            "page": meta.get("page"),
+            "columns": meta.get("columns"),
+            "retrieved_at": meta.get("retrieved_at"),
+        })
+
+    texts = [_embedding_text(c) for c in chunks]
+    keys = [_text_key(t) for t in texts]
+    cache = _previous_embeddings(source.key)
+    missing = [i for i, k in enumerate(keys) if k not in cache]
+    print(f"[{source.key}] {len(chunks)} chunks: {len(chunks) - len(missing)} unchanged, {len(missing)} to embed")
+
+    embeddings = np.zeros((len(chunks), model.get_sentence_embedding_dimension()), dtype="float32")
+    for i, k in enumerate(keys):
+        if k in cache:
+            embeddings[i] = cache[k]
+    if missing:
+        embeddings[missing] = model.encode(
+            [texts[i] for i in missing],
+            batch_size=64,
+            convert_to_numpy=True,
+            show_progress_bar=True,
+        ).astype("float32")
+
+    index = faiss.IndexFlatL2(embeddings.shape[1])
+    index.add(embeddings)
+    save_db(source.key, index, chunks, EMBEDDING_MODEL)
+    print(f"[{source.key}] Saved {index.ntotal} vectors in {(time.time() - started) / 60:.1f} min")
+
+
+def update_all_sources(keys=None):
+    """Rebuild every registered source (or just `keys`). One failing source doesn't stop the others."""
+    failed = []
+    for key, source in SOURCES.items():
+        if keys and key not in keys:
+            continue
+        try:
+            update_source(source)
+        except Exception as e:
+            print(f"[{key}] Update failed, keeping the previous DB: {e}")
+            failed.append(key)
+    return failed

@@ -1,0 +1,33 @@
+# Node
+node_modules/
+build/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Vector DBs (rebuilt with menu option 3)
+data/vector_db/
+data/logs/
+
+# Business context may be confidential — only the README and templates are committed
+business_context/*
+!business_context/README.md
+!business_context/_example_*
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Logs
+*.log

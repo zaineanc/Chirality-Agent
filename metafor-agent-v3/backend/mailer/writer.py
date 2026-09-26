@@ -1,0 +1,77 @@
+import re
+import html
+import smtplib
+from datetime import date
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+from ..config import SENDER_EMAIL, GMAIL_APP_PASSWORD
+from ..rag.output import split_answer, link_sources
+from ..rag.prompt import OPERATOR_FIELDS, NOT_IN_SOURCES
+
+
+def format_report_to_html(text, source_map):
+    text = html.escape(text)
+    text = re.sub(r"^### (.*)$", r"<h2>\1</h2>", text, flags=re.MULTILINE)
+    text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", text)
+    text = re.sub(r"^\s*[-*] (.*)$", r"<li>\1</li>", text, flags=re.MULTILINE)
+    text = re.sub(r"(?:<li>.*</li>\n?)+", lambda m: f"<ul>{m.group(0)}</ul>", text)
+    text = link_sources(text, source_map, fmt="html")
+    return text.replace("\n", "<br>")
+
+
+def build_table_html(operators, source_map):
+    # Hide columns with no evidence for any operator, so the MVP table stays readable
+    fields = [f for f in OPERATOR_FIELDS
+              if any(str(row.get(f, "")).strip() not in ("", NOT_IN_SOURCES) for row in operators)]
+
+    head = "".join(f'<th style="text-align:left;padding:6px;border-bottom:1px solid #ccc;">'
+                   f'{f.replace("_", " ").title()}</th>' for f in fields)
+    rows = ""
+    for row in operators:
+        cells = "".join(
+            f'<td style="padding:6px;border-bottom:1px solid #eee;vertical-align:top;">'
+            f'{link_sources(html.escape(str(row.get(f, ""))), source_map, fmt="html")}</td>'
+            for f in fields
+        )
+        rows += f"<tr>{cells}</tr>"
+
+    return f'<table style="border-collapse:collapse;font-size:13px;"><tr>{head}</tr>{rows}</table>'
+
+
+def build_email_from_body(raw_body, source_map):
+    table, report = split_answer(raw_body)
+    operators = table.get("operators", [])
+
+    parts = ['<html><body style="font-family: Arial, sans-serif; line-height:1.5;">']
+    if operators:
+        parts.append("<h2>Operators</h2>" + build_table_html(operators, source_map))
+    parts.append('<h2>Detailed Report</h2><div style="background:#f6f6f6; padding:15px; border-radius:8px;">')
+    parts.append(format_report_to_html(report, source_map) + "</div>")
+
+    parts.append("<h2>Sources</h2><ul>")
+    for sid, info in source_map.items():
+        parts.append(f'<li><b>{sid}</b> — <a href="{info["url"]}" target="_blank">{html.escape(info["source"])}</a>'
+                     f' (retrieved {info.get("retrieved_at")})</li>')
+    parts.append("</ul></body></html>")
+
+    return "".join(parts)
+
+
+def send_email(body, sources, receiver_email_list):
+    if not (SENDER_EMAIL and GMAIL_APP_PASSWORD and receiver_email_list):
+        raise ValueError("Set SENDER_EMAIL, GMAIL_APP_PASSWORD and EMAIL_RECIPIENTS in .env")
+
+    html_body = build_email_from_body(body, sources)
+    subject = f"Operator Intelligence Report — {date.today().isoformat()}"
+
+    with smtplib.SMTP("smtp.gmail.com", 587) as server:
+        server.starttls()
+        server.login(SENDER_EMAIL, GMAIL_APP_PASSWORD)
+        for email in receiver_email_list:
+            msg = MIMEMultipart("alternative")
+            msg["From"] = SENDER_EMAIL
+            msg["To"] = email
+            msg["Subject"] = subject
+            msg.attach(MIMEText(html_body, "html"))
+            server.sendmail(SENDER_EMAIL, email, msg.as_string())
+            print(f"Email sent to {email}")
