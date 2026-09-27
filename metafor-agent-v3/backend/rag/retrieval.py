@@ -7,7 +7,7 @@ MAX_RESULTS = 15  # every result is resent to the LLM on each later step, so kee
 _databases = None
 
 
-def _normalize(text):
+def normalize(text):
     # Table rows wrap across lines in the PDFs ("CANADIAN NATURAL\nRESOURCES LIMITED")
     return " ".join(text.split()).upper()
 
@@ -26,7 +26,7 @@ def get_databases():
             _databases[key] = {
                 "index": index,
                 "chunks": chunks,
-                "search_text": [_normalize(c["text"]) for c in chunks],
+                "search_text": [normalize(c["text"]) for c in chunks],
             }
     return _databases
 
@@ -43,7 +43,7 @@ def _select(source):
     return databases
 
 
-def _format_results(databases, hits):
+def format_results(databases, hits):
     """hits: [(key, chunk_index)] → (text for the LLM, {source_id: citation info})."""
     blocks = []
     source_map = {}
@@ -66,6 +66,13 @@ def _format_results(databases, hits):
     return "\n\n".join(blocks), source_map
 
 
+def keyword_hits(databases, term, document=""):
+    """Every [(key, chunk_index)] whose text contains `term`, optionally only in documents titled like `document`."""
+    needle = normalize(term)
+    return [(key, i) for key, db in databases.items() for i, text in enumerate(db["search_text"])
+            if needle in text and (not document or document.lower() in db["chunks"][i]["title"].lower())]
+
+
 @tool(response_format="content_and_artifact")
 def retrieve(query: str, k: int = 6, source: str = ""):
     """Semantic search over the ingested public oil & gas data. Best for descriptive questions
@@ -84,7 +91,7 @@ def retrieve(query: str, k: int = 6, source: str = ""):
         hits += [(float(d), key, int(i)) for d, i in zip(distances[0], ids[0]) if i >= 0]
     hits.sort()
 
-    return _format_results(databases, [(key, i) for _, key, i in hits[:k]])
+    return format_results(databases, [(key, i) for _, key, i in hits[:k]])
 
 
 @tool(response_format="content_and_artifact")
@@ -97,19 +104,13 @@ def keyword_search(term: str, document: str = "", limit: int = 6, source: str = 
     if not databases:
         return "No data has been ingested for this source yet.", {}
 
-    needle = _normalize(term)
     limit = max(1, min(limit, MAX_RESULTS))
-
-    hits = []
-    for key, db in databases.items():
-        for i, text in enumerate(db["search_text"]):
-            if needle in text and (not document or document.lower() in db["chunks"][i]["title"].lower()):
-                hits.append((key, i))
+    hits = keyword_hits(databases, term, document)
 
     if not hits:
         return f'No chunks contain "{term}".', {}
 
-    content, source_map = _format_results(databases, hits[:limit])
+    content, source_map = format_results(databases, hits[:limit])
     summary = (f'"{term}" appears in {len(hits)} chunk(s); showing the first {min(limit, len(hits))}. '
                "Chunk counts are not row counts.")
     return f"{summary}\n\n{content}", source_map

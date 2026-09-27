@@ -1,4 +1,4 @@
-# Metafor Agent v3 — Oil & Gas
+# Chirality Agent v1 — Oil & Gas
 
 A RAG tool for building source-backed profiles of E&P operators. It downloads public data, stores it
 in a FAISS vector database and answers questions through an LLM on OpenRouter. Answers come back as an

@@ -1,5 +1,7 @@
 from functools import lru_cache
+from openai import RateLimitError
 from langchain.agents import create_agent
+from langchain.agents.middleware import ModelCallLimitMiddleware
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from ..config import OPENROUTER_KEY, OPENROUTER_BASE_URL, LLM_MODEL
@@ -12,36 +14,56 @@ from .output import cited_sources
 if not OPENROUTER_KEY:
     raise ValueError("Missing OPENROUTER_KEY in .env")
 
-# Low temperature: this is fact extraction, not brainstorming
+# Low temperature: this is fact extraction, not brainstorming.
+# No client-side retries: they also fire on rate-limit errors and use up requests; _write_answer retries instead.
 llm = ChatOpenAI(
     model=LLM_MODEL, temperature=0.2, api_key=OPENROUTER_KEY, base_url=OPENROUTER_BASE_URL,
-    timeout=180, max_retries=1,
+    timeout=180, max_retries=0,
 )
 
 
 TOOLS = [retrieve, keyword_search]
 FINAL_ANSWER_RETRIES = 2
+# Every search round is one more request, and free OpenRouter models are rate limited.
+# Past this many calls the agent stops searching and writes its answer from what it has.
+MAX_AGENT_CALLS = 3
+LIMIT_MESSAGE_PREFIX = "Model call limits exceeded"  # what ModelCallLimitMiddleware ends the run with
 
 
 @lru_cache(maxsize=4)
 def _get_agent(system_message):
-    return create_agent(llm, tools=TOOLS, system_prompt=system_message)
+    return create_agent(llm, tools=TOOLS, system_prompt=system_message,
+                        middleware=[ModelCallLimitMiddleware(run_limit=MAX_AGENT_CALLS, exit_behavior="end")])
 
 
-def _retry_final_answer(system_message, messages):
-    """The final write-up is the longest step and the one free models most often fail on.
-    Retry just that step from the searches already done, with tool calls switched off."""
-    writer = llm.bind_tools(TOOLS, tool_choice="none")
-    for attempt in range(1, FINAL_ANSWER_RETRIES + 1):
-        print(f"Empty answer from {LLM_MODEL}; retrying the final write-up ({attempt}/{FINAL_ANSWER_RETRIES})...")
+def _write_answer(model, system_message, messages, attempts):
+    """The final write-up is the longest step and the one free models most often fail on,
+    so it gets several attempts. Returns the reply, or None if every attempt came back empty."""
+    for attempt in range(1, attempts + 1):
         try:
-            reply = writer.invoke([SystemMessage(content=system_message)] + messages)
+            reply = model.invoke([SystemMessage(content=system_message)] + messages)
+        except RateLimitError as e:
+            raise RuntimeError(f"OpenRouter rate limit reached for {LLM_MODEL}, so no retries were made "
+                               f"(they would only use up more requests). {e}") from e
         except Exception as e:
-            print(f"Retry failed: {e}")
+            print(f"Write-up attempt {attempt}/{attempts} failed: {e}")
             continue
         if reply.text.strip():
             return reply
+        print(f"Empty answer from {LLM_MODEL} (attempt {attempt}/{attempts}).")
     return None
+
+
+def answer_from_evidence(query, evidence, sources):
+    """One request instead of an agent loop: the evidence was already retrieved in Python.
+    Returns (answer, cited sources)."""
+    system_message = system_prompt(load_business_context(), describe_sources())
+    message = HumanMessage(content=f"{query}\n\nRETRIEVED DATA (already searched; do not search again):\n\n{evidence}")
+    reply = _write_answer(llm, system_message, [message], attempts=1 + FINAL_ANSWER_RETRIES)
+    if reply is None:
+        raise RuntimeError(f"{LLM_MODEL} returned an empty answer {1 + FINAL_ANSWER_RETRIES} times. "
+                           "Try again later, or set LLM_MODEL in .env to another model.")
+    return reply.text, cited_sources(reply.text, sources)
 
 
 def ask_llm(query, previous_messages=None):
@@ -56,14 +78,19 @@ def ask_llm(query, previous_messages=None):
     result = agent.invoke({"messages": history + [HumanMessage(content=query)]})
     messages = result["messages"]
 
-    if not messages[-1].text.strip():
-        # Free OpenRouter models are often overloaded and return an empty "error" completion
-        finish_reason = messages[-1].response_metadata.get("finish_reason")
-        retry = _retry_final_answer(system_message, messages[:-1])
-        if retry is None:
-            raise RuntimeError(f"{LLM_MODEL} returned an empty answer (finish_reason={finish_reason}), "
-                               "also after retrying. Try again later, or set LLM_MODEL in .env to another model.")
-        messages = messages[:-1] + [retry]
+    hit_limit = messages[-1].text.startswith(LIMIT_MESSAGE_PREFIX)
+    if hit_limit or not messages[-1].text.strip():
+        # Out of calls, or an empty "error" completion (free OpenRouter models are often overloaded):
+        # write the answer from the searches already done, with tool calls switched off
+        reason = ("call limit reached" if hit_limit
+                  else f"empty answer, finish_reason={messages[-1].response_metadata.get('finish_reason')}")
+        print(f"{LLM_MODEL}: {reason}; writing the final answer from the searches so far...")
+        writer = llm.bind_tools(TOOLS, tool_choice="none")
+        reply = _write_answer(writer, system_message, messages[:-1], attempts=FINAL_ANSWER_RETRIES)
+        if reply is None:
+            raise RuntimeError(f"{LLM_MODEL} returned an empty answer ({reason}), also after retrying. "
+                               "Try again later, or set LLM_MODEL in .env to another model.")
+        messages = messages[:-1] + [reply]
     answer = messages[-1].text
 
     sources = {}
