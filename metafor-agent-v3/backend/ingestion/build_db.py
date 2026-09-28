@@ -53,6 +53,9 @@ def update_source(source):
             "retrieved_at": meta.get("retrieved_at"),
         })
 
+    if hasattr(source, "save_tables"):  # e.g. Petrinex: the report reads its rows from the database
+        source.save_tables(chunks)
+
     texts = [_embedding_text(c) for c in chunks]
     keys = [_text_key(t) for t in texts]
     cache = _previous_embeddings(source.key)

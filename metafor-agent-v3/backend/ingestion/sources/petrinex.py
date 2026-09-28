@@ -1,5 +1,7 @@
 import re
-from datetime import date
+from datetime import date, datetime
+from sqlalchemy import delete, insert
+from ...db import get_engine, loads, petrinex_ba, petrinex_facilities
 from .base import Source
 from ..loaders import load_pdf
 from ..chunking import split_records, chunk_records_to_documents
@@ -111,3 +113,74 @@ class PetrinexSource(Source):
             metadata = {k: v for k, v in pages[0].metadata.items() if k != "page"}
             chunks += chunk_records_to_documents(records, metadata, min_chars=250, max_chars=500)
         return chunks
+
+    def save_tables(self, chunks):
+        """Store the BA and Facility ID rows in the database (see save_reference_tables)."""
+        save_reference_tables(chunks)
+
+
+# ── Reference tables ─────────────────────────────────────────────────────────────────────────────────────────
+# The report reads BA and facility rows from these tables. They are parsed from the same chunks as the vector
+# DB, so both always hold the same rows.
+
+BA_TITLE = "Petrinex — Business Associate (BA) Identifiers"
+FACILITY_TITLE = "Petrinex — Facility IDs"
+TABLES_SOURCE = "petrinex_reference"  # this source's key in the `loads` table
+# The status is followed by its date. The narrow column wraps "RECCERTIFIED" into "RECCERTIFI ED".
+_status = re.compile(r"\b([A-Z/]+(?: ED)?) \d{4}-\d{2}-\d{2}\b")
+_trailing_code = re.compile(r"([A-Z0-9]{4})$")  # facility rows end with the Operator ID
+
+
+def normalize(text):
+    """Wrapped table rows joined onto one line, upper-cased ("CANADIAN NATURAL\nRESOURCES LIMITED")."""
+    return " ".join(text.split()).upper()
+
+
+def report_url(title):
+    return BASE_URL + REPORTS_BY_TITLE[title]["file"]
+
+
+def _rows(chunk, title):
+    """The chunk's table rows, normalized."""
+    start = REPORTS_BY_TITLE[title]["record_start"]
+    split, match = re.compile(f"(?m)(?={start})"), re.compile(start)
+    return [row for row in map(normalize, split.split(chunk["text"])) if match.match(row)]
+
+
+def reference_rows(chunks):
+    """(BA rows, facility rows) as table records, from chunks of the two reports."""
+    ba, facilities = [], {}
+    for chunk in chunks:
+        if chunk["title"] == BA_TITLE:
+            ba += [{"position": len(ba) + n, "ba_code": row.split()[0], "row_text": row, "page": chunk.get("page")}
+                   for n, row in enumerate(_rows(chunk, BA_TITLE))]
+        elif chunk["title"] == FACILITY_TITLE:
+            for row in _rows(chunk, FACILITY_TITLE):
+                status = _status.search(row)
+                operator = _trailing_code.search(row)
+                # Rows carried over a page break repeat; keyed by facility code, the last copy is kept
+                facilities[row[:11]] = {
+                    "position": facilities.get(row[:11], {}).get("position", len(facilities)),
+                    "facility_code": row[:11], "facility_type": row[2:4],
+                    "status": status.group(1).replace(" ", "") if status else "UNKNOWN",
+                    "operator_ba": operator.group(1) if operator else None,
+                    "row_text": row, "page": chunk.get("page")}
+    return ba, list(facilities.values())
+
+
+def save_reference_tables(chunks, retrieved_at=None):
+    """Replace both tables and their `loads` record in one transaction. `retrieved_at` defaults to the chunks'
+    download date."""
+    ba, facilities = reference_rows(chunks)
+    if not ba or not facilities:
+        raise ValueError(f"expected BA and facility rows, got {len(ba)} and {len(facilities)}")
+    retrieved_at = retrieved_at or max(c.get("retrieved_at") or "" for c in chunks) or date.today().isoformat()
+    with get_engine().begin() as conn:
+        conn.execute(delete(petrinex_ba))
+        conn.execute(insert(petrinex_ba), ba)
+        conn.execute(delete(petrinex_facilities))
+        conn.execute(insert(petrinex_facilities), facilities)
+        conn.execute(delete(loads).where(loads.c.source == TABLES_SOURCE))
+        conn.execute(insert(loads).values(source=TABLES_SOURCE, unit="snapshot", rows=len(ba) + len(facilities),
+                                          loaded_at=f"{retrieved_at}T00:00:00"[:19], fingerprint=None))
+    print(f"[petrinex] Saved {len(ba):,} BA rows and {len(facilities):,} facility rows to the database")

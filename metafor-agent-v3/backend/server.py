@@ -1,8 +1,16 @@
+import re
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
-from .rag.llm import ask_llm
+from . import jobs
+from .config import EMAIL_RECIPIENTS, SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_ALLOWED_DOMAINS
+from .mailer.writer import check_recipients
+from .rag.quota import free_requests_left
 from .rag.output import split_answer, link_sources
+
+# The web app's control panel: the same actions as the menu in main.py (update data, email the report, or
+# both), run one at a time in the background, plus the data's status. There is no chat endpoint, so the
+# web app only uses LLM requests when someone generates a report.
 
 app = FastAPI()
 
@@ -14,24 +22,87 @@ app.add_middleware(
 )
 
 
-class QueryRequest(BaseModel):
-    query: str
-    previous_messages: list | None = None
+def _update_data():
+    from .ingestion import update_all_sources
+    return {"failed": update_all_sources()}
 
 
-@app.post("/ask")
-def ask_question(req: QueryRequest):
-    try:
-        answer, updated_messages, sources = ask_llm(query=req.query, previous_messages=req.previous_messages)
-    except Exception as e:
-        print("LLM request failed:", e)
-        raise HTTPException(status_code=502, detail=f"LLM request failed: {e}")
+def _report(update_data, send, operators, recipients):
+    from .mailer.executor import run_email_report
+    from .mailer.writer import split_summary
+    result = run_email_report(update_data=update_data, send=send, operator_names=operators, recipients=recipients)
+    table, report = split_answer(result["body"])
+    summary, report = split_summary(report)
+    sources = result["sources"]
+    return {"table": table.get("operators", []), "summary": link_sources(summary, sources),
+            "report": link_sources(report, sources), "sources": sources,
+            "data_note": result["data_note"], "emailed": result["emailed"], "recipients": result["recipients"]}
 
-    table, report = split_answer(answer)
 
+ACTIONS = {
+    "update": lambda req: _update_data(),                                                 # menu 3
+    "report": lambda req: _report(False, req.email, req.operators, req.recipients),       # menu 4
+    "update_report": lambda req: _report(True, req.email, req.operators, req.recipients), # menu 1
+}
+MAX_RECIPIENTS = 20
+_email = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$")
+
+
+class JobRequest(BaseModel):
+    kind: str
+    email: bool = True
+    operators: list[str] | None = None   # target-list names; None = the first high-priority ones
+    recipients: list[str] | None = None  # this run only; None = EMAIL_RECIPIENTS from .env
+
+
+@app.get("/status")
+def status():
+    from .mailer.executor import data_status, REPORT_OPERATORS
+    from .mailer.evidence import load_report_operators, load_target_operators
+    data_note, warnings = data_status()
     return {
-        "table": table,
-        "report": link_sources(report, sources),
-        "sources": sources,
-        "previous_messages": updated_messages,
+        "data_note": data_note,
+        "warnings": warnings,
+        "requests": free_requests_left(),
+        "target_operators": [{"name": op["name"], "priority": op["priority"]} for op in load_target_operators()],
+        "report_operators": [op["name"] for op in load_report_operators(REPORT_OPERATORS)],  # the default choice
+        "max_operators": REPORT_OPERATORS,
+        "email_configured": bool(SENDER_EMAIL and GMAIL_APP_PASSWORD),
+        "recipients": EMAIL_RECIPIENTS,
+        "allowed_domains": EMAIL_ALLOWED_DOMAINS,
+        "job": jobs.current(),
     }
+
+
+@app.post("/jobs", status_code=202)
+def start_job(req: JobRequest):
+    from .mailer.executor import REPORT_OPERATORS
+    from .mailer.evidence import pick_operators
+    if req.kind not in ACTIONS:
+        raise HTTPException(status_code=400, detail=f"Unknown action '{req.kind}'")
+    # Check the choices before starting, so a mistake is reported at once instead of after an update
+    if req.operators:
+        try:
+            pick_operators(req.operators, REPORT_OPERATORS)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    if req.email and req.kind != "update":
+        recipients = req.recipients if req.recipients is not None else EMAIL_RECIPIENTS
+        bad = [r for r in recipients if not _email.match(r)]
+        if bad or not recipients or len(recipients) > MAX_RECIPIENTS:
+            detail = (f"Not valid email addresses: {', '.join(bad)}" if bad else
+                      "Add at least one recipient" if not recipients else f"At most {MAX_RECIPIENTS} recipients")
+            raise HTTPException(status_code=400, detail=detail)
+        try:
+            check_recipients(recipients)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    try:
+        return jobs.start(req.kind, lambda: ACTIONS[req.kind](req))
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@app.get("/jobs/current")
+def current_job():
+    return jobs.current()

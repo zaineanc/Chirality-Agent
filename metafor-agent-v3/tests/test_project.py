@@ -1,0 +1,633 @@
+"""Run from metafor-agent-v3/:  python -m pytest tests
+
+Non-destructive tests: no email is sent, no OpenRouter request is made, and nothing under data/ or
+business_context/ is written (volumetric update tests run in a temp folder with a fake downloader)."""
+import os
+import json
+import hashlib
+from datetime import date
+import pytest
+
+PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # metafor-agent-v3/
+# Optional: a real Petrinex monthly zip (e.g. .../Vol/2026-07/CSV saved as a file) for the parser test
+REAL_ZIP_JULY = os.environ.get("PETRINEX_SAMPLE_ZIP", "")
+
+
+def _tree_fingerprint(*folders):
+    """Hash of every file under the folders, to prove the tests changed nothing."""
+    digest = {}
+    for folder in folders:
+        for root, _, files in os.walk(folder):
+            for name in files:
+                path = os.path.join(root, name)
+                with open(path, "rb") as f:
+                    digest[os.path.relpath(path, PROJECT)] = hashlib.sha256(f.read()).hexdigest()
+    return digest
+
+
+@pytest.fixture(scope="session", autouse=True)
+def nothing_written():
+    folders = [os.path.join(PROJECT, "data"), os.path.join(PROJECT, "business_context")]
+    before = _tree_fingerprint(*folders)
+    yield
+    assert _tree_fingerprint(*folders) == before, "a test modified data/ or business_context/"
+
+
+@pytest.fixture(autouse=True)
+def no_network_llm_or_email(monkeypatch):
+    """Any real OpenRouter call or SMTP connection fails the test."""
+    import smtplib
+    from langchain_openai import ChatOpenAI
+    monkeypatch.setattr(smtplib, "SMTP", lambda *a, **k: pytest.fail("tried to send email"))
+    monkeypatch.setattr(ChatOpenAI, "_generate", lambda *a, **k: pytest.fail("tried to call OpenRouter"))
+
+
+# ---------- output parsing and citations ----------
+
+def test_split_answer_json_then_markdown():
+    from backend.rag.output import split_answer
+    table, report = split_answer('{"operators": [{"operator": "X"}]}\n### SUMMARY\nhi')
+    assert table["operators"][0]["operator"] == "X" and report.startswith("### SUMMARY")
+
+
+def test_split_answer_fenced_and_conversational_and_broken():
+    from backend.rag.output import split_answer
+    table, _ = split_answer('```json\n{"operators": [{"operator": "Y"}]}\n```\ntext')
+    assert table["operators"][0]["operator"] == "Y"
+    assert split_answer("Hello there")[0] == {"operators": []}
+    assert split_answer('{"operators": [ broken')[0] == {"operators": []}
+
+
+def test_citation_ids_do_not_match_longer_ids():
+    from backend.rag.output import cited_sources, link_sources
+    sources = {"PETRINEX-1": {"url": "u1"}, "PETRINEX-12": {"url": "u12"}, "VOLUMES-1": {"url": "v1"}}
+    assert set(cited_sources("see [PETRINEX-12] and [VOLUMES-1]", sources)) == {"PETRINEX-12", "VOLUMES-1"}
+    linked = link_sources("[PETRINEX-12]", sources)
+    assert "(u12)" in linked and "(u1)" not in linked
+    assert cited_sources("no citations", sources) == sources  # falls back to all
+
+
+def test_split_summary():
+    from backend.mailer.writer import split_summary
+    summary, rest = split_summary("### SUMMARY\nGo to A first.\n\n### OPERATOR PROFILES\n- a")
+    assert summary == "Go to A first." and rest.startswith("### OPERATOR PROFILES")
+    assert split_summary("### OPERATOR PROFILES\n- a") == ("", "### OPERATOR PROFILES\n- a")
+
+
+# ---------- email (built, never sent) ----------
+
+def test_email_layout_and_escaping():
+    from backend.mailer.writer import build_email_from_body
+    body = json.dumps({"operators": [{"operator": "<script>x</script>", "status": "Active [S-1]",
+                                      "production": "Not in sources", "sources": "[S-1]"}]})
+    body += "\n### SUMMARY\nApproach A [S-1].\n\n### OPERATOR PROFILES\n- **A** <b>raw</b>"
+    html = build_email_from_body(body, {"S-1": {"url": "https://x", "source": "Src", "retrieved_at": "2026-09-26"}},
+                                 data_note="Data: test")
+    order = [html.index(s) for s in ("Data: test", "<h2>Summary</h2>", "<h2>Operators</h2>",
+                                     "<h2>Detailed Report</h2>", "<h2>Sources</h2>")]
+    assert order == sorted(order), "sections out of order"
+    assert "<script>" not in html and "&lt;script&gt;" in html, "model output not escaped"
+    assert "Production</th>" not in html, "all-empty column should be hidden"
+
+
+def test_send_email_refuses_without_recipients():
+    from backend.mailer.writer import send_email
+    with pytest.raises(ValueError):
+        send_email("{}", {}, [])
+
+
+# ---------- prompt and business context ----------
+
+def test_prompt():
+    from backend.rag.prompt import system_prompt, OPERATOR_FIELDS, NOT_IN_DATA
+    text = system_prompt("CTX", "SRC")
+    assert "already been retrieved" in text and "keyword_search" not in text and "CONVERSATIONAL" not in text
+    assert "CTX" in text and "SRC" in text and "600 words" in text and "### SUMMARY" in text
+    assert all(f'"{field}"' in text for field in OPERATOR_FIELDS)
+    assert ", ".join(NOT_IN_DATA) in text and "well counts, " not in text
+    assert "per our notes" in text and "counts given, which cover every matching row" in text
+
+
+def test_frontend_fields_match_backend():
+    import re
+    from backend.rag.prompt import OPERATOR_FIELDS
+    js = open(os.path.join(PROJECT, "frontend", "src", "App.js"), encoding="utf-8").read()
+    block = re.search(r"const OPERATOR_FIELDS = \[(.*?)\];", js, re.DOTALL).group(1)
+    assert re.findall(r'"(\w+)"', block) == OPERATOR_FIELDS
+
+
+def test_business_context_skip():
+    from backend.rag.business_context import load_business_context
+    full, report = load_business_context(), load_business_context(skip=("target_operators.csv",))
+    assert "#### target_operators.csv" in full and "#### target_operators.csv" not in report
+    assert "#### company_profile.md" in report and "README" not in full and "_example" not in full
+
+
+# ---------- evidence ----------
+
+@pytest.mark.parametrize("name, term", [
+    ("Ovintiv Inc. (Canadian operations)", "OVINTIV"),
+    ("Cenovus Energy Inc.", "CENOVUS ENERGY"),
+    ("CNOOC Petroleum North America ULC", "CNOOC PETROLEUM NORTH AMERICA"),
+    ("Peyto Exploration & Development Corp.", "PEYTO EXPLORATION & DEVELOPMENT"),
+    ("Tourmaline Oil Corp", "TOURMALINE OIL"),
+])
+def test_search_term(name, term):
+    from backend.mailer.evidence import search_term
+    assert search_term(name) == term
+
+
+@pytest.mark.parametrize("value, text", [
+    (29060678, "29.1M"), (999600, "1M"), (6314, "6.31k"), (44, "44"), (0, "0"), (1.8, "1.8"), (-2500, "-2.5k"),
+])
+def test_rounding(value, text):
+    from backend.mailer.evidence import _fmt
+    assert _fmt(value) == text
+
+
+def test_report_operators_are_first_five_high():
+    import pandas as pd
+    from backend.mailer.evidence import load_report_operators
+    df = pd.read_csv(os.path.join(PROJECT, "business_context", "target_operators.csv"), dtype=str).fillna("")
+    expected = df[df.priority.str.lower() == "high"].operator_name.head(5).tolist()
+    operators = load_report_operators(5)
+    assert [o["name"] for o in operators] == expected and all("notes" in o for o in operators)
+
+
+def test_evidence_for_every_target_operator():
+    """Every operator on the list builds evidence without errors, and each citation ID resolves."""
+    import re
+    import pandas as pd
+    from backend.mailer.evidence import build_report_evidence
+    df = pd.read_csv(os.path.join(PROJECT, "business_context", "target_operators.csv"), dtype=str).fillna("")
+    operators = [{"name": r.operator_name, "ba_code": r.ba_code, "notes": r.notes} for r in df.itertuples()]
+    evidence, sources = build_report_evidence(operators)
+    ids = set(re.findall(r"\[((?:BA|FAC)-\w+|(?:FACILITY-COUNT|VOLUMES|WELLS|INCIDENTS|INACTIVE)-\d+)\]", evidence))
+    assert ids and ids <= set(sources), f"unresolved IDs: {ids - set(sources)}"
+    missing = [o["name"] for o in operators if f'"{o["name"]}' not in evidence and f'## {o["name"]}' not in evidence]
+    assert not missing
+    assert evidence.count("none contain") <= 3, "more name mismatches than expected"
+
+
+def test_evidence_size_for_report():
+    import tiktoken
+    from backend.mailer.evidence import load_report_operators, build_report_evidence
+    evidence, _ = build_report_evidence(load_report_operators(5))
+    tokens = len(tiktoken.get_encoding("o200k_base").encode(evidence))
+    assert 5000 < tokens < 11000, tokens
+
+
+def test_data_status_staleness():
+    from backend.mailer.executor import data_status
+    note, warnings = data_status(today=date(2026, 9, 27))
+    assert note.startswith("Data: ") and "2022-01 to 2026-08" in note and not warnings
+    _, warnings = data_status(today=date(2027, 6, 1))
+    assert len(warnings) == 5  # reference lists, volumes and the 3 AER datasets all stale
+
+
+# ---------- volumetric (temp database, fake downloader) ----------
+
+@pytest.fixture
+def temp_volumetric(tmp_path, monkeypatch):
+    """The volumetric module pointed at an empty throwaway SQLite database."""
+    from backend import db
+    from backend.ingestion import volumetric as V
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'test.db').as_posix()}")
+    monkeypatch.setattr(V, "get_engine", lambda: engine)
+    return V, engine
+
+
+def _count(engine, month=None):
+    from sqlalchemy import select, func
+    from backend.db import volumes
+    query = select(func.count()).select_from(volumes)
+    if month:
+        query = query.where(volumes.c.production_month == month)
+    with engine.connect() as conn:
+        return conn.execute(query).scalar()
+
+
+def test_months_across_years():
+    from backend.ingestion.volumetric import _months
+    assert _months("2025-11", "2026-02") == ["2025-11", "2025-12", "2026-01", "2026-02"]
+
+
+@pytest.mark.skipif(not os.path.exists(REAL_ZIP_JULY), reason="set PETRINEX_SAMPLE_ZIP to a Petrinex monthly zip")
+def test_summarize_real_file_and_reject_wrong_month():
+    from backend.ingestion.volumetric import _summarize
+    data = open(REAL_ZIP_JULY, "rb").read()
+    summary = _summarize(data, "2026-07")
+    assert len(summary) > 10000 and set(summary.ProductionMonth) == {"2026-07"}
+    with pytest.raises(ValueError, match="expected only 2026-06"):
+        _summarize(data, "2026-06")
+    with pytest.raises(Exception):
+        _summarize(b"not a zip", "2026-07")
+
+
+@pytest.mark.skipif(not os.path.exists(REAL_ZIP_JULY), reason="set PETRINEX_SAMPLE_ZIP to a Petrinex monthly zip")
+def test_update_flow_new_unchanged_failed_unpublished(temp_volumetric, monkeypatch):
+    V, engine = temp_volumetric
+    real = open(REAL_ZIP_JULY, "rb").read()
+    state = {"fail": False}
+
+    def fake_download(month):
+        if month == "2026-07":
+            if state["fail"]:
+                raise RuntimeError("simulated network error")
+            return real
+        return None  # every other month: "not published"
+
+    monkeypatch.setattr(V, "FIRST_MONTH", "2026-06")
+    monkeypatch.setattr(V, "_download", fake_download)
+    today = date(2026, 8, 15)
+
+    assert V.update_volumetric(today) == []                       # first run: 2026-07 new
+    manifest = V.load_manifest()
+    assert list(manifest) == ["2026-07"] and _count(engine, "2026-07") == manifest["2026-07"]["rows"] > 10000
+
+    assert V.update_volumetric(today) == []                       # second run: unchanged
+    assert V.load_manifest() == manifest and _count(engine) == manifest["2026-07"]["rows"]
+
+    state["fail"] = True                                           # third run: download fails, data kept
+    assert V.update_volumetric(today) == ["2026-07"]
+    assert V.load_manifest() == manifest and _count(engine) == manifest["2026-07"]["rows"]
+
+    names = V.operator_names()
+    cenovus = V.operator_volumes({"A5D4"}, {"PROD"})
+    assert names.get("A5D4", "").startswith("CENOVUS") and set(cenovus.activity_id) == {"PROD"}
+
+
+def test_saving_a_month_twice_replaces_it(temp_volumetric):
+    import pandas as pd
+    V, engine = temp_volumetric
+    rows = pd.DataFrame({"ProductionMonth": ["2026-01"] * 2, "OperatorBAID": ["X1", "X2"], "OperatorName": ["A", "B"],
+                         "ActivityID": ["PROD"] * 2, "ProductID": ["OIL"] * 2, "Volume": [1.5, None]})
+    V.save_month("2026-01", rows, "sha1")
+    V.save_month("2026-01", rows.head(1), "sha2")
+    assert _count(engine, "2026-01") == 1 and V.load_manifest()["2026-01"]["zip_sha256"] == "sha2"
+
+
+def test_failed_save_leaves_nothing(temp_volumetric):
+    import pandas as pd
+    V, engine = temp_volumetric
+    good = pd.DataFrame({"ProductionMonth": ["2026-02"], "OperatorBAID": ["X1"], "OperatorName": ["A"],
+                         "ActivityID": ["PROD"], "ProductID": ["OIL"], "Volume": [1.0]})
+    V.save_month("2026-02", good, "sha-good")
+    bad = good.assign(ActivityID=[None])  # activity_id is required, so the insert fails halfway through the save
+    with pytest.raises(Exception):
+        V.save_month("2026-02", bad, "sha-bad")
+    assert _count(engine, "2026-02") == 1 and V.load_manifest()["2026-02"]["zip_sha256"] == "sha-good",         "a failed save must leave the previous rows and load record untouched"
+
+
+def test_real_stored_data_is_consistent():
+    from sqlalchemy import select, func
+    from backend.db import get_engine, volumes
+    from backend.ingestion.volumetric import load_manifest, _months
+    manifest = load_manifest()
+    assert list(manifest) == _months("2022-01", max(manifest)), "gap or duplicate in stored months"
+    with get_engine().connect() as conn:
+        per_month = dict(conn.execute(select(volumes.c.production_month, func.count())
+                                      .group_by(volumes.c.production_month)).all())
+        key = [volumes.c.production_month, volumes.c.operator_ba_id, volumes.c.operator_name,
+               volumes.c.activity_id, volumes.c.product_id]
+        duplicates = conn.execute(select(*key).group_by(*key).having(func.count() > 1).limit(1)).first()
+    assert per_month == {m: e["rows"] for m, e in manifest.items()}
+    assert duplicates is None
+
+
+# ---------- AER (temp database, fake downloader) ----------
+
+LICENCES_CSV = (b"01.Licence Number,02.Company Name,03.Latitude,04.Longitude,05.Surface Location,"
+                b"06.Energy Development Category Type,07.Rating Level,08.Licence Status,09.Licence Status Date,"
+                b"10.Non-Routine Licence (Y or N),11.Non-Routine Status\n"
+                b"W 0000001,Test Energy Ltd.(T001),55,-118,x,140,J,Issued,01 Sep 2026,N,\n"
+                b"W 0000002,Test Energy Ltd.(T001),55,-118,x,140,J,Abandoned,30 Jan 2015,N,\n"
+                b"W 0000003,Other Corp.(T002),55,-118,x,140,J,Issued,01 Jan 2020,N,\n")
+
+
+@pytest.fixture
+def temp_aer(tmp_path, monkeypatch):
+    from backend import db
+    from backend.ingestion import aer
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'aer.db').as_posix()}")
+    monkeypatch.setattr(aer, "get_engine", lambda: engine)
+    return aer
+
+
+def test_parse_well_licences():
+    from backend.ingestion.aer import parse_well_licences
+    rows = parse_well_licences(LICENCES_CSV)
+    assert rows["ba_code"].tolist() == ["T001", "T001", "T002"]
+    assert rows["licence_status_date"].tolist() == ["2026-09-01", "2015-01-30", "2020-01-01"]
+    assert rows["licence_number"].iloc[0] == "W 0000001"
+
+
+def test_aer_update_flow(temp_aer, monkeypatch):
+    aer = temp_aer
+    key = "aer_well_licences"
+    state = {"content": LICENCES_CSV}
+    monkeypatch.setattr(aer, "fetch", lambda url, since=None: state["content"])
+    monkeypatch.setattr(aer, "DATASETS", {key: aer.DATASETS[key][:5] + (2,)})  # tiny test file: 2 rows minimum
+    assert aer.update_dataset(key) == "new" and aer.load_record(key)["rows"] == 3
+    assert aer.update_dataset(key) == "unchanged"                  # same bytes: fingerprint matches
+    state["content"] = None
+    assert aer.update_dataset(key) == "unchanged"                  # server said "not modified"
+    state["content"] = LICENCES_CSV.split(b"\n")[0] + b"\n"  # header only: too few rows
+    with pytest.raises(ValueError, match="too few|usable rows"):
+        aer.update_dataset(key)
+    monkeypatch.setattr(aer, "fetch", lambda url, since=None: (_ for _ in ()).throw(RuntimeError("network down")))
+    assert aer.update_aer([key]) == [key]
+    assert aer.load_record(key)["rows"] == 3 and len(aer.operator_rows(key, {"T001"})) == 2, "old snapshot kept"
+
+
+def test_aer_evidence_section(temp_aer):
+    from datetime import date
+    from backend.mailer import evidence
+    aer = temp_aer
+    aer.save_snapshot("aer_well_licences", aer.well_licences, aer.parse_well_licences(LICENCES_CSV), "x")
+    loads = {k: aer.load_record(k) for k in aer.DATASETS}
+    text, sources = evidence._aer_evidence(loads, {"T001"}, 3, date(2026, 9, 27))
+    assert "Well licences [WELLS-3]: 2 held" in text and "Issued 1, Abandoned 1" in text
+    assert "Newly issued in the last 12 months (still at Issued): 1." in text
+    assert set(sources) == {"WELLS-3"} and "T001" in sources["WELLS-3"]["source"]
+    assert "Integrity events" not in text  # datasets not loaded are left out
+
+
+def test_real_aer_data_loaded():
+    from backend.ingestion.aer import DATASETS, load_record, operator_rows
+    for key in DATASETS:
+        assert load_record(key).get("rows", 0) >= DATASETS[key][5], f"{key} not loaded"
+    assert len(operator_rows("aer_incidents", {"A5D4"})) > 500
+
+
+# ---------- LLM paths with a fake model ----------
+
+def _fake_chat_model(mode, calls):
+    """Stands in for ChatOpenAI: records every call and never touches the network."""
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+
+    class Fake(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "fake"
+
+        def _generate(self, messages, stop=None, run_manager=None, **kw):
+            calls.append(messages)
+            if mode == "empty":
+                msg = AIMessage(content="")
+            else:
+                msg = AIMessage(content='{"operators": [{"operator": "A", "sources": "[VOLUMES-1]"}]}\n'
+                                        '### SUMMARY\nA first [VOLUMES-1].')
+            return ChatResult(generations=[ChatGeneration(message=msg)])
+
+    return Fake()
+
+
+def test_report_is_one_request_with_report_prompt(monkeypatch):
+    from backend.rag import llm as L
+    from backend.mailer import executor, writer
+    calls, sent = [], {}
+    monkeypatch.setattr(L, "llm", _fake_chat_model("ok", calls))
+    monkeypatch.setattr(writer, "send_email", lambda body, sources, receiver_email_list, data_note="":
+                        sent.update(body=body, sources=sources, note=data_note))
+    monkeypatch.setattr(executor, "_save_raw_answer", lambda answer: "not saved")
+    executor.run_email_report(update_data=False)
+    assert len(calls) == 1
+    system, user = calls[0][0].content, calls[0][1].content
+    assert "#### target_operators.csv" not in system
+    assert "Our notes (target list, not a source)" in user and "RETRIEVED DATA" in user
+    assert list(sent["sources"]) == ["VOLUMES-1"] and sent["note"].startswith("Data: ")
+
+
+def test_report_empty_answers_stop_after_three(monkeypatch):
+    from backend.rag import llm as L
+    from backend.mailer import executor
+    calls = []
+    monkeypatch.setattr(L, "llm", _fake_chat_model("empty", calls))
+    monkeypatch.setattr(executor, "_save_raw_answer", lambda answer: "not saved")
+    with pytest.raises(RuntimeError, match="empty answer"):
+        executor.run_email_report(update_data=False)
+    assert len(calls) == 3
+
+
+def test_rate_limit_stops_immediately(monkeypatch):
+    import httpx
+    from openai import RateLimitError
+    from backend.rag import llm as L
+    calls = []
+
+    class Limited:
+        def invoke(self, messages):
+            calls.append(1)
+            raise RateLimitError("limit", response=httpx.Response(429, request=httpx.Request("POST", "http://x")),
+                                 body=None)
+    with pytest.raises(RuntimeError, match="rate limit"):
+        L._write_answer(Limited(), "sys", [], attempts=3)
+    assert len(calls) == 1
+
+
+# ---------- web API (control panel) ----------
+
+def test_api_status(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend import server
+    monkeypatch.setattr(server, "free_requests_left", lambda: {"used": 3, "limit": 50, "remaining": 47})
+    data = TestClient(server.app).get("/status").json()
+    assert data["data_note"].startswith("Data: ") and data["requests"]["remaining"] == 47
+    assert len(data["report_operators"]) == 5 and "email_configured" in data
+    assert len(data["target_operators"]) >= 30 and data["max_operators"] == 5 and isinstance(data["recipients"], list)
+
+
+def test_api_jobs_run_one_at_a_time(monkeypatch):
+    import threading, time
+    from fastapi.testclient import TestClient
+    from backend import server
+    release = threading.Event()
+
+    def slow_action(email):
+        print("step one")
+        release.wait(5)
+        return {"failed": []}
+
+    monkeypatch.setitem(server.ACTIONS, "update", slow_action)
+    client = TestClient(server.app)
+    assert client.post("/jobs", json={"kind": "nope"}).status_code == 400
+    first = client.post("/jobs", json={"kind": "update"})
+    assert first.status_code == 202 and first.json()["status"] == "running"
+    assert client.post("/jobs", json={"kind": "report"}).status_code == 409, "a second action must not start"
+    release.set()
+    for _ in range(50):
+        job = client.get("/jobs/current").json()
+        if job["status"] != "running":
+            break
+        time.sleep(0.1)
+    assert job["status"] == "done" and job["result"] == {"failed": []} and "step one" in job["log"]
+
+
+def test_api_failed_job_reports_error(monkeypatch):
+    import time
+    from fastapi.testclient import TestClient
+    from backend import server
+
+    def broken(email):
+        raise RuntimeError("no data")
+
+    monkeypatch.setitem(server.ACTIONS, "report", broken)
+    client = TestClient(server.app)
+    client.post("/jobs", json={"kind": "report", "email": False})
+    for _ in range(50):
+        job = client.get("/jobs/current").json()
+        if job["status"] != "running":
+            break
+        time.sleep(0.1)
+    assert job["status"] == "failed" and job["error"] == "no data" and "Failed: no data" in job["log"]
+
+
+def test_report_without_email(monkeypatch):
+    from backend.rag import llm as L
+    from backend.mailer import executor, writer
+    calls = []
+    monkeypatch.setattr(L, "llm", _fake_chat_model("ok", calls))
+    monkeypatch.setattr(writer, "send_email", lambda *a, **k: pytest.fail("must not email"))
+    monkeypatch.setattr(executor, "_save_raw_answer", lambda answer: "not saved")
+    result = executor.run_email_report(update_data=False, send=False)
+    assert len(calls) == 1 and result["emailed"] is False and result["body"].startswith('{"operators"')
+
+
+# ---------- operator choice and recipients ----------
+
+def test_pick_operators():
+    from backend.mailer.evidence import load_target_operators, pick_operators
+    names = [op["name"] for op in load_target_operators()]
+    assert len(names) >= 30
+    picked = pick_operators([names[7], names[2], names[7]], 5)
+    assert [op["name"] for op in picked] == [names[7], names[2]] and "notes" in picked[0]
+    with pytest.raises(ValueError, match="Not on the target list"):
+        pick_operators(["No Such Energy Ltd."], 5)
+    with pytest.raises(ValueError, match="at most 5"):
+        pick_operators(names[:6], 5)
+
+
+def test_api_rejects_bad_choices(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend import server
+    from backend.mailer.evidence import load_target_operators
+    monkeypatch.setitem(server.ACTIONS, "report", lambda req: pytest.fail("must not start"))
+    client = TestClient(server.app)
+    names = [op["name"] for op in load_target_operators()]
+    cases = [({"operators": ["No Such Energy Ltd."], "email": False}, "Not on the target list"),
+             ({"operators": names[:6], "email": False}, "at most"),
+             ({"operators": names[:2], "email": True, "recipients": ["not-an-email"]}, "Not valid email"),
+             ({"operators": names[:2], "email": True, "recipients": []}, "at least one recipient")]
+    for body, message in cases:
+        response = client.post("/jobs", json={"kind": "report", **body})
+        assert response.status_code == 400 and message in response.json()["detail"], body
+
+
+def test_report_with_chosen_operators_and_recipients(monkeypatch):
+    from backend.rag import llm as L
+    from backend.mailer import executor, writer
+    from backend.mailer.evidence import load_target_operators
+    names = [op["name"] for op in load_target_operators()]
+    chosen = [names[10], names[20]]
+    calls, sent = [], {}
+    monkeypatch.setattr(L, "llm", _fake_chat_model("ok", calls))
+    monkeypatch.setattr(writer, "send_email", lambda body, sources, receiver_email_list, data_note="":
+                        sent.update(to=receiver_email_list))
+    monkeypatch.setattr(executor, "_save_raw_answer", lambda answer: "not saved")
+    result = executor.run_email_report(update_data=False, operator_names=chosen, recipients=["a@b.com", "c@d.org"])
+    user_message = calls[0][1].content
+    assert len(calls) == 1 and all(f"## {n}" in user_message for n in chosen)
+    assert user_message.count("\n## ") == 2, "only the chosen operators are in the evidence"
+    assert sent["to"] == ["a@b.com", "c@d.org"] and result["recipients"] == ["a@b.com", "c@d.org"]
+
+
+# ---------- allowed email domains ----------
+
+def test_check_recipients(monkeypatch):
+    from backend.mailer import writer
+    monkeypatch.setattr(writer, "EMAIL_ALLOWED_DOMAINS", [])
+    writer.check_recipients(["anyone@anywhere.com"])  # no restriction when unset
+    monkeypatch.setattr(writer, "EMAIL_ALLOWED_DOMAINS", ["chiralityresearch.com"])
+    writer.check_recipients(["a@chiralityresearch.com", "B@ChiralityResearch.com"])
+    with pytest.raises(ValueError, match="not allowed: x@gmail.com"):
+        writer.check_recipients(["a@chiralityresearch.com", "x@gmail.com"])
+    with pytest.raises(ValueError):
+        writer.check_recipients(["a@chiralityresearch.com.evil.io"])  # look-alike domains don't pass
+
+
+def test_send_email_blocks_outside_domain_before_connecting(monkeypatch):
+    from backend.mailer import writer
+    monkeypatch.setattr(writer, "SENDER_EMAIL", "sender@gmail.com")
+    monkeypatch.setattr(writer, "GMAIL_APP_PASSWORD", "x")
+    monkeypatch.setattr(writer, "EMAIL_ALLOWED_DOMAINS", ["chiralityresearch.com"])
+    with pytest.raises(ValueError, match="not allowed"):
+        writer.send_email("{}", {}, ["someone@gmail.com"])  # the autouse fixture fails the test if SMTP is opened
+
+
+def test_api_rejects_outside_domain(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend import server
+    from backend.mailer import writer
+    monkeypatch.setattr(writer, "EMAIL_ALLOWED_DOMAINS", ["chiralityresearch.com"])
+    monkeypatch.setitem(server.ACTIONS, "report", lambda req: pytest.fail("must not start"))
+    response = TestClient(server.app).post("/jobs", json={"kind": "report", "email": True,
+                                                          "recipients": ["someone@gmail.com"]})
+    assert response.status_code == 400 and "@chiralityresearch.com" in response.json()["detail"]
+
+
+# ---------- Petrinex reference tables ----------
+
+BA_CHUNK = {"title": "Petrinex — Business Associate (BA) Identifiers", "page": 3, "retrieved_at": "2026-09-26",
+            "text": "A5D4 CENOVUS ENERGY INC. ACTIVE 2009-09-21 (403) 766-2000 2009-12\n"
+                    "A629 CENOVUS TL ULC ACTIVE 2011-07-13 (403) 766-3875"}
+FACILITY_CHUNKS = [
+    {"title": "Petrinex — Facility IDs", "page": 7, "retrieved_at": "2026-09-26",
+     "text": "ABIF0000001 ROCK 00-11-06-076-22W4 SUSPENDED 2017-12-01 CENOVUS ENERGY\n"  # cut by a page break
+             "ABBT0000002 LLOYD BATTERY 00-14-01-050-01W4 RECCERTIFI\nED 2026-01-01 CENOVUS ENERGY INC.A5D4"},
+    {"title": "Petrinex — Facility IDs", "page": 8, "retrieved_at": "2026-09-26",
+     "text": "ABIF0000001 ROCK 00-11-06-076-22W4 SUSPENDED 2017-12-01 CENOVUS ENERGY\nINC.\nA5D4"},  # repeated
+]
+
+
+def test_reference_rows_parsing():
+    from backend.ingestion.sources.petrinex import reference_rows
+    ba, facilities = reference_rows([BA_CHUNK] + FACILITY_CHUNKS)
+    assert [r["ba_code"] for r in ba] == ["A5D4", "A629"] and ba[0]["page"] == 3
+    by_code = {f["facility_code"]: f for f in facilities}
+    assert list(by_code) == ["ABIF0000001", "ABBT0000002"], "repeated rows collapse and keep their first position"
+    rock = by_code["ABIF0000001"]
+    assert rock["facility_type"] == "IF" and rock["status"] == "SUSPENDED" and rock["operator_ba"] == "A5D4"
+    assert rock["row_text"].endswith("CENOVUS ENERGY INC. A5D4") and rock["page"] == 8, "the complete copy wins"
+    assert by_code["ABBT0000002"]["status"] == "RECCERTIFIED", "the wrapped status is joined"
+
+
+def test_reference_tables_save_and_evidence(tmp_path, monkeypatch):
+    from backend import db
+    from backend.ingestion.sources import petrinex
+    from backend.mailer import evidence
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'ref.db').as_posix()}")
+    monkeypatch.setattr(petrinex, "get_engine", lambda: engine)
+    monkeypatch.setattr(evidence, "get_engine", lambda: engine)
+    petrinex.save_reference_tables([BA_CHUNK] + FACILITY_CHUNKS)
+    assert evidence.petrinex_retrieved() == "2026-09-26"
+    text, sources = evidence._ba_evidence({"ba_code": "", "name": "Cenovus"}, "CENOVUS ENERGY", "2026-09-26")
+    assert "[BA-A5D4] CENOVUS ENERGY INC. ACTIVE" in text and "A629" not in text
+    assert sources["BA-A5D4"]["url"].endswith("PRABAIdentifiers.pdf#page=3")
+    text, sources = evidence._facility_evidence("CENOVUS ENERGY", 1, "2026-09-26")
+    assert "from all 2 Facility-ID rows" in text and "By type: IF 1, BT 1" in text
+    assert "[FAC-ABIF0000001] ROCK" in text and {"FACILITY-COUNT-1", "FAC-ABIF0000001", "FAC-ABBT0000002"} <= set(sources)
+    with pytest.raises(ValueError):
+        petrinex.save_reference_tables([BA_CHUNK])  # no facility rows: refused, old tables kept
+    assert evidence.petrinex_retrieved() == "2026-09-26" and "[FAC-ABIF0000001]" in evidence._facility_evidence(
+        "CENOVUS ENERGY", 1, "x")[0]
+
+
+def test_real_reference_tables_loaded():
+    from sqlalchemy import select, func
+    from backend.db import get_engine, petrinex_ba, petrinex_facilities
+    with get_engine().connect() as conn:
+        assert conn.execute(select(func.count()).select_from(petrinex_ba)).scalar() > 10_000
+        assert conn.execute(select(func.count()).select_from(petrinex_facilities)).scalar() > 100_000

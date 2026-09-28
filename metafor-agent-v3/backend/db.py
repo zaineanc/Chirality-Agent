@@ -21,6 +21,29 @@ volumes = Table(
     Index("ix_volumes_month", "production_month"),
 )
 
+# Petrinex reference lists (backend/ingestion/sources/petrinex.py), parsed from the same PDF rows as the
+# vector DB. `row_text` is the whole table row with wrapped lines joined, as the report quotes it.
+petrinex_ba = Table(
+    "petrinex_ba", metadata,
+    Column("position", Integer, nullable=False),        # row order in the Petrinex list
+    Column("ba_code", String(10), nullable=False),
+    Column("row_text", String(400), nullable=False),  # code, name, status, dates, phone
+    Column("page", Integer),
+    Index("ix_petrinex_ba_code", "ba_code"),
+)
+
+petrinex_facilities = Table(
+    "petrinex_facilities", metadata,
+    Column("position", Integer, nullable=False),        # row order in the Petrinex list
+    Column("facility_code", String(11), nullable=False),  # "ABIF0007067"
+    Column("facility_type", String(2)),                   # IF, WS, BT... (characters 3-4 of the code)
+    Column("status", String(30)),                         # ACTIVE, SUSPENDED...
+    Column("operator_ba", String(10)),                    # the row's trailing Operator ID
+    Column("row_text", String(400), nullable=False),
+    Column("page", Integer),
+    Index("ix_petrinex_facilities_code", "facility_code"),
+)
+
 # AER snapshots (backend/ingestion/aer.py). Each is replaced whole on update; operators are keyed by BA code,
 # the same code Petrinex uses.
 well_licences = Table(

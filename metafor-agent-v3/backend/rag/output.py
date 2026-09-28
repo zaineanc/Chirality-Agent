@@ -24,7 +24,7 @@ def split_answer(answer):
 
 
 def _id_pattern(source_id):
-    # Matches the ID with or without surrounding [ ], but not inside a longer ID (PETRINEX-1 vs PETRINEX-12)
+    # Matches the ID with or without surrounding [ ], but not inside a longer ID (VOLUMES-1 vs VOLUMES-12)
     return re.compile(rf"\[?(?<![\w-]){re.escape(source_id)}(?![\w-])\]?")
 
 

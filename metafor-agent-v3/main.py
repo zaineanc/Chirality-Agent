@@ -6,9 +6,9 @@ sys.path.insert(0, PROJECT_ROOT)
 os.chdir(PROJECT_ROOT)
 
 MENU = """
-Metafor Agent v3 — Oil & Gas
+Atlas by Chirality — Oil & Gas E&P Tool
   1  Update data sources, then email the operator report
-  2  Start the web UI (backend :8000, frontend :3000)
+  2  Start the web control panel (backend :8000, frontend :3000)
   3  Update data sources only
   4  Email the operator report only (uses the existing data)
 """

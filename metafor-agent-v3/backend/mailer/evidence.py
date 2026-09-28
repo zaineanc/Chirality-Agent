@@ -3,11 +3,13 @@ import re
 from collections import Counter
 from datetime import date, timedelta
 import pandas as pd
+from sqlalchemy import select
 from ..config import BUSINESS_CONTEXT_DIR
+from ..db import get_engine, loads, petrinex_ba, petrinex_facilities
 from ..ingestion.aer import DATASETS as AER_DATASETS, load_record as aer_load_record, operator_rows as aer_rows
-from ..ingestion.sources.petrinex import REPORTS_BY_TITLE
+from ..ingestion.sources.petrinex import (REPORTS_BY_TITLE, BA_TITLE, FACILITY_TITLE, TABLES_SOURCE, normalize,
+                                          report_url)
 from ..ingestion.volumetric import load_manifest, operator_names as load_operator_names, operator_volumes, CITATION_URL
-from ..rag.retrieval import get_databases, keyword_hits, format_results, normalize
 
 # The emailed report's searches are the same every time, so they run here, in Python, and the LLM gets
 # all the evidence in a single request. Letting the agent search took one request per search round,
@@ -15,8 +17,6 @@ from ..rag.retrieval import get_databases, keyword_hits, format_results, normali
 # ratios, changes) is computed here too: LLMs are unreliable at arithmetic over raw rows.
 
 TARGET_LIST_FILES = ("target_operators.csv", "target_operators.xlsx")
-BA_TITLE = "Petrinex — Business Associate (BA) Identifiers"
-FACILITY_TITLE = "Petrinex — Facility IDs"
 FACILITY_ROWS = 12  # sample rows shown per operator; the counts cover all of them
 WATER_TYPES = ("IF", "WS")  # injection/disposal and water source facilities
 
@@ -37,22 +37,11 @@ BOE_PER_10E3M3_GAS = MCF_PER_10E3M3 / 6  # 6 Mcf of gas = 1 barrel of oil equiva
 MIN_VOLUME_FOR_CHANGE = 10_000  # below this, % changes are noise (44 → 2 m³ of condensate reads as -95%)
 
 
-def _table(title):
-    """(regex that splits a chunk into rows, regex that matches a row's start) for a Petrinex report."""
-    start = REPORTS_BY_TITLE[title]["record_start"]
-    return re.compile(f"(?m)(?={start})"), re.compile(start)
-
-
-BA_TABLE = _table(BA_TITLE)
-FACILITY_TABLE = _table(FACILITY_TITLE)
-# The status is followed by its date. The narrow column wraps "RECCERTIFIED" into "RECCERTIFI ED".
-_status = re.compile(r"\b([A-Z/]+(?: ED)?) \d{4}-\d{2}-\d{2}\b")
 _legal_suffix = re.compile(r"\s+(INC|LTD|CORP|CORPORATION|LIMITED|ULC|LP)\.?$")
 
 
-def load_report_operators(count):
-    """[{"name", "ba_code", "notes"}] for the first `count` high-priority operators of the target list;
-    [] without one."""
+def load_target_operators():
+    """Every row of the target list, in file order: [{"name", "ba_code", "priority", "notes"}]; [] without one."""
     for file in TARGET_LIST_FILES:
         path = os.path.join(BUSINESS_CONTEXT_DIR, file)
         if os.path.isfile(path):
@@ -62,9 +51,26 @@ def load_report_operators(count):
         return []
 
     df = df.fillna("")
-    high = df[df["priority"].str.strip().str.lower() == "high"].head(count)
     return [{"name": row["operator_name"].strip(), "ba_code": row["ba_code"].strip(),
-             "notes": row.get("notes", "").strip()} for _, row in high.iterrows()]
+             "priority": row["priority"].strip().lower(), "notes": row.get("notes", "").strip()}
+            for _, row in df.iterrows()]
+
+
+def load_report_operators(count):
+    """The first `count` high-priority operators of the target list (the report's default choice)."""
+    return [op for op in load_target_operators() if op["priority"] == "high"][:count]
+
+
+def pick_operators(names, limit):
+    """The target-list rows for these operator names, in the order given. Raises ValueError for a name that
+    isn't on the list or for more than `limit` names."""
+    if len(names) > limit:
+        raise ValueError(f"Choose at most {limit} operators (got {len(names)})")
+    by_name = {op["name"]: op for op in load_target_operators()}
+    unknown = [n for n in names if n not in by_name]
+    if unknown:
+        raise ValueError(f"Not on the target list: {', '.join(unknown)}")
+    return [by_name[n] for n in dict.fromkeys(names)]  # dict.fromkeys drops repeats, keeps order
 
 
 def search_term(operator_name):
@@ -73,10 +79,18 @@ def search_term(operator_name):
     return _legal_suffix.sub("", name).strip(" .,")
 
 
-def _rows(chunk_text, table, term):
-    """The chunk's table rows that contain `term`, normalized (wrapped lines joined)."""
-    split, start = table
-    return [row for row in map(normalize, split.split(chunk_text)) if start.match(row) and term in row]
+def _rows_containing(table, needle):
+    """The table's rows whose text contains `needle` (upper case), in their Petrinex list order."""
+    query = (select(table).where(table.c.row_text.contains(needle, autoescape=True))
+             .order_by(table.c.position))
+    with get_engine().connect() as conn:
+        return [dict(row._mapping) for row in conn.execute(query)]
+
+
+def _citation(source_id, title, page, retrieved):
+    return source_id, {"source": f"{title}, p. {page}" if page else title,
+                       "url": f"{report_url(title)}#page={page}" if page else report_url(title),
+                       "retrieved_at": retrieved}
 
 
 def _counts(counter):
@@ -88,57 +102,45 @@ def _top(series, n=3):
     return ", ".join(f"{k} {v:,}" for k, v in Counter(series.dropna()).most_common(n)) or "none"
 
 
-def _cited_rows(databases, rows_by_hit, heading):
-    """Rows prefixed with the ID of the chunk they came from. The report name, retrieval date and columns
-    are explained once in the evidence preamble instead of on every row. Returns (text, sources)."""
-    hits = list(rows_by_hit)
-    _, sources = format_results(databases, hits)  # IDs come back in the order of `hits`
-    lines = [f"[{source_id}] {row}" for source_id, hit in zip(sources, hits) for row in rows_by_hit[hit]]
-    return f"{heading}\n" + "\n".join(lines), sources
-
-
-def _ba_evidence(databases, operator, term):
+def _ba_evidence(operator, term, retrieved):
+    """The operator's BA list rows, each cited by its BA code: [BA-A5D4]."""
     needle = normalize(operator["ba_code"]) or term
-    rows_by_hit = {}
-    for hit in keyword_hits(databases, needle, BA_TITLE):
-        if rows := _rows(databases[hit[0]]["chunks"][hit[1]]["text"], BA_TABLE, needle):
-            rows_by_hit[hit] = rows
-    if not rows_by_hit:
+    rows = _rows_containing(petrinex_ba, needle)
+    if not rows:
         return f'BA identifier rows: none contain "{needle}".', {}
-    return _cited_rows(databases, rows_by_hit, "BA identifier rows:")
+    sources, lines = {}, []
+    for row in rows:
+        source_id, info = _citation(f"BA-{row['ba_code']}", BA_TITLE, row["page"], retrieved)
+        sources[source_id] = info
+        lines.append(f"[{source_id}] {row['row_text'][len(row['ba_code']) + 1:]}")  # the code is in the ID
+    return "BA identifier rows:\n" + "\n".join(lines), sources
 
 
-def _facility_evidence(databases, term, number):
-    rows = {}  # facility code → (row, hit); rows carried over a page break repeat, so keyed by code
-    for hit in keyword_hits(databases, term, FACILITY_TITLE):
-        for row in _rows(databases[hit[0]]["chunks"][hit[1]]["text"], FACILITY_TABLE, term):
-            rows[row[:11]] = (row, hit)
+def _facility_evidence(term, number, retrieved):
+    """Facility counts over every row naming the operator, plus sample rows cited by facility code."""
+    rows = _rows_containing(petrinex_facilities, term)
     if not rows:
         return f'Facility rows: none contain "{term}".', {}
 
-    status = {code: m.group(1).replace(" ", "") if (m := _status.search(row)) else "UNKNOWN"
-              for code, (row, _) in rows.items()}
-    key, i = next(iter(rows.values()))[1]
-    chunk = databases[key]["chunks"][i]
     count_id = f"FACILITY-COUNT-{number}"
     sources = {count_id: {"source": f'{FACILITY_TITLE}, all rows naming "{term}"',
-                          "url": chunk["url"], "retrieved_at": chunk.get("retrieved_at")}}
+                          "url": report_url(FACILITY_TITLE), "retrieved_at": retrieved}}
     counts = (
         f'Facility counts [{count_id}], totals computed from all {len(rows):,} Facility-ID rows naming "{term}":\n'
-        f"By type: {_counts(Counter(code[2:4] for code in rows))}\n"
-        f"By status: {_counts(Counter(status.values()))}\n"
+        f"By type: {_counts(Counter(r['facility_type'] for r in rows))}\n"
+        f"By status: {_counts(Counter(r['status'] for r in rows))}\n"
         f"Water handling (IF/WS) by status: "
-        f"{_counts(Counter(s for code, s in status.items() if code[2:4] in WATER_TYPES))}"
+        f"{_counts(Counter(r['status'] for r in rows if r['facility_type'] in WATER_TYPES))}"
     )
 
     # Water-handling facilities first, then active ones
-    sample = sorted(rows, key=lambda code: (code[2:4] not in WATER_TYPES, status[code] != "ACTIVE"))[:FACILITY_ROWS]
-    rows_by_hit = {}
-    for code in sample:
-        row, hit = rows[code]
-        rows_by_hit.setdefault(hit, []).append(row)
-    text, found = _cited_rows(databases, rows_by_hit, "Sample facility rows (water handling first, then active):")
-    return f"{counts}\n\n{text}", {**sources, **found}
+    sample = sorted(rows, key=lambda r: (r["facility_type"] not in WATER_TYPES, r["status"] != "ACTIVE"))[:FACILITY_ROWS]
+    lines = []
+    for row in sample:
+        source_id, info = _citation(f"FAC-{row['facility_code']}", FACILITY_TITLE, row["page"], retrieved)
+        sources[source_id] = info
+        lines.append(f"[{source_id}] {row['row_text'][len(row['facility_code']) + 1:]}")  # the code is in the ID
+    return f"{counts}\n\nSample facility rows (water handling first, then active):\n" + "\n".join(lines), sources
 
 
 def _fmt(value):
@@ -271,11 +273,18 @@ def _aer_evidence(aer_loads, ba_codes, number, today):
     return "\n".join(sections), sources
 
 
-def _preamble(databases, stored, aer_loads):
+def petrinex_retrieved():
+    """The date the Petrinex reference lists in the database were downloaded, or None if they aren't there."""
+    with get_engine().connect() as conn:
+        row = conn.execute(select(loads.c.loaded_at).where(loads.c.source == TABLES_SOURCE)).first()
+    return row.loaded_at[:10] if row else None
+
+
+def _preamble(retrieved, stored, aer_loads):
     """What the evidence's rows and numbers are, said once instead of once per operator."""
-    retrieved = max(db["chunks"][0].get("retrieved_at") or "" for db in databases.values())
-    text = (f"Petrinex reference lists retrieved {retrieved}. BA row columns: {REPORTS_BY_TITLE[BA_TITLE]['columns']}. "
-            f"Facility row columns: {REPORTS_BY_TITLE[FACILITY_TITLE]['columns']}.")
+    text = (f"Petrinex reference lists retrieved {retrieved}. Rows are cited by their code, [BA-<BA code>] or "
+            f"[FAC-<facility code>], followed by the rest of the row. BA row columns: "
+            f"{REPORTS_BY_TITLE[BA_TITLE]['columns']}. Facility row columns: {REPORTS_BY_TITLE[FACILITY_TITLE]['columns']}.")
     if stored:
         text += (f"\nProduction and water volumes are computed by us from Petrinex volumetric data ({min(stored)} to "
                  f"{max(stored)}). They exclude experimental/confidential volumes, so totals may understate. Rounded to "
@@ -290,21 +299,21 @@ def _preamble(databases, stored, aer_loads):
 
 def build_report_evidence(operators):
     """(evidence text for the LLM, {source_id: citation info}) for the report's operators."""
-    databases = get_databases()
+    retrieved = petrinex_retrieved()
     stored = load_manifest()
     operator_names = load_operator_names() if stored else {}
     aer_loads = {key: aer_load_record(key) for key in AER_DATASETS}
     today = date.today()
 
-    blocks, sources = [_preamble(databases, stored, aer_loads)], {}
+    blocks, sources = [_preamble(retrieved, stored, aer_loads)], {}
     for number, operator in enumerate(operators, start=1):
         term = search_term(operator["name"])
         ba_codes = _operator_ba_codes(operator, term, operator_names)
         sections = [f'## {operator["name"]} (searched as "{term}")']
         if operator["notes"]:
             sections.append(f"Our notes (target list, not a source): {operator['notes']}")
-        for text, found in (_ba_evidence(databases, operator, term),
-                            _facility_evidence(databases, term, number),
+        for text, found in (_ba_evidence(operator, term, retrieved),
+                            _facility_evidence(term, number, retrieved),
                             _volume_evidence(stored, operator_names, ba_codes, operator, term, number),
                             _aer_evidence(aer_loads, ba_codes, number, today)):
             sections.append(text)

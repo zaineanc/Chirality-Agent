@@ -24,38 +24,14 @@ NOT_IN_DATA = ["technology initiatives", "emissions initiatives", "operational p
 NOT_IN_SOURCES = "Not in sources"
 
 
-# Chat: the model decides whether to search and answer with a report, or just reply
-CHAT_MODES = """
-RESPONSE MODE:
-
-You operate in two modes — choose based on the user's intent:
-
-1. OPERATOR REPORT MODE
-   Use when the user asks about operators, companies, facilities, fields, pools, formations,
-   infrastructure, or anything that needs the data sources.
-   → Search the data first, then respond with the JSON + Markdown format below.
-     - keyword_search: exact names and codes (operator names, BA codes, facility codes, formations)
-     - retrieve: descriptive/semantic questions
-     Be economical: request the searches you need together in one step (e.g. an operator's BA-list
-     and Facility-IDs searches at once), use at most 2 searches per operator, and stop searching
-     once you have enough evidence to write the answer.
-
-2. CONVERSATIONAL MODE
-   Use for greetings, clarifying questions, or questions answerable from the business context alone.
-   → Respond in plain text. Do NOT output JSON.
-"""
-
-# Emailed report: the data was already retrieved, so the search and conversation instructions are dead weight
-REPORT_MODE = """
-RESPONSE MODE: OPERATOR REPORT. The data has already been retrieved and is in the user's message.
-Respond with the JSON + Markdown format below.
-"""
-
-
-def system_prompt(business_context, sources_description, report_only=False):
+def system_prompt(business_context, sources_description):
+    """The operator report's system prompt. The data is gathered in Python and sent in the user message."""
     json_template = json.dumps({"operators": [{field: "..." for field in OPERATOR_FIELDS}]}, indent=2)
 
-    return f"""{REPORT_MODE if report_only else CHAT_MODES}
+    return f"""
+RESPONSE MODE: OPERATOR REPORT. The data has already been retrieved and is in the user's message.
+Respond with the JSON + Markdown format below.
+
 -------------------------------------
 SYSTEM ROLE
 -------------------------------------
@@ -89,10 +65,10 @@ EVIDENCE RULES (MANDATORY)
   (emissions, technology, acquisitions...) are not in the current sources — that is expected.
 - Volume totals, ratios and changes given as "computed" are calculated from every matching row: report them
   as given instead of recalculating, and keep their units.
-- Cite facts with the source ID exactly as given, in square brackets, e.g. [PETRINEX-10423].
+- Cite facts with the source ID exactly as given, in square brackets, e.g. [FAC-ABIF0007067] or [VOLUMES-1].
   Never make up an ID.
-- Retrieval returns only the top matches, not full tables. Any count you derive (e.g. number of
-  facilities) is a count within the retrieved results — say so, never present it as a total.
+- Sample rows (e.g. sample facility rows) are examples, not full lists: don't count them yourself. Use the
+  counts given, which cover every matching row.
 - Label anything that is not directly stated in a source as "Inference:" and keep it separate from facts.
 - Mention the data's retrieved date when you give statuses.
 
@@ -108,7 +84,7 @@ PART 1 — JSON (TABLE DATA)
 
 - One entry per operator relevant to the question (maximum 5)
 - Keep each field to one short sentence; use "{NOT_IN_SOURCES}" where there is no evidence
-- "sources": the source IDs supporting that row, e.g. "[PETRINEX-12], [PETRINEX-40]"
+- "sources": the source IDs supporting that row, e.g. "[BA-A5D4], [FAC-ABIF0007067], [VOLUMES-1]"
 
 PART 2 — REPORT (MARKDOWN), immediately after the JSON. Keep the whole report under 600 words
 and don't repeat the table field by field.

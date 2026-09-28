@@ -18,7 +18,7 @@ class Source:
     handles embedding and saving.
     """
 
-    key = ""          # short id: used for DB file names and citation IDs (e.g. PETRINEX-123)
+    key = ""          # short id: used for DB file names and the vector DB file names
     name = ""         # display name
     description = ""  # told to the LLM so it knows what this source can and cannot answer
     chunk_size = 800

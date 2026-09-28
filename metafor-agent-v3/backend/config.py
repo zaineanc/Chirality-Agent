@@ -2,11 +2,13 @@
 copy .env.example to .env to start). Everything else is fixed here, so every machine runs the same way.
 
 Settings read from .env:
-    OPENROUTER_KEY      required for anything that calls the LLM (reports, web UI chat)
+    OPENROUTER_KEY      required for anything that calls the LLM (the report)
     LLM_MODEL           optional, overrides the default model below
     DATABASE_URL        optional, overrides the local SQLite database
     SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_RECIPIENTS
                         required only to email reports (menu options 1 and 4)
+    EMAIL_ALLOWED_DOMAINS
+                        optional, limits which domains reports can be emailed to
 Updating data sources (menu option 3) needs none of them.
 """
 import os
@@ -44,3 +46,7 @@ EMBEDDING_MODEL = "all-MiniLM-L6-v2"
 SENDER_EMAIL = os.getenv("SENDER_EMAIL")
 GMAIL_APP_PASSWORD = os.getenv("GMAIL_APP_PASSWORD")
 EMAIL_RECIPIENTS = [e.strip() for e in os.getenv("EMAIL_RECIPIENTS", "").split(",") if e.strip()]
+# Optional safety check, comma-separated (e.g. "chiralityresearch.com"): reports are only emailed to addresses
+# at these domains, from the menu and the web control panel alike. Empty = no restriction.
+EMAIL_ALLOWED_DOMAINS = [d.strip().lower().lstrip("@") for d in os.getenv("EMAIL_ALLOWED_DOMAINS", "").split(",")
+                         if d.strip()]

@@ -1,12 +1,9 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import ReactMarkdown from "react-markdown";
 import "./App.css";
 
-const PLACEHOLDER_CONVERSATIONS = [
-  { id: 1, title: "Operator facility footprint", active: false },
-  { id: 2, title: "Water disposal facilities", active: false },
-  { id: 3, title: "Montney pools", active: false },
-];
+// Control panel for the menu in main.py: the same actions, run by the backend one at a time.
+const API = "http://localhost:8000";
 
 // Same keys as OPERATOR_FIELDS in backend/rag/prompt.py
 const OPERATOR_FIELDS = [
@@ -15,110 +12,122 @@ const OPERATOR_FIELDS = [
 ];
 const NOT_IN_SOURCES = "Not in sources";
 
+const ACTIONS = [
+  { kind: "update", menu: "Menu 3", title: "Update data", cost: "0 requests · ~6–11 min", sendsReport: false,
+    description: "Download the latest Petrinex and AER data into the database." },
+  { kind: "report", menu: "Menu 4", title: "Generate report", cost: "1 request · ~1–3 min", sendsReport: true,
+    description: "Build the operator report from the data already downloaded." },
+  { kind: "update_report", menu: "Menu 1", title: "Update + report", cost: "1 request · ~8–14 min", sendsReport: true,
+    description: "Update the data first, then build the report." },
+];
+const ACTION_TITLES = Object.fromEntries(ACTIONS.map(a => [a.kind, a.title]));
+
 const toHeader = key => key.split("_").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
 const markdownComponents = {
   a: ({ node, children, ...props }) => <a {...props} target="_blank" rel="noreferrer">{children}</a>
 };
 
+// Free requests reset at 00:00 UTC; shown in the viewer's local time
+const resetTime = () => {
+  const now = new Date();
+  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  return reset.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+};
+
+const elapsed = (job, now) => {
+  const end = job.finished_at ? new Date(job.finished_at) : now;
+  const seconds = Math.max(0, Math.round((end - new Date(job.started_at)) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
 function App() {
-  const [messages, setMessages] = useState([]);
-  const [inputValue, setInputValue] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [previousMessages, setPreviousMessages] = useState(null);
-  const [expandedSources, setExpandedSources] = useState({});
-  const [conversations, setConversations] = useState(PLACEHOLDER_CONVERSATIONS);
-  const messagesEndRef = useRef(null);
-  const textareaRef = useRef(null);
+  const [status, setStatus] = useState(null);
+  const [statusError, setStatusError] = useState(null);
+  const [job, setJob] = useState(null);
+  const [email, setEmail] = useState(true);
+  const [startError, setStartError] = useState(null);
+  const [showSources, setShowSources] = useState(false);
+  const [now, setNow] = useState(new Date());
+  const [selected, setSelected] = useState(null);             // chosen operator names; null until loaded
+  const [recipientsText, setRecipientsText] = useState(null);  // this run's recipients, comma-separated
+  const [filter, setFilter] = useState("");
+  const logRef = useRef(null);
+
+  const loadStatus = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}/status`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `backend returned ${res.status}`);
+      setStatus(data);
+      setStatusError(null);
+      // First load: start from the default operators and the recipients in .env; keep later edits
+      setSelected(prev => prev ?? data.report_operators);
+      setRecipientsText(prev => prev ?? data.recipients.join(", "));
+      if (data.job) setJob(data.job);
+    } catch (err) {
+      setStatusError(err.message);
+    }
+  }, []);
+
+  useEffect(() => { loadStatus(); }, [loadStatus]);
+
+  const running = job?.status === "running";
+
+  // While an action runs: poll it every 2 s and tick the elapsed timer
+  useEffect(() => {
+    if (!running) return;
+    const poll = setInterval(async () => {
+      try {
+        const res = await fetch(`${API}/jobs/current`);
+        const data = await res.json();
+        setJob(data);
+        if (data && data.status !== "running") loadStatus();
+      } catch (err) { /* backend busy or restarting: try again on the next tick */ }
+    }, 2000);
+    const tick = setInterval(() => setNow(new Date()), 1000);
+    return () => { clearInterval(poll); clearInterval(tick); };
+  }, [running, loadStatus]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, loading]);
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [job?.log?.length]);
 
-  const handleSubmit = async () => {
-    const query = inputValue.trim();
-    if (!query || loading) return;
+  const emailOn = email && !!status?.email_configured;
+  const recipients = (recipientsText || "").split(/[\s,;]+/).filter(Boolean);
+  const maxOperators = status?.max_operators ?? 5;
 
-    setMessages(prev => [...prev, { role: "user", content: query }]);
-    setInputValue("");
-    if (textareaRef.current) textareaRef.current.style.height = "auto";
-    setLoading(true);
+  const toggleOperator = (name) => setSelected(prev =>
+    prev.includes(name) ? prev.filter(n => n !== name) : prev.length < maxOperators ? [...prev, name] : prev);
 
+  const startJob = async (kind) => {
+    setStartError(null);
     try {
-      const res = await fetch("http://localhost:8000/ask", {
+      const res = await fetch(`${API}/jobs`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, previous_messages: previousMessages })
+        body: JSON.stringify({ kind, email: emailOn, operators: selected, recipients })
       });
-
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `Backend returned ${res.status}`);
-      setPreviousMessages(data.previous_messages);
-
-      setMessages(prev => [...prev, {
-        role: "assistant",
-        content: data.report || "",
-        table: data.table?.operators || [],
-        sources: data.sources || {}
-      }]);
+      if (!res.ok) throw new Error(data.detail || `backend returned ${res.status}`);
+      setJob(data);
+      setShowSources(false);
     } catch (err) {
-      console.error(err);
-      setMessages(prev => [...prev, {
-        role: "assistant",
-        content: `Error: ${err.message}. Please try again.`,
-        table: [],
-        sources: {}
-      }]);
-    }
-
-    setLoading(false);
-  };
-
-  const handleKeyDown = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      handleSubmit();
+      setStartError(err.message);
     }
   };
 
-  const handleInputChange = (e) => {
-    setInputValue(e.target.value);
-    e.target.style.height = "auto";
-    e.target.style.height = Math.min(e.target.scrollHeight, 140) + "px";
-  };
-
-  const toggleSources = (idx) => {
-    setExpandedSources(prev => ({ ...prev, [idx]: !prev[idx] }));
-  };
-
-  const handleNewChat = () => {
-    setMessages([]);
-    setPreviousMessages(null);
-    setExpandedSources({});
-    setInputValue("");
-    const newId = Date.now();
-    setConversations(prev => [
-      { id: newId, title: "New conversation", active: true },
-      ...prev.map(c => ({ ...c, active: false }))
-    ]);
-  };
-
-  const renderTable = (tableData) => {
-    if (!tableData || tableData.length === 0) return null;
+  const renderTable = (rows) => {
     // Hide columns with no evidence for any operator
-    const keys = OPERATOR_FIELDS.filter(k =>
-      tableData.some(row => row[k] && String(row[k]).trim() !== NOT_IN_SOURCES)
-    );
+    const keys = OPERATOR_FIELDS.filter(k => rows.some(row => row[k] && String(row[k]).trim() !== NOT_IN_SOURCES));
     return (
       <div style={s.tableWrapper}>
         <table style={s.table}>
           <thead>
-            <tr>
-              {keys.map(k => <th key={k} style={s.th}>{toHeader(k)}</th>)}
-            </tr>
+            <tr>{keys.map(k => <th key={k} style={s.th}>{toHeader(k)}</th>)}</tr>
           </thead>
           <tbody>
-            {tableData.map((row, i) => (
+            {rows.map((row, i) => (
               <tr key={i} style={{ background: i % 2 === 0 ? C.panel : C.panelAlt }}>
                 {keys.map(k => <td key={k} style={s.td}>{row[k]}</td>)}
               </tr>
@@ -129,55 +138,46 @@ function App() {
     );
   };
 
-  const renderMessage = (msg, idx) => {
-    if (msg.role === "user") {
-      return (
-        <div key={idx} className="message-enter" style={s.userRow}>
-          <div style={s.userBubble}>
-            <div className="user-markdown">
-              <ReactMarkdown>{msg.content}</ReactMarkdown>
-            </div>
-          </div>
-          <div style={s.userAvatar}>You</div>
+  const renderReport = (result) => (
+    <section style={s.card}>
+      <div style={s.cardHeader}>
+        <h2 style={s.cardTitle}>Operator report</h2>
+        <span style={s.muted}>
+          {result.emailed ? `Emailed to ${(result.recipients || []).join(", ")}` : "Not emailed"} · {result.data_note}
+        </span>
+      </div>
+      {result.summary && (
+        <div className="markdown-content" style={s.summary}>
+          <ReactMarkdown components={markdownComponents}>{result.summary}</ReactMarkdown>
         </div>
-      );
-    }
-
-    const hasSources = msg.sources && Object.keys(msg.sources).length > 0;
-    const hasTable = msg.table && msg.table.length > 0;
-    const sourcesOpen = expandedSources[idx];
-
-    return (
-      <div key={idx} className="message-enter" style={s.aiRow}>
-        <div style={s.aiAvatar}>AI</div>
-        <div style={s.aiBubble}>
-          <div className="markdown-content">
-            <ReactMarkdown components={markdownComponents}>{msg.content}</ReactMarkdown>
-          </div>
-          {hasTable && renderTable(msg.table)}
-          {hasSources && (
-            <div style={s.sourcesBox}>
-              <button style={s.sourcesBtn} onClick={() => toggleSources(idx)}>
-                {sourcesOpen ? "▾" : "▸"} {Object.keys(msg.sources).length} source{Object.keys(msg.sources).length !== 1 ? "s" : ""}
-              </button>
-              {sourcesOpen && (
-                <ul style={s.sourcesList}>
-                  {Object.entries(msg.sources).map(([sid, info]) => (
-                    <li key={sid} style={s.sourceItem}>
-                      <span style={s.sourceBadge}>{sid}</span>
-                      <a href={info.url} target="_blank" rel="noreferrer" style={s.sourceLink}>
-                        {info.source}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+      )}
+      {result.table?.length > 0 && renderTable(result.table)}
+      <div className="markdown-content" style={{ marginTop: 16 }}>
+        <ReactMarkdown components={markdownComponents}>{result.report}</ReactMarkdown>
+      </div>
+      {result.sources && Object.keys(result.sources).length > 0 && (
+        <div style={s.sourcesBox}>
+          <button style={s.linkBtn} onClick={() => setShowSources(v => !v)}>
+            {showSources ? "▾" : "▸"} {Object.keys(result.sources).length} sources
+          </button>
+          {showSources && (
+            <ul style={s.sourcesList}>
+              {Object.entries(result.sources).map(([sid, info]) => (
+                <li key={sid} style={s.sourceItem}>
+                  <span style={s.sourceBadge}>{sid}</span>
+                  <a href={info.url} target="_blank" rel="noreferrer" style={s.sourceLink}>{info.source}</a>
+                  <span style={s.muted}>retrieved {info.retrieved_at}</span>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
-      </div>
-    );
-  };
+      )}
+    </section>
+  );
+
+  const requests = status?.requests;
+  const dataParts = status ? status.data_note.replace(/^Data: /, "").split("; ") : [];
 
   return (
     <div style={s.shell}>
@@ -185,96 +185,155 @@ function App() {
       {/* Sidebar */}
       <aside style={s.sidebar}>
         <div style={s.sidebarHeader}>
-          <div>
-            <div style={s.sidebarLogo}>Atlas</div>
-            <div style={s.sidebarTagline}>by Chirality</div>
-          </div>
-          <button style={s.newChatBtn} onClick={handleNewChat} title="New chat">＋</button>
+          <div style={s.sidebarLogo}>Atlas</div>
+          <div style={s.sidebarTagline}>by Chirality</div>
         </div>
-
-        <div style={s.convSection}>
-          <span style={s.convLabel}>Recent</span>
-          {conversations.map(c => (
-            <button key={c.id} style={{ ...s.convItem, ...(c.active ? s.convItemActive : {}) }}>
-              <span style={s.convIcon}>›</span>
-              <span style={s.convTitle}>{c.title}</span>
-            </button>
-          ))}
-        </div>
-
+        <nav style={s.nav}>
+          <span style={s.navLabel}>Menu</span>
+          <div style={{ ...s.navItem, ...s.navItemActive }}>› Control panel</div>
+        </nav>
         <div style={s.sidebarFooter}>
           <img src={`${process.env.PUBLIC_URL}/chirality-logo-white.gif`} alt="Chirality Research" style={s.footerLogo} />
         </div>
       </aside>
 
-      {/* Main chat area */}
+      {/* Main */}
       <main style={s.main}>
-
-        {/* Top bar */}
         <div style={s.topBar}>
-          <span style={s.topBarTitle}>New conversation</span>
-          <span style={s.topBarBadge}>Petrinex · Alberta</span>
+          <span style={s.topBarTitle}>Control panel</span>
+          <span style={s.topBarBadge}>Petrinex · AER · Alberta</span>
         </div>
 
-        {/* Messages */}
-        <div style={s.messagesArea}>
-          {messages.length === 0 && (
-            <div style={s.emptyState}>
-              <div style={s.emptyIcon}>Atlas</div>
-              <h2 style={s.emptyTitle}>What would you like to know?</h2>
-              <p style={s.emptySubtitle}>Ask about Alberta operators, their facilities, fields and formations.</p>
-              <div style={s.suggestionRow}>
-                {["Profile Canadian Natural Resources' facilities", "Which operators run water disposal facilities?", "Which fields have Montney pools?"].map(q => (
-                  <button key={q} style={s.suggestion} onClick={() => { setInputValue(q); textareaRef.current?.focus(); }}>
-                    {q}
-                  </button>
-                ))}
-              </div>
+        <div style={s.content}>
+          {statusError && (
+            <div style={s.alert}>
+              Can't reach the backend at {API} ({statusError}). Start it with menu option 2, then refresh.
             </div>
           )}
 
-          {messages.map((msg, i) => renderMessage(msg, i))}
+          {/* Status cards */}
+          <div style={s.cardRow}>
+            <section style={s.card}>
+              <h2 style={s.cardTitle}>Data</h2>
+              {dataParts.map(part => <div key={part} style={s.statusLine}>{part}</div>)}
+              {status?.warnings?.map(w => <div key={w} style={s.warning}>⚠ {w}</div>)}
+              {status && status.warnings.length === 0 && <div style={s.ok}>Up to date</div>}
+            </section>
 
-          {loading && (
-            <div className="message-enter" style={s.aiRow}>
-              <div style={s.aiAvatar}>AI</div>
-              <div style={{ ...s.aiBubble, padding: "14px 16px" }}>
-                <span className="typing-dot" style={{ animationDelay: "0ms" }} />
-                <span className="typing-dot" style={{ animationDelay: "150ms" }} />
-                <span className="typing-dot" style={{ animationDelay: "300ms" }} />
-              </div>
-            </div>
-          )}
-          <div ref={messagesEndRef} />
-        </div>
+            <section style={s.card}>
+              <h2 style={s.cardTitle}>Free requests today</h2>
+              {requests ? (
+                <>
+                  <div style={s.bigNumber}>{requests.remaining}<span style={s.bigNumberOf}> / {requests.limit}</span></div>
+                  <div style={s.muted}>{requests.used} used · resets at {resetTime()}</div>
+                </>
+              ) : <div style={s.muted}>{status ? "Couldn't check the OpenRouter quota" : "…"}</div>}
+            </section>
 
-        {/* Input bar */}
-        <div style={s.inputBar}>
-          <div style={s.inputBox}>
-            <textarea
-              ref={textareaRef}
-              style={s.textarea}
-              placeholder="Message…"
-              value={inputValue}
-              rows={1}
-              onChange={handleInputChange}
-              onKeyDown={handleKeyDown}
-            />
-            <button
-              style={{
-                ...s.sendBtn,
-                opacity: (loading || !inputValue.trim()) ? 0.35 : 1,
-                cursor: (loading || !inputValue.trim()) ? "not-allowed" : "pointer"
-              }}
-              onClick={handleSubmit}
-              disabled={loading || !inputValue.trim()}
-            >
-              ↑
-            </button>
+            <section style={s.card}>
+              <h2 style={s.cardTitle}>Next report covers</h2>
+              {selected?.length
+                ? selected.map(name => <div key={name} style={s.statusLine}>{name}</div>)
+                : <div style={s.muted}>{status ? "No operators selected" : "…"}</div>}
+            </section>
           </div>
-          <p style={s.hint}>Enter to send · Shift+Enter for new line</p>
-        </div>
 
+          {/* Operator picker */}
+          {status?.target_operators?.length > 0 && selected && (
+            <section style={s.card}>
+              <div style={s.cardHeader}>
+                <h2 style={s.cardTitle}>Operators · {selected.length} / {maxOperators} selected</h2>
+                <div style={s.pickerTools}>
+                  <input style={s.input} placeholder="Search the target list…" value={filter}
+                    onChange={e => setFilter(e.target.value)} />
+                  <button style={s.linkBtn} onClick={() => setSelected(status.report_operators)}>Reset to default</button>
+                  <button style={s.linkBtn} onClick={() => setSelected([])}>Clear</button>
+                </div>
+              </div>
+              <div style={s.pickerList}>
+                {status.target_operators
+                  .filter(op => op.name.toLowerCase().includes(filter.toLowerCase()))
+                  .map(op => {
+                    const checked = selected.includes(op.name);
+                    const full = !checked && selected.length >= maxOperators;
+                    return (
+                      <label key={op.name} style={{ ...s.pickerItem, ...(checked ? s.pickerItemOn : {}), opacity: full ? 0.45 : 1 }}>
+                        <input type="checkbox" checked={checked} disabled={full || running} onChange={() => toggleOperator(op.name)} />
+                        <span style={s.pickerName}>{op.name}</span>
+                        <span style={{ ...s.priority, ...(op.priority === "high" ? s.priorityHigh : {}) }}>{op.priority}</span>
+                      </label>
+                    );
+                  })}
+              </div>
+              <div style={{ ...s.muted, marginTop: 8 }}>
+                Default: the first {maxOperators} high-priority rows of target_operators.csv. Up to {maxOperators} per report keeps the answer reliable.
+              </div>
+            </section>
+          )}
+
+          {/* Actions */}
+          <section style={s.card}>
+            <div style={s.cardHeader}>
+              <h2 style={s.cardTitle}>Run</h2>
+              <label style={{ ...s.checkbox, opacity: status?.email_configured ? 1 : 0.5 }}>
+                <input type="checkbox" checked={emailOn} disabled={!status?.email_configured}
+                  onChange={e => setEmail(e.target.checked)} />
+                {status?.email_configured
+                  ? "Email the report"
+                  : "Email not configured in .env (SENDER_EMAIL, GMAIL_APP_PASSWORD): reports are shown here only"}
+              </label>
+            </div>
+            {emailOn && (
+              <div style={s.recipientsRow}>
+                <span style={s.recipientsLabel}>To</span>
+                <input style={{ ...s.input, flex: 1 }} value={recipientsText ?? ""} disabled={running}
+                  placeholder="name@company.com, other@company.com"
+                  onChange={e => setRecipientsText(e.target.value)} />
+                <span style={s.muted}>
+                  {recipients.length} recipient(s) · for this run only
+                  {status.allowed_domains?.length > 0 && ` · allowed: ${status.allowed_domains.map(d => "@" + d).join(", ")}`}
+                </span>
+              </div>
+            )}
+            <div style={s.actionRow}>
+              {ACTIONS.map(action => (
+                <div key={action.kind} style={s.action}>
+                  <div style={s.actionMenu}>{action.menu}</div>
+                  <div style={s.actionTitle}>{action.title}</div>
+                  <div style={s.actionText}>{action.description}</div>
+                  <div style={s.actionCost}>{action.cost}</div>
+                  <button
+                    style={{ ...s.button, ...(running || !status || (action.sendsReport && !selected?.length) ? s.buttonDisabled : {}) }}
+                    disabled={running || !status || (action.sendsReport && !selected?.length)}
+                    onClick={() => startJob(action.kind)}
+                  >
+                    {running && job.kind === action.kind ? "Running…" : "Run"}
+                  </button>
+                </div>
+              ))}
+            </div>
+            {startError && <div style={s.alert}>{startError}</div>}
+          </section>
+
+          {/* Current or last action */}
+          {job && (
+            <section style={s.card}>
+              <div style={s.cardHeader}>
+                <h2 style={s.cardTitle}>{ACTION_TITLES[job.kind] || job.kind}</h2>
+                <span style={{ ...s.pill, ...(job.status === "failed" ? s.pillFailed : job.status === "done" ? s.pillDone : {}) }}>
+                  {job.status} · {elapsed(job, now)}
+                </span>
+              </div>
+              {job.error && <div style={s.alert}>{job.error}</div>}
+              {job.result?.failed?.length > 0 && (
+                <div style={s.warning}>These sources failed and kept their previous data: {job.result.failed.join(", ")}</div>
+              )}
+              <pre ref={logRef} style={s.log}>{job.log.join("\n") || "Starting…"}</pre>
+            </section>
+          )}
+
+          {job?.status === "done" && job.result?.report !== undefined && renderReport(job.result)}
+        </div>
       </main>
     </div>
   );
@@ -285,299 +344,150 @@ const C = {
   bg: "#525252",          // page background (site hero)
   header: "#333333",      // darker grey the site header fades from
   sidebar: "#3A3A3A",
-  panel: "#454545",       // message bubbles, table rows
+  panel: "#454545",       // cards, table rows
   panelAlt: "#4D4D4D",
   border: "#5C5C5C",
   text: "#FFFFFF",
   textSoft: "#F2F2F2",
   muted: "#B4B5B5",       // site secondary grey
   gold: "#FFD757",        // site primary accent
+  red: "#FF8A80",
+  green: "#9BE39B",
   black: "#000000"
 };
 const FONT = "'Roboto Condensed', 'Arial Narrow', sans-serif";
 
 const s = {
-  shell: {
-    display: "flex",
-    height: "100vh",
-    background: C.bg,
-    fontFamily: FONT,
-    color: C.textSoft
-  },
+  shell: { display: "flex", height: "100vh", background: C.bg, fontFamily: FONT, color: C.textSoft },
 
   /* ── Sidebar ── */
   sidebar: {
-    width: 260,
-    minWidth: 260,
-    background: C.sidebar,
-    borderRight: `1px solid ${C.header}`,
-    display: "flex",
-    flexDirection: "column",
-    overflow: "hidden"
+    width: 240, minWidth: 240, background: C.sidebar, borderRight: `1px solid ${C.header}`,
+    display: "flex", flexDirection: "column", overflow: "hidden"
   },
   sidebarHeader: {
     padding: "18px 16px 14px",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
     background: `linear-gradient(180deg, ${C.header} 0%, ${C.sidebar} 100%)`,
     borderBottom: `1px solid ${C.border}`
   },
   sidebarLogo: {
-    fontWeight: 700,
-    fontSize: 26,
-    color: C.gold,
-    textTransform: "uppercase",
-    letterSpacing: "0.08em",
-    lineHeight: 1
+    fontWeight: 700, fontSize: 26, color: C.gold, textTransform: "uppercase", letterSpacing: "0.08em", lineHeight: 1
   },
-  sidebarTagline: {
-    fontWeight: 300,
-    fontSize: 13,
-    color: C.text,
-    letterSpacing: "0.04em",
-    marginTop: 4
+  sidebarTagline: { fontWeight: 300, fontSize: 13, color: C.text, letterSpacing: "0.04em", marginTop: 4 },
+  nav: { flex: 1, padding: "14px 8px" },
+  navLabel: {
+    display: "block", fontSize: 12, fontWeight: 700, color: C.muted, textTransform: "uppercase",
+    letterSpacing: "0.08em", padding: "0 8px 8px"
   },
-  newChatBtn: {
-    background: C.gold,
-    border: "none",
-    borderRadius: 2,
-    color: C.black,
-    cursor: "pointer",
-    fontSize: 18,
-    fontWeight: 700,
-    width: 32,
-    height: 32,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    lineHeight: 1,
-    boxShadow: "0 2px 4px rgba(0,0,0,0.25)"
-  },
-  convSection: {
-    flex: 1,
-    overflowY: "auto",
-    padding: "12px 8px"
-  },
-  convLabel: {
-    display: "block",
-    fontSize: 12,
-    fontWeight: 700,
-    color: C.muted,
-    textTransform: "uppercase",
-    letterSpacing: "0.08em",
-    padding: "0 8px 8px"
-  },
-  convItem: {
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    width: "100%",
-    padding: "8px 10px",
-    borderRadius: 2,
-    border: "none",
-    borderLeft: "3px solid transparent",
-    background: "transparent",
-    color: C.muted,
-    fontFamily: FONT,
-    fontSize: 14,
-    cursor: "pointer",
-    textAlign: "left"
-  },
-  convItemActive: {
-    background: C.panel,
-    color: C.gold,
-    borderLeft: `3px solid ${C.gold}`
-  },
-  convIcon: { fontSize: 14, flexShrink: 0 },
-  convTitle: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap"
-  },
-  sidebarFooter: {
-    borderTop: `1px solid ${C.border}`,
-    padding: "14px 16px"
-  },
+  navItem: { padding: "8px 10px", borderLeft: "3px solid transparent", color: C.muted, fontSize: 14 },
+  navItemActive: { background: C.panel, color: C.gold, borderLeft: `3px solid ${C.gold}` },
+  sidebarFooter: { borderTop: `1px solid ${C.border}`, padding: "14px 16px" },
   footerLogo: { width: "100%", maxWidth: 200, display: "block", opacity: 0.9 },
 
   /* ── Main ── */
-  main: {
-    flex: 1,
-    display: "flex",
-    flexDirection: "column",
-    overflow: "hidden"
-  },
+  main: { flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" },
   topBar: {
-    padding: "14px 24px",
-    borderBottom: `1px solid ${C.border}`,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    background: `linear-gradient(180deg, ${C.header} 0%, ${C.bg} 100%)`
+    padding: "14px 24px", borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center",
+    justifyContent: "space-between", background: `linear-gradient(180deg, ${C.header} 0%, ${C.bg} 100%)`
   },
-  topBarTitle: { fontSize: 16, fontWeight: 400, color: C.text, letterSpacing: "0.02em" },
+  topBarTitle: { fontSize: 18, fontWeight: 700, color: C.text, textTransform: "uppercase", letterSpacing: "0.04em" },
   topBarBadge: {
-    fontSize: 12, color: C.gold,
-    background: "transparent",
-    border: `1px solid ${C.gold}`,
-    borderRadius: 2, padding: "3px 10px", fontWeight: 400,
+    fontSize: 12, color: C.gold, border: `1px solid ${C.gold}`, borderRadius: 2, padding: "3px 10px",
     textTransform: "uppercase", letterSpacing: "0.06em"
   },
+  content: { flex: 1, overflowY: "auto", padding: 24, display: "flex", flexDirection: "column", gap: 16 },
 
-  messagesArea: {
-    flex: 1,
-    overflowY: "auto",
-    padding: "24px 0",
-    display: "flex",
-    flexDirection: "column",
-    gap: 4
+  /* ── Cards ── */
+  cardRow: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 },
+  card: { background: C.panel, border: `1px solid ${C.border}`, borderRadius: 4, padding: "16px 18px" },
+  cardHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" },
+  cardTitle: {
+    margin: "0 0 10px", fontSize: 15, fontWeight: 700, color: C.gold, textTransform: "uppercase", letterSpacing: "0.06em"
   },
+  statusLine: { fontSize: 14, color: C.text, padding: "2px 0" },
+  muted: { fontSize: 13, color: C.muted },
+  ok: { fontSize: 13, color: C.green, marginTop: 6 },
+  warning: { fontSize: 13, color: C.gold, marginTop: 6 },
+  alert: {
+    background: C.header, border: `1px solid ${C.red}`, borderRadius: 2, color: C.red,
+    padding: "10px 14px", fontSize: 14, marginTop: 8
+  },
+  bigNumber: { fontSize: 40, fontWeight: 700, color: C.text, lineHeight: 1.1 },
+  bigNumberOf: { fontSize: 20, fontWeight: 300, color: C.muted },
 
-  /* ── Empty state ── */
-  emptyState: {
-    flex: 1,
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: "60px 24px",
-    textAlign: "center"
+  /* ── Operator picker and recipients ── */
+  input: {
+    background: C.header, border: `1px solid ${C.border}`, borderRadius: 2, color: C.text, fontFamily: FONT,
+    fontSize: 14, padding: "6px 10px", outline: "none", minWidth: 220
   },
-  emptyIcon: {
-    fontSize: 14, fontWeight: 700, color: C.muted, marginBottom: 14,
-    textTransform: "uppercase", letterSpacing: "0.3em"
+  pickerTools: { display: "flex", alignItems: "center", gap: 14, marginBottom: 10 },
+  pickerList: {
+    display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 6,
+    maxHeight: 280, overflowY: "auto", paddingRight: 4
   },
-  emptyTitle: { fontSize: 34, fontWeight: 700, color: C.gold, margin: "0 0 10px" },
-  emptySubtitle: { fontSize: 18, fontWeight: 300, color: C.text, margin: "0 0 28px" },
-  suggestionRow: {
-    display: "flex", flexWrap: "wrap", gap: 10,
-    justifyContent: "center", maxWidth: 700
+  pickerItem: {
+    display: "flex", alignItems: "center", gap: 8, background: C.header, border: `1px solid ${C.border}`,
+    borderRadius: 2, padding: "6px 10px", fontSize: 14, color: C.textSoft, cursor: "pointer"
   },
-  suggestion: {
-    background: C.panel,
-    border: `1px solid ${C.border}`,
-    borderRadius: 2,
-    color: C.text,
-    cursor: "pointer",
-    fontFamily: FONT,
-    fontSize: 14,
-    padding: "10px 16px",
-    textAlign: "left",
-    transition: "border-color 0.15s"
-  },
+  pickerItemOn: { borderColor: C.gold, color: C.text },
+  pickerName: { flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  priority: { fontSize: 11, color: C.muted, textTransform: "uppercase", letterSpacing: "0.06em" },
+  priorityHigh: { color: C.gold, fontWeight: 700 },
+  recipientsRow: { display: "flex", alignItems: "center", gap: 10, marginBottom: 12, flexWrap: "wrap" },
+  recipientsLabel: { fontSize: 13, fontWeight: 700, color: C.gold, textTransform: "uppercase" },
 
-  /* ── Messages ── */
-  userRow: {
-    display: "flex",
-    justifyContent: "flex-end",
-    alignItems: "flex-end",
-    gap: 10,
-    padding: "6px 24px"
+  /* ── Actions ── */
+  checkbox: { display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: C.text, marginBottom: 10 },
+  actionRow: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 },
+  action: {
+    background: C.header, border: `1px solid ${C.border}`, borderRadius: 2, padding: 16,
+    display: "flex", flexDirection: "column", gap: 6
   },
-  userBubble: {
-    background: C.header,
-    border: `1px solid ${C.border}`,
-    borderRadius: 4,
-    padding: "12px 16px",
-    maxWidth: 540,
-    wordBreak: "break-word"
+  actionMenu: { fontSize: 11, color: C.muted, textTransform: "uppercase", letterSpacing: "0.1em" },
+  actionTitle: { fontSize: 20, fontWeight: 700, color: C.text },
+  actionText: { fontSize: 14, fontWeight: 300, color: C.textSoft, flex: 1 },
+  actionCost: { fontSize: 13, color: C.gold },
+  button: {
+    marginTop: 6, alignSelf: "flex-start", background: C.gold, color: C.black, border: "none", borderRadius: 2,
+    padding: "8px 22px", fontFamily: FONT, fontSize: 15, fontWeight: 700, textTransform: "uppercase",
+    letterSpacing: "0.04em", cursor: "pointer", boxShadow: "0 2px 4px rgba(0,0,0,0.25)"
   },
-  userAvatar: {
-    width: 30, height: 30, borderRadius: 2,
-    background: C.header,
-    border: `1px solid ${C.border}`,
-    display: "flex", alignItems: "center", justifyContent: "center",
-    fontSize: 11, fontWeight: 700, color: C.text, flexShrink: 0
-  },
+  buttonDisabled: { opacity: 0.4, cursor: "not-allowed" },
 
-  aiRow: {
-    display: "flex",
-    justifyContent: "flex-start",
-    alignItems: "flex-start",
-    gap: 10,
-    padding: "6px 24px"
+  /* ── Job ── */
+  pill: {
+    fontSize: 12, color: C.black, background: C.gold, borderRadius: 2, padding: "2px 10px", fontWeight: 700,
+    textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 10
   },
-  aiAvatar: {
-    width: 30, height: 30, borderRadius: 2,
-    background: C.gold,
-    display: "flex", alignItems: "center", justifyContent: "center",
-    fontSize: 11, fontWeight: 700, color: C.black, flexShrink: 0,
-    marginTop: 2
-  },
-  aiBubble: {
-    background: C.panel,
-    border: `1px solid ${C.border}`,
-    borderRadius: 4,
-    padding: "14px 18px",
-    maxWidth: 960,  // wide enough for the operator table
-    wordBreak: "break-word"
+  pillDone: { background: C.green },
+  pillFailed: { background: C.red },
+  log: {
+    background: C.header, border: `1px solid ${C.border}`, borderRadius: 2, color: C.textSoft,
+    fontFamily: "Consolas, Menlo, monospace", fontSize: 12, lineHeight: 1.5, padding: 12, margin: 0,
+    maxHeight: 260, overflowY: "auto", whiteSpace: "pre-wrap"
   },
 
-  /* ── Sources ── */
-  sourcesBox: { marginTop: 14, borderTop: `1px solid ${C.border}`, paddingTop: 10 },
-  sourcesBtn: {
-    background: "none", border: "none", color: C.gold, fontFamily: FONT,
-    cursor: "pointer", fontSize: 13, padding: 0, fontWeight: 700,
-    textTransform: "uppercase", letterSpacing: "0.04em"
-  },
-  sourcesList: { listStyle: "none", margin: "8px 0 0", padding: 0 },
-  sourceItem: { display: "flex", alignItems: "center", gap: 8, padding: "4px 0" },
-  sourceBadge: {
-    background: C.header, border: `1px solid ${C.border}`,
-    borderRadius: 2, color: C.muted, fontSize: 11, padding: "1px 5px", flexShrink: 0
-  },
-  sourceLink: { color: C.gold, fontSize: 13, textDecoration: "none" },
-
-  /* ── Table ── */
-  tableWrapper: { overflowX: "auto", marginTop: 14, borderRadius: 2, border: `1px solid ${C.border}` },
+  /* ── Report ── */
+  summary: { background: C.header, borderLeft: `3px solid ${C.gold}`, padding: "10px 14px", marginBottom: 12 },
+  tableWrapper: { overflowX: "auto", marginTop: 8, borderRadius: 2, border: `1px solid ${C.border}` },
   table: { width: "100%", borderCollapse: "collapse", fontSize: 13 },
   th: {
-    background: C.header, color: C.gold,
-    fontWeight: 700, padding: "8px 12px",
-    textAlign: "left", whiteSpace: "nowrap",
-    textTransform: "uppercase", letterSpacing: "0.04em",
-    borderBottom: `1px solid ${C.border}`
+    background: C.header, color: C.gold, fontWeight: 700, padding: "8px 12px", textAlign: "left",
+    whiteSpace: "nowrap", textTransform: "uppercase", letterSpacing: "0.04em", borderBottom: `1px solid ${C.border}`
   },
   td: { padding: "8px 12px", color: C.textSoft, borderBottom: `1px solid ${C.border}`, verticalAlign: "top" },
-
-  /* ── Input ── */
-  inputBar: {
-    padding: "12px 24px 16px",
-    borderTop: `1px solid ${C.border}`,
-    background: C.bg
+  sourcesBox: { marginTop: 14, borderTop: `1px solid ${C.border}`, paddingTop: 10 },
+  linkBtn: {
+    background: "none", border: "none", color: C.gold, fontFamily: FONT, cursor: "pointer", fontSize: 13,
+    padding: 0, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em"
   },
-  inputBox: {
-    display: "flex",
-    alignItems: "flex-end",
-    gap: 10,
-    background: C.panel,
-    border: `1px solid ${C.border}`,
-    borderRadius: 4,
-    padding: "8px 8px 8px 16px"
+  sourcesList: { listStyle: "none", margin: "8px 0 0", padding: 0 },
+  sourceItem: { display: "flex", alignItems: "center", gap: 8, padding: "4px 0", flexWrap: "wrap" },
+  sourceBadge: {
+    background: C.header, border: `1px solid ${C.border}`, borderRadius: 2, color: C.muted, fontSize: 11,
+    padding: "1px 5px", flexShrink: 0
   },
-  textarea: {
-    flex: 1,
-    background: "transparent",
-    border: "none",
-    outline: "none",
-    color: C.text,
-    fontSize: 15,
-    lineHeight: 1.5,
-    resize: "none",
-    fontFamily: "inherit",
-    maxHeight: 140,
-    overflowY: "auto"
-  },
-  sendBtn: {
-    width: 34, height: 34, borderRadius: 2,
-    background: C.gold, border: "none",
-    color: C.black, fontSize: 18, fontWeight: 700,
-    display: "flex", alignItems: "center", justifyContent: "center",
-    flexShrink: 0, transition: "opacity 0.15s",
-    boxShadow: "0 2px 4px rgba(0,0,0,0.25)"
-  },
-  hint: { fontSize: 12, color: C.muted, margin: "6px 0 0", textAlign: "center" }
+  sourceLink: { color: C.gold, fontSize: 13, textDecoration: "none" }
 };
 
 export default App;

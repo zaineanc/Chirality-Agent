@@ -4,7 +4,7 @@ import smtplib
 from datetime import date
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from ..config import SENDER_EMAIL, GMAIL_APP_PASSWORD
+from ..config import SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_ALLOWED_DOMAINS
 from ..rag.output import split_answer, link_sources
 from ..rag.prompt import OPERATOR_FIELDS, NOT_IN_SOURCES
 
@@ -70,9 +70,20 @@ def build_email_from_body(raw_body, source_map, data_note=""):
     return "".join(parts)
 
 
+def check_recipients(recipients):
+    """Raise ValueError if any recipient is outside EMAIL_ALLOWED_DOMAINS (no restriction when it isn't set)."""
+    if not EMAIL_ALLOWED_DOMAINS:
+        return
+    outside = [r for r in recipients if r.rsplit("@", 1)[-1].lower() not in EMAIL_ALLOWED_DOMAINS]
+    if outside:
+        allowed = ", ".join(f"@{d}" for d in EMAIL_ALLOWED_DOMAINS)
+        raise ValueError(f"Reports can only be emailed to {allowed} addresses; not allowed: {', '.join(outside)}")
+
+
 def send_email(body, sources, receiver_email_list, data_note=""):
     if not (SENDER_EMAIL and GMAIL_APP_PASSWORD and receiver_email_list):
         raise ValueError("Set SENDER_EMAIL, GMAIL_APP_PASSWORD and EMAIL_RECIPIENTS in .env")
+    check_recipients(receiver_email_list)
 
     html_body = build_email_from_body(body, sources, data_note)
     subject = f"Operator Intelligence Report — {date.today().isoformat()}"
