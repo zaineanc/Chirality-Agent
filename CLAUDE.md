@@ -90,6 +90,10 @@ of little value; the plan is to replace it with a console (screener, operator pa
   `frontend/src/reportWebVitals.js`. (The old `data/volumetric/` CSVs were deleted 2026-09-27; the database
   is the only store.)
 - `.env.example` is stale: email is needed for menu 1 and 4 (not just 1), and it lacks `DATABASE_URL`.
+- Web UI is branded **"Atlas by Chirality"** in the style of chiralityresearch.org: grey `#525252`, gold
+  `#FFD757`, white text, square corners, palette `C` at the bottom of `frontend/src/App.js`. Font is Roboto
+  Condensed (npm `@fontsource/roboto-condensed`), a free stand-in for the site's licensed Univers Condensed —
+  don't copy the Univers files. Logo/favicon are in `frontend/public/` (the logo is the site's animated GIF, chosen by the user).
 
 ## Roadmap (agreed order)
 1. Verify a real report on the new model (it now includes the AER sections); commit; add the test suite to
