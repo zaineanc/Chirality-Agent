@@ -10,9 +10,8 @@ const PLACEHOLDER_CONVERSATIONS = [
 
 // Same keys as OPERATOR_FIELDS in backend/rag/prompt.py
 const OPERATOR_FIELDS = [
-  "operator", "ba_code", "status", "production", "well_count", "producing_areas_formations",
-  "oil_gas_weighting", "operated_infrastructure", "produced_water_indicators", "acquisition_activity",
-  "technology_initiatives", "emissions_initiatives", "integrity_events", "operational_priorities", "sources"
+  "operator", "ba_code", "status", "production", "well_count", "producing_areas_formations", "oil_gas_weighting",
+  "operated_infrastructure", "produced_water_indicators", "acquisition_activity", "integrity_events", "sources"
 ];
 const NOT_IN_SOURCES = "Not in sources";
 

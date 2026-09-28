@@ -7,7 +7,7 @@ from ..chunking import split_records, chunk_records_to_documents
 BASE_URL = "https://www.petrinex.gov.ab.ca/bbreports/"
 
 # Petrinex public reference reports (Alberta). Petrinex regenerates these daily.
-# The .htm reports and the volumetric CSV downloads are not ingested yet.
+# The .htm reports are not ingested yet. The monthly volumetric CSVs are handled separately (ingestion/volumetric.py).
 #   header        column-header text repeated at the top of every page (stripped)
 #   record_start  matches the first line of each table row; wrapped lines follow it
 REPORTS = [
@@ -71,7 +71,9 @@ class PetrinexSource(Source):
   RF refinery, TM tank terminal, WP waste plant, GT geothermal facility.
   Useful for: operator identity/status, operated infrastructure, facility types and locations,
   produced-water indicators (IF/WS facilities), fields and formations.
-  NOT included: production volumes, well counts, financials, emissions, company announcements."""
+  NOT in these reports: production volumes, well counts, financials, emissions, company announcements.
+  Monthly production and water volumes come from Petrinex volumetric data, which is not searchable:
+  operator reports get them as yearly totals computed from it (citation IDs VOLUMES-n)."""
 
     def fetch_documents(self):
         today = date.today().isoformat()

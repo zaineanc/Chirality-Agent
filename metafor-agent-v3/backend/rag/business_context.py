@@ -18,17 +18,17 @@ def _read_file(path):
         return "\n".join(f"Sheet: {name}\n{df.to_csv(index=False)}" for name, df in sheets.items())
 
 
-def load_business_context(folder=BUSINESS_CONTEXT_DIR):
+def load_business_context(folder=BUSINESS_CONTEXT_DIR, skip=()):
     """Concatenate every supported file in business_context/ into one block of text.
-    Files starting with "_" or "." and README.md are skipped. Read on every request,
-    so edits take effect without restarting the server."""
+    Files starting with "_" or "." and README.md are skipped, as are the file names in `skip`.
+    Read on every request, so edits take effect without restarting the server."""
     if not os.path.isdir(folder):
         return "(No business context provided.)"
 
     sections = []
     for name in sorted(os.listdir(folder)):
         path = os.path.join(folder, name)
-        if (name.startswith(("_", ".")) or name.lower() == "readme.md"
+        if (name.startswith(("_", ".")) or name.lower() == "readme.md" or name in skip
                 or not name.lower().endswith(SUPPORTED_EXTENSIONS) or not os.path.isfile(path)):
             continue
         try:

@@ -12,20 +12,20 @@ OPERATOR_FIELDS = [
     "operated_infrastructure",
     "produced_water_indicators",
     "acquisition_activity",
-    "technology_initiatives",
-    "emissions_initiatives",
     "integrity_events",
-    "operational_priorities",
     "sources",
 ]
+
+# Variables no current source covers. They were table fields that always came back "Not in sources",
+# which cost output tokens for empty columns; now the report lists them once under Data gaps.
+# Move one back into OPERATOR_FIELDS when a source that covers it is added.
+NOT_IN_DATA = ["technology initiatives", "emissions initiatives", "operational priorities"]
 
 NOT_IN_SOURCES = "Not in sources"
 
 
-def system_prompt(business_context, sources_description):
-    json_template = json.dumps({"operators": [{field: "..." for field in OPERATOR_FIELDS}]}, indent=2)
-
-    return f"""
+# Chat: the model decides whether to search and answer with a report, or just reply
+CHAT_MODES = """
 RESPONSE MODE:
 
 You operate in two modes — choose based on the user's intent:
@@ -43,7 +43,19 @@ You operate in two modes — choose based on the user's intent:
 2. CONVERSATIONAL MODE
    Use for greetings, clarifying questions, or questions answerable from the business context alone.
    → Respond in plain text. Do NOT output JSON.
+"""
 
+# Emailed report: the data was already retrieved, so the search and conversation instructions are dead weight
+REPORT_MODE = """
+RESPONSE MODE: OPERATOR REPORT. The data has already been retrieved and is in the user's message.
+Respond with the JSON + Markdown format below.
+"""
+
+
+def system_prompt(business_context, sources_description, report_only=False):
+    json_template = json.dumps({"operators": [{field: "..." for field in OPERATOR_FIELDS}]}, indent=2)
+
+    return f"""{REPORT_MODE if report_only else CHAT_MODES}
 -------------------------------------
 SYSTEM ROLE
 -------------------------------------
@@ -70,8 +82,13 @@ EVIDENCE RULES (MANDATORY)
 
 - Only state facts found in retrieved text or the business context. Never invent numbers, names,
   dates or codes.
+- The business context is our team's own notes, not a source. Attribute anything taken from it
+  ("per our notes, ..."), never cite it as a source, and treat anything marked "verify" or
+  "unverified" as unconfirmed. Where it conflicts with retrieved data, the data wins.
 - If a variable is not covered by the retrieved text, write "{NOT_IN_SOURCES}". Many variables
-  (production, well counts, emissions, acquisitions...) are not in the current sources — that is expected.
+  (emissions, technology, acquisitions...) are not in the current sources — that is expected.
+- Volume totals, ratios and changes given as "computed" are calculated from every matching row: report them
+  as given instead of recalculating, and keep their units.
 - Cite facts with the source ID exactly as given, in square brackets, e.g. [PETRINEX-10423].
   Never make up an ID.
 - Retrieval returns only the top matches, not full tables. Any count you derive (e.g. number of
@@ -93,8 +110,11 @@ PART 1 — JSON (TABLE DATA)
 - Keep each field to one short sentence; use "{NOT_IN_SOURCES}" where there is no evidence
 - "sources": the source IDs supporting that row, e.g. "[PETRINEX-12], [PETRINEX-40]"
 
-PART 2 — REPORT (MARKDOWN), immediately after the JSON. Keep the whole report under 400 words
+PART 2 — REPORT (MARKDOWN), immediately after the JSON. Keep the whole report under 600 words
 and don't repeat the table field by field.
+
+### SUMMARY
+2–3 sentences: which operator to approach first and why, and the single most important finding.
 
 ### OPERATOR PROFILES
 For each operator: **Operator Name**, then 2–4 bullet points of the most important facts, with citations.
@@ -104,5 +124,6 @@ How the findings connect to the business context: which operators to prioritize,
 to approach them about. Label inferences.
 
 ### DATA GAPS
-One short list of the variables with no evidence, and what kind of public source could fill them.
+One short list: {", ".join(NOT_IN_DATA)} are not in the current data, plus any other variable with no
+evidence; say what kind of public source could fill them.
 """

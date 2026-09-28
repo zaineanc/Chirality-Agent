@@ -8,8 +8,10 @@ __pycache__/
 .venv/
 venv/
 
-# Vector DBs (rebuilt with menu option 3)
+# Generated data (rebuilt with menu option 3)
 data/vector_db/
+data/*.db
+data/*.db-journal
 data/logs/
 
 # Business context may be confidential — only the README and templates are committed

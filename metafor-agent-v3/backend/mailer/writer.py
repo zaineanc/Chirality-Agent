@@ -38,11 +38,24 @@ def build_table_html(operators, source_map):
     return f'<table style="border-collapse:collapse;font-size:13px;"><tr>{head}</tr>{rows}</table>'
 
 
-def build_email_from_body(raw_body, source_map):
+def split_summary(report):
+    """(summary, rest of the report): the SUMMARY section goes at the top of the email, above the table."""
+    match = re.search(r"^###\s*SUMMARY\s*$(.*?)(?=^###|\Z)", report, flags=re.MULTILINE | re.DOTALL | re.IGNORECASE)
+    if not match:
+        return "", report
+    return match.group(1).strip(), (report[:match.start()] + report[match.end():]).strip()
+
+
+def build_email_from_body(raw_body, source_map, data_note=""):
     table, report = split_answer(raw_body)
     operators = table.get("operators", [])
+    summary, report = split_summary(report)
 
     parts = ['<html><body style="font-family: Arial, sans-serif; line-height:1.5;">']
+    if data_note:
+        parts.append(f'<p style="color:#666; font-size:12px;">{html.escape(data_note)}</p>')
+    if summary:
+        parts.append("<h2>Summary</h2>" + format_report_to_html(summary, source_map))
     if operators:
         parts.append("<h2>Operators</h2>" + build_table_html(operators, source_map))
     parts.append('<h2>Detailed Report</h2><div style="background:#f6f6f6; padding:15px; border-radius:8px;">')
@@ -57,11 +70,11 @@ def build_email_from_body(raw_body, source_map):
     return "".join(parts)
 
 
-def send_email(body, sources, receiver_email_list):
+def send_email(body, sources, receiver_email_list, data_note=""):
     if not (SENDER_EMAIL and GMAIL_APP_PASSWORD and receiver_email_list):
         raise ValueError("Set SENDER_EMAIL, GMAIL_APP_PASSWORD and EMAIL_RECIPIENTS in .env")
 
-    html_body = build_email_from_body(body, sources)
+    html_body = build_email_from_body(body, sources, data_note)
     subject = f"Operator Intelligence Report — {date.today().isoformat()}"
 
     with smtplib.SMTP("smtp.gmail.com", 587) as server:

@@ -6,6 +6,8 @@ from ..config import EMBEDDING_MODEL
 from ..rag.model import model
 from .sources import SOURCES
 from .vector_store import save_db, load_db
+from .volumetric import update_volumetric
+from .aer import update_aer
 
 
 def _embedding_text(chunk):
@@ -76,7 +78,8 @@ def update_source(source):
 
 
 def update_all_sources(keys=None):
-    """Rebuild every registered source (or just `keys`). One failing source doesn't stop the others."""
+    """Rebuild every registered source, then the volumetric and AER data (or just `keys`, where "volumetric"
+    and "aer" name those two). One failing source doesn't stop the others."""
     failed = []
     for key, source in SOURCES.items():
         if keys and key not in keys:
@@ -86,4 +89,15 @@ def update_all_sources(keys=None):
         except Exception as e:
             print(f"[{key}] Update failed, keeping the previous DB: {e}")
             failed.append(key)
+
+    if not keys or "volumetric" in keys:
+        try:
+            if update_volumetric():
+                failed.append("volumetric")
+        except Exception as e:
+            print(f"[petrinex volumetric] Update failed, keeping the previous data: {e}")
+            failed.append("volumetric")
+
+    if not keys or "aer" in keys:
+        failed += update_aer()  # each AER dataset fails on its own
     return failed

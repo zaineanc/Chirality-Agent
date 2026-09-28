@@ -54,10 +54,10 @@ def _write_answer(model, system_message, messages, attempts):
     return None
 
 
-def answer_from_evidence(query, evidence, sources):
+def answer_from_evidence(query, evidence, sources, business_context):
     """One request instead of an agent loop: the evidence was already retrieved in Python.
     Returns (answer, cited sources)."""
-    system_message = system_prompt(load_business_context(), describe_sources())
+    system_message = system_prompt(business_context, describe_sources(), report_only=True)
     message = HumanMessage(content=f"{query}\n\nRETRIEVED DATA (already searched; do not search again):\n\n{evidence}")
     reply = _write_answer(llm, system_message, [message], attempts=1 + FINAL_ANSWER_RETRIES)
     if reply is None:
