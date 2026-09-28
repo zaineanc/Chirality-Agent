@@ -11,6 +11,7 @@ OPERATOR_FIELDS = [
     "oil_gas_weighting",
     "operated_infrastructure",
     "produced_water_indicators",
+    "emissions_indicators",
     "acquisition_activity",
     "integrity_events",
     "sources",
@@ -62,9 +63,10 @@ EVIDENCE RULES (MANDATORY)
   ("per our notes, ..."), never cite it as a source, and treat anything marked "verify" or
   "unverified" as unconfirmed. Where it conflicts with retrieved data, the data wins.
 - If a variable is not covered by the retrieved text, write "{NOT_IN_SOURCES}". Many variables
-  (emissions, technology, acquisitions...) are not in the current sources — that is expected.
+  (emissions initiatives, technology, acquisitions...) are not in the current sources — that is expected.
 - Volume totals, ratios and changes given as "computed" are calculated from every matching row: report them
-  as given instead of recalculating, and keep their units.
+  as given instead of recalculating, and keep their units exactly: a gas figure in 10³m³ stays in 10³m³
+  (write "47k 10³m³", never "47k m³"); don't convert units.
 - Cite facts with the source ID exactly as given, in square brackets, e.g. [FAC-ABIF0007067] or [VOLUMES-1].
   Never make up an ID.
 - Sample rows (e.g. sample facility rows) are examples, not full lists: don't count them yourself. Use the

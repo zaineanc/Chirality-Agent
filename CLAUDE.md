@@ -15,9 +15,9 @@ initiatives, emissions initiatives, integrity events, and operational priorities
 (Petrinex, AER, company filings/reports, investor presentations, announcements, job postings, vendor case
 studies). **Scope is Alberta only for now. LinkedIn is out of scope** (removed from the brief 2026-09-28).
 
-Status: production, oil/gas weighting, infrastructure and produced-water indicators are covered from
-Petrinex; well count and integrity events from AER (plus inactive wells); acquisitions and formations are
-partial; emissions, technology and priorities are not in the data yet (listed in `NOT_IN_DATA` in
+Status: production, oil/gas weighting, infrastructure, produced-water indicators and emissions
+indicators (flared/vented/fuel gas) are covered from Petrinex; well count and integrity events from AER (plus inactive wells); acquisitions and formations are
+partial; emissions initiatives, technology and priorities are not in the data yet (listed in `NOT_IN_DATA` in
 `backend/rag/prompt.py`). Reports exist, but the **dataset itself does not yet** (roadmap 3).
 
 ## How a report works (keep it this way)
@@ -61,8 +61,12 @@ its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). React
   interprets. Business-context notes are "our notes", never cited as sources.
 - **Keep the prompt lean.** Evidence is stated once in a preamble; rows carry short citation IDs:
   `BA-<BA code>` and `FAC-<facility code>` (stable across updates), and `FACILITY-COUNT-n`, `VOLUMES-n`,
-  `WELLS-n`, `INCIDENTS-n`, `INACTIVE-n` (n = operator's place in the report). A 5-operator report prompt is
-  ~11k tokens. Up to 5 operators per request keeps free-model answers reliable.
+  `EMISSIONS-n`, `WELLS-n`, `INCIDENTS-n`, `INACTIVE-n` (n = operator's place in the report). A 5-operator report prompt is
+  ~12k tokens (evidence ~9.7k). Up to 5 operators per request keeps free-model answers reliable. **Budget:** keep a report
+  prompt under ~20–25k tokens (~3–4k per operator); the model accepts ~262k, but mid-size free models get less
+  reliable with long prompts (missed facts, empty answers, time-outs). Cap document passages per operator; if
+  the prompt grows too big, trim sample rows or use fewer operators per request. This budget is a judgement:
+  measure it with a few test reports (all operators/sections present, citations valid, numbers match).
 - **Don't over-engineer.** The user prefers simple, incremental changes; propose before large refactors.
 - **Updates are manual** (menu 3), not scheduled. Reports print the data's age and warn when stale.
 - **Menu 3 runs its steps one after another on purpose** — no parallel runs, so there are never concurrent
@@ -109,6 +113,9 @@ its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). React
     operators, fields and sections present; all citations valid; ~676 words vs. the 600 limit.
   - 2026-09-28, after the move to SQLite evidence: 1 request, 64 s, 5 operators, all sections, 30 citations
     all valid (new `BA-`/`FAC-` IDs), not emailed.
+  - 2026-09-28, with emissions indicators: 1 request each, 80–98 s, 5 operators, all sections, all citations
+    valid, `emissions_indicators` filled. The first run wrote flared gas in 10³m³ as "m³" (1,000× too
+    small), so the prompt now says to keep units exactly; the second run got every unit right.
 - `EMAIL_ALLOWED_DOMAINS=chiralityresearch.com` in `.env`.
 - The user is in Calgary (Mountain Time): the OpenRouter reset is 6 PM MDT / 5 PM MST.
 
@@ -128,7 +135,8 @@ its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). React
 - **Decision (2026-09-28): keep the vector DB and RAG code** (`vector_store.py`, `rag/retrieval.py`,
   `rag/model.py`, the embed step in `build_db.py`) for company documents (roadmap 4). Today menu 3 still embeds
   the Petrinex PDFs, but the report doesn't search them, so `rag/retrieval.py` has no callers yet. Don't remove
-  these without asking. Optional, offered but not decided: skip embedding the Petrinex chunks (saves ~2 min).
+  these without asking.
+- Also still open from earlier reviews: steps 2–11 of the roadmap.
 - The old `data/volumetric/` CSVs were deleted 2026-09-27 and the React boilerplate (`setupTests.js`,
   `reportWebVitals.js`, `web-vitals`) on 2026-09-28; the database is the only store for structured data.
 - `langchain` (agents) is no longer a dependency; `langchain-core`, `-openai`, `-community` (PDF loader) and
@@ -140,49 +148,42 @@ its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). React
   chosen by the user).
 
 ## Roadmap (agreed order)
-1. DONE: real reports verified (2026-09-27/28), tests in the repo, leftovers removed, chat agent removed,
-   Petrinex rows in SQLite with stable citation IDs, web control panel (2026-09-28).
-2. AER: Well Licence List, FIS incidents and Inactive Well List are DONE (2026-09-27, in `aer.py`; add a
-   dataset by adding a `DATASETS` entry, a parser and a table). **Next two sources → two variables** (plan
-   agreed 2026-09-28, one at a time, each verified before the next):
-   a. **AER ST37 well list + ST103 code lists → producing areas/formations** (formation code = pool code // 100;
-      ST37 has licensee names only, so join on licence number to `well_licences` for the BA code). First check
-      whether Petrinex offers an easier well-level file.
-   b. **Emissions indicators**: flare/vent/fuel volumes already in `volumes` (0 new downloads), then **AER ST60B**
-      (annual xlsx, venting by source 2020→) joined facility → operator via `petrinex_facilities.operator_ba`.
-      Fills the *performance* side of "emissions initiatives"; the initiatives themselves need documents (4).
-   Later: casing failures, gas migration, ST49 drilling.
-3. Dataset (next big step). Design agreed: **no table that joins raw rows** (different grains would multiply
-   rows and give wrong totals). Instead an `operators` hub (name, several BA codes for mergers, priority,
-   notes) and an **`operator_summary`** table: one row per operator with the calculated metrics, rebuilt by
-   Python at the end of menu 3 (0 requests), dated for history, exported to Excel. Covers all ~423 active
-   operators, not just the targets; the evidence code should then read from it so email and Excel agree.
-   Later: a long `facts` table for document-derived variables, a `reports` archive, batch reports.
-3b. **Located sources for emissions + technology initiatives** (researched and spot-checked 2026-09-28; none
-   built yet). All name operators by company name (GHGRP and grants also give the CRA Business Number), so
-   they need an alias table: BA code → legal names/BN, incl. predecessors (fits the `operators` hub in 3).
-   - Emissions performance: **ECCC GHGRP facility CSVs** (open.canada.ca dataset a8ba14b7…; two ~11 MB CSVs,
-     2004–2024, per facility CO2e/CH4 and flaring/venting/fugitive split; OGL-Canada; Easy).
-   - Emissions initiatives: **Alberta Emission Offset Registry export** (alberta.csaregistries.ca, XLSX via an
-     "Export Registry" form postback; 417 projects: pneumatics, solution gas, AGI, CCS, EOR; CSA terms, internal
-     use; Medium, misses aggregator-run projects).
-   - Technology + emissions: **federal Grants & Contributions** (open.canada.ca datastore API, exact
-     `recipient_legal_name` filter, one call per operator; OGL-Canada; Easy) and **ERA projects**
-     (eralberta.ca WordPress API, 422 projects; recipient/funding only on the HTML pages; licence wording
-     differs between its Open Data Licence and site terms, so internal use only; Easy–Medium).
-   - Technology signal: operators' own **Workday careers JSON** (e.g. Cenovus, Whitecap, Strathcona; one request
-     per operator per run). Never Indeed/LinkedIn (terms forbid it); Job Bank open data has no employer names.
-   - **SEDAR+ must not be automated** (terms forbid scraping; bot protection). Company PDFs via IR pages or the
-     manual drop folder (4); SEC EDGAR's open API covers cross-listed operators' filings.
-4. Company documents (drop folder for annual reports / investor decks) for technology, emissions, priorities:
-   the RAG part. Index them with the existing vector pipeline (tagged by operator), have Python retrieve the
-   top passages per operator × topic, and add them to the report evidence (still one LLM request).
-5. Console: control panel DONE (2026-09-28); next screener and operator pages (read `operator_summary`, 0
-   requests) and cheap follow-up questions on a saved report (1 request each). Later: company database.
-- Reviewed 2026-09-28, **not needed yet**: splitting `evidence.py` (~320 lines) and `App.js` (~490 lines) —
-  do it with roadmap 3/5; replacing the deprecated `langchain-community` PDF loader — only with a baseline
-  comparison, since it feeds the reference tables; hosting prep. **Worth doing, offered**: low reasoning
-  effort for the report (one line; verify with 1 request).
+**Done:** real reports verified (2026-09-27/28), tests in the repo, leftovers removed, chat agent removed,
+Petrinex rows in SQLite with stable citation IDs, web control panel with operator picker and recipients
+(2026-09-28). Step 1, Petrinex flare/vent/fuel (2026-09-28, `_emissions_evidence` in `evidence.py`: gas only,
+share = (flared + vented) ÷ gas produced, same-months change skipped under 1,000 10³m³). AER Well Licence List, FIS incidents and Inactive Well List (2026-09-27, `aer.py`: add a dataset
+by adding a `DATASETS` entry, a parser and a table).
+
+**To complete the brief** (agreed 2026-09-28): 9 more sources plus the dataset. Build in this order, one at a
+time, each verified (tests, baseline comparison, a real report) before the next. Reports stay at **1 LLM
+request**; everything below is computed in Python.
+
+| Step | Work | Fills | Notes |
+|---|---|---|---|
+| 1 | ~~**Petrinex flare/vent/fuel** from the existing `volumes` table~~ DONE 2026-09-28 | Emissions performance | Indicators, not measured emissions |
+| 2 | **`operators` name table**: BA codes, legal names, CRA Business Number, predecessors (e.g. Crescent Point → Veren) | Matching for every name-keyed source | Needed from step 3 on; also fixes mergers |
+| 3 | **ECCC GHGRP facility data** | Emissions performance | open.canada.ca dataset `a8ba14b7-7f23-462a-bdbb-83b0ef629823`; two CSVs (~21 MB) via `data-donnees.az.ec.gc.ca/api/file?path=…`; 2004–2024, CO2e/CH4 + flaring/venting/fugitive split; Latin-1, bilingual headers; OGL-Canada; Easy |
+| 4 | **Federal Grants & Contributions** | Technology + emissions initiatives | open.canada.ca datastore API (resource `1d15a62f-5656-49ad-8c88-f40ce689d831`), exact `recipient_legal_name` filter (Petrinex BA names usually match; a list of names works, so ~1–4 calls); dedupe amendments; OGL-Canada; Easy |
+| 5 | **Dataset**: `operator_summary` (one row per operator, dated, all ~423 active operators) + Excel export | The brief's deliverable | No table joining raw rows (different grains multiply rows and give wrong totals). Rebuilt at the end of menu 3; evidence then reads from it so email and Excel agree. Later: long `facts` table for document variables, `reports` archive, batch reports |
+| 6 | **AER ST37 well list + ST103 code lists** | Producing areas/formations (+ producing vs. suspended wells) | 184 MB zip, monthly; formation code = pool code // 100; names only, so join on licence number to `well_licences`; first check whether Petrinex has an easier well-level file; Medium |
+| 7 | **ERA funded projects** | Technology + emissions initiatives (detail) | eralberta.ca WordPress API (422 projects), recipient/funding only on HTML pages; licence wording differs between ERA's Open Data Licence and site terms, so internal use only; Medium |
+| 8 | **Alberta Emission Offset Registry** | Emissions initiatives (actual projects) | alberta.csaregistries.ca "Export Registry" XLSX via form postback (fragile); 417 projects; misses aggregator-run projects; CSA terms, internal use; Medium |
+| 9 | **Company documents (the RAG part)**: annual/sustainability reports, investor presentations, vendor case studies, in a drop folder per operator | Operational priorities, technology, emissions initiatives/targets, acquisitions | Index with the kept vector pipeline, tagged by operator; Python retrieves a **capped** number of passages per operator × topic; SEC EDGAR's open API can feed cross-listed operators' filings; **never automate SEDAR+** (terms forbid it, bot protection) |
+| 10 | **Public announcements** (company press releases/news) | Acquisition activity (deals), priorities | Drop folder or company news pages; Medium |
+| 11 | **Job postings** from operators' own careers sites (Workday JSON, e.g. Cenovus, Whitecap, Strathcona) | Technology signal | One request per operator per run; **never Indeed/LinkedIn** (terms forbid it); Job Bank open data has no employer names; Medium |
+
+Optional extras: AER ST60B (venting by cause, 2020→, via `petrinex_facilities.operator_ba`), AER ST49 drilling,
+casing failures / gas migration, Oil Sands Alliance and OGMP 2.0 membership (as target-list notes). **LinkedIn
+is out of scope.** After steps 1–11 all 11 brief variables are covered (document-based ones as complete as the
+collected documents).
+
+**Console:** control panel DONE; next screener and operator pages (read `operator_summary`, 0 requests) and
+cheap follow-up questions on a saved report (1 request each). Later: company database, hosting (see above).
+
+**Reviewed 2026-09-28, not needed yet:** splitting `evidence.py` (~320 lines) and `App.js` (~490 lines) — do it
+with steps 5 or the console; replacing the deprecated `langchain-community` PDF loader — only with a baseline
+comparison, since it feeds the reference tables; hosting prep. **Offered, not decided:** low reasoning effort for
+the report (one line; verify with 1 request); skip embedding the Petrinex chunks (saves ~2 min per update).
 
 ## Working notes
 - Run commands from `metafor-agent-v3/` (`python main.py`); scripts importing `backend` need `PYTHONPATH=.`.

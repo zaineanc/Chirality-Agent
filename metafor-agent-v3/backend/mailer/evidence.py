@@ -31,6 +31,14 @@ VOLUME_METRICS = [
     ("Water injected m³", "INJ", ["WATER"]),
     ("Steam injected m³", "INJ", ["STEAM"]),
 ]
+# Emissions indicators, in 10³m³: natural gas only (acid gas, and vented N2/CO2 streams, are left out).
+# Each facility reports its own flaring, venting and fuel use, so the totals aren't double counted.
+EMISSION_METRICS = [
+    ("Flared gas 10³m³", "FLARE", ["GAS"]),
+    ("Vented gas 10³m³", "VENT", ["GAS"]),
+    ("Fuel gas 10³m³", "FUEL", ["GAS"]),
+]
+MIN_GAS_FOR_CHANGE = 1_000  # 10³m³; below this, % changes in flaring or venting are noise
 BBL_PER_M3 = 6.2898
 MCF_PER_10E3M3 = 35.3147
 BOE_PER_10E3M3_GAS = MCF_PER_10E3M3 / 6  # 6 Mcf of gas = 1 barrel of oil equivalent
@@ -220,6 +228,57 @@ def _volume_evidence(stored, operator_names, ba_codes, operator, term, number):
     return text, sources
 
 
+def _emissions_evidence(stored, operator_names, ba_codes, number):
+    """Flared, vented and fuel gas by year, the share of produced gas flared or vented, and the change vs. the
+    same months a year earlier. `stored` is the Petrinex volumetric load record."""
+    if not stored or not ba_codes:
+        return "", {}  # the production section already says the volumes are missing
+
+    df = operator_volumes(ba_codes, {activity for _, activity, _ in EMISSION_METRICS} | {"PROD"})
+    months = sorted(stored)
+    monthly = pd.DataFrame(index=months)
+    for label, activity, products in EMISSION_METRICS:
+        rows = df[(df["activity_id"] == activity) & df["product_id"].isin(products)]
+        monthly[label] = rows.groupby("production_month")["volume"].sum()
+    produced = df[(df["activity_id"] == "PROD") & (df["product_id"] == "GAS")].groupby("production_month")["volume"].sum()
+    monthly = monthly.fillna(0)
+    if not monthly.to_numpy().any():
+        return "Flaring and venting: none reported to Petrinex.", {}
+
+    count_id = f"EMISSIONS-{number}"
+    names = ", ".join(f"{ba} {operator_names[ba]}" for ba in sorted(ba_codes) if ba in operator_names)
+    retrieved = max(entry["downloaded_at"] for entry in stored.values())[:10]
+    sources = {count_id: {"source": f"Petrinex volumetric data (flaring, venting, fuel), {names}, "
+                                    f"{months[0]} to {months[-1]}",
+                          "url": CITATION_URL, "retrieved_at": retrieved}}
+
+    flared, vented = monthly["Flared gas 10³m³"], monthly["Vented gas 10³m³"]
+    lines = ["Year | " + " | ".join(monthly.columns) + " | Flared + vented share of gas produced"]
+    for year in sorted({m[:4] for m in months}):
+        in_year = [m for m in months if m.startswith(year)]
+        totals = monthly.loc[in_year].sum()
+        gas = produced.reindex(in_year).fillna(0).sum()
+        share = f"{(flared[in_year].sum() + vented[in_year].sum()) / gas:.1%}" if gas else "n/a (no gas produced)"
+        label = year if len(in_year) == 12 else f"{year} ({len(in_year)} months)"
+        lines.append(f"{label} | " + " | ".join(_fmt(v) for v in totals) + f" | {share}")
+
+    # Same months of the latest year vs. the year before, so a partial year compares fairly
+    latest = months[-1]
+    this_year = [m for m in months if m[:4] == latest[:4]]
+    last_year = [f"{int(latest[:4]) - 1}{m[4:]}" for m in this_year]
+    change = ""
+    if all(m in monthly.index for m in last_year):
+        parts = [f"{label.replace(' 10³m³', '')} {(monthly.loc[this_year, label].sum() / monthly.loc[last_year, label].sum() - 1):+.0%}"
+                 for label in monthly.columns if monthly.loc[last_year, label].sum() >= MIN_GAS_FOR_CHANGE]
+        if parts:
+            first_month, last_month = (pd.Period(m).strftime("%b") for m in (this_year[0], latest))
+            change = (f"\n{latest[:4]} {first_month}–{last_month} vs. same months of {int(latest[:4]) - 1}: "
+                      + ", ".join(parts))
+
+    text = f"Flaring and venting [{count_id}] for {names}:\n" + "\n".join(lines) + change
+    return text, sources
+
+
 def _aer_evidence(aer_loads, ba_codes, number, today):
     """Well licences, integrity events (releases) and inactive wells from AER, as totals over every row for the
     operator's BA codes. `aer_loads` is {dataset key: its loads record}."""
@@ -288,7 +347,9 @@ def _preamble(retrieved, stored, aer_loads):
     if stored:
         text += (f"\nProduction and water volumes are computed by us from Petrinex volumetric data ({min(stored)} to "
                  f"{max(stored)}). They exclude experimental/confidential volumes, so totals may understate. Rounded to "
-                 f"3 significant figures (k = thousand, M = million). Water/oil ratio = water produced ÷ oil.")
+                 f"3 significant figures (k = thousand, M = million). Water/oil ratio = water produced ÷ oil. "
+                 f"Flared, vented and fuel gas are natural-gas volumes reported to Petrinex: indicators of emissions, "
+                 f"not emissions measurements; the share = (flared + vented) ÷ gas produced.")
     if any(aer_loads.values()):
         dates = sorted(r["loaded_at"][:10] for r in aer_loads.values() if r)
         text += (f"\nAER data (retrieved {dates[0]}" + (f" to {dates[-1]}" if dates[-1] != dates[0] else "") +
@@ -315,8 +376,10 @@ def build_report_evidence(operators):
         for text, found in (_ba_evidence(operator, term, retrieved),
                             _facility_evidence(term, number, retrieved),
                             _volume_evidence(stored, operator_names, ba_codes, operator, term, number),
+                            _emissions_evidence(stored, operator_names, ba_codes, number),
                             _aer_evidence(aer_loads, ba_codes, number, today)):
-            sections.append(text)
+            if text:
+                sections.append(text)
             sources.update(found)
         blocks.append("\n\n".join(sections))
     return "\n\n".join(blocks), sources

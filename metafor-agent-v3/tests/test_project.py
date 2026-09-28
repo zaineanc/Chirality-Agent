@@ -631,3 +631,31 @@ def test_real_reference_tables_loaded():
     with get_engine().connect() as conn:
         assert conn.execute(select(func.count()).select_from(petrinex_ba)).scalar() > 10_000
         assert conn.execute(select(func.count()).select_from(petrinex_facilities)).scalar() > 100_000
+
+
+# ---------- emissions indicators (Petrinex flaring, venting, fuel) ----------
+
+def test_emissions_evidence(temp_volumetric):
+    import pandas as pd
+    from backend.mailer import evidence
+    V, _ = temp_volumetric
+
+    def month(m, flare, vent, fuel, gas, operator="T001"):
+        rows = [("FLARE", "GAS", flare), ("VENT", "GAS", vent), ("FUEL", "GAS", fuel), ("PROD", "GAS", gas),
+                ("VENT", "CO2", 99_999)]  # a non-natural-gas vent stream, which must be left out
+        return pd.DataFrame([{"ProductionMonth": m, "OperatorBAID": operator, "OperatorName": "TEST ENERGY LTD.",
+                              "ActivityID": a, "ProductID": p, "Volume": v} for a, p, v in rows])
+
+    V.save_month("2025-01", month("2025-01", 3000, 1000, 20000, 100000), "a")
+    V.save_month("2026-01", month("2026-01", 6000, 500, 20000, 100000), "b")
+    stored = V.load_manifest()
+    text, sources = evidence._emissions_evidence(stored, {"T001": "TEST ENERGY LTD."}, {"T001"}, 2)
+    assert text.startswith("Flaring and venting [EMISSIONS-2] for T001 TEST ENERGY LTD.")
+    assert "2025 (1 months) | 3k | 1k | 20k | 4.0%" in text, text   # (3000 + 1000) / 100000
+    assert "2026 (1 months) | 6k | 500 | 20k | 6.5%" in text
+    assert "Flared gas +100%" in text and "Vented gas -50%" in text and "Fuel gas +0%" in text
+    assert list(sources) == ["EMISSIONS-2"]
+    assert evidence._emissions_evidence(stored, {}, set(), 1) == ("", {})  # no BA codes: nothing to add
+    V.save_month("2025-01", month("2025-01", 0, 0, 0, 100000), "c")
+    V.save_month("2026-01", month("2026-01", 0, 0, 0, 100000), "d")
+    assert evidence._emissions_evidence(V.load_manifest(), {}, {"T001"}, 1)[0] == "Flaring and venting: none reported to Petrinex."

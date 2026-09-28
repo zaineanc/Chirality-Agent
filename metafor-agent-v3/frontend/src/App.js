@@ -8,7 +8,8 @@ const API = "http://localhost:8000";
 // Same keys as OPERATOR_FIELDS in backend/rag/prompt.py
 const OPERATOR_FIELDS = [
   "operator", "ba_code", "status", "production", "well_count", "producing_areas_formations", "oil_gas_weighting",
-  "operated_infrastructure", "produced_water_indicators", "acquisition_activity", "integrity_events", "sources"
+  "operated_infrastructure", "produced_water_indicators", "emissions_indicators", "acquisition_activity",
+  "integrity_events", "sources"
 ];
 const NOT_IN_SOURCES = "Not in sources";
 

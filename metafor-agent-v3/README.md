@@ -2,7 +2,7 @@
 
 Atlas turns Alberta's public regulatory data into source-cited operator prospect reports. It downloads data
 from Petrinex and the Alberta Energy Regulator (AER) into a database, calculates each operator's key metrics
-in Python (production, oil/gas weighting, infrastructure, produced water, wells, integrity incidents), and
+in Python (production, oil/gas weighting, infrastructure, produced water, flaring and venting, wells, integrity incidents), and
 uses an LLM on OpenRouter to write the report in a single request: an operator table plus an analysis of
 which operators to approach and why, delivered by email or from the web control panel.
 
@@ -15,7 +15,8 @@ the Petrinex PDFs, which the report itself doesn't search.
 **Sources (Alberta):**
 - **Petrinex** public reference reports: Business Associate (BA) identifiers, Facility IDs, Field Codes,
   and Field & Pool Codes.
-- **Petrinex volumetric data**, monthly from 2022-01: production, water and injection volumes.
+- **Petrinex volumetric data**, monthly from 2022-01: production, water and injection volumes, plus flared, vented and fuel gas (emissions indicators: the
+  share of produced gas flared or vented, by year).
 - **AER**: the Well Licence List, the FIS Incident Release Report and the Inactive Well Licence List (well
   counts, integrity events, inactive wells).
 
@@ -191,6 +192,8 @@ rows the report needs saves them to the database too (see `save_tables` in `petr
 - **Alberta only.** Operators' Saskatchewan and BC assets aren't covered, so some look smaller than they are.
 - **Not covered yet:** producing formations (needs AER well data), and technology initiatives, emissions
   initiatives and operational priorities (need company documents). The report lists these as data gaps.
+  Emissions are only indicators: natural gas flared, vented and burned as fuel as reported to Petrinex, not
+  measured emissions (no CO2e, methane or fugitive emissions yet).
 - **Reports, not yet a dataset.** Each report covers up to 5 operators; a stored per-operator table with
   Excel export is the next step.
 - **Operators are matched by name** (or one BA code in the target list), so assets reported under an acquired

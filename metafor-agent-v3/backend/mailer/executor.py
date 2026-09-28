@@ -17,11 +17,12 @@ EVIDENCE_QUERY = (
     "Build an operator intelligence report on these operators from our target list: {names}. "
     "Their data is below, with our own notes on each: Petrinex BA identifier rows, facility counts by type and "
     "status, sample facility rows (water source and injection/disposal facilities first), production and water "
-    "volumes, and AER well licences, release incidents and inactive wells. For each, give its BA identifier and "
-    "status, the facilities it operates (types, locations, operational status), especially water source or "
-    "injection/disposal facilities, its production, oil/gas weighting and produced water and injection volumes, "
-    "including how they changed, and its well count and integrity record (releases and their causes, inactive "
-    "wells). Then explain which of them we should approach first and why."
+    "volumes, flaring and venting, and AER well licences, release incidents and inactive wells. For each, give "
+    "its BA identifier and status, the facilities it operates (types, locations, operational status), especially "
+    "water source or injection/disposal facilities, its production, oil/gas weighting and produced water and "
+    "injection volumes, including how they changed, its flaring and venting, and its well count and integrity "
+    "record (releases and their causes, inactive wells). Then explain which of them we should approach first "
+    "and why."
 )
 
 # Updates are manual, so every report says how old its data is
