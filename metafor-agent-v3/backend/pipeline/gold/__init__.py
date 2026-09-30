@@ -1,4 +1,4 @@
-from ..operator_summary import build_operator_summary
+from .operator_summary import build_operator_summary
 
 # Gold: tables built from silver for reports and exports, rebuilt whole at the end of every update.
 # Today that is operator_summary (backend/operator_summary.py; it moves here in the cleaning phase, and the

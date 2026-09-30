@@ -1,9 +1,9 @@
-from ..ingestion.sources import SOURCES
-from ..ingestion.vector_store import load_db
+from .registry import SOURCES
+from .vector_store import load_db
 
-# Reads the vector DBs built by ingestion. Kept for company documents (annual reports, investor
+# Reads the vector DBs built by the update (menu 3). Kept for company documents (annual reports, investor
 # presentations), where the report will retrieve passages by semantic search. The operator report doesn't
-# use it today: its Petrinex, volumetric and AER facts come from SQLite (see mailer/evidence.py).
+# use it today: its Petrinex, volumetric and AER facts come from SQLite (see report/evidence.py).
 
 _databases = None
 

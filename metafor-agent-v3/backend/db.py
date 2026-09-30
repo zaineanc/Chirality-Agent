@@ -21,7 +21,7 @@ volumes = Table(
     Index("ix_volumes_month", "production_month"),
 )
 
-# Petrinex reference lists (backend/ingestion/sources/petrinex.py), parsed from the same PDF rows as the
+# Petrinex reference lists (backend/pipeline/sources/petrinex_reference.py), parsed from the same PDF rows as the
 # vector DB. `row_text` is the whole table row with wrapped lines joined, as the report quotes it.
 petrinex_ba = Table(
     "petrinex_ba", metadata,
@@ -44,7 +44,7 @@ petrinex_facilities = Table(
     Index("ix_petrinex_facilities_code", "facility_code"),
 )
 
-# AER snapshots (backend/ingestion/aer.py). Each is replaced whole on update; operators are keyed by BA code,
+# AER snapshots (backend/pipeline/sources/aer.py). Each is replaced whole on update; operators are keyed by BA code,
 # the same code Petrinex uses.
 well_licences = Table(
     "well_licences", metadata,

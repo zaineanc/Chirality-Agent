@@ -3,10 +3,10 @@ from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from . import jobs
-from .config import EMAIL_RECIPIENTS, SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_ALLOWED_DOMAINS
-from .mailer.writer import check_recipients
-from .rag.quota import free_requests_left
-from .rag.output import split_answer, link_sources
+from ..config import EMAIL_RECIPIENTS, SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_ALLOWED_DOMAINS
+from ..report.mail import check_recipients
+from ..report.quota import free_requests_left
+from ..report.output import split_answer, link_sources
 
 # The web app's control panel: the same actions as the menu in main.py (update data, email the report, or
 # both), run one at a time in the background, plus the data's status and the operator summary's CSV (menu 5). There is no chat endpoint, so the
@@ -23,13 +23,13 @@ app.add_middleware(
 
 
 def _update_data():
-    from .ingestion import update_all_sources
+    from ..pipeline.update import update_all_sources
     return {"failed": update_all_sources()}
 
 
 def _report(update_data, send, operators, recipients):
-    from .mailer.executor import run_email_report
-    from .mailer.writer import split_summary
+    from ..report.run import run_email_report
+    from ..report.mail import split_summary
     result = run_email_report(update_data=update_data, send=send, operator_names=operators, recipients=recipients)
     table, report = split_answer(result["body"])
     summary, report = split_summary(report)
@@ -57,9 +57,9 @@ class JobRequest(BaseModel):
 
 @app.get("/status")
 def status():
-    from .mailer.executor import data_status, REPORT_OPERATORS
-    from .mailer.evidence import load_report_operators, load_target_operators
-    from .operator_summary import summary_record
+    from ..report.run import data_status, REPORT_OPERATORS
+    from ..report.evidence import load_report_operators, load_target_operators
+    from ..pipeline.gold.operator_summary import summary_record
     data_note, warnings = data_status()
     return {
         "summary": summary_record(),  # {"built_at", "rows"} of the operator summary; None until an update builds it
@@ -78,8 +78,8 @@ def status():
 
 @app.post("/jobs", status_code=202)
 def start_job(req: JobRequest):
-    from .mailer.executor import REPORT_OPERATORS
-    from .mailer.evidence import pick_operators
+    from ..report.run import REPORT_OPERATORS
+    from ..report.evidence import pick_operators
     if req.kind not in ACTIONS:
         raise HTTPException(status_code=400, detail=f"Unknown action '{req.kind}'")
     # Check the choices before starting, so a mistake is reported at once instead of after an update
@@ -114,7 +114,7 @@ def current_job():
 def export_operator_summary():
     """The operator summary as a CSV download, exactly as the last update built it (never rebuilt here, so it
     can't clash with a running update; the update replaces the table in one transaction)."""
-    from .operator_summary import summary_record, stored_summary, summary_csv
+    from ..pipeline.gold.operator_summary import summary_record, stored_summary, summary_csv
     record = summary_record()
     if not record:
         raise HTTPException(status_code=404, detail="The operator summary hasn't been built yet: run 'Update data' first.")

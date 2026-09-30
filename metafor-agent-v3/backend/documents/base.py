@@ -3,7 +3,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 
 class Source:
-    """A public data source. Subclass this (one file per source) to add a new scraper.
+    """A document source for the vector DB (register it in documents/registry.py).
 
     fetch_documents() must return LangChain Documents — usually one per PDF page or
     web page — with this metadata on each:
@@ -14,8 +14,8 @@ class Source:
         retrieved_at  date the document was downloaded (YYYY-MM-DD)
 
     split_documents() turns those into chunks (same metadata). The default is v2's text
-    splitter; tabular sources can override it (see petrinex.py). The ingestion pipeline
-    handles embedding and saving.
+    splitter; tabular sources can override it (see pipeline/sources/petrinex_reference.py). The update
+    (pipeline/update.py) handles embedding and saving.
     """
 
     key = ""          # short id: used for DB file names and the vector DB file names

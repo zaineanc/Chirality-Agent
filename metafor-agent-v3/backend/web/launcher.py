@@ -4,7 +4,7 @@ import time
 import socket
 import subprocess
 import requests
-from .config import PROJECT_ROOT
+from ..config import PROJECT_ROOT
 
 BACKEND_HOST, BACKEND_PORT = "127.0.0.1", 8000
 # A cheap endpoint (no database or network): answers as soon as the server has started
@@ -57,7 +57,7 @@ def startup_frontend_and_backend():
     try:
         backend_cmd = [
             sys.executable, "-m", "uvicorn",
-            "backend.server:app",
+            "backend.web.server:app",
             "--host", BACKEND_HOST,
             "--port", str(BACKEND_PORT),
             "--reload",

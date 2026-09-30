@@ -1,6 +1,6 @@
-from .petrinex import PetrinexSource
+from ..pipeline.sources.petrinex_reference import PetrinexSource
 
-# Register new scrapers here — everything else (ingestion, retrieval, prompt) picks them up.
+# Register new scrapers here — everything else (the update, retrieval, the prompt) picks them up.
 SOURCES = {source.key: source for source in [
     PetrinexSource(),
 ]}

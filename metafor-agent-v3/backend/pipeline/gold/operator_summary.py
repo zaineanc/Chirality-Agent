@@ -3,8 +3,8 @@ import re
 from datetime import date, datetime, timedelta
 import pandas as pd
 from sqlalchemy import select, func, delete, insert, inspect, Integer, Float
-from .config import DATA_DIR
-from .db import (get_engine, loads, operator_summary, volumes, petrinex_ba, petrinex_facilities, well_licences,
+from ...config import DATA_DIR
+from ...db import (get_engine, loads, operator_summary, volumes, petrinex_ba, petrinex_facilities, well_licences,
                  incidents, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants)
 
 # The operator dataset: one row per operator (BA code), with totals from every table in the database.
@@ -13,13 +13,14 @@ from .db import (get_engine, loads, operator_summary, volumes, petrinex_ba, petr
 # Each table is totalled per BA code first, then those one-row-per-operator results are joined on the code.
 # Operators = every BA code in the Petrinex volumetric data. Keyed by BA code only: a company that bought
 # another is two rows until the `operators` name table (roadmap step 2) links them.
-# This module doesn't import backend.ingestion, which loads the embedding model the export doesn't need.
+# This module doesn't import backend.documents or pipeline.update, which load the embedding model the export
+# doesn't need.
 
 SOURCE = "operator_summary"  # this table's key in the `loads` table
 EXPORT_DIR = os.path.join(DATA_DIR, "exports")
 PERIOD_MONTHS = 12
 
-# Same definitions as the report's evidence (mailer/evidence.py; a test checks they match)
+# Same definitions as the report's evidence (report/evidence.py; a test checks they match)
 VOLUME_METRICS = [
     ("oil_m3", "PROD", ["OIL"]),
     ("gas_e3m3", "PROD", ["GAS"]),

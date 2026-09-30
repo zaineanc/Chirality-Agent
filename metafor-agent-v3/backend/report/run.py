@@ -1,15 +1,15 @@
 import os
 from datetime import date, datetime
 from ..config import DATA_DIR, EMAIL_RECIPIENTS
-from ..ingestion import update_all_sources
-from ..ingestion.volumetric import load_manifest
-from ..ingestion.aer import DATASETS as AER_DATASETS, load_record as aer_load_record
-from ..ingestion.sources import SOURCES
+from ..pipeline.update import update_all_sources
+from ..pipeline.sources.petrinex_volumes import load_manifest
+from ..pipeline.sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record
+from ..documents.registry import SOURCES
 from ..pipeline.sources import SOURCES as PIPELINE_SOURCES
 from ..pipeline.bronze import records as bronze_records
 from ..pipeline.silver import loaded as silver_loaded
-from ..rag.output import split_answer
-from ..rag.business_context import load_business_context
+from .output import split_answer
+from .business_context import load_business_context
 from .evidence import (load_report_operators, pick_operators, build_report_evidence, petrinex_retrieved,
                        TARGET_LIST_FILES)
 
@@ -107,8 +107,8 @@ def run_email_report(update_data=True, send=True, operator_names=None, recipient
     if not petrinex_retrieved():
         raise RuntimeError("No data has been ingested yet — run 'Update data sources' (menu option 3) first.")
 
-    from ..rag.llm import answer_from_evidence  # imported here so a missing API key doesn't block data updates
-    from .writer import send_email
+    from .llm import answer_from_evidence  # imported here so a missing API key doesn't block data updates
+    from .mail import send_email
 
     data_note, warnings = data_status()
     print(data_note)

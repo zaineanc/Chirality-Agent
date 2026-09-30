@@ -7,10 +7,10 @@ from sqlalchemy import select, func
 from ..config import BUSINESS_CONTEXT_DIR
 from ..db import (get_engine, loads, petrinex_ba, petrinex_facilities, company_links, ghgrp_emissions, ghgrp_sources,
                   federal_grants)
-from ..ingestion.aer import DATASETS as AER_DATASETS, load_record as aer_load_record, operator_rows as aer_rows
-from ..ingestion.sources.petrinex import (REPORTS_BY_TITLE, BA_TITLE, FACILITY_TITLE, TABLES_SOURCE, normalize,
+from ..pipeline.sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record, operator_rows as aer_rows
+from ..pipeline.sources.petrinex_reference import (REPORTS_BY_TITLE, BA_TITLE, FACILITY_TITLE, TABLES_SOURCE, normalize,
                                           report_url)
-from ..ingestion.volumetric import load_manifest, operator_names as load_operator_names, operator_volumes, CITATION_URL
+from ..pipeline.sources.petrinex_volumes import load_manifest, operator_names as load_operator_names, operator_volumes, CITATION_URL
 
 # The emailed report's searches are the same every time, so they run here, in Python, and the LLM gets
 # all the evidence in a single request. Letting the agent search took one request per search round,

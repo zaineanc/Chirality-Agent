@@ -44,6 +44,6 @@ def load_db(key):
     chunks, embedding_model = (data, None) if isinstance(data, list) else (data["chunks"], data["embedding_model"])
 
     if index.ntotal != len(chunks):
-        raise ValueError(f"{key}: vector DB is out of sync ({index.ntotal} vectors, {len(chunks)} chunks) — re-run ingestion")
+        raise ValueError(f"{key}: vector DB is out of sync ({index.ntotal} vectors, {len(chunks)} chunks) — re-run the update (menu 3)")
 
     return index, chunks, embedding_model

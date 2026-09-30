@@ -3,12 +3,13 @@ import hashlib
 import faiss
 import numpy as np
 from ..config import EMBEDDING_MODEL
-from ..pipeline import run_pipeline_sources, build_gold
-from ..rag.model import model
-from .sources import SOURCES
-from .vector_store import save_db, load_db
-from .volumetric import update_volumetric
-from .aer import update_aer
+from .runner import run_pipeline_sources
+from .gold import build_gold
+from ..documents.embeddings import model
+from ..documents.registry import SOURCES
+from ..documents.vector_store import save_db, load_db
+from .sources.petrinex_volumes import update_volumetric
+from .sources.aer import update_aer
 
 
 def _embedding_text(chunk):

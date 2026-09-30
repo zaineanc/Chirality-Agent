@@ -2,14 +2,14 @@ import re
 from datetime import date, datetime
 from sqlalchemy import delete, insert
 from ...db import get_engine, loads, petrinex_ba, petrinex_facilities
-from .base import Source
-from ..loaders import load_pdf
-from ..chunking import split_records, chunk_records_to_documents
+from ...documents.base import Source
+from ...documents.loaders import load_pdf
+from ...documents.chunking import split_records, chunk_records_to_documents
 
 BASE_URL = "https://www.petrinex.gov.ab.ca/bbreports/"
 
 # Petrinex public reference reports (Alberta). Petrinex regenerates these daily.
-# The .htm reports are not ingested yet. The monthly volumetric CSVs are handled separately (ingestion/volumetric.py).
+# The .htm reports are not ingested yet. The monthly volumetric CSVs are handled separately (petrinex_volumes.py).
 #   header        column-header text repeated at the top of every page (stripped)
 #   record_start  matches the first line of each table row; wrapped lines follow it
 REPORTS = [

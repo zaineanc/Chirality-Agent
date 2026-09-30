@@ -2,7 +2,7 @@ from openai import RateLimitError
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 from ..config import OPENROUTER_KEY, OPENROUTER_BASE_URL, LLM_MODEL
-from ..ingestion.sources import describe_sources
+from ..documents.registry import describe_sources
 from .prompt import system_prompt
 from .output import cited_sources
 

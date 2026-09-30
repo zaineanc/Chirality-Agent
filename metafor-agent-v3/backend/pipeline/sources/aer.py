@@ -3,8 +3,8 @@ import hashlib
 from datetime import datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert
-from ..db import get_engine, loads, well_licences, incidents, inactive_wells
-from .download import fetch
+from ...db import get_engine, loads, well_licences, incidents, inactive_wells
+from ..download import fetch
 
 # Alberta Energy Regulator (AER) public data. Each dataset is a snapshot of the whole province that AER
 # replaces regularly, so an update replaces the table whole, in one transaction with its `loads` record.
