@@ -7,7 +7,8 @@ from ...config import DATA_DIR
 from ...targets import normalize, search_term
 from ...db import (get_engine, loads, operator_summary, volumes, petrinex_ba, petrinex_facilities, well_licences,
                  incidents, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants,
-                 companies, company_identifiers, company_summary, operator_numbers, facility_transfers)
+                 companies, company_identifiers, company_summary, operator_numbers, facility_transfers,
+                 well_infrastructure)
 
 # The operator dataset: one row per operator (BA code), with totals from every table in the database.
 # The source tables hold many rows per operator at different grains (months, facilities, wells, incidents), so
@@ -268,6 +269,35 @@ def _transfer_columns(conn, today):
     })
 
 
+# Well statuses (Petrinex Well Infrastructure; same definitions as report/evidence.py)
+PRODUCING_MODES = ("FLOW", "PUMP", "GASLFT")
+ABANDONED_MODES = ("ABAN", "ABZONE", "ABRENT", "ABDWHP")
+# Active wells with no mode, only a type: thermal (producers and steam injectors, not told apart) and injection
+THERMAL_TYPES = ("SAGD", "CYCL")
+INJECTION_TYPES = ("INJ", "DISP", "SOURCE", "STOR")
+
+
+def _well_columns(conn, today):
+    """Petrinex Well Infrastructure, by licensee: well events producing (flowing, pumping, gas lift), suspended and
+    abandoned; wellbores whose drilling started in the last 12 months, and how many of them are horizontal."""
+    w = well_infrastructure.c
+    df = pd.read_sql(select(w.well_id, w.licensee_ba, w.status_mode, w.status_type, w.spud_date, w.drill_direction), conn)
+    year_ago = (today - timedelta(days=365)).isoformat()
+    # one row per wellbore (the well ID without its event sequence, the last character)
+    spudded = (df[df.spud_date.fillna("") > year_ago].assign(bore=lambda d: d.well_id.str[:-1])
+               .drop_duplicates(["licensee_ba", "bore"]))
+    active_typed = df[df.status_mode.isna()]
+    return pd.DataFrame({
+        "wells_producing": df[df.status_mode.isin(PRODUCING_MODES)].groupby("licensee_ba").size(),
+        "wells_thermal_active": active_typed[active_typed.status_type.isin(THERMAL_TYPES)].groupby("licensee_ba").size(),
+        "wells_injection_active": active_typed[active_typed.status_type.isin(INJECTION_TYPES)].groupby("licensee_ba").size(),
+        "wells_suspended": df[df.status_mode == "SUSP"].groupby("licensee_ba").size(),
+        "wells_abandoned": df[df.status_mode.isin(ABANDONED_MODES)].groupby("licensee_ba").size(),
+        "wells_spudded_12m": spudded.groupby("licensee_ba").size(),
+        "wells_horizontal_spudded_12m": spudded[spudded.drill_direction == "HORIZONTAL"].groupby("licensee_ba").size(),
+    })
+
+
 # (the `loads` record the part needs, the function that totals it per BA code)
 PARTS = [
     ("companies", _company_columns),
@@ -279,6 +309,7 @@ PARTS = [
     ("ghgrp", _ghgrp_columns),              # silver, from the medallion pipeline
     ("federal_grants", _grant_columns),
     ("facility_transfers", _transfer_columns),  # gold, built just before
+    ("petrinex_well_infrastructure", _well_columns),
 ]
 
 

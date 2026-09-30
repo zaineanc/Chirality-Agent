@@ -9,7 +9,8 @@ from ...db import get_engine, loads, facility_operator_history, facility_transfe
 #   internal        both operators are in the same confirmed company group (reference/company_review.csv), and the
 #                   seller isn't a confirmed successor: a reorganisation, not a deal
 #   merger          the seller is a confirmed successor of the buyer's group, or its BA code was amalgamated within
-#                   MERGER_MONTHS of the move (the company was bought)
+#                   MERGER_MONTHS of the move and this buyer got at least half of the facilities it moved in that
+#                   window (the company was bought by this buyer; leftovers scattered to many operators aren't)
 #   asset transfer  anything else (an asset sale; the seller carries on)
 
 SOURCE = "facility_transfers"  # its key in the `loads` table
@@ -47,6 +48,17 @@ def compute_transfers():
     out = out.reset_index()
 
     merged_on = _merger_months()
+    # An amalgamated company's buyer is the operator that got most of its facilities around the amalgamation; its
+    # small sales to others in those months stay asset transfers
+    near = out[[bool(merged_on.get(r.from_ba)) and _months_apart(merged_on[r.from_ba], r.month) <= MERGER_MONTHS
+                for r in out.itertuples()]]
+    main_buyer = {}
+    if len(near):
+        pairs = near.groupby(["from_ba", "to_ba"]).facilities.sum().reset_index()
+        pairs["share"] = pairs.facilities / pairs.groupby("from_ba").facilities.transform("sum")
+        # at least half of what the seller moved in the window: scattered leftovers have no buyer
+        main_buyer = pairs[pairs.share >= 0.5].set_index("from_ba").to_ba.to_dict()
+
     def kind(r):
         same_group = groups.get(r.from_ba) and groups.get(r.from_ba) == groups.get(r.to_ba)
         if same_group and r.from_ba in successors:
@@ -54,7 +66,8 @@ def compute_transfers():
         if same_group:
             return "internal"
         when = merged_on.get(r.from_ba)
-        return "merger" if when and _months_apart(when, r.month) <= MERGER_MONTHS else "asset transfer"
+        amalgamated_into = when and _months_apart(when, r.month) <= MERGER_MONTHS and main_buyer.get(r.from_ba) == r.to_ba
+        return "merger" if amalgamated_into else "asset transfer"
     out["kind"] = [kind(r) for r in out.itertuples()]
     return out[columns]
 

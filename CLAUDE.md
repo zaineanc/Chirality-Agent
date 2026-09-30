@@ -16,10 +16,12 @@ initiatives, emissions initiatives, integrity events, and operational priorities
 studies). **Scope is Alberta only for now. LinkedIn is out of scope** (removed from the brief 2026-09-28).
 
 Status: production, oil/gas weighting, infrastructure, produced-water indicators and emissions
-indicators (flared/vented/fuel gas) are covered from Petrinex; well count and integrity events from AER (plus inactive wells);
+indicators (flared/vented/fuel gas) are covered from Petrinex; integrity events from AER (plus inactive wells); well count
+(by status), producing areas (fields) and drilling from Petrinex Well Infrastructure (2026-09-30);
 reported GHG emissions from ECCC GHGRP and federally funded technology/emissions projects from federal grants
 (both 2026-09-30); acquisitions (facilities bought/sold, mergers, asset deals) from Petrinex Facility Operator History
-(2026-09-30; deal terms not in the data); formations are partial; priorities and unfunded initiatives are not in the
+(2026-09-30; deal terms not in the data); formations are partial (single-zone wells only: most producing wells are
+commingled); priorities and unfunded initiatives are not in the
 data yet (listed in `NOT_IN_DATA` in `backend/report/prompt.py`). A first version of the **dataset** exists: `operator_summary` (roadmap step 5, below),
 exported to CSV with menu 5; the report doesn't read from it yet.
 
@@ -53,9 +55,14 @@ via Petrinex → documents); `pipeline/__init__` and `pipeline.gold` don't.
      Sources: `ghgrp` (→ `ghgrp_emissions`, `ghgrp_sources`, Alberta only) and `federal_grants` (→
      `federal_grants`, one POST for every operator name + GHGRP names linked to operators) and
      `petrinex_operator_history` (→ `facility_operator_history`: every facility's operator periods, 375,747 rows /
-     155,797 facilities; `end_month` None = current; ~7 MB zip, nightly, no Last-Modified so fingerprint). A source =
+     155,797 facilities; `end_month` None = current; ~7 MB zip, nightly, no Last-Modified so fingerprint) and
+     `petrinex_well_infrastructure` (→ `well_infrastructure`, 666,037 well events; 67 MB zip, nightly). A source =
      `PipelineSource` subclass (`fetch`, `to_silver`, `checks`) in `pipeline/sources/` + tables in `db.py` + a line
      in `SOURCES`. Bump `rules_version` when cleaning changes: silver rebuilds from bronze with no download.
+     A silver table whose columns changed in `db.py` is dropped and recreated inside the load's transaction
+     (`silver._columns_changed`, 2026-09-30); the DELETE runs first so SQLite's driver has opened the transaction
+     and a failed load undoes the DROP too (tested). Change a table's columns together with a `rules_version`
+     bump, so the next update rebuilds it from bronze without waiting for a changed download.
      `pipeline/companies.py` links published names to BA codes by **exact rules only** (cleaned name =
      `match_key`; volumetric names first, then unique ACTIVE BA-list names; grants also via GHGRP's Business
      Numbers). Petrinex and AER live in `pipeline/sources/` but still load their own way; they move onto the contract in the
@@ -222,17 +229,57 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   With a code, `_ba_evidence` now looks up exactly that code (a text search found it inside other rows' phone
   numbers) and the BA section lists only the operator's own row instead of every row naming it (68 old,
   related or unrelated rows dropped). Volumes, AER, GHGRP and grants evidence unchanged (already code-based);
-  facilities still matched by name. Multi-code operators need either a `;`-separated list (not supported yet)
-  or the companies table.
-- **Known issue (measured 2026-09-29): the report's facility evidence matches by name.** `_facility_evidence`
-  counts every Facility-ID row whose text contains the search term, including facilities under other BA codes
-  (a facility still named after a previous owner, or another entity with a similar name). Over the 38 target
-  operators: 25 get some such rows (850 facilities, 192 active); for 6 they are over 10% of the count, for 3
-  over 50%, and for 1 all of them. The default 5 are under 3%. `operator_summary` counts by `operator_ba`
-  instead, so the two disagree. Fix with the move of evidence onto `operator_summary` / step 2 (evidence
-  baseline first); the extra facilities under related entities (531 have the term in the operator name) are
-  what step 2's parent grouping should decide.
-- `data/metafor.db` (~143 MB): `volumes` 696,514 rows (56 months, 2022-01 → 2026-08), `well_licences`
+  facilities were still matched by name (fixed by step 4). Multi-code operators are handled by their confirmed
+  company group (step 4, 2026-09-30).
+- **Review follow-ups, steps 3–5 DONE 2026-09-30** (evidence baseline: every pre-existing evidence line kept except
+  the ones reworded on purpose; tests 94 pass):
+  - Step 3, evidence (0 requests): "Last 12 months" rows (calendar window, `_window`; missing months noted) with
+    boe/d, steam-oil ratio (steam ÷ all oil of the codes, labelled), water/gas ratio and change vs. the 12 months
+    before; flaring share for the last 12 months; calendar years marked "partial"; ACTIVE facilities by type;
+    releases: current year's pace and releases per 1,000 well licences (5 years); inactive wells with no compliance
+    status counted (Cenovus 1,241); GHGRP methane share and an indicative kg CO2e/boe (GHGRP facilities ÷ all
+    production of the codes); grants labelled company-wide (the fetched grant records have no location: an
+    Alberta filter isn't possible; Minnedosa is Manitoba); preamble: ALBERTA ONLY scope, how to read the ratios, AER
+    labels quoted as given (not expanded: meanings unverified). Transfers: an amalgamated seller is a "merger" only
+    into the buyer that got >= 50% of what it moved within 6 months (617 small or scattered moves became asset
+    transfers, e.g. Veren -> Ayik, Crew leftovers; known deals unchanged).
+  - Step 4, prompt: slim table (key numbers, ~20 words, no interpretation), profiles interpret and don't repeat it,
+    comparisons as ratios on normalized figures, scope stated, group codes named, ranking on NEED and WINNABILITY,
+    every engagement point cites its number and says why it favours this operator, notes never the main support,
+    grants not presented as Alberta upstream unless the title says so.
+  - Step 5, Petrinex Well Infrastructure (`pipeline/sources/petrinex_well_infrastructure.py`, silver
+    `well_infrastructure`: 666,037 well events, 19 columns, first facility link kept; 67 MB zip, loads in ~67 s;
+    DB 213 -> 333 MB). Evidence `_well_evidence` (WELLINFRA-n, by licensee): producing (FLOW/PUMP/GASLFT) by fluid,
+    **active thermal wells = no mode + type SAGD/CYCL** (producers and steam injectors, not told apart: SAGD wells
+    have no fluid), active injection/disposal/source/storage, suspended, abandoned; producing areas = top Petrinex
+    fields by producing + thermal wells (by count, not volume; e.g. Cenovus: Fisher, Hardy, **Leismer** = Christina
+    Lake, so the review's "Leismer isn't Cenovus" was wrong); oil sands areas; producing zones from pool names (suffix
+    of 1–3 letters stripped; "***" = masked); commingled share; wellbores spudded per year (well ID minus its last
+    character = the wellbore) and horizontal share. Summary columns `wells_producing`, `wells_thermal_active`,
+    `wells_injection_active`, `wells_suspended`, `wells_abandoned`, `wells_spudded_12m`, `wells_horizontal_spudded_12m`
+    (summed for groups).
+  - Cost: the 2-operator request grew to ~37k chars (system prompt ~13k), so the reasoning budget is now ~8.2k
+    tokens (was 11.7k; the old default was ~6k); TOKEN_BUDGET unchanged. Trimming the 12 sample facility rows or the
+    calendar-year tables would give some back.
+- **Step 4 DONE 2026-09-30: the report goes through company groups** (prompted by a review of a Cenovus/Whitecap
+  report, which found Cenovus GHG at 2.26 Mt instead of ~12.2 Mt and Whitecap missing half its Alberta volumes).
+  `_company_group` in `evidence.py` expands a target's codes to every code of its confirmed group (a subsidiary
+  target brings its whole group) and adds a "Company group (our confirmed company links, not a source)" line; every
+  section then uses those codes: BA rows by exact code (text search only when no code is known), **facilities by
+  the Facility ID list's `operator_ba`** (was: every row naming the operator; fixes the old name-matching issue),
+  volumes, AER, GHGRP and grants (**`_published_names` now includes confirmed aliases** from `company_identifiers`,
+  e.g. "Cenovus FCCL Ltd." = Christina Lake + Foster Creek 7.45 Mt), and transfers (moves between the group's own
+  codes dropped **except mergers**, e.g. Veren into Whitecap Partnership 651 facilities 2025-05; a merger inside the
+  group counts as acquired only). Preamble says totals cover the whole group, pro forma. Proven with a baseline:
+  27 operators without a group changed only in facilities; ConocoPhillips also GHGRP (its alias); the no-code target
+  its BA rows; 11 grouped operators changed as expected; facility counts and latest GHGRP equal `company_summary` for
+  36 of 38 targets (the other 2: the no-code target spans 2 separate groups; Suncor's group includes Petro-Canada
+  Inc. `0Y8H`, which has no facilities or volumes). Found and fixed: grant rows with a missing title (NaN) crashed
+  the formatting. 2-operator prompt 26.1k → 28.2k chars (reasoning budget 12.5k → 11.7k).
+  Known leftovers: the transfers "merger" rule (seller amalgamated within 6 months) also labels a soon-to-merge
+  seller's small sales to third parties as mergers (e.g. Veren 5 facilities to Ayik 2025-02); another code named
+  WHITECAP ENERGY CANADA ULC (`A6GB`) isn't in the group yet.
+- `data/metafor.db` (~333 MB since Well Infrastructure, 2026-09-30; counts below are older): `volumes` 696,514 rows (56 months, 2022-01 → 2026-08), `well_licences`
   540,892, `incidents` 79,035, `inactive_wells` 77,391, `petrinex_ba` 19,370, `petrinex_facilities`
   125,721, `operator_summary` 612, plus `loads`. FAISS (`data/vector_db/`, ~93 MB) holds 42,906 Petrinex chunks.
   Pipeline (2026-09-30): `ghgrp_emissions` 7,773 Alberta facility-years (2004–2024), `ghgrp_sources` 8,116
@@ -246,7 +293,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
 - Menu 3 measured **4 min 56 s** on 2026-09-28 with nothing to re-embed (Petrinex PDFs + embedding ~2 min,
   volumetric ~1 min, AER ~2 min); a first run from scratch is roughly 13–20 min.
 - Tests are in `tests/` (`python -m pytest tests` from `metafor-agent-v3/`; pytest in `requirements-dev.txt`):
-  90 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  95 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
@@ -373,6 +420,10 @@ Suggested order: A → B (after asking) → 2 → 3 → 4 → 6 → 7 → 8 → 
   **Corrected 2026-09-30** (user asked): line 13 (Sinopec Daylight → a midstream code) rejected; line 71 made
   `successor` of Sinopec Canada `A97N` since 2024-01-01 (973 facilities moved 2024-01 in Facility Operator
   History). Now 24 confirmed, 17 companies with a parent (16 successors, 1 subsidiary); 596 groups.
+  **Whitecap (2026-09-30, user confirmed):** lines 74–75 reversed and confirmed: `A5D1` WHITECAP PARTNERSHIP and `A6HJ`
+  WHITECAP ENERGY CANADA are subsidiaries of `A5BE` WHITECAP RESOURCES (the rejected candidates had the partnership as
+  parent). Group = A5BE, A5D1, A6HJ + successors Veren `A2J6` and Hammerhead `A5T7` (via A5D1): 245k boe/d (the report
+  had 121k). 26 confirmed, 19 companies with a parent, 594 groups; the A6HJ → A5BE move (381) is now `internal`.
 - **Step 3 DONE 2026-09-30**: `operator_summary` gained `company_id`, `group_company_id`, `group_name`,
   `parent_ba_code`, `relation` and the prior-period totals `oil_prior_m3`, `gas_prior_e3m3`, `ghgrp_prior_co2e_t`;
   confirmed aliases now count under the company's own code (`_linked_names` adds `company_identifiers` rows
@@ -402,7 +453,7 @@ Suggested order: A → B (after asking) → 2 → 3 → 4 → 6 → 7 → 8 → 
   `data/metafor.db` loses them (a rebuild renumbers A–Z). `CO-` IDs remain inside `companies` /
   `company_identifiers` only. `group_ba_code` is computed for grouping but not stored. Proven: evidence,
   prompt and data line identical; all other summary values and the 596 groups identical. Not done: AER-only codes
-  (4,212) as companies; step 4, the report through companies.
+  (4,212) as companies. (Step 4, the report through companies: DONE 2026-09-30, see Current state.)
 
 ### Petrinex public data research (2026-09-30): replaces proposal B and most of step 6
 Petrinex publishes far more than the volumes and PDFs we use (Alberta Public Data page, petrinex.ca/public-data/apd/;
@@ -412,7 +463,7 @@ Last-Modified on the API (compare fingerprints); nightly snapshots except volume
 | File (Infra/…) | Size zip → CSV | Rows | What it gives |
 |---|---|---|---|
 | Facility Operator History (**BUILT 2026-09-30**, source `petrinex_operator_history`) | 7 → 49 MB | 375,720 (155,773 facilities) | every facility's operator periods (StartDate/EndDate YYYY-MM, 9999-12 = current) → **acquisitions**: same-month batches of facilities moving between operators = deals (93 batches of ≥20 since 2024; biggest: 3,169 Torxen→CNRL 2025-07, Bonavista→Tourmaline 2024-01, Sinopec Daylight→Sinopec Canada 973 2024-01, Veren→Whitecap, Gear→Cenovus, NuVista→Ovintiv; also divestitures) |
-| Well Infrastructure | 67 → 295 MB | 679,667 (665,999 wells; 2 rows when linked to 2 facilities) | per well: licence number (100% match AER licences after the digits clean-up), licensee BA, linked facility + operator, Field (100%), Area (25%), Pool/Deposit (51%, masked if confidential), status fluid/mode/type (FLOW 80k, PUMP 60k, SUSP 58k, ABAN 246k…), spud date (99%; ~9–10k/yr), horizontal (49%), depths, licence status (mixed case) → **real well counts, producing areas, drilling activity** |
+| Well Infrastructure (**BUILT 2026-09-30**, source `petrinex_well_infrastructure`) | 67 → 295 MB | 679,667 (665,999 wells; 2 rows when linked to 2 facilities) | per well: licence number (100% match AER licences after the digits clean-up), licensee BA, linked facility + operator, Field (100%), Area (25%), Pool/Deposit (51%, masked if confidential), status fluid/mode/type (FLOW 80k, PUMP 60k, SUSP 58k, ABAN 246k…), spud date (99%; ~9–10k/yr), horizontal (49%), depths, licence status (mixed case) → **real well counts, producing areas, drilling activity** |
 | Well to Facility Link | 15 → 63 MB | 235,494 | wells ↔ facilities with status |
 | Facility Infrastructure | 8 → 36 MB | 125,048 | facility location, licence, licensee vs operator, operational status, `TierAggregateID` (Alberta TIER), orphan flag, pipeline/terminal links |
 Also: Facility Licence, Well Licence, NGL and Marketable Gas Volumes, Business Associate downloads (not checked).

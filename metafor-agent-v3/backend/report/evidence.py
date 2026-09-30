@@ -1,10 +1,11 @@
+import re
 from collections import Counter
 from datetime import date, timedelta
 import pandas as pd
 from sqlalchemy import select, func
 from ..targets import TARGET_LIST_FILES, load_target_operators, search_term  # noqa: F401 (used by run.py, web)
 from ..db import (get_engine, loads, petrinex_ba, petrinex_facilities, company_links, ghgrp_emissions, ghgrp_sources,
-                  federal_grants, facility_transfers)
+                  federal_grants, facility_transfers, companies, company_identifiers, well_infrastructure)
 from ..pipeline.sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record, operator_rows as aer_rows
 from ..pipeline.sources.petrinex_reference import (REPORTS_BY_TITLE, BA_TITLE, FACILITY_TITLE, TABLES_SOURCE, normalize,
                                           report_url)
@@ -83,17 +84,16 @@ def _top(series, n=3):
     return ", ".join(f"{k} {v:,}" for k, v in Counter(series.dropna()).most_common(n)) or "none"
 
 
-def _ba_evidence(operator, term, retrieved):
-    """The operator's BA list rows, each cited by its BA code: [BA-A5D4]. With a BA code from the target list, the
-    row with exactly that code (a text search for "0026" would also find it inside other rows' phone numbers);
-    without one, every row naming the operator."""
-    code = normalize(operator["ba_code"])
-    if code:
+def _ba_evidence(ba_codes, term, retrieved):
+    """The BA list rows of these codes (the operator's company group), each cited by its BA code: [BA-A5D4].
+    Looked up by exact code (a text search for "0026" would also find it inside other rows' phone numbers); only
+    when no code is known, every row naming the operator."""
+    if ba_codes:
         with get_engine().connect() as conn:
-            rows = [dict(r._mapping) for r in conn.execute(select(petrinex_ba).where(petrinex_ba.c.ba_code == code)
+            rows = [dict(r._mapping) for r in conn.execute(select(petrinex_ba).where(petrinex_ba.c.ba_code.in_(sorted(ba_codes)))
                                                            .order_by(petrinex_ba.c.position))]
         rows = list({r["row_text"]: r for r in rows}.values())  # the list repeats a few rows at page breaks
-        needle = code
+        needle = ", ".join(sorted(ba_codes))
     else:
         needle = term
         rows = _rows_containing(petrinex_ba, needle)
@@ -107,19 +107,28 @@ def _ba_evidence(operator, term, retrieved):
     return "BA identifier rows:\n" + "\n".join(lines), sources
 
 
-def _facility_evidence(term, number, retrieved):
-    """Facility counts over every row naming the operator, plus sample rows cited by facility code."""
-    rows = _rows_containing(petrinex_facilities, term)
+def _facility_evidence(ba_codes, number, retrieved):
+    """Facility counts over every facility these BA codes operate (the Facility ID list's operator code, as in the
+    operator summary), plus sample rows cited by facility code."""
+    with get_engine().connect() as conn:
+        rows = [dict(r._mapping) for r in conn.execute(
+            select(petrinex_facilities).where(petrinex_facilities.c.operator_ba.in_(sorted(ba_codes)))
+            .order_by(petrinex_facilities.c.position))] if ba_codes else []
+    codes = ", ".join(sorted(ba_codes))
     if not rows:
-        return f'Facility rows: none contain "{term}".', {}
+        return f"Facility rows: no facility is operated by BA code(s) {codes or '(none found)'}.", {}
 
     count_id = f"FACILITY-COUNT-{number}"
-    sources = {count_id: {"source": f'{FACILITY_TITLE}, all rows naming "{term}"',
+    sources = {count_id: {"source": f"{FACILITY_TITLE}, all facilities operated by BA code(s) {codes}",
                           "url": report_url(FACILITY_TITLE), "retrieved_at": retrieved}}
+    by_code = Counter(r["operator_ba"] for r in rows)
     counts = (
-        f'Facility counts [{count_id}], totals computed from all {len(rows):,} Facility-ID rows naming "{term}":\n'
-        f"By type: {_counts(Counter(r['facility_type'] for r in rows))}\n"
+        f"Facility counts [{count_id}], totals computed from all {len(rows):,} facilities operated by BA code(s) {codes}:\n"
+        + (f"By operator code: {_counts(by_code)}\n" if len(by_code) > 1 else "")
+        + f"By type: {_counts(Counter(r['facility_type'] for r in rows))}\n"
         f"By status: {_counts(Counter(r['status'] for r in rows))}\n"
+        f"ACTIVE facilities by type (the live footprint): "
+        f"{_counts(Counter(r['facility_type'] for r in rows if r['status'] == 'ACTIVE'))}\n"
         f"Water handling (IF/WS) by status: "
         f"{_counts(Counter(r['status'] for r in rows if r['facility_type'] in WATER_TYPES))}"
     )
@@ -143,11 +152,57 @@ def _fmt(value):
     return f"{rounded:g}"
 
 
+def _company_group(ba_codes):
+    """(every BA code in these codes' company groups, a line naming the members). Groups come from the confirmed
+    links in reference/company_review.csv (companies table): a parent, its subsidiaries and the companies merged into
+    it. Codes with no confirmed links stay as they are, with no line."""
+    if not ba_codes:
+        return set(), ""
+    c = companies.c
+    with get_engine().connect() as conn:
+        groups = {g for (g,) in conn.execute(select(c.group_company_id).where(c.main_ba_code.in_(sorted(ba_codes))))}
+        members = pd.read_sql(select(c.main_ba_code, c.name, c.parent_company_id, c.relation, c.since, c.group_company_id)
+                              .where(c.group_company_id.in_(sorted(groups))), conn) if groups else pd.DataFrame()
+    if members.empty or members.parent_company_id.isna().all():
+        return set(ba_codes), ""  # no confirmed links: each code is its own company
+    codes = set(ba_codes) | set(members.main_ba_code.dropna())
+    parents = members.relation.isna()
+    described = []
+    for m in pd.concat([members[parents], members[~parents].sort_values("name")]).itertuples():
+        if pd.isna(m.relation):
+            described.append(f"{m.main_ba_code} {m.name} (parent)")
+        else:
+            since = f" since {m.since}" if isinstance(m.since, str) and m.since else ""
+            described.append(f"{m.main_ba_code} {m.name} ({m.relation} of {m.parent_company_id[3:]}{since})")
+    return codes, (f"Company group (our confirmed company links, not a source): every number below covers these "
+                   f"{len(codes)} BA codes together: " + "; ".join(described) + ".")
+
+
 def _operator_ba_codes(operator, term, operator_names):
     """The target list's BA code if given, else every BA code whose Petrinex operator name contains the search term."""
     if operator["ba_code"]:
         return {normalize(operator["ba_code"])}
     return {ba for ba, name in operator_names.items() if term in normalize(name)}
+
+
+def _month_offset_str(month, months_back):
+    """'2026-08', 12 -> '2025-08'."""
+    index = int(month[:4]) * 12 + int(month[5:7]) - 1 - months_back
+    return f"{index // 12:04d}-{index % 12 + 1:02d}"
+
+
+def _window(months, end, length):
+    """The stored months among the `length` calendar months ending at `end` (a month missing from the data is left
+    out, not replaced by an older one)."""
+    start = _month_offset_str(end, length)
+    return [m for m in months if start < m <= end]
+
+
+def _span(window):
+    """'2025-09 to 2026-08', or with a note when months are missing from the window."""
+    window = list(window)
+    note = "" if len(window) == 12 else f", only {len(window)} of the 12 months in the data"
+    return f"{window[0]} to {window[-1]}{note}"
 
 
 def _volume_evidence(stored, operator_names, ba_codes, operator, term, number):
@@ -176,14 +231,37 @@ def _volume_evidence(stored, operator_names, ba_codes, operator, term, number):
     sources = {count_id: {"source": f"Petrinex volumetric data, {names}, {months[0]} to {months[-1]}",
                           "url": CITATION_URL, "retrieved_at": retrieved}}
 
+    def water_oil(totals):
+        return f"{totals['Water produced m³'] / totals['Oil m³']:.1f}" \
+            if totals.get("Oil m³", 0) and "Water produced m³" in totals else "n/a"
+
     years = monthly.groupby(monthly.index.str[:4])
-    lines = ["Year | " + " | ".join(monthly.columns) + " | Water/oil ratio"]
+    lines = ["Period | " + " | ".join(monthly.columns) + " | Water/oil ratio"]
     for year, table in years:
         totals = table.sum()
-        label = year if len(table) == 12 else f"{year} ({len(table)} months)"
-        ratio = f"{totals['Water produced m³'] / totals['Oil m³']:.1f}" \
-            if totals.get("Oil m³", 0) and "Water produced m³" in totals else "n/a"
-        lines.append(f"{label} | " + " | ".join(_fmt(v) for v in totals) + f" | {ratio}")
+        label = year if len(table) == 12 else f"{year} ({len(table)} months, partial)"
+        lines.append(f"{label} | " + " | ".join(_fmt(v) for v in totals) + f" | {water_oil(totals)}")
+    # The last 12 stored months: the current picture, and what the operator summary uses
+    last12 = monthly.loc[_window(months, months[-1], 12)]
+    t12 = last12.sum()
+    lines.append(f"Last 12 months ({_span(last12.index)}) | " + " | ".join(_fmt(v) for v in t12)
+                 + f" | {water_oil(t12)}")
+    days12 = sum(pd.Period(m).days_in_month for m in last12.index)
+    liquids12 = t12.get("Oil m³", 0) + t12.get("Condensate m³", 0)
+    boe12 = liquids12 * BBL_PER_M3 + t12.get("Gas 10³m³", 0) * BOE_PER_10E3M3_GAS
+    ratios = [f"~{_fmt(boe12 / days12)} boe/d"] if boe12 else []
+    if t12.get("Steam injected m³", 0) and t12.get("Oil m³", 0):
+        ratios.append(f"steam-oil ratio {t12['Steam injected m³'] / t12['Oil m³']:.1f} (steam injected ÷ all oil "
+                      f"produced by these codes; a project's own SOR uses only its thermal oil)")
+    if t12.get("Gas 10³m³", 0) and "Water produced m³" in t12:
+        ratios.append(f"water/gas ratio {t12['Water produced m³'] / t12['Gas 10³m³']:.2f} m³ per 10³m³ gas")
+    prior12 = monthly.loc[_window(months, _month_offset_str(months[-1], 12), 12)]
+    if len(prior12) == 12 and len(last12) == 12:
+        parts = [f"{label} {(t12[label] / prior12[label].sum() - 1):+.0%}"
+                 for label in monthly.columns if prior12[label].sum() >= MIN_VOLUME_FOR_CHANGE]
+        if parts:
+            ratios.append(f"vs. the 12 months before ({prior12.index[0]} to {prior12.index[-1]}): " + ", ".join(parts))
+    lines.append("Last 12 months: " + "; ".join(ratios))
 
     latest, days = months[-1], pd.Period(months[-1]).days_in_month
     now = monthly.loc[latest]
@@ -242,8 +320,13 @@ def _emissions_evidence(stored, operator_names, ba_codes, number):
         totals = monthly.loc[in_year].sum()
         gas = produced.reindex(in_year).fillna(0).sum()
         share = f"{(flared[in_year].sum() + vented[in_year].sum()) / gas:.1%}" if gas else "n/a (no gas produced)"
-        label = year if len(in_year) == 12 else f"{year} ({len(in_year)} months)"
+        label = year if len(in_year) == 12 else f"{year} ({len(in_year)} months, partial)"
         lines.append(f"{label} | " + " | ".join(_fmt(v) for v in totals) + f" | {share}")
+    last12 = _window(months, months[-1], 12)
+    gas12 = produced.reindex(last12).fillna(0).sum()
+    share12 = f"{(flared[last12].sum() + vented[last12].sum()) / gas12:.1%}" if gas12 else "n/a (no gas produced)"
+    lines.append(f"Last 12 months ({_span(last12)}) | "
+                 + " | ".join(_fmt(v) for v in monthly.loc[last12].sum()) + f" | {share12}")
 
     # Same months of the latest year vs. the year before, so a partial year compares fairly
     latest = months[-1]
@@ -277,8 +360,10 @@ def _aer_evidence(aer_loads, ba_codes, number, today):
                               "retrieved_at": aer_loads[key]["loaded_at"][:10]}
         return source_id
 
+    licences_held = None
     if aer_loads.get("aer_well_licences"):
         rows = aer_rows("aer_well_licences", ba_codes)
+        licences_held = len(rows)
         year_ago = (today - timedelta(days=365)).isoformat()
         new = rows[(rows["licence_status"] == "Issued") & rows["licence_status_date"].between(year_ago, today.isoformat())]
         sections.append(f"Well licences [{cite('aer_well_licences', 'WELLS')}]: {len(rows):,} held, all statuses. "
@@ -295,7 +380,13 @@ def _aer_evidence(aer_loads, ba_codes, number, today):
             by_year = ", ".join(f"{y} {int((years == y).sum())}" for y in recent_years)
             kinds = recent["source"].fillna("").map(
                 lambda s: "pipelines" if "Pipeline" in s else "wells" if "Well" in s else "facilities/other")
-            text += f" since {years.min()}. By year: {by_year} ({today.year} to date)."
+            this_year, elapsed = int((years == str(today.year)).sum()), (today - date(today.year, 1, 1)).days + 1
+            text += (f" since {years.min()}. By year: {by_year} ({today.year} is partial: {elapsed} days to date, "
+                     f"about {this_year * 365 / elapsed:.0f} for a full year at that pace).")
+            five_years = int((rows["incident_date"] >= (today - timedelta(days=5 * 365)).isoformat()).sum())
+            if licences_held:
+                text += (f" Releases in the last 5 years per 1,000 well licences held: "
+                         f"{five_years / licences_held * 1000:.1f} ({five_years:,} ÷ {licences_held:,}).")
             if len(recent):
                 text += (f" Since {recent_years[0]}: " + ", ".join(f"{k} {v / len(recent):.0%}" for k, v in
                                                                     kinds.value_counts().items()) +
@@ -309,8 +400,10 @@ def _aer_evidence(aer_loads, ba_codes, number, today):
 
     if aer_loads.get("aer_inactive_wells"):
         rows = aer_rows("aer_inactive_wells", ba_codes)
+        no_status = int(rows["compliance_status"].isna().sum())
         sections.append(f"Inactive wells [{cite('aer_inactive_wells', 'INACTIVE')}]: {len(rows):,} on the Directive 013 list. "
-                        f"Compliance: {_counts(Counter(rows['compliance_status'].dropna()))}. "
+                        f"Compliance: {_counts(Counter(rows['compliance_status'].dropna()))}"
+                        + (f", no compliance status given in AER's list {no_status:,}" if no_status else "") + ". "
                         f"AER risk class: {_counts(Counter(rows['aer_risk_class'].dropna()))}.")
     return "\n".join(sections), sources
 
@@ -338,10 +431,17 @@ def _silver_loaded(source):
 
 
 def _published_names(source, ba_codes):
-    """The names a source publishes for these BA codes (company_links, exact rules only)."""
+    """The names a source publishes for these BA codes: exact-rule links (company_links), plus names confirmed as a
+    company's aliases in reference/company_review.csv (e.g. a partnership reporting to GHGRP under its own name)."""
+    codes = sorted(ba_codes)
     with get_engine().connect() as conn:
-        return sorted({n for (n,) in conn.execute(select(company_links.c.published_name).where(
-            (company_links.c.source == source) & company_links.c.ba_code.in_(list(ba_codes))))})
+        linked = {n for (n,) in conn.execute(select(company_links.c.published_name).where(
+            (company_links.c.source == source) & company_links.c.ba_code.in_(codes)))}
+        aliases = {n for (n,) in conn.execute(
+            select(company_identifiers.c.value).join(companies, companies.c.company_id == company_identifiers.c.company_id)
+            .where((company_identifiers.c.source == "review") & (company_identifiers.c.id_type == "name")
+                   & companies.c.main_ba_code.in_(codes)))}
+    return sorted(linked | aliases)
 
 
 def _ghgrp_evidence(loaded, ba_codes, number):
@@ -371,7 +471,20 @@ def _ghgrp_evidence(loaded, ba_codes, number):
         text += f" No facility reported for {latest_overall}."
     if latest - 1 in by_year.index and by_year.t[latest - 1] > 0:
         text += f" {latest} vs. {latest - 1}: {by_year.t[latest] / by_year.t[latest - 1] - 1:+.0%}."
-    text += f" Methane in {latest}: {_fmt(now.ch4_co2e_t.sum())} t CO2e."
+    total = now.total_co2e_t.sum()
+    text += f" Methane in {latest}: {_fmt(now.ch4_co2e_t.sum())} t CO2e"
+    text += f" ({now.ch4_co2e_t.sum() / total:.1%} of the total)." if total else "."
+    # Indicative intensity: the reported facilities' CO2e over all of the codes' Petrinex production that year
+    prod = operator_volumes(ba_codes, {"PROD"})
+    if not prod.empty:
+        prod = prod[(prod["production_month"].str[:4] == str(latest)) & prod["product_id"].isin(["OIL", "COND", "GAS"])]
+    if not prod.empty and prod["production_month"].nunique() == 12:
+        by_product = prod.groupby("product_id")["volume"].sum()
+        boe = (by_product.get("OIL", 0) + by_product.get("COND", 0)) * BBL_PER_M3 + by_product.get("GAS", 0) * BOE_PER_10E3M3_GAS
+        if boe and total:
+            text += (f" Indicative intensity {latest}: {total / boe * 1000:.0f} kg CO2e per boe (these facilities' CO2e ÷ "
+                     f"all Petrinex production of the same BA codes; the facilities can include plants that aren't "
+                     f"production, e.g. upgraders or refineries, and exclude sites under the reporting threshold).")
     s = ghgrp_sources.c
     with get_engine().connect() as conn:
         by_source = pd.read_sql(select(s.source, s.total_co2e_t).where((s.year == latest) & s.ghgrp_id.in_(list(now.ghgrp_id))), conn)
@@ -402,12 +515,15 @@ def _grant_evidence(loaded, ba_codes, number):
     sources = {source_id: {"source": f"Government of Canada grants and contributions, recipients: "
                                      f"{'; '.join(sorted(rows.recipient_legal_name.unique()))}",
                            "url": GRANTS_SITE, "retrieved_at": loaded["loaded_at"][:10]}}
-    rows = rows.sort_values("value", ascending=False)
+    # Missing values arrive as None or NaN (NaN is truthy, so `or` alone doesn't catch it)
+    rows = rows.astype(object).where(rows.notna(), None).sort_values("value", ascending=False)
     lines = [f"- {r.start_date or 'undated'}: {r.program or 'program not named'} ({r.department}): "
              f"{(r.title or 'untitled')[:120]}; ${_fmt(r.value)}" for r in rows.head(GRANT_ROWS).itertuples()]
     more = f"\n(and {len(rows) - GRANT_ROWS} smaller agreements)" if len(rows) > GRANT_ROWS else ""
     return (f"Federal funding [{source_id}]: {len(rows)} agreements, ${_fmt(rows.value.sum())} in total, "
-            f"{rows.start_date.min()} to {rows.start_date.max()}:\n" + "\n".join(lines) + more), sources
+            f"{rows.start_date.min()} to {rows.start_date.max()}. Company-wide: the agreements carry no project "
+            f"location, so some can be outside Alberta or outside upstream (e.g. refining, ethanol); only the title "
+            f"says where:\n" + "\n".join(lines) + more), sources
 
 
 TRANSFERS_SITE = "https://www.petrinex.ca/public-data/apd/"
@@ -430,14 +546,16 @@ def _transfer_evidence(loaded, ba_codes, number, today):
     with get_engine().connect() as conn:
         rows = pd.read_sql(select(facility_transfers).where(
             (t.month >= since) & (t.kind != "internal") & (t.from_ba.in_(list(ba_codes)) | t.to_ba.in_(list(ba_codes)))), conn)
-    rows = rows[~(rows.from_ba.isin(ba_codes) & rows.to_ba.isin(ba_codes))]  # between the operator's own codes
+    # Moves between the operator's own codes are reorganisations, except a merger into the group (e.g. Veren into
+    # Whitecap Partnership): that is the acquisition itself, so it stays
+    rows = rows[~(rows.from_ba.isin(ba_codes) & rows.to_ba.isin(ba_codes)) | (rows.kind == "merger")]
     if rows.empty:
         return f"Acquisitions and divestitures (Petrinex facility operator history): no facility changed hands to or from these BA codes since {since}.", {}
     source_id = f"TRANSFERS-{number}"
     sources = {source_id: {"source": f"Petrinex Facility Operator History, facilities moved to or from BA code(s) "
                                      f"{', '.join(sorted(ba_codes))}, {since} onwards",
                            "url": TRANSFERS_SITE, "retrieved_at": loaded["loaded_at"][:10]}}
-    bought, sold = rows[rows.to_ba.isin(ba_codes)], rows[rows.from_ba.isin(ba_codes)]
+    bought, sold = rows[rows.to_ba.isin(ba_codes)], rows[rows.from_ba.isin(ba_codes) & ~rows.to_ba.isin(ba_codes)]
     year = _month_offset(today, 12)
     text = (f"Acquisitions and divestitures [{source_id}] (facilities changing operator, since {since}): "
             f"acquired {bought.facilities.sum():,} facilities in {len(bought)} moves "
@@ -455,6 +573,76 @@ def _transfer_evidence(loaded, ba_codes, number, today):
     return text, sources
 
 
+WELLS_SITE = "https://www.petrinex.ca/public-data/apd/"
+PRODUCING_MODES = ("FLOW", "PUMP", "GASLFT")   # same as the operator summary
+ABANDONED_MODES = ("ABAN", "ABZONE", "ABRENT", "ABDWHP")
+THERMAL_TYPES = ("SAGD", "CYCL")                 # active wells with a type but no mode
+INJECTION_TYPES = ("INJ", "DISP", "SOURCE", "STOR")
+WELL_FIELDS = 6          # producing fields listed
+WELL_ZONES = 6           # producing zones listed
+FLUIDS = {"GAS": "gas", "CR-OIL": "crude oil", "CR-BIT": "crude bitumen", "CBMOT": "coalbed methane",
+          "CBMCLS": "coalbed methane", "SHG": "shale gas", "WATER": "water"}
+_pool_suffix = re.compile(r"\s+[A-Z]{1,3}\d*$")  # "CARDIUM A", "MONTNEY JJJ" -> the formation; "MONTNEY" stays
+
+
+def _well_evidence(loaded, ba_codes, number, today):
+    """Wells licensed to these BA codes (Petrinex Well Infrastructure): well events by current status, producing
+    wells by fluid, producing fields and zones, and drilling (wellbores spudded) by year."""
+    if not loaded or not ba_codes:
+        return "", {}
+    w = well_infrastructure.c
+    with get_engine().connect() as conn:
+        df = pd.read_sql(select(w.well_id, w.status_mode, w.status_type, w.status_fluid, w.status_structure, w.field_name, w.area_name,
+                                w.pool_name, w.spud_date, w.drill_direction, w.orphan)
+                         .where(w.licensee_ba.in_(sorted(ba_codes))), conn)
+    if df.empty:
+        return "Wells (Petrinex well infrastructure): no well is licensed to these BA codes.", {}
+    source_id = f"WELLINFRA-{number}"
+    sources = {source_id: {"source": f"Petrinex Well Infrastructure, wells licensed to BA code(s) {', '.join(sorted(ba_codes))}",
+                           "url": WELLS_SITE, "retrieved_at": loaded["loaded_at"][:10]}}
+    conventional = df[df.status_mode.isin(PRODUCING_MODES)]
+    typed = df[df.status_mode.isna()]
+    thermal = typed[typed.status_type.isin(THERMAL_TYPES)]
+    injection = typed[typed.status_type.isin(INJECTION_TYPES)]
+    modes = Counter(conventional.status_mode.map({"FLOW": "flowing", "PUMP": "pumping", "GASLFT": "gas lift"}))
+    fluids = Counter(conventional.status_fluid.map(lambda f: FLUIDS.get(f, "other")))
+    text = (f"Wells [{source_id}] (well events licensed to these codes, current status): {len(df):,} in all; producing "
+            f"{len(conventional):,} ({_counts(modes)}), by fluid: {_counts(fluids)}; thermal wells active (SAGD and cyclic "
+            f"steam; producers and steam injectors, not told apart in the data) {len(thermal):,}; active injection, "
+            f"disposal and water source wells {len(injection):,}; suspended {int((df.status_mode == 'SUSP').sum()):,}; "
+            f"abandoned (wells or zones) {int(df.status_mode.isin(ABANDONED_MODES).sum()):,}.")
+    producing = pd.concat([conventional, thermal])  # where production happens, for areas and zones
+    if len(producing):
+        fields = producing.field_name.fillna("UNDEFINED")
+        top = Counter(fields[fields != "UNDEFINED"]).most_common(WELL_FIELDS)
+        text += (f" Producing areas (Petrinex fields, by number of producing and thermal wells, not by volume): "
+                 + ", ".join(f"{f.title()} {n:,} ({n / len(producing):.0%})" for f, n in top) + ".")
+        areas = Counter(producing.area_name.dropna())
+        if areas:
+            text += f" Oil sands areas: {_counts(areas)}."
+        pool = producing.pool_name.fillna("")
+        commingled = pool.str.contains("COMMINGLED") | (producing.status_structure == "COMMIN")
+        masked = pool.isin(["", "***"]) & ~commingled
+        zones = Counter(pool[~commingled & ~masked].map(lambda p: _pool_suffix.sub("", p).strip()))
+        text += (f" Producing zones (pool named for its formation, single-zone wells): "
+                 + (", ".join(f"{z.title()} {n:,}" for z, n in zones.most_common(WELL_ZONES)) or "none named")
+                 + f"; commingled (several zones reported together) {commingled.mean():.0%} of these wells; "
+                 f"zone not given (confidential or unassigned) {masked.mean():.0%}.")
+    bores = df.assign(bore=df.well_id.str[:-1]).dropna(subset=["spud_date"]).drop_duplicates("bore")
+    years = [str(y) for y in range(today.year - 3, today.year + 1)]
+    by_year = Counter(bores.spud_date.str[:4])
+    recent = bores[bores.spud_date.str[:4].isin(years)]
+    text += (f" Drilling (wellbores spudded): " + ", ".join(f"{y} {by_year.get(y, 0):,}" for y in years)
+             + f" ({today.year} to date)")
+    if len(recent):
+        text += f"; horizontal {(recent.drill_direction == 'HORIZONTAL').mean():.0%} of those since {years[0]}"
+    text += "."
+    orphans = int((df.orphan == "Y").sum())
+    if orphans:
+        text += f" Wells whose licence is designated to the Orphan Well Association: {orphans:,}."
+    return text, sources
+
+
 def petrinex_retrieved():
     """The date the Petrinex reference lists in the database were downloaded, or None if they aren't there."""
     with get_engine().connect() as conn:
@@ -462,7 +650,7 @@ def petrinex_retrieved():
     return row.loaded_at[:10] if row else None
 
 
-def _pipeline_preamble(ghgrp_loaded, grants_loaded, transfers_loaded=None):
+def _pipeline_preamble(ghgrp_loaded, grants_loaded, transfers_loaded=None, wells_loaded=None):
     """The preamble's lines for the medallion pipeline sources."""
     text = ""
     if ghgrp_loaded:
@@ -482,6 +670,13 @@ def _pipeline_preamble(ghgrp_loaded, grants_loaded, transfers_loaded=None):
                  "month is a deal: \"merger\" when the seller's company was amalgamated into the buyer, \"asset "
                  "transfer\" when the seller carries on (an asset sale). Moves within a company group are left out. "
                  "Facility counts include inactive facilities, so they show a deal's size, not its production.")
+    if wells_loaded:
+        text += (f"\nWells come from Petrinex's well infrastructure list (retrieved {wells_loaded['loaded_at'][:10]}): one "
+                 "entry per well event (a completed zone of a wellbore; a recompleted wellbore counts again), counted "
+                 "under its current licensee, with its current status. Producing = flowing, pumping or gas lift. "
+                 "Producing areas are Petrinex fields. A pool is usually named for its formation, so single-zone wells "
+                 "show the producing zone; commingled wells produce from several zones reported together, so theirs "
+                 "is not given. Drilling counts wellbores by spud date (the start of drilling).")
     return text
 
 
@@ -501,6 +696,19 @@ def _preamble(retrieved, stored, aer_loads):
         text += (f"\nAER data (retrieved {dates[0]}" + (f" to {dates[-1]}" if dates[-1] != dates[0] else "") +
                  "): counts are totals computed by us from every row for the operator's BA codes. Releases are "
                  "attributed to the licensee at the time, so assets acquired later stay under the previous owner's code.")
+    text += ("\nWhere an operator has a company group (a parent with its subsidiaries and the companies merged into it, "
+             "from our confirmed company links), every count and total covers all of the group's BA codes together, "
+             "including a merged company's history before the merger (pro forma). Facilities are counted by the "
+             "facility's operator code.")
+    text += ("\nSCOPE: Petrinex, AER and GHGRP data here cover ALBERTA ONLY. An operator's Saskatchewan, BC or US "
+             "operations are not included, so its size, oil/gas weighting and footprint describe its Alberta business "
+             "only. Federal funding is company-wide and not limited to Alberta."
+             "\nReading the numbers: 'Last 12 months' rows are the current picture; calendar years marked 'partial' "
+             "are incomplete, so don't compare them with full years. For thermal (steam) operations most produced "
+             "water is returned steam, so the steam-oil ratio says more than the water/oil ratio. Release rates per "
+             "1,000 well licences compare integrity records across operators of different sizes. AER failure-type and "
+             "cause labels (e.g. 'VF-GSPIssue', 'CI-MultiMechanism') are AER's own category codes: quote them as given, "
+             "don't expand the abbreviations.")
     return text
 
 
@@ -512,21 +720,25 @@ def build_report_evidence(operators):
     aer_loads = {key: aer_load_record(key) for key in AER_DATASETS}
     ghgrp_loaded, grants_loaded = _silver_loaded("ghgrp"), _silver_loaded("federal_grants")
     transfers_loaded = _loads_record("facility_transfers")  # a gold table
+    wells_loaded = _silver_loaded("petrinex_well_infrastructure")
     today = date.today()
 
     blocks, sources = [_preamble(retrieved, stored, aer_loads)
-                       + _pipeline_preamble(ghgrp_loaded, grants_loaded, transfers_loaded)], {}
+                       + _pipeline_preamble(ghgrp_loaded, grants_loaded, transfers_loaded, wells_loaded)], {}
     for number, operator in enumerate(operators, start=1):
         term = search_term(operator["name"])
-        ba_codes = _operator_ba_codes(operator, term, operator_names)
+        ba_codes, group_line = _company_group(_operator_ba_codes(operator, term, operator_names))
         sections = [f'## {operator["name"]} (searched as "{term}")']
+        if group_line:
+            sections.append(group_line)
         if operator["notes"]:
             sections.append(f"Our notes (target list, not a source): {operator['notes']}")
-        for text, found in (_ba_evidence(operator, term, retrieved),
-                            _facility_evidence(term, number, retrieved),
+        for text, found in (_ba_evidence(ba_codes, term, retrieved),
+                            _facility_evidence(ba_codes, number, retrieved),
                             _volume_evidence(stored, operator_names, ba_codes, operator, term, number),
                             _emissions_evidence(stored, operator_names, ba_codes, number),
                             _aer_evidence(aer_loads, ba_codes, number, today),
+                            _well_evidence(wells_loaded, ba_codes, number, today),
                             _ghgrp_evidence(ghgrp_loaded, ba_codes, number),
                             _grant_evidence(grants_loaded, ba_codes, number),
                             _transfer_evidence(transfers_loaded, ba_codes, number, today)):

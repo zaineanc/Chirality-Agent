@@ -22,13 +22,14 @@ EVIDENCE_QUERY = (
     "Their data is below, with our own notes on each: Petrinex BA identifier rows, facility counts by type and "
     "status, sample facility rows (water source and injection/disposal facilities first), production and water "
     "volumes, flaring and venting, AER well licences, release incidents and inactive wells, reported GHG emissions "
-    "(ECCC GHGRP), federal funding agreements and facilities bought or sold (Petrinex operator history). For each, give its BA identifier and status, the facilities it "
+    "(ECCC GHGRP), federal funding agreements, facilities bought or sold (Petrinex operator history) and wells by status, field, zone and drilling year (Petrinex well infrastructure). For each, give its BA identifier and status, the facilities it "
     "operates (types, locations, operational status), especially water source or injection/disposal facilities, "
-    "its production, oil/gas weighting and produced water and injection volumes, including how they changed, its "
+    "its production, oil/gas weighting and produced water and injection volumes, including how they changed, its wells, producing areas and zones and drilling, its "
     "flaring and venting, its reported emissions and their sources, its well count and integrity record (releases "
     "and their causes, inactive wells), its federally funded technology or emissions projects, and its "
-    "acquisitions and divestitures (mergers and asset deals). Then compare "
-    "them and explain which of them we should approach first, and why."
+    "acquisitions and divestitures (mergers and asset deals). Where an operator has a company group, its numbers "
+    "cover the whole group. Then compare them on the normalized figures (rates, ratios, trends over the last 12 "
+    "months) and explain which of them we should approach first, weighing both need and winnability, and why."
 )
 
 # Updates are manual, so every report says how old its data is

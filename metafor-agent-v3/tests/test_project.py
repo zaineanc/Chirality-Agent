@@ -135,10 +135,10 @@ def test_source_info_page_links_every_cited_source():
     from backend.pipeline.sources.aer import DATASETS
     from backend.pipeline.sources.petrinex_volumes import CITATION_URL
     from backend.pipeline.sources.petrinex_reference import REPORTS, BASE_URL
-    from backend.report.evidence import GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE
+    from backend.report.evidence import GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE
     js = open(os.path.join(PROJECT, "frontend", "src", "constants", "sources.js"), encoding="utf-8").read()
     cited = ([CITATION_URL] + [BASE_URL + r["file"] for r in REPORTS] + [d[2] for d in DATASETS.values()]
-             + [GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE])
+             + [GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE])
     missing = [url for url in cited if f'"{url}"' not in js]
     assert not missing, f"Source info page is missing links the reports cite: {missing}"
 
@@ -199,10 +199,12 @@ def test_evidence_for_every_target_operator():
 def test_evidence_size_for_report():
     import tiktoken
     from backend.report.evidence import load_report_operators, build_report_evidence
-    evidence, _ = build_report_evidence(load_report_operators(5))
+    from backend.report.run import REPORT_OPERATORS
+    evidence, _ = build_report_evidence(load_report_operators(REPORT_OPERATORS))
     tokens = len(tiktoken.get_encoding("o200k_base").encode(evidence))
-    # ~11.4k with GHGRP and funding (2026-09-30); plus ~3k of system prompt, inside the 20–25k budget in CLAUDE.md
-    assert 5000 < tokens < 14000, tokens
+    # A 2-operator report's evidence (2026-09-30, with company groups and the normalized metrics): well inside the
+    # prompt budget in CLAUDE.md, leaving TOKEN_BUDGET's rest to reasoning and the answer
+    assert 3000 < tokens < 10000, tokens
 
 
 def test_data_status_staleness():
@@ -210,7 +212,7 @@ def test_data_status_staleness():
     note, warnings = data_status(today=date(2026, 9, 27))
     assert note.startswith("Data: ") and "2022-01 to 2026-08" in note and not warnings
     _, warnings = data_status(today=date(2027, 6, 1))
-    assert len(warnings) == 8  # reference lists, volumes, the 3 AER datasets, GHGRP, grants and operator history all stale
+    assert len(warnings) == 9  # reference lists, volumes, the 3 AER datasets, GHGRP, grants, operator history, wells
 
 
 # ---------- volumetric (temp database, fake downloader) ----------
@@ -702,16 +704,19 @@ def test_reference_tables_save_and_evidence(tmp_path, monkeypatch):
     monkeypatch.setattr(evidence, "get_engine", lambda: engine)
     petrinex.save_reference_tables([BA_CHUNK] + FACILITY_CHUNKS)
     assert evidence.petrinex_retrieved() == "2026-09-26"
-    text, sources = evidence._ba_evidence({"ba_code": "", "name": "Cenovus"}, "CENOVUS ENERGY", "2026-09-26")
-    assert "[BA-A5D4] CENOVUS ENERGY INC. ACTIVE" in text and "A629" not in text
+    text, sources = evidence._ba_evidence({"A5D4"}, "CENOVUS ENERGY", "2026-09-26")
+    assert "[BA-A5D4] CENOVUS ENERGY INC. ACTIVE" in text and "A629" not in text, "by exact code"
     assert sources["BA-A5D4"]["url"].endswith("PRABAIdentifiers.pdf#page=3")
-    text, sources = evidence._facility_evidence("CENOVUS ENERGY", 1, "2026-09-26")
-    assert "from all 2 Facility-ID rows" in text and "By type: IF 1, BT 1" in text
+    assert "A629" in evidence._ba_evidence(set(), "CENOVUS", "2026-09-26")[0], "no code known: the name search"
+    text, sources = evidence._facility_evidence({"A5D4"}, 1, "2026-09-26")
+    assert "from all 2 facilities operated by BA code(s) A5D4" in text and "By type: IF 1, BT 1" in text
+    assert "By operator code" not in text, "shown only for several codes"
     assert "[FAC-ABIF0000001] ROCK" in text and {"FACILITY-COUNT-1", "FAC-ABIF0000001", "FAC-ABBT0000002"} <= set(sources)
     with pytest.raises(ValueError):
         petrinex.save_reference_tables([BA_CHUNK])  # no facility rows: refused, old tables kept
     assert evidence.petrinex_retrieved() == "2026-09-26" and "[FAC-ABIF0000001]" in evidence._facility_evidence(
-        "CENOVUS ENERGY", 1, "x")[0]
+        {"A5D4"}, 1, "x")[0]
+    assert "no facility is operated" in evidence._facility_evidence({"ZZZZ"}, 1, "x")[0]
 
 
 def test_ba_evidence_with_a_code_is_an_exact_lookup(tmp_path, monkeypatch):
@@ -727,9 +732,9 @@ def test_ba_evidence_with_a_code_is_an_exact_lookup(tmp_path, monkeypatch):
             {"position": 0, "ba_code": "0026", "row_text": "0026 NORTHWIND CANADA ULC ACTIVE 1984-12-01 (403) 555-1234", "page": 1},
             {"position": 1, "ba_code": "0026", "row_text": "0026 NORTHWIND CANADA ULC ACTIVE 1984-12-01 (403) 555-1234", "page": 2},
             {"position": 2, "ba_code": "A9Z9", "row_text": "A9Z9 OTHER CO. LTD. ACTIVE 2001-01-01 (403) 555-0026", "page": 3}])
-    text, sources = evidence._ba_evidence({"name": "Northwind", "ba_code": "0026"}, "NORTHWIND", "2026-09-30")
+    text, sources = evidence._ba_evidence({"0026"}, "NORTHWIND", "2026-09-30")
     assert list(sources) == ["BA-0026"] and text.count("[BA-0026]") == 1 and "OTHER CO." not in text
-    text, sources = evidence._ba_evidence({"name": "Other", "ba_code": ""}, "OTHER CO", "2026-09-30")
+    text, sources = evidence._ba_evidence(set(), "OTHER CO", "2026-09-30")
     assert list(sources) == ["BA-A9Z9"], "without a code, the name search as before"
 
 
@@ -759,8 +764,9 @@ def test_emissions_evidence(temp_volumetric):
     stored = V.load_manifest()
     text, sources = evidence._emissions_evidence(stored, {"T001": "TEST ENERGY LTD."}, {"T001"}, 2)
     assert text.startswith("Flaring and venting [EMISSIONS-2] for T001 TEST ENERGY LTD.")
-    assert "2025 (1 months) | 3k | 1k | 20k | 4.0%" in text, text   # (3000 + 1000) / 100000
-    assert "2026 (1 months) | 6k | 500 | 20k | 6.5%" in text
+    assert "2025 (1 months, partial) | 3k | 1k | 20k | 4.0%" in text, text   # (3000 + 1000) / 100000
+    assert "2026 (1 months, partial) | 6k | 500 | 20k | 6.5%" in text
+    assert "Last 12 months (2026-01 to 2026-01, only 1 of the 12 months in the data)" in text, "a calendar window"
     assert "Flared gas +100%" in text and "Vented gas -50%" in text and "Fuel gas +0%" in text
     assert list(sources) == ["EMISSIONS-2"]
     assert evidence._emissions_evidence(stored, {}, set(), 1) == ("", {})  # no BA codes: nothing to add
@@ -1211,6 +1217,37 @@ def test_ghgrp_and_grants_reach_gold_and_evidence(temp_pipeline):
     assert evidence._ghgrp_evidence({}, {"T001"}, 1) == ("", {}), "not loaded: no section"
 
 
+def test_silver_table_gains_a_column(temp_pipeline):
+    """A silver table whose columns changed in db.py is recreated in the load's transaction: a failed load keeps the
+    old table and its rows (the DROP must be undone too), the next good load gets the new column."""
+    import pandas as pd
+    from sqlalchemy import MetaData, Table, Column, String, insert, inspect, select
+    from backend.pipeline import silver
+    old = Table("test_silver", MetaData(), Column("id", String(10), primary_key=True), Column("a", String(10)))
+    new = Table("test_silver", MetaData(), Column("id", String(10), primary_key=True), Column("a", String(10)),
+                Column("b", String(10)))
+    old.create(temp_pipeline)
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(old).values(id="old", a="x"))
+    no_links = pd.DataFrame(columns=["published_name", "business_number", "ba_code", "method"])
+    columns = lambda: {c["name"] for c in inspect(temp_pipeline).get_columns("test_silver")}
+
+    with pytest.raises(KeyError):  # the new column is missing from the data: the load fails part-way
+        silver.replace("test", {new: pd.DataFrame({"id": ["n1"], "a": ["y"]})}, no_links, "fp")
+    assert columns() == {"id", "a"}, "the failed load's DROP was undone"
+    with temp_pipeline.connect() as conn:
+        assert [tuple(r) for r in conn.execute(select(old))] == [("old", "x")], "old rows kept"
+    assert not silver.loaded("test")
+
+    assert silver.replace("test", {new: pd.DataFrame({"id": ["n1"], "a": ["y"], "b": ["z"]})}, no_links, "fp") == 1
+    assert columns() == {"id", "a", "b"}
+    with temp_pipeline.connect() as conn:
+        assert [tuple(r) for r in conn.execute(select(new))] == [("n1", "y", "z")]
+    assert silver.loaded("test")["fingerprint"] == "fp"
+    assert silver.replace("test", {new: pd.DataFrame({"id": ["n2"], "a": ["y"], "b": ["z"]})}, no_links, "fp2") == 1, \
+        "unchanged columns: rows replaced, table kept"
+
+
 def pd_isna(value):
     import pandas as pd
     return pd.isna(value)
@@ -1532,6 +1569,119 @@ def test_operator_history_silver_and_transfers(temp_companies):
     assert evidence._transfer_evidence({}, {"T002"}, 1, date(2026, 9, 30)) == ("", {}), "not built: no section"
 
 
+def test_amalgamated_seller_merges_only_into_its_main_buyer(temp_companies):
+    """No confirmed links: T006 (AMALGAMATED 2026-02) hands 5 facilities to T002 and 1 to T003 around its
+    amalgamation. T002 got most of them: the merger. T003's single facility: an asset sale."""
+    from backend.pipeline import company_ids, runner
+    from backend.pipeline.gold import transfers
+    from backend.pipeline.sources.petrinex_operator_history import FacilityOperatorHistorySource, FILE
+    company_ids.build_companies(_review(temp_companies / "none.csv", []))
+    header = OPERATOR_HISTORY_CSV.split("\n")[0]
+    rows = [f"ABBT000009{n},AB,BT,000009{n},SUEDECO {n},322,CRUDE OIL,T006,SUEDECO ENERGY LTD.,2020-01,2026-01\n"
+            f"ABBT000009{n},AB,BT,000009{n},SUEDECO {n},322,CRUDE OIL,T002,BLUEFIELD ENERGY INC.,2026-02,9999-12"
+            for n in range(5)]
+    rows.append("ABBT0000099,AB,BT,0000099,SUEDECO 9,322,CRUDE OIL,T006,SUEDECO ENERGY LTD.,2020-01,2026-02\n"
+                "ABBT0000099,AB,BT,0000099,SUEDECO 9,322,CRUDE OIL,T003,GREYSTONE MIDSTREAM LTD.,2026-03,9999-12")
+
+    class Offline(FacilityOperatorHistorySource):
+        def fetch(self, previous):
+            return {FILE: ("http://x", _petrinex_zip(header + "\n" + "\n".join(rows) + "\n"))}
+
+        def checks(self, tables, links):
+            return []
+    runner.run_source(Offline())
+    kinds = transfers.compute_transfers().set_index("to_ba").kind.to_dict()
+    assert kinds == {"T002": "merger", "T003": "asset transfer"}
+
+
+WELL_COLUMNS = ["WellID", "LicenceNumber", "LicenseeID", "LinkedFacilityID", "LinkedFacilityOperatorBAID", "Field",
+                "FieldName", "AreaName", "PoolDeposit", "PoolDepositName", "WellStatusFluid", "WellStatusMode",
+                "WellStatusType", "WellStatusStructure", "WellStatusDate", "SpudDate", "HorizontalDrill",
+                "LicenceStatus", "OrphanWellFlg", "WellName"]  # WellName: a column Atlas doesn't keep
+
+
+def _well_csv(rows):
+    return ",".join(WELL_COLUMNS) + "\n" + "\n".join(",".join(r) for r in rows) + "\n"
+
+
+# Made-up wells: T001 (group with T004) and T002
+WELL_ROWS = [
+    # well id, licence, licensee, facility, facility operator, field, field name, area, pool, pool name,
+    # fluid, mode, type, structure, status date, spud, direction, licence status, orphan, name
+    ["ABWI100010100101W400", "0000001", "t001", "ABBT0000001", "T001", "0001", "PEMBINA", "", "0010001", "CARDIUM A",
+     "CR-OIL", "PUMP", "N/A", "N/A", "2020-01-01", "2026-03-01", "HORIZONTAL", "ISSUED", "N", "W1"],
+    ["ABWI100010100101W400", "0000001", "t001", "ABBT0000002", "T001", "0001", "PEMBINA", "", "0010001", "CARDIUM A",
+     "CR-OIL", "PUMP", "N/A", "N/A", "2020-01-01", "2026-03-01", "HORIZONTAL", "ISSUED", "N", "W1"],  # 2nd link
+    ["ABWI100010100101W402", "0000001", "T001", "", "", "0001", "PEMBINA", "", "", "",
+     "GAS", "FLOW", "N/A", "COMMIN", "2021-01-01", "2026-03-01", "HORIZONTAL", "ISSUED", "N", "W1b"],  # same bore
+    ["ABWI100020200202W500", "0000002", "T004", "", "", "0002", "KAYBOB", "", "0020001", "COMMINGLED POOL 001",
+     "GAS", "FLOW", "N/A", "COMMIN", "2019-01-01", "2015-06-01", "VERTICAL", "ISSUED", "N", "W2"],
+    ["ABWI100030300303W400", "0000003", "T001", "", "", "0998", "UNDEFINED", "", "", "",
+     "N/A", "SUSP", "N/A", "N/A", "2018-01-01", "2010-01-01", "", "SUSPENSION", "Y", "W3"],
+    ["ABWI100040400404W400", "0000004", "T002", "", "", "0003", "PROVOST", "", "", "",
+     "N/A", "ABAN", "N/A", "N/A", "2012-01-01", "1990-01-01", "VERTICAL", "ABANDONED", "N", "W4"],
+    # an active SAGD well: a type, no mode (thermal wells carry no mode in the data)
+    ["ABWI100050500505W400", "0000005", "T004", "", "", "0004", "LEISMER", "ATHABASCA", "0040001", "***",
+     "N/A", "N/A", "SAGD", "N/A", "2016-01-01", "2014-01-01", "HORIZONTAL", "ISSUED", "N", "W5"],
+]
+
+
+def test_well_infrastructure_silver_evidence_and_summary(temp_companies):
+    from datetime import date
+    from backend.db import well_infrastructure
+    from backend.pipeline import company_ids, runner
+    from backend.pipeline.gold import operator_summary as S
+    from backend.pipeline.sources.petrinex_well_infrastructure import WellInfrastructureSource, FILE
+    from backend.report import evidence
+    zipped = _petrinex_zip(_well_csv(WELL_ROWS))
+    tables, _ = WellInfrastructureSource().to_silver({FILE: zipped})
+    wells = tables[well_infrastructure].set_index("well_id")
+    assert len(wells) == 6, "a well linked to two facilities is kept once"
+    assert wells.loc["ABWI100010100101W400", "licensee_ba"] == "T001" and pd_isna(wells.loc["ABWI100010100101W400", "status_type"])
+
+    class Offline(WellInfrastructureSource):
+        def fetch(self, previous):
+            return {FILE: ("http://x", zipped)}
+
+        def checks(self, tables, links):
+            return []
+    assert runner.run_source(Offline()) == "new"
+    company_ids.build_companies(_review(temp_companies / "wells.csv", [
+        {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"}]))
+
+    loaded = evidence._silver_loaded("petrinex_well_infrastructure")
+    text, sources = evidence._well_evidence(loaded, {"T001", "T004"}, 2, date(2026, 9, 30))
+    assert text.startswith("Wells [WELLINFRA-2]") and sources["WELLINFRA-2"]["url"] == evidence.WELLS_SITE
+    assert "5 in all; producing 3 (flowing 2, pumping 1), by fluid: gas 2, crude oil 1; thermal wells active" in text
+    assert "not told apart in the data) 1; active injection, disposal and water source wells 0; suspended 1; abandoned (wells or zones) 0" in text
+    assert "not by volume): Pembina 2 (50%), Kaybob 1 (25%), Leismer 1 (25%). Oil sands areas: ATHABASCA 1." in text
+    assert "Producing zones (pool named for its formation, single-zone wells): Cardium 1; commingled" in text
+    assert "commingled (several zones reported together) 50% of these wells; zone not given (confidential or unassigned) 25%" in text,         "a masked pool (***) is not a zone"
+    assert "Drilling (wellbores spudded): 2023 0, 2024 0, 2025 0, 2026 1 (2026 to date); horizontal 100%" in text, \
+        "the recompleted wellbore counts once"
+    assert "Orphan Well Association: 1" in text
+    assert "no well is licensed" in evidence._well_evidence(loaded, {"T006"}, 1, date(2026, 9, 30))[0]
+    assert evidence._well_evidence({}, {"T001"}, 1, date(2026, 9, 30)) == ("", {}), "not loaded: no section"
+
+    rows = S.compute_summary(date(2026, 9, 30)).set_index("ba_code")
+    assert (rows.loc["T001", "wells_producing"], rows.loc["T001", "wells_suspended"], rows.loc["T001", "wells_spudded_12m"],
+            rows.loc["T001", "wells_horizontal_spudded_12m"]) == (2, 1, 1, 1)
+    assert rows.loc["T002", "wells_abandoned"] == 1 and rows.loc["T004", "wells_producing"] == 1
+    assert (rows.loc["T004", "wells_thermal_active"], rows.loc["T001", "wells_thermal_active"]) == (1, 0)
+    groups = S.compute_company_summary(rows.reset_index(), date(2026, 9, 30)).set_index("main_ba_code")
+    assert groups.loc["T001", "wells_producing"] == 3, "summed over the group"
+
+
+def test_real_well_infrastructure_loaded():
+    from backend.pipeline.silver import loaded
+    from backend.pipeline.gold.operator_summary import stored_summary
+    assert loaded("petrinex_well_infrastructure").get("rows", 0) > 500_000
+    s = stored_summary()
+    current = s[s.last_production_month >= "2025-09"]
+    assert (current.wells_producing > 0).mean() > 0.8, "most current producers license producing wells"
+    assert s.wells_producing.sum() > 100_000
+
+
 def test_real_operator_history_loaded():
     from sqlalchemy import select, func
     from backend.db import get_engine, facility_operator_history, facility_transfers
@@ -1543,6 +1693,40 @@ def test_real_operator_history_loaded():
         assert open_periods > 100_000, "most facilities have a current operator"
         kinds = dict(conn.execute(select(facility_transfers.c.kind, func.count()).group_by(facility_transfers.c.kind)).all())
         assert {"merger", "asset transfer"} <= set(kinds)
+
+
+def test_report_evidence_covers_the_company_group(temp_companies):
+    """A target's evidence covers every BA code of its confirmed company group; aliases count; a merger into the
+    group stays an acquisition while an internal move doesn't. Made-up companies."""
+    from datetime import date
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import company_ids
+    from backend.report import evidence
+    company_ids.build_companies(_review(temp_companies / "report.csv", [
+        {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"},
+        {"kind": "successor", "child_ba_code": "T006", "parent_ba_code": "T002", "since": "2026-02-01", "status": "confirmed"},
+        {"kind": "alias", "child_name": "Northwind Oil Sands LP", "parent_ba_code": "T001", "status": "confirmed"}]))
+    codes, line = evidence._company_group({"T001"})
+    assert codes == {"T001", "T004"} and "T001 " in line and "(parent)" in line and "(subsidiary of T001)" in line
+    assert evidence._company_group({"T004"})[0] == {"T001", "T004"}, "a subsidiary brings its whole group"
+    assert evidence._company_group({"T003"}) == ({"T003"}, ""), "no confirmed links: unchanged, no line"
+    assert "(successor of T002 since 2026-02-01)" in evidence._company_group({"T002"})[1]
+    assert "Northwind Oil Sands LP" in evidence._published_names("ghgrp", codes), "a confirmed alias counts"
+    assert "Northwind Oil Sands LP" not in evidence._published_names("ghgrp", {"T002"})
+
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.facility_transfers), [
+            {"month": "2026-02", "from_ba": "T006", "from_name": "SUEDECO ENERGY LTD.", "to_ba": "T002",
+             "to_name": "BLUEFIELD ENERGY INC.", "facilities": 12, "facility_types": "BT 12", "kind": "merger"},
+            {"month": "2026-03", "from_ba": "T002", "from_name": "BLUEFIELD ENERGY INC.", "to_ba": "T006",
+             "to_name": "SUEDECO ENERGY LTD.", "facilities": 3, "facility_types": "BT 3", "kind": "asset transfer"},
+            {"month": "2026-04", "from_ba": "T002", "from_name": "BLUEFIELD ENERGY INC.", "to_ba": "T003",
+             "to_name": "GREYSTONE MIDSTREAM LTD.", "facilities": 4, "facility_types": "GS 4", "kind": "asset transfer"}])
+    text, _ = evidence._transfer_evidence({"loaded_at": "2026-09-30T00:00:00"}, {"T002", "T006"}, 1, date(2026, 9, 30))
+    assert "acquired 12 facilities in 1 moves" in text and "divested 4 in 1 moves" in text, \
+        "the merger into the group counts once, as acquired; a move between its own codes doesn't count"
+    assert "acquired 12 facilities from SUEDECO ENERGY LTD. (T006); BT 12; merger" in text
 
 
 def test_real_companies_built():

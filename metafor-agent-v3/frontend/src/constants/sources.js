@@ -87,6 +87,21 @@ export const SOURCES = [
     files: []
   },
   {
+    name: "Petrinex Well Infrastructure",
+    provider: "Petrinex",
+    site: "https://www.petrinex.ca/public-data/apd/",
+    summary: "Every Alberta well with its current status, licensee, field and pool.",
+    contains: [
+      "One entry per well event (a completed zone of a wellbore; about 666,000): status (flowing, pumping, suspended, abandoned...), fluid, licensee, the facility it reports to, field, pool, spud date and drilling direction",
+      "Atlas counts wells by their current licensee"
+    ],
+    usedFor: "Well count by status (producing vs. suspended), producing areas (fields), producing zones (formations of single-zone wells), drilling activity",
+    updates: "Rebuilt by Petrinex every night; Atlas downloads it (~67 MB) on each update and keeps it only when it changed",
+    citedAs: ["WELLINFRA-n"],
+    notes: "Most producing wells are commingled (several zones reported together), so their formation isn't given. Confidential wells hide their pool.",
+    files: []
+  },
+  {
     name: "ECCC Greenhouse Gas Reporting Program (GHGRP)",
     provider: "Environment and Climate Change Canada",
     site: "https://open.canada.ca/data/en/dataset/a8ba14b7-7f23-462a-bdbb-83b0ef629823",
@@ -122,7 +137,8 @@ export const SOURCES = [
 export const NOT_COVERED = [
   { variable: "Technology and emissions initiatives without federal funding", from: "Emissions Reduction Alberta projects, the Alberta Emission Offset Registry, company documents" },
   { variable: "Emissions of subsidiaries and partnerships", from: "A companies table linking them to their parent operator (planned)" },
-  { variable: "Producing areas and formations", from: "AER ST37 well list and ST103 code lists" },
+  { variable: "Formations of commingled wells (most producing wells)", from: "AER zone data (e.g. the ST37 well list)" },
+  { variable: "Operations outside Alberta", from: "Saskatchewan, BC and US regulators' data (not in scope yet)" },
   { variable: "Deal terms (price, reasons)", from: "Company press releases and announcements (the facilities moved are in the data)" },
   { variable: "Operational priorities", from: "Annual and sustainability reports, investor presentations, job postings on operators' own careers sites" }
 ];

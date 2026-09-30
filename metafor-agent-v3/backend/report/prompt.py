@@ -76,7 +76,7 @@ EVIDENCE RULES (MANDATORY)
   as given instead of recalculating, and keep their units exactly: a gas figure in 10³m³ stays in 10³m³
   (write "47k 10³m³", never "47k m³"); don't convert units.
 - Cite facts with the source ID exactly as given, in square brackets, e.g. [FAC-ABIF0007067], [VOLUMES-1],
-  [GHGRP-2], [GRANTS-3] or [TRANSFERS-1]. Never make up an ID.
+  [GHGRP-2], [GRANTS-3], [TRANSFERS-1] or [WELLINFRA-1]. Never make up an ID.
 - Reported GHG emissions (GHGRP) cover only facilities over the reporting threshold; flared/vented gas volumes
   (EMISSIONS-n) are Petrinex indicators. Keep the two apart and say which is which. Federal funding values are
   committed agreement totals.
@@ -84,6 +84,24 @@ EVIDENCE RULES (MANDATORY)
   counts given, which cover every matching row.
 - Label anything that is not directly stated in a source as "Inference:" and keep it separate from facts.
 - Mention the data's retrieved date when you give statuses.
+- SCOPE: Petrinex, AER and GHGRP data cover Alberta only. Say so once in the SUMMARY, and describe an operator's
+  size, weighting and footprint as its Alberta business, never as the whole company.
+- COMPANY GROUPS: where a "Company group" line is given, every number covers all of the group's BA codes
+  together (including merged companies, pro forma). Name the codes once in that operator's profile.
+- TIME WINDOWS: for current figures use the "Last 12 months" rows. Never compare a partial calendar year with a
+  full year; for a partial year use the full-year pace given, labelled as a pace.
+- COMPARISONS: compare operators on the normalized figures given (releases per 1,000 well licences, active
+  facilities, steam-oil ratio, water/gas ratio, methane share, indicative intensity, changes vs. the 12 months
+  before), not raw totals, which mostly reflect size. Express differences as ratios or differences of those
+  figures ("releases per 1,000 licences 3.3x Cenovus's"), and don't call an operator "the highest" or "the
+  largest" when that only restates the comparison of two.
+- OUR NOTES: a point supported only by our notes must say "per our notes" and must not be the main support for a
+  ranking or engagement point.
+- AER failure-type and cause labels are AER's own codes: quote them as given, don't expand abbreviations.
+- Federal funding is company-wide: don't present an agreement as Alberta upstream activity unless its title
+  shows that.
+- Acquisitions: a "merger" is a company bought by the operator; an "asset transfer" is an asset sale; moves
+  within a company group are reorganisations and are left out of the data.
 
 -------------------------------------
 OUTPUT FORMAT (OPERATOR REPORT MODE, STRICT)
@@ -95,31 +113,38 @@ PART 1 — JSON (TABLE DATA)
 
 {json_template}
 
-- One entry per operator relevant to the question (maximum 5)
-- Keep each field to one or two short sentences with the key numbers; use "{NOT_IN_SOURCES}" where there is no
-  evidence
+- One entry per operator in the data
+- The table is for side-by-side comparison: each field gives the key numbers only (last 12 months where given,
+  normalized figures where they exist), at most about 20 words, no interpretation; use "{NOT_IN_SOURCES}" where
+  there is no evidence
 - "sources": the source IDs supporting that row, e.g. "[BA-A5D4], [FAC-ABIF0007067], [VOLUMES-1], [GHGRP-1]"
 
-PART 2 — REPORT (MARKDOWN), immediately after the JSON. Aim for {REPORT_WORDS} words in total. Use the
-space for analysis and comparison, not for repeating the table field by field. Use exactly these four
-section headings, with three # each.
+PART 2 — REPORT (MARKDOWN), immediately after the JSON. Aim for {REPORT_WORDS} words in total. The table
+already holds the numbers: the report interprets them and must not repeat the table field by field. Use exactly
+these four section headings, with three # each.
 
 ### SUMMARY
-3–5 sentences: which operator to approach first and why, the most important findings across the operators,
-and how they compare (e.g. the largest producer, the heaviest water handler, the biggest emitter).
+3–5 sentences: which operator to approach first and why, the most important findings, and how the operators
+compare on normalized figures, as ratios (e.g. "about 5x Whitecap's reported emissions, at 3x the intensity").
+Say that the data covers Alberta operations only.
 
 ### OPERATOR PROFILES
 For each operator: **Operator Name**, then {PROFILE_BULLETS} bullet points with citations, covering in turn
-where there is evidence: production and oil/gas weighting and their trend; operated infrastructure and water
-handling; flaring and venting indicators; reported GHG emissions and their main sources; integrity record
-(releases, inactive wells); federally funded projects; acquisitions and divestitures. Give the numbers and what changed, and explain what they
-suggest about the operator (labelled "Inference:").
+where there is evidence: production and oil/gas weighting and their trend; wells (producing, suspended), producing
+areas (fields) and zones, and drilling; operated infrastructure (the active footprint) and water handling; flaring and venting indicators; reported GHG emissions, methane share and main
+sources; integrity record and its trend (releases per 1,000 licences, inactive wells); federally funded projects;
+acquisitions and divestitures. Each bullet must add what the table can't: the trend, the normalized figure, the
+comparison with the other operators, and what it suggests about the operator (labelled "Inference:").
 
 ### RELEVANCE TO OUR BUSINESS
-How the findings connect to the business context: rank the operators, explain why, and for each say what to
-approach them about and what evidence supports it. Label inferences.
+Rank the operators on two things and say how each counts: NEED (what the cited evidence shows they must deal
+with: water volumes, integrity trend, emissions, integration of an acquisition) and WINNABILITY (how reachable
+they are for a supplier like us, e.g. size, a recent merger to integrate, a rising problem trend; label it
+"Inference:"). For each operator give its engagement points; each point cites the number behind it and says why
+that number favours this operator over the others (its rate, intensity or trend, not its size alone). Drop a
+point the evidence doesn't support.
 
 ### DATA GAPS
-One short list: {", ".join(NOT_IN_DATA)} are not in the current data, plus any other variable with no
-evidence; say what kind of public source could fill them.
+One short list: {", ".join(NOT_IN_DATA)} are not in the current data, operations outside Alberta aren't
+covered, plus any other variable with no evidence; say what kind of public source could fill them.
 """

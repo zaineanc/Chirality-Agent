@@ -171,6 +171,14 @@ operator_summary = Table(
     Column("deals_bought_36m", Integer),         # moves of 10+ facilities from one operator in one month
     Column("deals_sold_36m", Integer),
     Column("last_deal_month", String(7)),
+    # Petrinex Well Infrastructure: well events licensed to the code, by current status (FLOW/PUMP/GASLFT = producing)
+    Column("wells_producing", Integer),
+    Column("wells_thermal_active", Integer),     # active SAGD / cyclic-steam wells (producers and steam injectors)
+    Column("wells_injection_active", Integer),   # active injection, disposal, water source and storage wells
+    Column("wells_suspended", Integer),
+    Column("wells_abandoned", Integer),          # abandoned wells and abandoned zones
+    Column("wells_spudded_12m", Integer),        # wellbores whose drilling started in the last 12 months
+    Column("wells_horizontal_spudded_12m", Integer),
     Column("built_at", String(19), nullable=False),
 )
 
@@ -295,6 +303,33 @@ ghgrp_sources = Table(
     Column("ch4_co2e_t", Float),
     Column("total_co2e_t", Float),
     Index("ix_ghgrp_sources_facility", "ghgrp_id", "year"),
+)
+
+# Silver: Petrinex Well Infrastructure (pipeline/sources/petrinex_well_infrastructure.py): every Alberta well event
+# (one completed zone of a wellbore; a wellbore drilled again or recompleted has several) with its current status,
+# licensee, field and pool, as published nightly. Only the columns Atlas uses are kept.
+well_infrastructure = Table(
+    "well_infrastructure", metadata,
+    Column("well_id", String(20), primary_key=True),       # e.g. ABWI100010106603W400 (last digit = event sequence)
+    Column("licence_number", String(10)),
+    Column("licensee_ba", String(10)),                     # the current licensee's BA code: wells are counted by it
+    Column("linked_facility_id", String(20)),              # the reporting facility (first link, if several)
+    Column("facility_operator_ba", String(10)),
+    Column("field_code", String(12)),
+    Column("field_name", String(60)),
+    Column("area_name", String(60)),                       # oil sands areas only (Athabasca, Cold Lake, Peace River)
+    Column("pool_code", String(12)),
+    Column("pool_name", String(60)),                       # masked for confidential wells
+    Column("status_fluid", String(12)),                    # GAS, CR-OIL, CR-BIT...
+    Column("status_mode", String(12)),                     # FLOW, PUMP, GASLFT, SUSP, ABAN...
+    Column("status_type", String(12)),                     # INJ, SAGD, DISP...
+    Column("status_structure", String(12)),                # COMMIN (commingled)...
+    Column("status_date", String(10)),
+    Column("spud_date", String(10)),
+    Column("drill_direction", String(20)),                 # HORIZONTAL, VERTICAL, DIRECTIONAL, SLANT
+    Column("licence_status", String(20)),
+    Column("orphan", String(1)),                           # Y = licence designated to the Orphan Well Association
+    Index("ix_well_infrastructure_licensee", "licensee_ba"),
 )
 
 # Silver: Petrinex Facility Operator History (pipeline/sources/petrinex_operator_history.py): every Alberta facility's

@@ -1,7 +1,7 @@
 import re
 from datetime import datetime
 import pandas as pd
-from sqlalchemy import select, delete, insert
+from sqlalchemy import select, delete, insert, inspect
 from ..db import get_engine, loads, company_links
 
 # Silver: one cleaned table per source, replaced whole in one transaction together with the source's company
@@ -27,13 +27,25 @@ def records(df):
     return [{k: _plain(v) for k, v in row.items()} for row in df.to_dict("records")]
 
 
+def _columns_changed(conn, table):
+    """True if the stored table's columns differ from its definition in db.py."""
+    return {c["name"] for c in inspect(conn).get_columns(table.name)} != {c.name for c in table.columns}
+
+
 def replace(source, tables, links, fingerprint):
     """Replace each {Table: DataFrame} and the source's company links in one transaction, with its loads
-    record: all of it is saved, or none."""
+    record: all of it is saved, or none. A table whose columns changed in db.py is recreated in the same
+    transaction (a database can't change an existing table's columns; silver is rebuilt whole anyway)."""
     rows = 0
     with get_engine().begin() as conn:
         for table, df in tables.items():
+            # The DELETE comes first: SQLite's driver only opens the transaction at a data change, so a DROP issued
+            # first would take effect at once instead of being undone when the load fails
             conn.execute(delete(table))
+            if _columns_changed(conn, table):
+                print(f"[{source}] {table.name}: columns changed in db.py, recreating the table")
+                table.drop(conn)
+                table.create(conn)
             if len(df):
                 conn.execute(insert(table), records(df[[c.name for c in table.columns]]))
             rows += len(df)

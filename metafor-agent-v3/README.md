@@ -53,7 +53,7 @@ python main.py
 
 | Option | What it does |
 |---|---|
-| `3` | **Update data sources.** Downloads the Petrinex PDFs (saving their rows to the database and the vector DB), then the Petrinex volumetric and AER data, then the pipeline sources (ECCC GHGRP, federal grants, Petrinex Facility Operator History), then rebuilds the gold tables (facility transfers, operator and company summaries). Run this first. Uses no LLM requests. Only changed chunks are re-embedded, only missing volumetric months (plus the last 12, for amendments) are downloaded, and unchanged AER files are skipped: about 5 minutes routinely, 13–20 minutes the first time. |
+| `3` | **Update data sources.** Downloads the Petrinex PDFs (saving their rows to the database and the vector DB), then the Petrinex volumetric and AER data, then the pipeline sources (ECCC GHGRP, federal grants, Petrinex Facility Operator History, Petrinex Well Infrastructure), then rebuilds the gold tables (facility transfers, operator and company summaries). Run this first. Uses no LLM requests. Only changed chunks are re-embedded, only missing volumetric months (plus the last 12, for amendments) are downloaded, and unchanged AER files are skipped: about 5 minutes routinely, 13–20 minutes the first time. |
 | `2` | **Web control panel.** FastAPI on `http://localhost:8000`, React on `http://localhost:3000`. The backend starts first; the frontend starts once the backend answers (it stops with a message if the backend fails, or if port 8000 is already taken by another copy). Runs options 3, 4 and 1 from the browser (one at a time, with a live log) and shows the report, the data's age and the free requests left. Pick up to 5 operators from the target list and edit the recipients for that run (`.env` stays unchanged). The Operator summary card's **Export operators** and **Export companies** buttons download the summaries as the last update built them, and **Target list: operators / companies** download just the target list's rows (same files as option 5). No chat. |
 | `1` | **Update + email.** Updates the data, then builds the report and emails it to `EMAIL_RECIPIENTS`. |
 | `4` | **Email only.** Same report from the data you already have. |
@@ -96,7 +96,7 @@ Python's default User-Agent, so `backend/pipeline/download.py` sends a descripti
 research tool: AER's terms allow that use with attribution (reports cite AER as the source). Sharing reports
 or the dataset outside Chirality would need AER's permission first.
 
-### Medallion pipeline: ECCC GHGRP, federal grants, Petrinex operator history
+### Medallion pipeline: ECCC GHGRP, federal grants, Petrinex operator history and well infrastructure
 
 Newer sources load through `backend/pipeline/` in three layers, automatically on every update:
 
@@ -113,12 +113,14 @@ Newer sources load through `backend/pipeline/` in three layers, automatically on
 | ECCC Greenhouse Gas Reporting Program (two CSVs, ~21 MB, yearly) | `ghgrp_emissions` (Alberta facility-years since 2004), `ghgrp_sources` (by source, since 2022) | Reported emissions `[GHGRP-n]`: 5 years of totals, methane, sources, largest facilities |
 | Federal grants and contributions (datastore API, one query for every operator name) | `federal_grants` (latest amendment of each agreement) | Funded projects `[GRANTS-n]`: count, total, largest agreements; employment programs left out |
 | Petrinex Facility Operator History (zip-in-zip CSV, ~7 MB, rebuilt nightly by Petrinex) | `facility_operator_history` (every facility's operator periods, by production month) | Acquisitions and divestitures `[TRANSFERS-n]`: facilities bought and sold over 36 months, mergers first, then the largest moves |
+| Petrinex Well Infrastructure (zip-in-zip CSV, ~67 MB, rebuilt nightly by Petrinex) | `well_infrastructure` (every well event: status, licensee, field, pool, spud date; ~666k rows, only the columns used) | Wells `[WELLINFRA-n]`: producing (flowing, pumping, gas lift), active thermal (SAGD, cyclic steam), injection, suspended and abandoned wells; producing fields and zones; wellbores drilled per year |
 
 **Facility transfers** (`backend/pipeline/gold/transfers.py`): a facility whose operator changes from one production
 month to the next is a move; moves are grouped by month, seller and buyer. Each group gets a kind: **merger** (the
 seller is a confirmed successor of the buyer, or its BA status turned AMALGAMATED within 6 months of the move),
 **internal** (seller and buyer in the same confirmed company group; left out of the report and the summary) or
-**asset transfer** (everything else). A move of 10 or more facilities at once counts as a deal. Facility counts
+**asset transfer** (everything else). An amalgamated seller is a merger only into the buyer that got at least half of
+what it moved in those months; its scattered leftovers stay asset transfers. A move of 10 or more facilities at once counts as a deal. Facility counts
 include inactive facilities, so they show a deal's size, not its production. Petrinex data is Crown copyright; its
 terms allow non-commercial use with acknowledgement and ask for consent before commercial use. Atlas is
 purely research and non-commercial, so it uses the data under those terms; commercial use would need consent first.
@@ -134,11 +136,13 @@ company) and a `group_company_id` for adding numbers up. Parents come only from 
 `reference/company_review.csv` (see `reference/README.md`); the data suggests candidates there from shared
 Business Numbers, shared brand words, facilities still named after a merged company, and unlinked GHGRP reporters.
 Menu 3 rebuilds the tables (`backend/pipeline/company_ids.py`) and writes new suggestions to
-`data/company_candidates.csv` (`company_candidates.py`). The summaries use the groups (below); the report doesn't yet.
+`data/company_candidates.csv` (`company_candidates.py`). The summaries and the report use the groups: a report on
+an operator covers every BA code of its group (parent, subsidiaries, merged companies), and a company's confirmed
+aliases (e.g. a partnership reporting to GHGRP under its own name) count under it.
 
 ### Database
 
-Structured data lives in a SQLite file, `data/metafor.db` (git-ignored, ~140 MB), with the tables defined in
+Structured data lives in a SQLite file, `data/metafor.db` (git-ignored, ~330 MB), with the tables defined in
 `backend/db.py`:
 
 | Table | Holds |
@@ -147,7 +151,7 @@ Structured data lives in a SQLite file, `data/metafor.db` (git-ignored, ~140 MB)
 | `volumes` | Petrinex monthly totals per operator × activity × product |
 | `well_licences`, `incidents`, `inactive_wells` | AER snapshots |
 | `operator_summary`, `company_summary` | One row per operator (BA code) / per company group, totalled from the tables above (see below) |
-| `ghgrp_emissions`, `ghgrp_sources`, `federal_grants`, `facility_operator_history` | Pipeline silver tables (above) |
+| `ghgrp_emissions`, `ghgrp_sources`, `federal_grants`, `facility_operator_history`, `well_infrastructure` | Pipeline silver tables (above) |
 | `facility_transfers` | Gold: facilities moving between operators, one row per month × seller × buyer, with a kind (below) |
 | `companies`, `company_identifiers` | Our company IDs, parents and groups; every BA code, name and Business Number |
 | `operator_numbers` | Our operator numbers (`operator_id` 1, 2, 3...), assigned once and kept; never rebuilt |
@@ -236,6 +240,7 @@ is rebuilt at the end of every update, and menu option 5 exports it (largest pro
 | `inactive_wells`, `inactive_non_compliant` | AER Directive 013 list |
 | `ghgrp_year`, `ghgrp_facilities`, `ghgrp_co2e_t`, `ghgrp_co2e_change`, `ghgrp_ch4_co2e_t`, `ghgrp_flaring_co2e_t`, `ghgrp_venting_co2e_t`, `ghgrp_fugitive_co2e_t` | ECCC GHGRP, latest year (blank when not reported: only facilities over the threshold report) |
 | `grants`, `grants_value`, `grants_latest_start` | Federal grants and contributions (employment programs left out) |
+| `wells_producing`, `wells_thermal_active`, `wells_injection_active`, `wells_suspended`, `wells_abandoned`, `wells_spudded_12m`, `wells_horizontal_spudded_12m` | Petrinex Well Infrastructure, by the well's current licensee: well events by status (producing = flowing, pumping or gas lift; thermal = active SAGD or cyclic-steam wells, producers and injectors together), wellbores spudded in the last 12 months |
 | `facilities_acquired_12m`, `facilities_divested_12m`, `deals_bought_36m`, `deals_sold_36m`, `last_deal_month` | Petrinex Facility Operator History (`facility_transfers`): facilities moved in or out in 12 months; deals = moves of 10+ facilities at once, in 36 months; moves inside a confirmed company group left out |
 
 Counts are 0 when a dataset has no rows for the operator, and blank when the dataset isn't downloaded yet.
@@ -243,10 +248,9 @@ Counts are 0 when a dataset has no rows for the operator, and blank when the dat
 Each row starts with `operator_id`, our own number for the operator (1, 2, 3...: assigned A–Z by name the first time an operator appears, then kept for good; a new operator gets the next number and numbers are never reused, see the `operator_numbers` table). Each row also has its company group: `group_id` (the `operator_id` of the group's top parent, its own if it has none), `group_name`, `parent_ba_code` and `relation` (subsidiary or successor), from the confirmed links in `reference/company_review.csv`. Confirmed GHGRP aliases (e.g. a reporting partnership) count under the company's own code. `oil_prior_m3`, `gas_prior_e3m3` and `ghgrp_prior_co2e_t` hold the period before, so changes can be recalculated for groups.
 
 `company_summary` has one row per company group, keyed by `group_id`, with `main_ba_code`, `members` and `member_ba_codes`. Counts, volumes, emissions and dollars are summed over the group's codes; shares, ratios and changes are recalculated from the sums (never averaged); the top failure type and cause are recounted over every code's releases. A successor's history counts under its buyer for the whole period (pro forma), so a group's totals and changes can include months before the merger. A code with no confirmed links is its own group.
-Known limits: operators are keyed by BA code only, so a company that bought another appears as two rows (the
-seller's history stays under its old code) until an operator name table links them; facilities are counted
-by Operator ID while the report still finds them by name, so the two counts can differ; the report's
-evidence does not read from this table yet.
+Known limits: a company that bought another is two rows in the operator summary (one row in the company summary
+once the link is confirmed in `reference/company_review.csv`); the report computes its own figures from the source
+tables with the same rules (facilities by Operator ID, codes of the company group) rather than reading this table.
 
 ## Tests
 
@@ -285,6 +289,7 @@ metafor-agent-v3/
 │   │   │   ├── aer.py                 # AER well licences, incidents, inactive wells
 │   │   │   ├── ghgrp.py, grants.py    # Medallion sources: ECCC GHGRP, federal grants
 │   │   │   ├── petrinex_operator_history.py  # Medallion source: facility operator periods
+│   │   │   ├── petrinex_well_infrastructure.py  # Medallion source: every well's status, field, pool
 │   │   │   └── petrinex_files.py      # Petrinex public-data API URLs, zip-in-zip CSV reader
 │   │   └── gold/
 │   │       ├── transfers.py           # Facilities changing operator → facility_transfers (deals, mergers)
@@ -360,8 +365,9 @@ rows the report needs saves them to the database too (see `save_tables` in `petr
 - **Two operators per report** (since 2026-09-30; was 5), so the model gets more reasoning within the same token
   budget: `TOKEN_BUDGET` (30,000 tokens for prompt + reasoning + answer) in `backend/report/llm.py` caps each
   request, and whatever the prompt doesn't use goes to reasoning. Each report prints the tokens it used.
-- **Operators are matched by name** (or one BA code in the target list), so assets reported under an acquired
-  company's code are missed, and AER releases stay under the licensee at the time of the release.
+- **Company groups only as good as the confirmed links.** A report covers the operator's confirmed company group
+  (`reference/company_review.csv`); a subsidiary or bought company not confirmed there is missed. AER releases stay
+  under the licensee at the time of the release (a group's totals include its merged companies' past releases).
 - **Free-tier limits:** 50 LLM requests a day across all free models.
 - **Runs locally.** The web control panel has no sign-in, so it isn't suitable for hosting as is.
 - **No OCR.** Ingestion reads the PDFs' text layer, which is fine for Petrinex.
