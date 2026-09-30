@@ -5,7 +5,7 @@ import ReactDOM from 'react-dom/client';
 import '@fontsource/roboto-condensed/300.css';
 import '@fontsource/roboto-condensed/400.css';
 import '@fontsource/roboto-condensed/700.css';
-import './index.css';
+import './styles/global.css';
 import App from './App';
 
 const root = ReactDOM.createRoot(document.getElementById('root'));

@@ -111,9 +111,19 @@ def test_prompt():
 def test_frontend_fields_match_backend():
     import re
     from backend.rag.prompt import OPERATOR_FIELDS
-    js = open(os.path.join(PROJECT, "frontend", "src", "App.js"), encoding="utf-8").read()
+    js = open(os.path.join(PROJECT, "frontend", "src", "constants", "operatorFields.js"), encoding="utf-8").read()
     block = re.search(r"const OPERATOR_FIELDS = \[(.*?)\];", js, re.DOTALL).group(1)
     assert re.findall(r'"(\w+)"', block) == OPERATOR_FIELDS
+
+
+def test_source_info_page_links_every_cited_source():
+    from backend.ingestion.aer import DATASETS
+    from backend.ingestion.volumetric import CITATION_URL
+    from backend.ingestion.sources.petrinex import REPORTS, BASE_URL
+    js = open(os.path.join(PROJECT, "frontend", "src", "constants", "sources.js"), encoding="utf-8").read()
+    cited = [CITATION_URL] + [BASE_URL + r["file"] for r in REPORTS] + [d[2] for d in DATASETS.values()]
+    missing = [url for url in cited if f'"{url}"' not in js]
+    assert not missing, f"Source info page is missing links the reports cite: {missing}"
 
 
 def test_business_context_skip():
@@ -819,3 +829,60 @@ def test_real_operator_summary_matches_source_tables():
             volumes.c.production_month.between(start, end))).scalar()
     assert len(rows) == codes and rows.ba_code.is_unique, "one row per operator in the volumetric data"
     assert abs(rows.oil_m3.sum() - oil) < len(rows), "totals match the volumes table (rows rounded to 0.1 m³)"
+
+
+# ---------- menu 2: backend first, then frontend ----------
+
+class _FakeProcess:
+    def __init__(self, exit_code=None):
+        self.exit_code = exit_code
+
+    def poll(self):
+        return self.exit_code
+
+    def wait(self):
+        return self.exit_code
+
+
+def test_wait_for_backend(monkeypatch):
+    import requests
+    from backend import run_processes as R
+    answers = iter([requests.ConnectionError("not yet"), requests.ConnectionError("not yet")])
+
+    class Ok:
+        ok = True
+
+    def fake_get(url, timeout):
+        try:
+            raise next(answers)
+        except StopIteration:
+            return Ok()
+
+    monkeypatch.setattr(R.requests, "get", fake_get)
+    assert R.wait_for_backend(_FakeProcess(), timeout=5, interval=0) is True, "ready after two refused attempts"
+    assert R.wait_for_backend(_FakeProcess(exit_code=1), timeout=5, interval=0) is False, "backend crashed"
+    monkeypatch.setattr(R.requests, "get", lambda url, timeout: (_ for _ in ()).throw(requests.ConnectionError()))
+    assert R.wait_for_backend(_FakeProcess(), timeout=0.2, interval=0.05) is False, "never answered: timed out"
+
+
+def test_menu2_refuses_when_port_is_taken(monkeypatch, capsys):
+    from backend import run_processes as R
+    monkeypatch.setattr(R, "_port_in_use", lambda host, port: True)
+    monkeypatch.setattr(R.subprocess, "Popen", lambda *a, **k: pytest.fail("must not start anything"))
+    R.startup_frontend_and_backend()
+    assert "already in use" in capsys.readouterr().out
+
+
+def test_menu2_does_not_start_frontend_if_backend_fails(monkeypatch, capsys):
+    from backend import run_processes as R
+    started = []
+
+    def fake_popen(cmd, **kwargs):
+        started.append(cmd)
+        return _FakeProcess(exit_code=1)  # the backend exits at once
+
+    monkeypatch.setattr(R, "_port_in_use", lambda host, port: False)
+    monkeypatch.setattr(R.subprocess, "Popen", fake_popen)
+    R.startup_frontend_and_backend()
+    assert len(started) == 1 and "uvicorn" in started[0], "only the backend was started"
+    assert "the frontend was not started" in capsys.readouterr().out

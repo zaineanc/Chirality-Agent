@@ -56,7 +56,9 @@ the recipients for that run** (prefilled from `.env`, which is never changed); t
 before starting (`pick_operators` in `evidence.py`, email regex in `server.py`). Optional
 `EMAIL_ALLOWED_DOMAINS` in `.env` (set to `chiralityresearch.com`) limits recipients; `check_recipients` in
 `writer.py` enforces it in `send_email` (menu and web) and the server checks it before a job starts. The chat,
-its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). React's dev server prints
+its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). Menu 2 (`backend/run_processes.py`) starts
+the backend, waits until `/jobs/current` answers (60 s limit), then starts `npm start`; it refuses to start if
+port 8000 is already in use (another copy would answer the readiness check). React's dev server prints
 "Local" / "On Your Network" URLs on start — that is Create React App output, not a menu option.
 
 ## Principles and constraints
@@ -129,8 +131,9 @@ its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). React
 
 ## Current state (2026-09-29)
 - Committed through `074ddbf` (control panel, tests, Petrinex reference tables, emissions indicators).
-  **Uncommitted**: `operator_summary` table + menu 5 CSV export + web panel Export CSV button, their tests, `.gitignore` now ignores all of
-  `data/` (before, only `vector_db/`, `*.db` and `logs/` were ignored), doc updates.
+  **Uncommitted**: `operator_summary` table + menu 5 CSV export + web panel Export CSV button, their tests, the
+  frontend split into components with a top navigation bar, `.gitignore` now ignores all of `data/` (before,
+  only `vector_db/`, `*.db` and `logs/` were ignored), doc updates.
 - `data/metafor.db` (~143 MB): `volumes` 696,514 rows (56 months, 2022-01 → 2026-08), `well_licences`
   540,892, `incidents` 79,035, `inactive_wells` 77,391, `petrinex_ba` 19,370, `petrinex_facilities`
   125,721, `operator_summary` 612, plus `loads`. FAISS (`data/vector_db/`, ~93 MB) holds 42,906 Petrinex chunks.
@@ -139,7 +142,7 @@ its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). React
 - Menu 3 measured **4 min 56 s** on 2026-09-28 with nothing to re-embed (Petrinex PDFs + embedding ~2 min,
   volumetric ~1 min, AER ~2 min); a first run from scratch is roughly 13–20 min.
 - Tests are in `tests/` (`python -m pytest tests` from `metafor-agent-v3/`; pytest in `requirements-dev.txt`):
-  58 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. A new table in `db.py` must be
+  62 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
   LLM or change `data/`/`business_context/` (they fingerprint both), so don't run them during an update.
@@ -152,8 +155,24 @@ its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). React
   `reportWebVitals.js`, `web-vitals`) on 2026-09-28; the database is the only store for structured data.
 - `langchain` (agents) is no longer a dependency; `langchain-core`, `-openai`, `-community` (PDF loader) and
   `-text-splitters` remain, plus `openai` (imported directly).
+- Frontend layout (split out of the single `App.js`, 2026-09-29): **top navigation bar** (no sidebar),
+  `frontend/src/`: `App.js` (TopNav over the page), `pages/ControlPanel.js` (the page's state), `components/`
+  by feature (`layout/TopNav`, `status/` four cards incl. `SummaryCard`, `operators/OperatorPicker`,
+  `run/RunPanel` + `JobCard`, `report/ReportCard` + `OperatorTable` + `SourcesList`, `common/Card` + `Button`),
+  `hooks/` (`useStatus`, `useJob` polling), `api/client.js` (all backend calls, `API` URL), `constants/`
+  (`operatorFields.js`, which a backend test compares with `prompt.py`; `actions.js`), `utils/format.js`,
+  `styles/theme.js` (palette `C`, font, shared styles `ui`) and `styles/global.css`. Inline style objects: shared
+  ones in `theme.js`, the rest next to each component.
+- Pages (2026-09-29): **Control panel** (`#/`) and **Source info** (`#/sources`: "About Atlas", one card per
+  data source from `constants/sources.js` with site/file links, and what's not covered yet). Navigation is by
+  the address hash (`hooks/usePage.js`, `constants/pages.js`), no router library; Back/Forward work. The control
+  panel stays mounted while hidden, so a running job, the chosen operators and the last report survive a page
+  switch. A new page = an entry in `constants/pages.js` + a file in `pages/` + a line in `App.js`. A backend test
+  checks `sources.js` links every URL the reports cite (Petrinex PDFs and volumetric page, AER landing pages):
+  update both when a source changes. The AER inactive-well citation still points at the XLSX itself; its
+  Directive 013 page (verified) is only used on Source info.
 - Web UI is branded **"Atlas by Chirality"** in the style of chiralityresearch.org: grey `#525252`, gold
-  `#FFD757`, white text, square corners, palette `C` at the bottom of `frontend/src/App.js`. Font is Roboto
+  `#FFD757`, white text, square corners, palette `C` in `frontend/src/styles/theme.js`. Font is Roboto
   Condensed (npm `@fontsource/roboto-condensed`), a free stand-in for the site's licensed Univers Condensed —
   don't copy the Univers files. Logo/favicon are in `frontend/public/` (the logo is the site's animated GIF,
   chosen by the user).
@@ -232,8 +251,8 @@ collected documents).
 **Console:** control panel DONE; next screener and operator pages (read `operator_summary`, 0 requests) and
 cheap follow-up questions on a saved report (1 request each). Later: company database, hosting (see above).
 
-**Reviewed 2026-09-28, not needed yet:** splitting `evidence.py` (~320 lines) and `App.js` (~490 lines) — do it
-with steps 5 or the console; replacing the deprecated `langchain-community` PDF loader — only with a baseline
+**Reviewed 2026-09-28, not needed yet:** splitting `evidence.py` (~385 lines) — do it when the report reads from
+`operator_summary` or with the console (`App.js` was split into components 2026-09-29); replacing the deprecated `langchain-community` PDF loader — only with a baseline
 comparison, since it feeds the reference tables; hosting prep. **Offered, not decided:** low reasoning effort for
 the report (one line; verify with 1 request); skip embedding the Petrinex chunks (saves ~2 min per update).
 

@@ -1,0 +1,34 @@
+  // Calls to the backend (backend/server.py), which menu option 2 starts on port 8000
+export const API = "http://localhost:8000";
+
+async function request(path, options) {
+  const res = await fetch(`${API}${path}`, options);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || `backend returned ${res.status}`);
+  return data;
+}
+
+// Data age, free requests left, target list, operator summary, latest job
+export const getStatus = () => request("/status");
+
+// The running or last job (null if none since the backend started)
+export const getCurrentJob = () => request("/jobs/current");
+
+// Starts a menu action; the backend refuses a second one while one runs (409)
+export const startJob = ({ kind, email, operators, recipients }) => request("/jobs", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ kind, email, operators, recipients })
+});
+
+// Downloads the operator summary CSV as the last update built it (the backend never rebuilds it here)
+export async function downloadOperatorSummary(builtAt) {
+  const res = await fetch(`${API}/export/operator_summary`);
+  if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `operator_summary_${builtAt.slice(0, 10).replaceAll("-", "")}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+}

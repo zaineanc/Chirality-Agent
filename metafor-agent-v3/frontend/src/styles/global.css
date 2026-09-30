@@ -1,3 +1,6 @@
+/* Colours follow chiralityresearch.org: grey #525252 background, gold #FFD757 accents, white text
+   (the palette used in components is in theme.js) */
+
 * {
   box-sizing: border-box;
 }
@@ -5,10 +8,15 @@
 body {
   margin: 0;
   padding: 0;
-  overflow: hidden;
+  background: #525252;
+  font-family: 'Roboto Condensed', 'Arial Narrow', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Colours follow chiralityresearch.org: grey #525252 background, gold #FFD757 accents, white text */
+code {
+  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;
+}
 
 /* Markdown in the report */
 .markdown-content { color: #F2F2F2; font-size: 15px; line-height: 1.6; }

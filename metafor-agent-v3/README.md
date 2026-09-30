@@ -54,7 +54,7 @@ python main.py
 | Option | What it does |
 |---|---|
 | `3` | **Update data sources.** Downloads the Petrinex PDFs (saving their rows to the database and the vector DB), then the Petrinex volumetric and AER data. Run this first. Uses no LLM requests. Only changed chunks are re-embedded, only missing volumetric months (plus the last 12, for amendments) are downloaded, and unchanged AER files are skipped: about 5 minutes routinely, 13–20 minutes the first time. |
-| `2` | **Web control panel.** FastAPI on `http://localhost:8000`, React on `http://localhost:3000`. Runs options 3, 4 and 1 from the browser (one at a time, with a live log) and shows the report, the data's age and the free requests left. Pick up to 5 operators from the target list and edit the recipients for that run (`.env` stays unchanged). The Operator summary card's **Export CSV** button downloads the summary as the last update built it (same file as option 5). No chat. |
+| `2` | **Web control panel.** FastAPI on `http://localhost:8000`, React on `http://localhost:3000`. The backend starts first; the frontend starts once the backend answers (it stops with a message if the backend fails, or if port 8000 is already taken by another copy). Runs options 3, 4 and 1 from the browser (one at a time, with a live log) and shows the report, the data's age and the free requests left. Pick up to 5 operators from the target list and edit the recipients for that run (`.env` stays unchanged). The Operator summary card's **Export CSV** button downloads the summary as the last update built it (same file as option 5). No chat. |
 | `1` | **Update + email.** Updates the data, then builds the report and emails it to `EMAIL_RECIPIENTS`. |
 | `4` | **Email only.** Same report from the data you already have. |
 | `5` | **Export the operator summary** to `data/exports/operator_summary_<date>.csv` (opens in Excel). No LLM, about a second. The table is rebuilt at the end of every update (option 3). |
@@ -187,6 +187,15 @@ metafor-agent-v3/
 │   └── mailer/                    # evidence.py gathers the evidence, executor.py runs the report,
 │                                  # writer.py builds and sends the email
 ├── frontend/                      # React control panel (Atlas by Chirality)
+│   └── src/
+│       ├── App.js                 # Top navigation bar over the current page
+│       ├── pages/                 # ControlPanel.js (#/), SourceInfo.js (#/sources: about Atlas + data sources)
+│       ├── components/            # By feature: layout/ (TopNav), status/, operators/, run/, report/, sources/, common/
+│       ├── hooks/                 # useStatus (/status), useJob (polls a running action), usePage (the #/ page)
+│       ├── api/client.js          # Every call to the backend
+│       ├── constants/             # Pages, source descriptions and links, operator fields (match rag/prompt.py), menu actions
+│       ├── utils/format.js        # Headers, times, durations
+│       └── styles/                # theme.js (palette, font, shared styles), global.css
 ├── tests/                         # pytest suite
 └── data/                          # Generated, git-ignored
     ├── metafor.db                 # SQLite database
