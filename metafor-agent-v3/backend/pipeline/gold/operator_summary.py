@@ -4,9 +4,10 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 from sqlalchemy import select, func, delete, insert, inspect, Integer, Float
 from ...config import DATA_DIR
+from ...targets import normalize, search_term
 from ...db import (get_engine, loads, operator_summary, volumes, petrinex_ba, petrinex_facilities, well_licences,
                  incidents, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants,
-                 companies, company_identifiers, company_summary, operator_numbers)
+                 companies, company_identifiers, company_summary, operator_numbers, facility_transfers)
 
 # The operator dataset: one row per operator (BA code), with totals from every table in the database.
 # The source tables hold many rows per operator at different grains (months, facilities, wells, incidents), so
@@ -243,6 +244,30 @@ def _company_columns(conn, today):
                          "parent_ba_code": rows.parent_company_id.map(c.main_ba_code), "relation": rows.relation})
 
 
+
+def _months_back(today, months):
+    """The production month `months` before today's, as "YYYY-MM"."""
+    index = today.year * 12 + today.month - 1 - months
+    return f"{index // 12:04d}-{index % 12 + 1:02d}"
+
+
+def _transfer_columns(conn, today):
+    """Facilities that changed operator (gold facility_transfers; moves within a company group left out): acquired
+    and divested in 12 months, deals (moves of DEAL_FACILITIES+ facilities) bought and sold in 36 months."""
+    from .transfers import DEAL_FACILITIES
+    t = pd.read_sql(select(facility_transfers).where(facility_transfers.c.kind != "internal"), conn)
+    year, three = _months_back(today, 12), _months_back(today, 36)
+    recent, deals = t[t.month >= year], t[(t.month >= three) & (t.facilities >= DEAL_FACILITIES)]
+    return pd.DataFrame({
+        "facilities_acquired_12m": recent.groupby("to_ba").facilities.sum(),
+        "facilities_divested_12m": recent.groupby("from_ba").facilities.sum(),
+        "deals_bought_36m": deals.groupby("to_ba").size(),
+        "deals_sold_36m": deals.groupby("from_ba").size(),
+        "last_deal_month": pd.concat([deals[["to_ba", "month"]].rename(columns={"to_ba": "ba"}),
+                                      deals[["from_ba", "month"]].rename(columns={"from_ba": "ba"})]).groupby("ba").month.max(),
+    })
+
+
 # (the `loads` record the part needs, the function that totals it per BA code)
 PARTS = [
     ("companies", _company_columns),
@@ -253,6 +278,7 @@ PARTS = [
     ("aer_inactive_wells", _inactive_columns),
     ("ghgrp", _ghgrp_columns),              # silver, from the medallion pipeline
     ("federal_grants", _grant_columns),
+    ("facility_transfers", _transfer_columns),  # gold, built just before
 ]
 
 
@@ -373,7 +399,7 @@ def compute_company_summary(df, today=None):
     out["ba_status"] = out.main_ba_code.map(own.ba_status)
     for column, how in (("first_month", "min"), ("last_month", "max"), ("last_production_month", "max"),
                         ("period_start", "first"), ("period_end", "first"), ("ghgrp_year", "max"),
-                        ("grants_latest_start", "max")):
+                        ("grants_latest_start", "max"), ("last_deal_month", "max")):
         out[column] = by[column].agg(how)
     for column in ("top_failure_type_5y", "top_cause_type_5y"):
         out[column] = out.index.map(tops.get(column, {}))
@@ -451,6 +477,46 @@ def stored_summary(kind="operator"):
     ints = [c.name for c in table.columns if isinstance(c.type, Integer)]
     df[ints] = df[ints].astype("Int64")  # not "3.0" where a column has blanks
     return df.sort_values(["boe_per_day", name], ascending=[False, True], na_position="last")
+
+
+def target_summaries(targets):
+    """The stored summaries cut to the target list (rows as backend.targets.load_target_operators gives them):
+    (operators, companies). Operators: one row per target and BA code, in the list's order, with the codes the
+    report uses (the list's BA code, else every code whose operator name contains the search term); a target with
+    no match keeps a row with only its name, so gaps show. Companies: every company group holding one of those codes."""
+    ops, groups = stored_summary("operator"), stored_summary("company")
+    names = ops.set_index("ba_code").operator_name.map(normalize)
+    rows = []
+    for target in targets:
+        code = normalize(target["ba_code"])
+        codes = [code] if code else list(names.index[names.str.contains(search_term(target["name"]), regex=False)])
+        rows += [{"target_name": target["name"], "target_priority": target["priority"], "ba_code": c}
+                 for c in codes or [None]]
+    operators = pd.DataFrame(rows, columns=["target_name", "target_priority", "ba_code"]).merge(ops, on="ba_code", how="left")
+    matched = operators.dropna(subset=["group_id"])
+    order = list(dict.fromkeys(matched.group_id))  # groups in the order their first target appears
+    targets_by_group = matched.groupby("group_id").target_name.agg(lambda n: "; ".join(dict.fromkeys(n)))
+    companies = groups[groups.group_id.isin(order)].set_index("group_id").loc[order].reset_index()
+    companies.insert(0, "target_names", companies.group_id.map(targets_by_group))
+    return operators, companies
+
+
+def export_target_csv(targets, folder=None):
+    """Write the target-list cut of both tables (target_operators_<date>.csv, target_companies_<date>.csv), as of
+    the last update. Returns the two paths, or None without a target list."""
+    if not targets:
+        print("No target list (business_context/target_operators.csv): target export skipped.")
+        return None
+    folder = folder or EXPORT_DIR
+    os.makedirs(folder, exist_ok=True)
+    paths = []
+    for what, label, df in zip(("operators", "companies"), ("operator rows", "company groups"), target_summaries(targets)):
+        path = os.path.join(folder, f"target_{what}_{date.today():%Y%m%d}.csv")
+        with open(path, "wb") as f:
+            f.write(summary_csv(df))
+        print(f"Exported {len(df):,} target-list {label} to {path}")
+        paths.append(path)
+    return paths
 
 
 def summary_csv(df):

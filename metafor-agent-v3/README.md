@@ -41,7 +41,7 @@ profile, and `target_operators.csv` with the operators to profile.
 | `LLM_MODEL` | Optional: another OpenRouter model |
 | `SENDER_EMAIL`, `GMAIL_APP_PASSWORD`, `EMAIL_RECIPIENTS` | Emailing reports (Gmail app password, not the account password) |
 | `EMAIL_ALLOWED_DOMAINS` | Optional: only email reports to these domains, e.g. `chiralityresearch.com` |
-| `DATABASE_URL` | Optional: a company database instead of the local SQLite file |
+| `DB_TYPE`, `DB_SERVER`, `DB_NAME`, `DB_AUTH`, `DB_USER`, `DB_PASSWORD` (or `DATABASE_URL`) | Optional: a company database (SQL Server or Azure SQL) instead of the local SQLite file; see "Company database" below |
 
 Updating data (menu option 3) needs none of them.
 
@@ -53,14 +53,15 @@ python main.py
 
 | Option | What it does |
 |---|---|
-| `3` | **Update data sources.** Downloads the Petrinex PDFs (saving their rows to the database and the vector DB), then the Petrinex volumetric and AER data, then the pipeline sources (ECCC GHGRP, federal grants), then rebuilds the operator summary. Run this first. Uses no LLM requests. Only changed chunks are re-embedded, only missing volumetric months (plus the last 12, for amendments) are downloaded, and unchanged AER files are skipped: about 5 minutes routinely, 13–20 minutes the first time. |
-| `2` | **Web control panel.** FastAPI on `http://localhost:8000`, React on `http://localhost:3000`. The backend starts first; the frontend starts once the backend answers (it stops with a message if the backend fails, or if port 8000 is already taken by another copy). Runs options 3, 4 and 1 from the browser (one at a time, with a live log) and shows the report, the data's age and the free requests left. Pick up to 5 operators from the target list and edit the recipients for that run (`.env` stays unchanged). The Operator summary card's **Export operators** and **Export companies** buttons download the summaries as the last update built them (same files as option 5). No chat. |
+| `3` | **Update data sources.** Downloads the Petrinex PDFs (saving their rows to the database and the vector DB), then the Petrinex volumetric and AER data, then the pipeline sources (ECCC GHGRP, federal grants, Petrinex Facility Operator History), then rebuilds the gold tables (facility transfers, operator and company summaries). Run this first. Uses no LLM requests. Only changed chunks are re-embedded, only missing volumetric months (plus the last 12, for amendments) are downloaded, and unchanged AER files are skipped: about 5 minutes routinely, 13–20 minutes the first time. |
+| `2` | **Web control panel.** FastAPI on `http://localhost:8000`, React on `http://localhost:3000`. The backend starts first; the frontend starts once the backend answers (it stops with a message if the backend fails, or if port 8000 is already taken by another copy). Runs options 3, 4 and 1 from the browser (one at a time, with a live log) and shows the report, the data's age and the free requests left. Pick up to 5 operators from the target list and edit the recipients for that run (`.env` stays unchanged). The Operator summary card's **Export operators** and **Export companies** buttons download the summaries as the last update built them, and **Target list: operators / companies** download just the target list's rows (same files as option 5). No chat. |
 | `1` | **Update + email.** Updates the data, then builds the report and emails it to `EMAIL_RECIPIENTS`. |
 | `4` | **Email only.** Same report from the data you already have. |
-| `5` | **Export the summaries** to `data/exports/`: `operator_summary_<date>.csv` (one row per BA code) and `company_summary_<date>.csv` (one row per company group). Both open in Excel. No LLM, about a second. They are rebuilt at the end of every update (option 3). |
+| `5` | **Export the summaries** to `data/exports/`: `operator_summary_<date>.csv` (one row per BA code) and `company_summary_<date>.csv` (one row per company group), plus the same cut to the target list: `target_operators_<date>.csv` (one row per target and BA code, in the list's order, starting with `target_name` and `target_priority`; a target with no match keeps a blank row) and `target_companies_<date>.csv` (the company groups holding those codes, with `target_names`). All open in Excel. No LLM, about a second. They are rebuilt at the end of every update (option 3). |
+| `6` | **Check the database connection.** Shows which database is in use (local file, SQL Server or Azure SQL) and checks the settings, driver, sign-in, collation, permissions and which tables exist. Changes nothing; see "Company database". |
 
-The report uses **one LLM request**. The operators (by default the first 5 `high`-priority rows of
-`target_operators.csv`) are looked up in the database in Python, and all their evidence goes to the LLM
+The report uses **one LLM request**. The operators (by default the first 2 `high`-priority rows of
+`target_operators.csv`, or up to 2 picked in the web panel) are looked up in the database in Python, and all their evidence goes to the LLM
 together; every number is calculated in code, and every fact is cited (`[BA-A5D4]`, `[FAC-ABIF0007067]`,
 `[VOLUMES-1]`...). With no operators to report on, it stops with an error before using a request. Before
 querying, the report prints how old the data is, since updates are manual. Free OpenRouter models allow 50
@@ -95,7 +96,7 @@ Python's default User-Agent, so `backend/pipeline/download.py` sends a descripti
 research tool: AER's terms allow that use with attribution (reports cite AER as the source). Sharing reports
 or the dataset outside Chirality would need AER's permission first.
 
-### Medallion pipeline: ECCC GHGRP and federal grants
+### Medallion pipeline: ECCC GHGRP, federal grants, Petrinex operator history
 
 Newer sources load through `backend/pipeline/` in three layers, automatically on every update:
 
@@ -104,12 +105,23 @@ Newer sources load through `backend/pipeline/` in three layers, automatically on
 - **Silver**: one cleaned table per source, built from bronze, checked (results in `quality_checks`), and replaced
   in one transaction. A failed check keeps the previous data. Company names are linked to Petrinex BA codes in
   `company_links`, by exact rules only (cleaned name, or a CRA Business Number).
-- **Gold**: tables for use, rebuilt last (`operator_summary`).
+- **Gold**: tables for use, rebuilt last: `facility_transfers` (facilities changing operator), then `operator_summary`
+  and `company_summary`.
 
 | Source | Silver tables | What the report gets |
 |---|---|---|
 | ECCC Greenhouse Gas Reporting Program (two CSVs, ~21 MB, yearly) | `ghgrp_emissions` (Alberta facility-years since 2004), `ghgrp_sources` (by source, since 2022) | Reported emissions `[GHGRP-n]`: 5 years of totals, methane, sources, largest facilities |
 | Federal grants and contributions (datastore API, one query for every operator name) | `federal_grants` (latest amendment of each agreement) | Funded projects `[GRANTS-n]`: count, total, largest agreements; employment programs left out |
+| Petrinex Facility Operator History (zip-in-zip CSV, ~7 MB, rebuilt nightly by Petrinex) | `facility_operator_history` (every facility's operator periods, by production month) | Acquisitions and divestitures `[TRANSFERS-n]`: facilities bought and sold over 36 months, mergers first, then the largest moves |
+
+**Facility transfers** (`backend/pipeline/gold/transfers.py`): a facility whose operator changes from one production
+month to the next is a move; moves are grouped by month, seller and buyer. Each group gets a kind: **merger** (the
+seller is a confirmed successor of the buyer, or its BA status turned AMALGAMATED within 6 months of the move),
+**internal** (seller and buyer in the same confirmed company group; left out of the report and the summary) or
+**asset transfer** (everything else). A move of 10 or more facilities at once counts as a deal. Facility counts
+include inactive facilities, so they show a deal's size, not its production. Petrinex data is Crown copyright; its
+terms allow non-commercial use with acknowledgement and ask for consent before commercial use. Atlas is
+purely research and non-commercial, so it uses the data under those terms; commercial use would need consent first.
 
 A new source is a `PipelineSource` subclass in `backend/pipeline/sources/` (fetch, to_silver, checks), its tables in
 `backend/db.py`, and a line in `SOURCES`. Petrinex and AER live in `backend/pipeline/sources/` too, but still load their own way for now.
@@ -135,18 +147,74 @@ Structured data lives in a SQLite file, `data/metafor.db` (git-ignored, ~140 MB)
 | `volumes` | Petrinex monthly totals per operator × activity × product |
 | `well_licences`, `incidents`, `inactive_wells` | AER snapshots |
 | `operator_summary`, `company_summary` | One row per operator (BA code) / per company group, totalled from the tables above (see below) |
-| `ghgrp_emissions`, `ghgrp_sources`, `federal_grants` | Pipeline silver tables (above) |
+| `ghgrp_emissions`, `ghgrp_sources`, `federal_grants`, `facility_operator_history` | Pipeline silver tables (above) |
+| `facility_transfers` | Gold: facilities moving between operators, one row per month × seller × buyer, with a kind (below) |
 | `companies`, `company_identifiers` | Our company IDs, parents and groups; every BA code, name and Business Number |
 | `operator_numbers` | Our operator numbers (`operator_id` 1, 2, 3...), assigned once and kept; never rebuilt |
 | `company_links`, `bronze_files`, `quality_checks` | Name links, raw files kept, quality check results |
 | `loads` | What each source stored and when |
 
-To use a company database instead, set `DATABASE_URL` in `.env`, e.g. `mssql+pyodbc://...` or
-`postgresql+psycopg://...` (plus that database's driver); the code only uses portable SQL. The vector DB
-(FAISS) stays in `data/vector_db/`. To browse the data, open the file in a SQLite viewer such as DB Browser
-for SQLite, in read-only mode while an update might be running.
+To browse the data, open the file in a SQLite viewer such as DB Browser for SQLite, in read-only mode while an
+update might be running.
+
+### Company database (SQL Server or Azure SQL)
+
+The local SQLite file is the default. To keep the data in a company database instead, set a few lines in `.env`;
+`backend/db_connection.py` builds the connection and nothing else changes. Supported: **SQL Server** (a company
+server, the kind you open in SSMS) and **Azure SQL Database** / Managed Instance.
+
+1. Install the driver: `pip install -r requirements-sqlserver.txt` and
+   [Microsoft ODBC Driver 18 for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server).
+2. Create an empty database, ideally with a UTF-8 collation (e.g. `Latin1_General_100_CI_AS_SC_UTF8`, chosen when it
+   is created) so every character in company names is kept.
+3. Give Atlas its own login with only what it needs: it creates, replaces, reads and writes its own tables.
+   ```sql
+   -- in the Atlas database; an Entra user or group (Azure SQL, or SQL Server 2022 with Entra):
+   CREATE USER [you@chiralityresearch.com] FROM EXTERNAL PROVIDER;
+   -- or a Windows login on a company SQL Server:  CREATE USER [COMPANY\atlas-users] FOR LOGIN [COMPANY\atlas-users];
+   ALTER ROLE db_ddladmin ADD MEMBER [you@chiralityresearch.com];
+   ALTER ROLE db_datareader ADD MEMBER [you@chiralityresearch.com];
+   ALTER ROLE db_datawriter ADD MEMBER [you@chiralityresearch.com];
+   ```
+4. Add the settings to `.env` (`.env.example` has both examples filled in):
+
+   | Setting | Value |
+   |---|---|
+   | `DB_TYPE` | `sqlserver` or `azure_sql` (`sqlite` = the local file, the default) |
+   | `DB_SERVER`, `DB_NAME` | e.g. `yourserver.database.windows.net` and `atlas`; a named instance is `sql01\INSTANCE` |
+   | `DB_AUTH` | The same choice as SSMS's Authentication list: `sql`, `windows`, `entra_mfa`, `entra_integrated`, `entra_managed_identity`, `entra_service_principal` |
+   | `DB_USER`, `DB_PASSWORD` | Only what the chosen `DB_AUTH` needs (menu option 6 says what's missing) |
+   | `DB_PORT`, `DB_DRIVER`, `DB_TIMEOUT`, `DB_TRUST_SERVER_CERTIFICATE` | Optional; defaults 1433, ODBC Driver 18, 30 s, `no` |
+
+5. Run **menu option 6** (checks the settings, driver, sign-in, collation and permissions; changes nothing), then
+   **menu option 3**, which creates the tables and fills them (13–20 minutes the first time).
+
+Security: connections are always encrypted and the server's certificate is checked (set
+`DB_TRUST_SERVER_CERTIFICATE=yes` only for a company server with a self-signed certificate). Prefer an Entra option
+(`entra_mfa` on a desktop, `entra_integrated` on an Entra-joined PC, `entra_managed_identity` when hosted on Azure):
+no password is stored. Any password or secret lives only in `.env`, which is never committed, and is never printed.
+
+Not moved by switching: `operator_numbers` (our permanent `operator_id`s: a new database numbers operators A–Z
+again unless the table is copied across), the bronze file fingerprints (so the first update downloads everything),
+the vector DB (FAISS files in `data/vector_db/`), `reference/` and `business_context/`. The schema is checked for
+SQL Server by the tests (every table compiles; key sizes within limits) and today's data was checked against its
+rules (text lengths, integer sizes, keys that would clash case-insensitively: none); it hasn't been run against a
+real server yet.
 
 ### Operator summary
+
+**Operator summary vs. company summary.** Two exports, differing in what one row is:
+
+| | Operator summary (`operator_summary`) | Company summary (`company_summary`) |
+|---|---|---|
+| One row per | BA code: one registered Petrinex operator entity | Company group: a parent plus the subsidiaries and bought companies confirmed in `reference/company_review.csv` |
+| Key | `operator_id` | `group_id` (the parent's `operator_id`) |
+| Example | A buyer and the company it bought are two rows | One row, named after the buyer, with both codes in `member_ba_codes` |
+| Numbers | What that BA code reported | The members' numbers added up; shares, ratios and changes recalculated from the sums |
+| Use it for | Checking a figure against Petrinex or AER; what one legal entity holds | How big a company really is; comparing and ranking prospects |
+
+A company with no confirmed links has the same numbers in both. A bought company counts under its buyer for the
+whole period, including months before the deal ("pro forma"), so a group can show more than its parent reported.
 
 `operator_summary` (`backend/pipeline/gold/operator_summary.py`) has one row per BA code that reported Petrinex volumetric
 data (~610 operators; filter on `last_production_month` for current producers). The source tables hold many
@@ -168,6 +236,7 @@ is rebuilt at the end of every update, and menu option 5 exports it (largest pro
 | `inactive_wells`, `inactive_non_compliant` | AER Directive 013 list |
 | `ghgrp_year`, `ghgrp_facilities`, `ghgrp_co2e_t`, `ghgrp_co2e_change`, `ghgrp_ch4_co2e_t`, `ghgrp_flaring_co2e_t`, `ghgrp_venting_co2e_t`, `ghgrp_fugitive_co2e_t` | ECCC GHGRP, latest year (blank when not reported: only facilities over the threshold report) |
 | `grants`, `grants_value`, `grants_latest_start` | Federal grants and contributions (employment programs left out) |
+| `facilities_acquired_12m`, `facilities_divested_12m`, `deals_bought_36m`, `deals_sold_36m`, `last_deal_month` | Petrinex Facility Operator History (`facility_transfers`): facilities moved in or out in 12 months; deals = moves of 10+ facilities at once, in 36 months; moves inside a confirmed company group left out |
 
 Counts are 0 when a dataset has no rows for the operator, and blank when the dataset isn't downloaded yet.
 
@@ -198,7 +267,9 @@ metafor-agent-v3/
 ├── business_context/              # Files the LLM gets as business context (.md/.txt/.csv/.xlsx)
 ├── backend/                       # one folder per job
 │   ├── config.py                  # Paths and .env settings
-│   ├── db.py                      # Database connection + every table definition
+│   ├── db.py                      # Every table definition; get_engine()
+│   ├── db_connection.py           # Which database (SQLite / SQL Server / Azure SQL), check (menu 6)
+│   ├── targets.py                 # Reads the target list (business_context/target_operators.csv)
 │   ├── pipeline/                  # DATA IN (menu 3): bronze → silver → gold
 │   │   ├── update.py              # Runs every source in order, then gold (update_all_sources)
 │   │   ├── base.py, runner.py     # The per-source contract, and running it
@@ -212,8 +283,11 @@ metafor-agent-v3/
 │   │   │   ├── petrinex_reference.py  # Petrinex PDF lists → BA/facility tables (+ the vector DB)
 │   │   │   ├── petrinex_volumes.py    # Petrinex monthly volumes → per-operator totals
 │   │   │   ├── aer.py                 # AER well licences, incidents, inactive wells
-│   │   │   └── ghgrp.py, grants.py    # Medallion sources: ECCC GHGRP, federal grants
+│   │   │   ├── ghgrp.py, grants.py    # Medallion sources: ECCC GHGRP, federal grants
+│   │   │   ├── petrinex_operator_history.py  # Medallion source: facility operator periods
+│   │   │   └── petrinex_files.py      # Petrinex public-data API URLs, zip-in-zip CSV reader
 │   │   └── gold/
+│   │       ├── transfers.py           # Facilities changing operator → facility_transfers (deals, mergers)
 │   │       └── operator_summary.py    # One row per operator from every table; CSV export (menu 5)
 │   ├── documents/                 # The vector DB, kept for company documents
 │   │   ├── base.py, registry.py   # Document source contract; the registered sources
@@ -283,8 +357,9 @@ rows the report needs saves them to the database too (see `save_tables` in `petr
   initiatives and operational priorities (need company documents). The report lists these as data gaps.
   Emissions are only indicators: natural gas flared, vented and burned as fuel as reported to Petrinex, not
   measured emissions (no CO2e, methane or fugitive emissions yet).
-- **Reports, not yet a dataset.** Each report covers up to 5 operators; a stored per-operator table with
-  Excel export is the next step.
+- **Two operators per report** (since 2026-09-30; was 5), so the model gets more reasoning within the same token
+  budget: `TOKEN_BUDGET` (30,000 tokens for prompt + reasoning + answer) in `backend/report/llm.py` caps each
+  request, and whatever the prompt doesn't use goes to reasoning. Each report prints the tokens it used.
 - **Operators are matched by name** (or one BA code in the target list), so assets reported under an acquired
   company's code are missed, and AER releases stay under the licensee at the time of the release.
 - **Free-tier limits:** 50 LLM requests a day across all free models.

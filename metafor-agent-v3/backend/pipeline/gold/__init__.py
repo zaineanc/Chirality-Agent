@@ -1,10 +1,12 @@
 from .operator_summary import build_operator_summary
+from .transfers import build_transfers
 
-# Gold: tables built from silver for reports and exports, rebuilt whole at the end of every update.
-# Today that is operator_summary (backend/operator_summary.py; it moves here in the cleaning phase, and the
-# report's evidence will read from gold instead of the source tables).
+# Gold: tables built from silver for reports and exports, rebuilt whole at the end of every update, in this order:
+# facility_transfers (operator moves, from Petrinex Facility Operator History), then operator_summary and
+# company_summary (which read facility_transfers). The report's evidence will read from gold later.
 
 
 def build_gold():
     """Rebuild every gold table. Returns the number of operators in the summary."""
+    build_transfers()
     return build_operator_summary()

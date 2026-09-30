@@ -1,3 +1,4 @@
+import math
 from openai import RateLimitError
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -11,20 +12,55 @@ if not OPENROUTER_KEY:
 
 # Low temperature: this is fact extraction, not brainstorming.
 # No client-side retries: they also fire on rate-limit errors and use up requests; _write_answer retries instead.
+# The timeout allows for the longer reasoning below (a time-out is retried and costs a request).
 llm = ChatOpenAI(
     model=LLM_MODEL, temperature=0.2, api_key=OPENROUTER_KEY, base_url=OPENROUTER_BASE_URL,
-    timeout=180, max_retries=0,
+    timeout=420, max_retries=0,
 )
 
+# Token budget for the whole request (prompt + reasoning + answer): what a 5-operator report used before reports
+# went to 2 operators (2026-09-30), estimated as ~17.5k prompt + ~7k answer + ~6k default reasoning. Each request's
+# output is capped at the budget minus its prompt, and all of that except ANSWER_TOKENS goes to reasoning, so fewer
+# operators = more reasoning and the total never exceeds the budget. The prompt is estimated from its length
+# (CHARS_PER_TOKEN, from the 2026-09-30 measurement of the evidence); the actual usage is printed after each request.
+TOKEN_BUDGET = 30_000
+ANSWER_TOKENS = 7_000
+CHARS_PER_TOKEN = 2.5
+
 FINAL_ANSWER_RETRIES = 2
+
+
+def output_limits(prompt_chars):
+    """(max output tokens, reasoning tokens) for a prompt of this many characters, within TOKEN_BUDGET."""
+    prompt = math.ceil(prompt_chars / CHARS_PER_TOKEN)  # rounded up, so the total never exceeds the budget
+    output = TOKEN_BUDGET - prompt
+    if output < ANSWER_TOKENS + 1_000:
+        raise RuntimeError(f"The prompt (~{prompt:,} tokens) leaves too little of the "
+                           f"{TOKEN_BUDGET:,}-token budget for the answer: report on fewer operators.")
+    return output, output - ANSWER_TOKENS
+
+
+def _usage(reply):
+    """'prompt 10,512 + reasoning 11,040 + answer 5,873 = 27,425 tokens' from the reply's usage, if reported."""
+    usage = (reply.response_metadata or {}).get("token_usage") or {}
+    if not usage:
+        return "token usage not reported"
+    reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
+    answer = (usage.get("completion_tokens") or 0) - reasoning
+    return (f"prompt {usage.get('prompt_tokens', 0):,} + reasoning {reasoning:,} + answer {answer:,} = "
+            f"{usage.get('total_tokens', 0):,} tokens (budget {TOKEN_BUDGET:,})")
 
 
 def _write_answer(model, system_message, messages, attempts):
     """The write-up is long and the step free models most often fail on, so it gets several attempts.
     Returns the reply, or None if every attempt came back empty."""
+    max_tokens, reasoning_tokens = output_limits(len(system_message) + sum(len(m.content) for m in messages))
     for attempt in range(1, attempts + 1):
         try:
-            reply = model.invoke([SystemMessage(content=system_message)] + messages)
+            # Sent in the body as OpenRouter names them (LangChain would rename max_tokens to max_completion_tokens)
+            reply = model.invoke([SystemMessage(content=system_message)] + messages, extra_body={
+                "max_tokens": max_tokens, "reasoning": {"max_tokens": reasoning_tokens}})
+            print(f"LLM usage: {_usage(reply)}")
         except RateLimitError as e:
             raise RuntimeError(f"OpenRouter rate limit reached for {LLM_MODEL}, so no retries were made "
                                f"(they would only use up more requests). {e}") from e

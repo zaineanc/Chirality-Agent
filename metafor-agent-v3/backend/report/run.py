@@ -13,7 +13,8 @@ from .business_context import load_business_context
 from .evidence import (load_report_operators, pick_operators, build_report_evidence, petrinex_retrieved,
                        TARGET_LIST_FILES)
 
-REPORT_OPERATORS = 5  # one free-model answer can't reliably cover more than a handful
+REPORT_OPERATORS = 2  # 2 per report (was 5 until 2026-09-30): the smaller prompt leaves the token budget to
+                      # the model's reasoning (TOKEN_BUDGET in llm.py)
 
 # The evidence is gathered in Python and the LLM answers in one request
 EVIDENCE_QUERY = (
@@ -21,11 +22,12 @@ EVIDENCE_QUERY = (
     "Their data is below, with our own notes on each: Petrinex BA identifier rows, facility counts by type and "
     "status, sample facility rows (water source and injection/disposal facilities first), production and water "
     "volumes, flaring and venting, AER well licences, release incidents and inactive wells, reported GHG emissions "
-    "(ECCC GHGRP) and federal funding agreements. For each, give its BA identifier and status, the facilities it "
+    "(ECCC GHGRP), federal funding agreements and facilities bought or sold (Petrinex operator history). For each, give its BA identifier and status, the facilities it "
     "operates (types, locations, operational status), especially water source or injection/disposal facilities, "
     "its production, oil/gas weighting and produced water and injection volumes, including how they changed, its "
     "flaring and venting, its reported emissions and their sources, its well count and integrity record (releases "
-    "and their causes, inactive wells), and its federally funded technology or emissions projects. Then compare "
+    "and their causes, inactive wells), its federally funded technology or emissions projects, and its "
+    "acquisitions and divestitures (mergers and asset deals). Then compare "
     "them and explain which of them we should approach first, and why."
 )
 

@@ -32,7 +32,7 @@ export default function ControlPanel() {
 
   const emailOn = email && !!status?.email_configured;
   const recipients = (recipientsText || "").split(/[\s,;]+/).filter(Boolean);
-  const maxOperators = status?.max_operators ?? 5;
+  const maxOperators = status?.max_operators ?? 2;
 
   const start = async (kind) => {
     setStartError(null);

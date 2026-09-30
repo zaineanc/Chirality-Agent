@@ -111,15 +111,25 @@ def current_job():
     return jobs.current()
 
 
-def _export(kind):
+def _export(kind, targets_only=False):
     """A summary table as a CSV download, exactly as the last update built it (never rebuilt here, so it can't
-    clash with a running update; the update replaces the tables in one transaction)."""
-    from ..pipeline.gold.operator_summary import summary_record, stored_summary, summary_csv
+    clash with a running update; the update replaces the tables in one transaction). `targets_only`: just the
+    rows for the target list."""
+    from ..pipeline.gold.operator_summary import summary_record, stored_summary, summary_csv, target_summaries
+    from ..targets import load_target_operators
     record = summary_record(kind)
     if not record:
         raise HTTPException(status_code=404, detail="The operator summary hasn't been built yet: run 'Update data' first.")
+    if targets_only:
+        targets = load_target_operators()
+        if not targets:
+            raise HTTPException(status_code=404, detail="No target list: add business_context/target_operators.csv.")
+        df = target_summaries(targets)[0 if kind == "operator" else 1]
+        kind = f"target_{kind}"
+    else:
+        df = stored_summary(kind)
     filename = f"{kind}_summary_{record['built_at'][:10].replace('-', '')}.csv"
-    return Response(summary_csv(stored_summary(kind)), media_type="text/csv",
+    return Response(summary_csv(df), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
@@ -133,3 +143,15 @@ def export_operator_summary():
 def export_company_summary():
     """One row per company group (confirmed links in reference/company_review.csv)."""
     return _export("company")
+
+
+@app.get("/export/target_operator_summary")
+def export_target_operator_summary():
+    """The operator summary's rows for the target list, in its order."""
+    return _export("operator", targets_only=True)
+
+
+@app.get("/export/target_company_summary")
+def export_target_company_summary():
+    """The company groups holding the target list's operators."""
+    return _export("company", targets_only=True)

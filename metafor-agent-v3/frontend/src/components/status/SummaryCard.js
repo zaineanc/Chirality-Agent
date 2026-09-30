@@ -12,6 +12,7 @@ export default function SummaryCard({ status }) {
   const [error, setError] = useState(null);
   const summary = status?.summary;
   const companies = status?.company_summary;
+  const hasTargets = (status?.target_operators || []).length > 0;
 
   const exportCsv = async (kind, record) => {
     setError(null);
@@ -44,11 +45,26 @@ export default function SummaryCard({ status }) {
           {exporting === "company" ? "Exporting…" : "Export companies"}
         </Button>
       </div>
+      <div style={{ ...s.buttons, marginTop: 8 }}>
+        <Button disabled={!summary || !hasTargets || !!exporting} onClick={() => exportCsv("target_operator", summary)}>
+          {exporting === "target_operator" ? "Exporting…" : "Target list: operators"}
+        </Button>
+        <Button disabled={!companies || !hasTargets || !!exporting} onClick={() => exportCsv("target_company", companies)}>
+          {exporting === "target_company" ? "Exporting…" : "Target list: companies"}
+        </Button>
+      </div>
+      <div style={s.hint}>
+        <b>Operators</b>: one row per BA code, as Petrinex and AER report it.{" "}
+        <b>Companies</b>: one row per company group (a parent plus the subsidiaries and bought companies confirmed in
+        reference/company_review.csv), with the members' numbers added up.{" "}
+        <b>Target list</b>: the same rows, only for the operators in the target list (in its order) and their company groups.
+      </div>
       {error && <div style={ui.alert}>{error}</div>}
     </Card>
   );
 }
 
 const s = {
-  buttons: { display: "flex", gap: 8, flexWrap: "wrap" }
+  buttons: { display: "flex", gap: 8, flexWrap: "wrap" },
+  hint: { ...ui.muted, marginTop: 10, lineHeight: 1.45 }
 };

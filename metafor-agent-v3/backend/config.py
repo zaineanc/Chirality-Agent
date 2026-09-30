@@ -4,7 +4,9 @@ copy .env.example to .env to start). Everything else is fixed here, so every mac
 Settings read from .env:
     OPENROUTER_KEY      required for anything that calls the LLM (the report)
     LLM_MODEL           optional, overrides the default model below
-    DATABASE_URL        optional, overrides the local SQLite database
+    DB_TYPE, DB_SERVER, DB_NAME, DB_AUTH, DB_USER, DB_PASSWORD... or DATABASE_URL
+                        optional: a company database (SQL Server, Azure SQL) instead of the local SQLite file;
+                        read by backend/db_connection.py
     SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_RECIPIENTS
                         required only to email reports (menu options 1 and 4)
     EMAIL_ALLOWED_DOMAINS
@@ -26,10 +28,7 @@ DATA_DIR = os.path.join(PROJECT_ROOT, "data")                    # generated and
 VECTOR_DB_DIR = os.path.join(DATA_DIR, "vector_db")              # FAISS index + chunks per document source
 BUSINESS_CONTEXT_DIR = os.path.join(PROJECT_ROOT, "business_context")  # company profile + target list (confidential)
 
-# Structured data (volumes, and later AER tables). A local SQLite file by default; set DATABASE_URL in .env
-# to use a company database instead (e.g. mssql+pyodbc://... or postgresql+psycopg://...).
-# Forward slashes because SQLAlchemy URLs don't accept Windows backslashes.
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///" + os.path.join(DATA_DIR, "metafor.db").replace("\\", "/"))
+# Structured data: the database is chosen in .env and connected by backend/db_connection.py.
 
 # LLM (OpenRouter, OpenAI-compatible API). Any model on openrouter.ai can be set as LLM_MODEL; names ending
 # in ":free" cost nothing but share a daily request limit per account.

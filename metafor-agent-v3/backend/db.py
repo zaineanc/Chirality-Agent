@@ -1,10 +1,9 @@
-import os
 from functools import lru_cache
-from sqlalchemy import create_engine, MetaData, Table, Column, String, Float, Integer, Index
-from .config import DATABASE_URL
+from sqlalchemy import MetaData, Table, Column, String, Float, Integer, Index
+from .db_connection import make_engine
 
 # The structured data store. Tables are defined here once; new sources (e.g. AER wells, incidents) add theirs.
-# Only portable SQL is used, so the same code runs on SQLite locally or on a company database via DATABASE_URL.
+# Only portable SQL is used, so the same code runs on SQLite locally or on SQL Server / Azure SQL (db_connection.py).
 
 metadata = MetaData()
 
@@ -165,6 +164,13 @@ operator_summary = Table(
     Column("grants", Integer),
     Column("grants_value", Float),               # Canadian dollars, latest amendment of each agreement
     Column("grants_latest_start", String(10)),
+    # Petrinex Facility Operator History: facilities that changed operator (gold facility_transfers; internal moves
+    # within a confirmed company group left out)
+    Column("facilities_acquired_12m", Integer),
+    Column("facilities_divested_12m", Integer),
+    Column("deals_bought_36m", Integer),         # moves of 10+ facilities from one operator in one month
+    Column("deals_sold_36m", Integer),
+    Column("last_deal_month", String(7)),
     Column("built_at", String(19), nullable=False),
 )
 
@@ -291,6 +297,39 @@ ghgrp_sources = Table(
     Index("ix_ghgrp_sources_facility", "ghgrp_id", "year"),
 )
 
+# Silver: Petrinex Facility Operator History (pipeline/sources/petrinex_operator_history.py): every Alberta facility's
+# operator periods, as published nightly
+facility_operator_history = Table(
+    "facility_operator_history", metadata,
+    Column("facility_id", String(20), nullable=False),     # "ABBT0030001"
+    Column("facility_type", String(2)),
+    Column("facility_subtype", String(3)),
+    Column("facility_subtype_desc", String(60)),
+    Column("facility_name", String(60)),
+    Column("operator_ba", String(10), nullable=False),
+    Column("operator_name", String(150)),
+    Column("start_month", String(7), nullable=False),      # the production month the operator took over
+    Column("end_month", String(7)),                        # None while it is still the operator (published 9999-12)
+    Index("ix_facility_operator_history_facility", "facility_id", "start_month"),
+    Index("ix_facility_operator_history_operator", "operator_ba"),
+)
+
+# Gold: facilities moving from one operator to another, per month (pipeline/gold/transfers.py). A deal shows as many
+# facilities moving together from one operator to another in the same month.
+facility_transfers = Table(
+    "facility_transfers", metadata,
+    Column("month", String(7), nullable=False),
+    Column("from_ba", String(10), nullable=False),
+    Column("from_name", String(150)),
+    Column("to_ba", String(10), nullable=False),
+    Column("to_name", String(150)),
+    Column("facilities", Integer, nullable=False),
+    Column("facility_types", String(100)),                 # "BT 2,900; GS 150; IF 12"
+    Column("kind", String(20), nullable=False),            # merger, asset transfer, internal (same company group)
+    Index("ix_facility_transfers_from", "from_ba"),
+    Index("ix_facility_transfers_to", "to_ba"),
+)
+
 # Silver: federal grants and contributions to our operators, one row per agreement (latest amendment)
 federal_grants = Table(
     "federal_grants", metadata,
@@ -323,10 +362,9 @@ loads = Table(
 
 
 @lru_cache(maxsize=None)
-def get_engine(url=DATABASE_URL):
-    """The database connection for `url`, with any missing tables created on first use."""
-    if url.startswith("sqlite:///"):
-        os.makedirs(os.path.dirname(url[len("sqlite:///"):]), exist_ok=True)
-    engine = create_engine(url)
+def get_engine(url=None):
+    """The database connection, with any missing tables created on first use: the database chosen in .env
+    (backend/db_connection.py: local SQLite by default, or SQL Server / Azure SQL), or `url` if given."""
+    engine = make_engine(url)
     metadata.create_all(engine)
     return engine

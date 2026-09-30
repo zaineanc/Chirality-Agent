@@ -1,12 +1,10 @@
-import os
-import re
 from collections import Counter
 from datetime import date, timedelta
 import pandas as pd
 from sqlalchemy import select, func
-from ..config import BUSINESS_CONTEXT_DIR
+from ..targets import TARGET_LIST_FILES, load_target_operators, search_term  # noqa: F401 (used by run.py, web)
 from ..db import (get_engine, loads, petrinex_ba, petrinex_facilities, company_links, ghgrp_emissions, ghgrp_sources,
-                  federal_grants)
+                  federal_grants, facility_transfers)
 from ..pipeline.sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record, operator_rows as aer_rows
 from ..pipeline.sources.petrinex_reference import (REPORTS_BY_TITLE, BA_TITLE, FACILITY_TITLE, TABLES_SOURCE, normalize,
                                           report_url)
@@ -17,7 +15,6 @@ from ..pipeline.sources.petrinex_volumes import load_manifest, operator_names as
 # more than free OpenRouter models' rate limits allow. Every number the report needs (counts, totals,
 # ratios, changes) is computed here too: LLMs are unreliable at arithmetic over raw rows.
 
-TARGET_LIST_FILES = ("target_operators.csv", "target_operators.xlsx")
 FACILITY_ROWS = 12  # sample rows shown per operator; the counts cover all of them
 WATER_TYPES = ("IF", "WS")  # injection/disposal and water source facilities
 
@@ -46,25 +43,6 @@ BOE_PER_10E3M3_GAS = MCF_PER_10E3M3 / 6  # 6 Mcf of gas = 1 barrel of oil equiva
 MIN_VOLUME_FOR_CHANGE = 10_000  # below this, % changes are noise (44 → 2 m³ of condensate reads as -95%)
 
 
-_legal_suffix = re.compile(r"\s+(INC|LTD|CORP|CORPORATION|LIMITED|ULC|LP)\.?$")
-
-
-def load_target_operators():
-    """Every row of the target list, in file order: [{"name", "ba_code", "priority", "notes"}]; [] without one."""
-    for file in TARGET_LIST_FILES:
-        path = os.path.join(BUSINESS_CONTEXT_DIR, file)
-        if os.path.isfile(path):
-            df = pd.read_csv(path, dtype=str) if file.endswith(".csv") else pd.read_excel(path, dtype=str)
-            break
-    else:
-        return []
-
-    df = df.fillna("")
-    return [{"name": row["operator_name"].strip(), "ba_code": row["ba_code"].strip(),
-             "priority": row["priority"].strip().lower(), "notes": row.get("notes", "").strip()}
-            for _, row in df.iterrows()]
-
-
 def load_report_operators(count):
     """The first `count` high-priority operators of the target list (the report's default choice)."""
     return [op for op in load_target_operators() if op["priority"] == "high"][:count]
@@ -80,12 +58,6 @@ def pick_operators(names, limit):
     if unknown:
         raise ValueError(f"Not on the target list: {', '.join(unknown)}")
     return [by_name[n] for n in dict.fromkeys(names)]  # dict.fromkeys drops repeats, keeps order
-
-
-def search_term(operator_name):
-    """"Ovintiv Inc. (Canadian operations)" → "OVINTIV": Petrinex writes legal suffixes inconsistently."""
-    name = normalize(re.sub(r"\(.*?\)", "", operator_name))
-    return _legal_suffix.sub("", name).strip(" .,")
 
 
 def _rows_containing(table, needle):
@@ -351,6 +323,13 @@ GHGRP_FACILITIES = 3    # largest facilities named
 GRANT_ROWS = 8          # agreements listed (largest first); the count and total cover all of them
 
 
+def _loads_record(source):
+    """A source or table's `loads` row as a dict ({} if it was never built)."""
+    with get_engine().connect() as conn:
+        row = conn.execute(select(loads).where(loads.c.source == source)).first()
+    return dict(row._mapping) if row else {}
+
+
 def _silver_loaded(source):
     """The source's silver `loads` row as a dict ({} if not built)."""
     with get_engine().connect() as conn:
@@ -431,6 +410,51 @@ def _grant_evidence(loaded, ba_codes, number):
             f"{rows.start_date.min()} to {rows.start_date.max()}:\n" + "\n".join(lines) + more), sources
 
 
+TRANSFERS_SITE = "https://www.petrinex.ca/public-data/apd/"
+TRANSFER_MONTHS = 36    # the window of moves shown
+TRANSFER_ROWS = 6       # largest moves listed; the totals cover all of them
+
+
+def _month_offset(today, months):
+    index = today.year * 12 + today.month - 1 - months
+    return f"{index // 12:04d}-{index % 12 + 1:02d}"
+
+
+def _transfer_evidence(loaded, ba_codes, number, today):
+    """Facilities that moved to or from these BA codes (Petrinex Facility Operator History, gold facility_transfers),
+    moves within a confirmed company group left out: totals for 12 and 36 months, and the largest moves."""
+    if not loaded or not ba_codes:
+        return "", {}
+    t = facility_transfers.c
+    since = _month_offset(today, TRANSFER_MONTHS)
+    with get_engine().connect() as conn:
+        rows = pd.read_sql(select(facility_transfers).where(
+            (t.month >= since) & (t.kind != "internal") & (t.from_ba.in_(list(ba_codes)) | t.to_ba.in_(list(ba_codes)))), conn)
+    rows = rows[~(rows.from_ba.isin(ba_codes) & rows.to_ba.isin(ba_codes))]  # between the operator's own codes
+    if rows.empty:
+        return f"Acquisitions and divestitures (Petrinex facility operator history): no facility changed hands to or from these BA codes since {since}.", {}
+    source_id = f"TRANSFERS-{number}"
+    sources = {source_id: {"source": f"Petrinex Facility Operator History, facilities moved to or from BA code(s) "
+                                     f"{', '.join(sorted(ba_codes))}, {since} onwards",
+                           "url": TRANSFERS_SITE, "retrieved_at": loaded["loaded_at"][:10]}}
+    bought, sold = rows[rows.to_ba.isin(ba_codes)], rows[rows.from_ba.isin(ba_codes)]
+    year = _month_offset(today, 12)
+    text = (f"Acquisitions and divestitures [{source_id}] (facilities changing operator, since {since}): "
+            f"acquired {bought.facilities.sum():,} facilities in {len(bought)} moves "
+            f"({bought[bought.month >= year].facilities.sum():,} in the last 12 months); "
+            f"divested {sold.facilities.sum():,} in {len(sold)} moves ({sold[sold.month >= year].facilities.sum():,} in the last 12 months). "
+            f"Mergers, then the largest other moves:")
+    # A merger is a whole company changing hands, so it is listed even when few facilities moved
+    ranked = rows.assign(merger=rows.kind == "merger").sort_values(["merger", "facilities", "month"], ascending=False)
+    for r in ranked.head(TRANSFER_ROWS).itertuples():
+        if r.to_ba in ba_codes:
+            what = f"acquired {r.facilities:,} facilities from {r.from_name} ({r.from_ba})"
+        else:
+            what = f"divested {r.facilities:,} facilities to {r.to_name} ({r.to_ba})"
+        text += f"\n- {r.month}: {what}; {r.facility_types}; {r.kind}"
+    return text, sources
+
+
 def petrinex_retrieved():
     """The date the Petrinex reference lists in the database were downloaded, or None if they aren't there."""
     with get_engine().connect() as conn:
@@ -438,7 +462,7 @@ def petrinex_retrieved():
     return row.loaded_at[:10] if row else None
 
 
-def _pipeline_preamble(ghgrp_loaded, grants_loaded):
+def _pipeline_preamble(ghgrp_loaded, grants_loaded, transfers_loaded=None):
     """The preamble's lines for the medallion pipeline sources."""
     text = ""
     if ghgrp_loaded:
@@ -452,6 +476,12 @@ def _pipeline_preamble(ghgrp_loaded, grants_loaded):
         text += ("\nFederal funding comes from the Government of Canada's disclosure of grants and contributions: one "
                  "line per agreement at its latest amended total, with employment programs (such as Canada Summer Jobs) "
                  "left out. Agreement values are what the government committed, not necessarily what was paid.")
+    if transfers_loaded:
+        text += ("\nAcquisitions and divestitures come from Petrinex's facility operator history: facilities that "
+                 "changed operator, counted by month. Many facilities moving from one operator to another in the same "
+                 "month is a deal: \"merger\" when the seller's company was amalgamated into the buyer, \"asset "
+                 "transfer\" when the seller carries on (an asset sale). Moves within a company group are left out. "
+                 "Facility counts include inactive facilities, so they show a deal's size, not its production.")
     return text
 
 
@@ -481,9 +511,11 @@ def build_report_evidence(operators):
     operator_names = load_operator_names() if stored else {}
     aer_loads = {key: aer_load_record(key) for key in AER_DATASETS}
     ghgrp_loaded, grants_loaded = _silver_loaded("ghgrp"), _silver_loaded("federal_grants")
+    transfers_loaded = _loads_record("facility_transfers")  # a gold table
     today = date.today()
 
-    blocks, sources = [_preamble(retrieved, stored, aer_loads) + _pipeline_preamble(ghgrp_loaded, grants_loaded)], {}
+    blocks, sources = [_preamble(retrieved, stored, aer_loads)
+                       + _pipeline_preamble(ghgrp_loaded, grants_loaded, transfers_loaded)], {}
     for number, operator in enumerate(operators, start=1):
         term = search_term(operator["name"])
         ba_codes = _operator_ba_codes(operator, term, operator_names)
@@ -496,7 +528,8 @@ def build_report_evidence(operators):
                             _emissions_evidence(stored, operator_names, ba_codes, number),
                             _aer_evidence(aer_loads, ba_codes, number, today),
                             _ghgrp_evidence(ghgrp_loaded, ba_codes, number),
-                            _grant_evidence(grants_loaded, ba_codes, number)):
+                            _grant_evidence(grants_loaded, ba_codes, number),
+                            _transfer_evidence(transfers_loaded, ba_codes, number, today)):
             if text:
                 sections.append(text)
             sources.update(found)

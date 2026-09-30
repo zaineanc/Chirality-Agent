@@ -76,7 +76,7 @@ EVIDENCE RULES (MANDATORY)
   as given instead of recalculating, and keep their units exactly: a gas figure in 10³m³ stays in 10³m³
   (write "47k 10³m³", never "47k m³"); don't convert units.
 - Cite facts with the source ID exactly as given, in square brackets, e.g. [FAC-ABIF0007067], [VOLUMES-1],
-  [GHGRP-2] or [GRANTS-3]. Never make up an ID.
+  [GHGRP-2], [GRANTS-3] or [TRANSFERS-1]. Never make up an ID.
 - Reported GHG emissions (GHGRP) cover only facilities over the reporting threshold; flared/vented gas volumes
   (EMISSIONS-n) are Petrinex indicators. Keep the two apart and say which is which. Federal funding values are
   committed agreement totals.
@@ -112,7 +112,7 @@ and how they compare (e.g. the largest producer, the heaviest water handler, the
 For each operator: **Operator Name**, then {PROFILE_BULLETS} bullet points with citations, covering in turn
 where there is evidence: production and oil/gas weighting and their trend; operated infrastructure and water
 handling; flaring and venting indicators; reported GHG emissions and their main sources; integrity record
-(releases, inactive wells); federally funded projects. Give the numbers and what changed, and explain what they
+(releases, inactive wells); federally funded projects; acquisitions and divestitures. Give the numbers and what changed, and explain what they
 suggest about the operator (labelled "Inference:").
 
 ### RELEVANCE TO OUR BUSINESS

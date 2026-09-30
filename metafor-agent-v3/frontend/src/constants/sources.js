@@ -72,6 +72,21 @@ export const SOURCES = [
     files: [{ label: "Inactive Well Licence List (XLSX)", url: "https://static.aer.ca/prd/data/codes/Inactive_Well_Licence_List.xlsx" }]
   },
   {
+    name: "Petrinex Facility Operator History",
+    provider: "Petrinex",
+    site: "https://www.petrinex.ca/public-data/apd/",
+    summary: "Every Alberta facility's operators over time, month by month.",
+    contains: [
+      "For each facility: every operator it has had, and the production month each one took over (375,000 operator periods)",
+      "Atlas groups the changes by month: many facilities moving from one operator to another at once is a deal"
+    ],
+    usedFor: "Acquisition activity: facilities bought and sold, mergers (the seller's company was amalgamated into the buyer) and asset transfers, with dates and counterparties",
+    updates: "Rebuilt by Petrinex every night; Atlas downloads it (~7 MB) on each update and keeps it only when it changed",
+    citedAs: ["TRANSFERS-n"],
+    notes: "Facility counts include inactive facilities, so they show a deal's size, not its production. Moves within a confirmed company group are left out.",
+    files: []
+  },
+  {
     name: "ECCC Greenhouse Gas Reporting Program (GHGRP)",
     provider: "Environment and Climate Change Canada",
     site: "https://open.canada.ca/data/en/dataset/a8ba14b7-7f23-462a-bdbb-83b0ef629823",
@@ -108,6 +123,6 @@ export const NOT_COVERED = [
   { variable: "Technology and emissions initiatives without federal funding", from: "Emissions Reduction Alberta projects, the Alberta Emission Offset Registry, company documents" },
   { variable: "Emissions of subsidiaries and partnerships", from: "A companies table linking them to their parent operator (planned)" },
   { variable: "Producing areas and formations", from: "AER ST37 well list and ST103 code lists" },
-  { variable: "Acquisition activity", from: "Company press releases and announcements (partly: amalgamations in the BA list)" },
+  { variable: "Deal terms (price, reasons)", from: "Company press releases and announcements (the facilities moved are in the data)" },
   { variable: "Operational priorities", from: "Annual and sustainability reports, investor presentations, job postings on operators' own careers sites" }
 ];

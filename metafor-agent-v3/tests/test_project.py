@@ -135,10 +135,10 @@ def test_source_info_page_links_every_cited_source():
     from backend.pipeline.sources.aer import DATASETS
     from backend.pipeline.sources.petrinex_volumes import CITATION_URL
     from backend.pipeline.sources.petrinex_reference import REPORTS, BASE_URL
-    from backend.report.evidence import GHGRP_SITE, GRANTS_SITE
+    from backend.report.evidence import GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE
     js = open(os.path.join(PROJECT, "frontend", "src", "constants", "sources.js"), encoding="utf-8").read()
     cited = ([CITATION_URL] + [BASE_URL + r["file"] for r in REPORTS] + [d[2] for d in DATASETS.values()]
-             + [GHGRP_SITE, GRANTS_SITE])
+             + [GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE])
     missing = [url for url in cited if f'"{url}"' not in js]
     assert not missing, f"Source info page is missing links the reports cite: {missing}"
 
@@ -210,7 +210,7 @@ def test_data_status_staleness():
     note, warnings = data_status(today=date(2026, 9, 27))
     assert note.startswith("Data: ") and "2022-01 to 2026-08" in note and not warnings
     _, warnings = data_status(today=date(2027, 6, 1))
-    assert len(warnings) == 7  # reference lists, volumes, the 3 AER datasets, GHGRP and grants all stale
+    assert len(warnings) == 8  # reference lists, volumes, the 3 AER datasets, GHGRP, grants and operator history all stale
 
 
 # ---------- volumetric (temp database, fake downloader) ----------
@@ -447,13 +447,38 @@ def test_rate_limit_stops_immediately(monkeypatch):
     calls = []
 
     class Limited:
-        def invoke(self, messages):
+        def invoke(self, messages, **kwargs):
             calls.append(1)
             raise RateLimitError("limit", response=httpx.Response(429, request=httpx.Request("POST", "http://x")),
                                  body=None)
     with pytest.raises(RuntimeError, match="rate limit"):
         L._write_answer(Limited(), "sys", [], attempts=3)
     assert len(calls) == 1
+
+
+def test_request_stays_within_the_token_budget():
+    """Output cap = budget - prompt; reasoning = cap - the answer's share. Fewer operators leave more reasoning."""
+    from langchain_core.messages import AIMessage, HumanMessage
+    from backend.report import llm as L
+    five, two = L.output_limits(43_678), L.output_limits(26_133)  # the request sizes measured for 5 and 2 operators
+    assert two[1] > 2 * five[1] - 1_000, "2 operators: about twice the reasoning of 5"
+    for chars, (cap, reasoning) in ((43_678, five), (26_133, two)):
+        assert chars / L.CHARS_PER_TOKEN + cap <= L.TOKEN_BUDGET and cap - reasoning == L.ANSWER_TOKENS
+    with pytest.raises(RuntimeError, match="fewer operators"):
+        L.output_limits(80_000)
+    sent = []
+
+    class Model:
+        def invoke(self, messages, **kwargs):
+            sent.append(kwargs)
+            return AIMessage(content="answer", response_metadata={"token_usage": {
+                "prompt_tokens": 10_000, "completion_tokens": 15_000, "total_tokens": 25_000,
+                "completion_tokens_details": {"reasoning_tokens": 11_000}}})
+    reply = L._write_answer(Model(), "s" * 10_450, [HumanMessage(content="e" * 15_683)], attempts=1)
+    body = sent[0]["extra_body"]
+    assert body == {"max_tokens": two[0], "reasoning": {"max_tokens": two[1]}}, "sent as OpenRouter names them"
+    assert L._usage(reply) == "prompt 10,000 + reasoning 11,000 + answer 4,000 = 25,000 tokens (budget 30,000)"
+    assert L._usage(AIMessage(content="x")) == "token usage not reported"
 
 
 # ---------- web API (control panel) ----------
@@ -464,8 +489,9 @@ def test_api_status(monkeypatch):
     monkeypatch.setattr(server, "free_requests_left", lambda: {"used": 3, "limit": 50, "remaining": 47})
     data = TestClient(server.app).get("/status").json()
     assert data["data_note"].startswith("Data: ") and data["requests"]["remaining"] == 47
-    assert len(data["report_operators"]) == 5 and "email_configured" in data
-    assert len(data["target_operators"]) >= 30 and data["max_operators"] == 5 and isinstance(data["recipients"], list)
+    from backend.report.run import REPORT_OPERATORS
+    assert len(data["report_operators"]) == REPORT_OPERATORS == 2 and "email_configured" in data
+    assert len(data["target_operators"]) >= 30 and data["max_operators"] == 2 and isinstance(data["recipients"], list)
 
 
 def test_api_jobs_run_one_at_a_time(monkeypatch):
@@ -980,9 +1006,11 @@ def temp_pipeline(tmp_path, monkeypatch):
     from backend.pipeline.gold import operator_summary
     from backend.report import evidence
     from backend.pipeline import bronze, silver, quality, companies, company_ids, company_candidates
+    from backend.pipeline.gold import transfers
     from backend.pipeline.sources import grants
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'pipeline.db').as_posix()}")
-    for module in (bronze, silver, quality, companies, company_ids, company_candidates, grants, evidence, operator_summary):
+    for module in (bronze, silver, quality, companies, company_ids, company_candidates, grants, evidence, operator_summary,
+                   transfers):
         monkeypatch.setattr(module, "get_engine", lambda: engine)
     monkeypatch.setattr(bronze, "BRONZE_DIR", str(tmp_path / "bronze"))
     with engine.begin() as conn:
@@ -1367,6 +1395,156 @@ def test_company_groups_in_the_summaries(temp_companies):
     assert after["T007"] == 5 and {k: after[k] for k in ("T001", "T002", "T004", "T006")} == {"T001": 3, "T002": 1, "T004": 2, "T006": 4}
 
 
+TARGETS = [
+    {"name": "Northwind Resources Ltd.", "ba_code": "", "priority": "high"},  # name search: T001 only
+    {"name": "Northwind", "ba_code": "", "priority": "high"},                 # name search: T001 and T004
+    {"name": "Bluefield", "ba_code": "t002", "priority": "low"},              # the list's code, any case
+    {"name": "Nobody Energy Inc.", "ba_code": "", "priority": "low"},         # no match: kept, blank
+]
+
+
+def test_target_summaries_cut_both_tables_to_the_list(temp_companies, monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend import targets
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import operator_summary as S
+    from backend.web import server
+    company_ids.build_companies(_review(temp_companies / "targets.csv", [
+        {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"}]))
+    S.build_operator_summary()
+    ops, groups = S.target_summaries(TARGETS)
+    assert list(ops.columns[:4]) == ["target_name", "target_priority", "ba_code", "operator_id"]
+    assert [(r.target_name, r.ba_code) for r in ops.iloc[:-1].itertuples()] == [
+        ("Northwind Resources Ltd.", "T001"), ("Northwind", "T001"), ("Northwind", "T004"), ("Bluefield", "T002")], \
+        "the list's order; the same codes the report would search"
+    last = ops.iloc[-1]
+    assert last.target_name == "Nobody Energy Inc." and pd_isna(last.ba_code) and pd_isna(last.operator_id), \
+        "a target with no match keeps its row, blank"
+    t001_group = int(ops.iloc[0].group_id)
+    assert list(groups.group_id) == [t001_group, int(ops.iloc[3].group_id)], "groups in the list's order, no repeats"
+    assert groups.iloc[0].target_names == "Northwind Resources Ltd.; Northwind" and groups.iloc[0].members == 2
+    assert groups.columns[0] == "target_names"
+
+    paths = S.export_target_csv(TARGETS, str(temp_companies / "exports"))
+    assert [os.path.basename(p)[:15] for p in paths] == ["target_operator", "target_companie"]
+    assert S.export_target_csv([]) is None, "no target list: nothing written"
+
+    client = TestClient(server.app)
+    monkeypatch.setattr(targets, "load_target_operators", lambda: TARGETS)
+    res = client.get("/export/target_operator_summary")
+    assert res.status_code == 200 and "target_operator_summary_" in res.headers["content-disposition"]
+    assert len(res.content.decode("utf-8-sig").splitlines()) == 1 + len(ops)
+    res = client.get("/export/target_company_summary")
+    assert res.status_code == 200 and res.content.decode("utf-8-sig").startswith("target_names,group_id")
+    monkeypatch.setattr(targets, "load_target_operators", lambda: [])
+    assert client.get("/export/target_operator_summary").status_code == 404
+
+
+def test_real_target_summaries_match_report_codes():
+    from backend.targets import load_target_operators
+    from backend.pipeline.gold.operator_summary import target_summaries, summary_record
+    targets = load_target_operators()
+    if not targets or not summary_record():
+        pytest.skip("no target list or summary")
+    ops, groups = target_summaries(targets)
+    assert list(dict.fromkeys(ops.target_name)) == [t["name"] for t in targets], "every target, in order"
+    assert set(groups.group_id) == set(ops.group_id.dropna())
+
+
+def _petrinex_zip(csv_text):
+    """A Petrinex-style download: a zip holding a zipped CSV."""
+    import zipfile
+    inner = io_bytes()
+    with zipfile.ZipFile(inner, "w") as z:
+        z.writestr("Facility Operator History-AB.CSV", csv_text)
+    outer = io_bytes()
+    with zipfile.ZipFile(outer, "w") as z:
+        z.writestr("Facility Operator History-AB.csv.zip", inner.getvalue())
+    return outer.getvalue()
+
+
+def io_bytes():
+    import io
+    return io.BytesIO()
+
+
+OPERATOR_HISTORY_CSV = (
+    "FacilityID,FacilityProvinceState,FacilityType,FacilityIdentifier,FacilityName,FacilitySubType,FacilitySubTypeDesc,"
+    "OperatorBAID,OperatorName,StartDate,EndDate\n"
+    # F1: the merged company T006 (a confirmed successor of T002) hands over in 2026-02
+    "ABBT0000001,AB,BT,0000001,SUEDECO BATTERY,322,CRUDE OIL,T006,SUEDECO ENERGY LTD.,2020-01,2026-01\n"
+    "ABBT0000001,AB,BT,0000001,SUEDECO BATTERY,322,CRUDE OIL,T002,BLUEFIELD ENERGY INC.,2026-02,9999-12\n"
+    # F2: an asset sale from T003 to T001 in 2026-01
+    "ABGS0000002,AB,GS,0000002,GREYSTONE GATHERING,621,GAS GATHERING,T003,GREYSTONE MIDSTREAM LTD.,2020-01,2025-12\n"
+    "ABGS0000002,AB,GS,0000002,GREYSTONE GATHERING,621,GAS GATHERING,T001,NORTHWIND RESOURCES LTD.,2026-01,9999-12\n"
+    # F3: a reorganisation inside the T001 group (T004 is a confirmed subsidiary of T001)
+    "ABBT0000003,AB,BT,0000003,NORTHWIND BATTERY,322,CRUDE OIL,T004,NORTHWIND MIDSTREAM LTD.,2019-01,2026-02\n"
+    "ABBT0000003,AB,BT,0000003,NORTHWIND BATTERY,322,CRUDE OIL,T001,NORTHWIND RESOURCES LTD.,2026-03,9999-12\n"
+    # F4: never moved
+    "ABBT0000004,AB,BT,0000004,STAY PUT,322,CRUDE OIL,T001,NORTHWIND RESOURCES LTD.,2015-01,9999-12\n")
+
+
+def test_operator_history_silver_and_transfers(temp_companies):
+    from datetime import date
+    from backend.db import facility_operator_history
+    from backend.pipeline import company_ids, runner
+    from backend.pipeline.gold import transfers, operator_summary as S
+    from backend.pipeline.sources.petrinex_operator_history import FacilityOperatorHistorySource, FILE
+    from backend.report import evidence
+    company_ids.build_companies(_review(temp_companies / "history.csv", [
+        {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"},
+        {"kind": "successor", "child_ba_code": "T006", "parent_ba_code": "T002", "status": "confirmed"}]))
+
+    source = FacilityOperatorHistorySource()
+    tables, _ = source.to_silver({FILE: _petrinex_zip(OPERATOR_HISTORY_CSV)})
+    h = tables[facility_operator_history]
+    assert len(h) == 7 and h[h.facility_id == "ABBT0000004"].end_month.isna().all(), "9999-12 = still the operator"
+    statuses = [c.status for c in source.checks(tables, None)]
+    assert statuses[0] == "fail" and set(statuses[1:]) == {"pass"}, "only the minimum row count fails on a tiny file"
+
+    class Offline(FacilityOperatorHistorySource):
+        def fetch(self, previous):
+            return {FILE: ("http://x", _petrinex_zip(OPERATOR_HISTORY_CSV))}
+
+        def checks(self, tables, links):
+            return []  # the real file's minimum row count doesn't apply to this tiny one
+    assert runner.run_source(Offline()) == "new"
+
+    moves = transfers.compute_transfers().set_index("month")
+    assert len(moves) == 3, "one row per month x from x to; F4 never moved"
+    assert (moves.loc["2026-02", "from_ba"], moves.loc["2026-02", "to_ba"], moves.loc["2026-02", "kind"]) == ("T006", "T002", "merger")
+    assert (moves.loc["2026-01", "kind"], moves.loc["2026-01", "facility_types"]) == ("asset transfer", "GS 1")
+    assert moves.loc["2026-03", "kind"] == "internal", "within a confirmed group, and not a successor"
+    transfers.build_transfers()
+
+    rows = S.compute_summary(date(2026, 9, 30)).set_index("ba_code")
+    assert (rows.loc["T001", "facilities_acquired_12m"], rows.loc["T004", "facilities_divested_12m"]) == (1, 0), \
+        "the asset transfer counts, the internal move doesn't (T003 has no volumes, so no summary row)"
+    assert (rows.loc["T002", "facilities_acquired_12m"], rows.loc["T006", "facilities_divested_12m"]) == (1, 1), "a merger counts"
+    assert pd_isna(rows.loc["T001", "last_deal_month"]), "a 1-facility move is not a deal (10+)"
+
+    loaded = evidence._loads_record("facility_transfers")
+    text, sources = evidence._transfer_evidence(loaded, {"T002"}, 4, date(2026, 9, 30))
+    assert text.startswith("Acquisitions and divestitures [TRANSFERS-4]") and "acquired 1 facilities in 1 moves" in text
+    assert "2026-02: acquired 1 facilities from SUEDECO ENERGY LTD. (T006); BT 1; merger" in text
+    assert sources["TRANSFERS-4"]["url"] == evidence.TRANSFERS_SITE
+    assert "no facility changed hands" in evidence._transfer_evidence(loaded, {"T999"}, 1, date(2026, 9, 30))[0]
+    assert evidence._transfer_evidence({}, {"T002"}, 1, date(2026, 9, 30)) == ("", {}), "not built: no section"
+
+
+def test_real_operator_history_loaded():
+    from sqlalchemy import select, func
+    from backend.db import get_engine, facility_operator_history, facility_transfers
+    from backend.pipeline.silver import loaded
+    assert loaded("petrinex_operator_history").get("rows", 0) > 300_000
+    with get_engine().connect() as conn:
+        open_periods = conn.execute(select(func.count()).select_from(facility_operator_history)
+                                    .where(facility_operator_history.c.end_month.is_(None))).scalar()
+        assert open_periods > 100_000, "most facilities have a current operator"
+        kinds = dict(conn.execute(select(facility_transfers.c.kind, func.count()).group_by(facility_transfers.c.kind)).all())
+        assert {"merger", "asset transfer"} <= set(kinds)
+
+
 def test_real_companies_built():
     from sqlalchemy import select, func
     from backend.db import get_engine, companies, company_identifiers, volumes
@@ -1377,3 +1555,112 @@ def test_real_companies_built():
         dup = conn.execute(select(company_identifiers.c.value).where(company_identifiers.c.id_type == "ba_code")
                            .group_by(company_identifiers.c.value).having(func.count() > 1)).first()
         assert dup is None, "a BA code belongs to one company"
+
+
+# ---------- database connection (no server, no network: connection strings, settings checks, schema) ----------
+
+def _db(**env):
+    from backend.db_connection import DatabaseSettings
+    return DatabaseSettings.from_env(env)
+
+
+def test_database_defaults_to_the_local_sqlite_file():
+    from backend.db_connection import database_url, problems, LOCAL_SQLITE_URL, describe
+    s = _db()
+    assert s.type == "sqlite" and problems(s) == [] and database_url(s) == LOCAL_SQLITE_URL
+    assert describe(s).startswith("Local SQLite file") and LOCAL_SQLITE_URL.endswith("data/metafor.db")
+    assert database_url(_db(DATABASE_URL="postgresql+psycopg://u:p@h/db")) == "postgresql+psycopg://u:p@h/db", \
+        "DATABASE_URL overrides everything"
+
+
+def test_sql_server_connection_strings_are_encrypted_and_escaped():
+    from backend.db_connection import odbc_connection_string
+    azure = odbc_connection_string(_db(DB_TYPE="azure_sql", DB_SERVER="atlas.database.windows.net", DB_NAME="metafor",
+                                       DB_AUTH="sql", DB_USER="atlas_app", DB_PASSWORD="p;a}ss"))
+    parts = azure.split(";")
+    assert parts[0] == "Driver={ODBC Driver 18 for SQL Server}" and "Server=tcp:atlas.database.windows.net,1433" in parts
+    assert {"Encrypt=yes", "TrustServerCertificate=no", "UID=atlas_app", "Database=metafor"} <= set(parts)
+    assert azure.endswith("PWD={p;a}}ss}"), "a ; or } in a password is wrapped in braces, } doubled"
+    mfa = odbc_connection_string(_db(DB_TYPE="azure_sql", DB_SERVER="a.database.windows.net", DB_PORT="1444",
+                                     DB_NAME="m", DB_AUTH="entra_mfa", DB_USER="zaine@example.com"))
+    assert "Authentication=ActiveDirectoryInteractive" in mfa and "PWD" not in mfa and "Server=tcp:a.database.windows.net,1444" in mfa
+    msi = odbc_connection_string(_db(DB_TYPE="azure_sql", DB_SERVER="a", DB_NAME="m", DB_AUTH="entra_managed_identity"))
+    assert "Authentication=ActiveDirectoryMsi" in msi and "UID" not in msi, "system-assigned identity: no client ID"
+    win = odbc_connection_string(_db(DB_TYPE="sqlserver", DB_SERVER=r"sql01\SQLEXPRESS", DB_NAME="m", DB_AUTH="windows",
+                                     DB_USER="ignored", DB_TRUST_SERVER_CERTIFICATE="yes"))
+    assert r"Server=sql01\SQLEXPRESS;" in win and "Trusted_Connection=yes" in win and "UID" not in win
+    assert "TrustServerCertificate=yes" in win and "Encrypt=yes" in win, "still encrypted when the certificate isn't checked"
+
+
+def test_database_settings_problems_name_the_setting_to_fix():
+    from backend.db_connection import problems, database_url
+    assert problems(_db(DB_TYPE="oracle")) == ["DB_TYPE='oracle' is not one of: sqlite, sqlserver, azure_sql"]
+    found = problems(_db(DB_TYPE="sqlserver", DB_AUTH="sql", DB_USER="u"))
+    assert found == ["DB_SERVER is not set", "DB_NAME is not set", "DB_PASSWORD is not set (needed for DB_AUTH=sql)"]
+    base = dict(DB_TYPE="azure_sql", DB_SERVER="a.database.windows.net", DB_NAME="m")
+    assert "doesn't work with Azure SQL Database" in problems(_db(**base, DB_AUTH="windows"))[0]
+    assert "doesn't use one" in problems(_db(**base, DB_AUTH="entra_integrated", DB_PASSWORD="x"))[0]
+    assert "isn't needed for Azure SQL" in problems(_db(**base, DB_AUTH="entra_integrated", DB_TRUST_SERVER_CERTIFICATE="yes"))[0]
+    assert "not one of" in problems(_db(**base, DB_AUTH="kerberos"))[0]
+    assert problems(_db(**base, DB_AUTH="entra_service_principal", DB_USER="app-id", DB_PASSWORD="secret")) == []
+    with pytest.raises(ValueError, match="DB_SERVER is not set"):
+        database_url(_db(DB_TYPE="sqlserver", DB_NAME="m", DB_AUTH="windows"))
+
+
+def test_database_description_never_shows_a_password():
+    from backend.db_connection import describe
+    s = _db(DB_TYPE="azure_sql", DB_SERVER="a.database.windows.net", DB_NAME="m", DB_AUTH="sql", DB_USER="u",
+            DB_PASSWORD="hunter2secret")
+    assert "hunter2secret" not in describe(s) and "hunter2secret" not in repr(s)
+    assert describe(s) == "Azure SQL Database a.database.windows.net / m (SQL Server Authentication as u)"
+    for url in ("mssql+pyodbc://u:hunter2secret@host/db?driver=ODBC+Driver+18+for+SQL+Server",
+                "mssql+pyodbc:///?odbc_connect=Driver%3D%7BODBC%7D%3BPWD%3Dhunter2secret%3BUID%3Du",
+                "mssql+pyodbc:///?odbc_connect=Driver={ODBC};PWD=hunter2secret;UID=u"):
+        assert "hunter2secret" not in describe(_db(DATABASE_URL=url)), url
+
+
+def test_sql_server_engine_needs_pyodbc_and_uses_bulk_inserts(monkeypatch):
+    import sys
+    from backend.db_connection import make_engine, engine_options, database_url
+    s = _db(DB_TYPE="azure_sql", DB_SERVER="a.database.windows.net", DB_NAME="m", DB_AUTH="entra_integrated", DB_TIMEOUT="60")
+    options = engine_options(database_url(s), s)
+    assert options["fast_executemany"] and options["pool_pre_ping"] and options["connect_args"] == {"timeout": 60}
+    assert engine_options("sqlite:///x.db") == {}
+    monkeypatch.setitem(sys.modules, "pyodbc", None)  # as if not installed
+    with pytest.raises(RuntimeError, match="requirements-sqlserver.txt"):
+        make_engine(settings=s)
+
+
+def test_schema_compiles_for_sql_server():
+    """Every table must also work on SQL Server / Azure SQL: text in keys and indexes needs a length (VARCHAR(max)
+    can't be indexed), key sizes within SQL Server's limits (900 bytes clustered, 1,700 other), no reserved words."""
+    from sqlalchemy import String
+    from sqlalchemy.schema import CreateTable, CreateIndex
+    from sqlalchemy.dialects import mssql
+    from sqlalchemy.dialects.mssql.base import RESERVED_WORDS
+    from backend.db import metadata
+    dialect = mssql.dialect()
+    for table in metadata.sorted_tables:
+        str(CreateTable(table).compile(dialect=dialect))
+        for index in table.indexes:
+            str(CreateIndex(index).compile(dialect=dialect))
+        keys = [("primary key", list(table.primary_key.columns), 900)] + \
+               [(i.name, list(i.columns), 1700) for i in table.indexes]
+        for name, columns, limit in keys:
+            for c in columns:
+                assert not (isinstance(c.type, String) and c.type.length is None), f"{table.name}.{c.name} needs a length"
+            size = sum(c.type.length if isinstance(c.type, String) else 8 for c in columns)
+            assert size <= limit, f"{table.name} {name}: {size} bytes"
+        assert not [c.name for c in table.columns if c.name.lower() in RESERVED_WORDS], table.name
+
+
+def test_check_connection_on_a_local_file(tmp_path, capsys):
+    from backend.db_connection import check_connection
+    from backend.db import get_engine
+    url = f"sqlite:///{(tmp_path / 'check.db').as_posix()}"
+    assert check_connection(_db(DATABASE_URL=url)) and "No Atlas tables yet" in capsys.readouterr().out
+    get_engine(url)  # creates every table
+    assert check_connection(_db(DATABASE_URL=url))
+    out = capsys.readouterr().out
+    assert "[ok] Connected" in out and " of " in out and "Atlas tables exist" in out
+    assert not check_connection(_db(DB_TYPE="sqlserver")) and "DB_SERVER is not set" in capsys.readouterr().out

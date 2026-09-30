@@ -18,14 +18,16 @@ studies). **Scope is Alberta only for now. LinkedIn is out of scope** (removed f
 Status: production, oil/gas weighting, infrastructure, produced-water indicators and emissions
 indicators (flared/vented/fuel gas) are covered from Petrinex; well count and integrity events from AER (plus inactive wells);
 reported GHG emissions from ECCC GHGRP and federally funded technology/emissions projects from federal grants
-(both 2026-09-30); acquisitions and formations are partial; priorities and unfunded initiatives are not in the
+(both 2026-09-30); acquisitions (facilities bought/sold, mergers, asset deals) from Petrinex Facility Operator History
+(2026-09-30; deal terms not in the data); formations are partial; priorities and unfunded initiatives are not in the
 data yet (listed in `NOT_IN_DATA` in `backend/report/prompt.py`). A first version of the **dataset** exists: `operator_summary` (roadmap step 5, below),
 exported to CSV with menu 5; the report doesn't read from it yet.
 
 ## Backend layout (reorganised 2026-09-30: files moved, no logic changed)
 `backend/` has one folder per job: `pipeline/` = data in (menu 3: `update.py`, the medallion modules, `sources/`
-with every source incl. `petrinex_reference.py`, `petrinex_volumes.py`, `aer.py`, `ghgrp.py`, `grants.py`, and
-`gold/operator_summary.py`); `documents/` = the vector DB kept for company documents (`base.py`, `registry.py`,
+with every source incl. `petrinex_reference.py`, `petrinex_volumes.py`, `aer.py`, `ghgrp.py`, `grants.py`,
+`petrinex_operator_history.py`, `petrinex_files.py` (Petrinex public-data API URL + zip-in-zip CSV reader), and
+`gold/transfers.py`, `gold/operator_summary.py`); `documents/` = the vector DB kept for company documents (`base.py`, `registry.py`,
 `loaders.py`, `chunking.py`, `embeddings.py`, `vector_store.py`, `retrieval.py`); `report/` = data out (menus 4/1:
 `run.py`, `evidence.py`, `prompt.py`, `llm.py`, `output.py`, `mail.py`, `business_context.py`, `quota.py`); `web/` =
 the control panel (`server.py` = uvicorn `backend.web.server:app`, `jobs.py`, `launcher.py`). `config.py` and
@@ -49,14 +51,20 @@ via Petrinex → documents); `pipeline/__init__` and `pipeline.gold` don't.
      are recorded in `quality_checks` and a **fail keeps the previous silver**, then tables + `company_links` +
      `loads` (unit `silver`, fingerprint = bronze files + `rules_version`) are replaced in one transaction).
      Sources: `ghgrp` (→ `ghgrp_emissions`, `ghgrp_sources`, Alberta only) and `federal_grants` (→
-     `federal_grants`, one POST for every operator name + GHGRP names linked to operators). A source =
+     `federal_grants`, one POST for every operator name + GHGRP names linked to operators) and
+     `petrinex_operator_history` (→ `facility_operator_history`: every facility's operator periods, 375,747 rows /
+     155,797 facilities; `end_month` None = current; ~7 MB zip, nightly, no Last-Modified so fingerprint). A source =
      `PipelineSource` subclass (`fetch`, `to_silver`, `checks`) in `pipeline/sources/` + tables in `db.py` + a line
      in `SOURCES`. Bump `rules_version` when cleaning changes: silver rebuilds from bronze with no download.
      `pipeline/companies.py` links published names to BA codes by **exact rules only** (cleaned name =
      `match_key`; volumetric names first, then unique ACTIVE BA-list names; grants also via GHGRP's Business
      Numbers). Petrinex and AER live in `pipeline/sources/` but still load their own way; they move onto the contract in the
      cleaning phase (then `pipeline/download.py`, duplicated by `bronze.fetch`, can go).
-   - Last, gold: `build_gold` (`pipeline/gold/__init__.py`) rebuilds `operator_summary` (`pipeline/gold/operator_summary.py`, ~3 s): one row per BA code in the
+   - Last, gold: `build_gold` (`pipeline/gold/__init__.py`) first rebuilds `facility_transfers` (`gold/transfers.py`:
+     operator changes between consecutive periods, grouped by month × seller × buyer; kind = `merger` if the seller
+     is a confirmed successor of the buyer or turned AMALGAMATED within 6 months, `internal` if both are in one
+     confirmed group, else `asset transfer`; a deal = 10+ facilities in one move; 18,160 moves, 2,363 deals),
+     then `operator_summary` (`pipeline/gold/operator_summary.py`, ~3 s): one row per BA code in the
      volumetric data (612), each table **totalled per BA code first, then joined on the code** (never a
      row-to-row join: different grains multiply rows). Menu 5 exports it to `data/exports/operator_summary_<date>.csv`.
      The module must not import `backend.documents` or `pipeline.update` (they load the embedding model); it copies the report's
@@ -65,12 +73,14 @@ via Petrinex → documents); `pipeline/__init__` and `pipeline.gold` don't.
      and grant columns (`grants`, `grants_value`, `grants_latest_start`; relevant agreements only). When db.py's
      columns change, the table is dropped and recreated on the next build (`_schema_current`); until then
      `summary_record` returns None, so the panel says "not built yet".
-2. Menu 4/1 (`backend/report/run.py`): takes the **first 5 `high`-priority rows, in file order**, of
+2. Menu 4/1 (`backend/report/run.py`): takes the **first 2 `high`-priority rows, in file order** (was 5 until 2026-09-30), of
    `business_context/target_operators.csv` (or the operators picked in the web panel);
    `backend/report/evidence.py` gathers each operator's evidence in Python, **all from SQLite** (BA rows,
    facility counts and samples, volumes, AER data, and from silver: GHGRP (`_ghgrp_evidence`: 5 years of
    totals, latest methane and sources, 3 largest facilities) and federal funding (`_grant_evidence`: count,
-   total, 8 largest agreements)), then the LLM gets everything in **one request**
+   total, 8 largest agreements)), and from gold: acquisitions (`_transfer_evidence`: facilities bought/sold over
+   36 months and 12 months, mergers first then the 6 largest moves; internal moves and moves between the
+   operator's own codes left out)), then the LLM gets everything in **one request**
    (`answer_from_evidence` in `backend/report/llm.py`). There is no agent loop and no chat: with no operators
    to report on, the report stops with an error before any update or request.
 3. The answer is JSON table + Markdown (SUMMARY, OPERATOR PROFILES, RELEVANCE TO OUR BUSINESS, DATA GAPS);
@@ -86,7 +96,7 @@ The web app (menu 2) is a **control panel, not a chat** (since 2026-09-28): `bac
 **Export CSV** button: the stored table as the last update built it, never rebuilt there, so it can't clash
 with a running update; 404 until built); `backend/web/jobs.py` runs **one action at a time** in a background
 thread (a second start returns 409, so the database never has two writers) and captures printed output as a
-live log. The panel lets the user **pick up to 5 target-list operators** (default: first 5 `high`) and **edit
+live log. The panel lets the user **pick up to 2 target-list operators** (default: first 2 `high`) and **edit
 the recipients for that run** (prefilled from `.env`, which is never changed); the server validates both
 before starting (`pick_operators` in `evidence.py`, email regex in `web/server.py`). Optional
 `EMAIL_ALLOWED_DOMAINS` in `.env` (set to `chiralityresearch.com`) limits recipients; `check_recipients` in
@@ -106,8 +116,16 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   interprets. Business-context notes are "our notes", never cited as sources.
 - **Keep the prompt lean.** Evidence is stated once in a preamble; rows carry short citation IDs:
   `BA-<BA code>` and `FAC-<facility code>` (stable across updates), and `FACILITY-COUNT-n`, `VOLUMES-n`,
-  `EMISSIONS-n`, `WELLS-n`, `INCIDENTS-n`, `INACTIVE-n`, `GHGRP-n`, `GRANTS-n` (n = operator's place in the report). A
-  5-operator report prompt is ~15k tokens (evidence ~11.4k with GHGRP and funding, measured 2026-09-30; was ~9.7k). Up to 5 operators per request keeps free-model answers reliable. **Budget:** keep a report
+  `EMISSIONS-n`, `WELLS-n`, `INCIDENTS-n`, `INACTIVE-n`, `GHGRP-n`, `GRANTS-n`, `TRANSFERS-n` (n = operator's place in the report). A
+  5-operator report prompt is ~15k tokens (evidence ~11.4k with GHGRP and funding, measured 2026-09-30; was ~9.7k; acquisitions add ~1k more, ~+14%). **Since 2026-09-30 reports cover 2 operators** (`REPORT_OPERATORS` in `run.py`, the
+  user's choice) and the freed tokens go to reasoning: `TOKEN_BUDGET = 30_000` in `llm.py` (prompt + reasoning + answer,
+  = the estimated 5-operator total: ~17.5k prompt + ~7k answer + ~6k default reasoning); each request sends
+  `max_tokens` = budget − ceil(prompt chars / 2.5) and `reasoning.max_tokens` = that − `ANSWER_TOKENS` (7,000), in
+  the body (LangChain would rename `max_tokens`). 2 operators: 26.1k chars → cap 19.5k, reasoning ~12.5k (about 2×
+  the old default; at 5 operators the formula gives 5.5k). The free Nvidia endpoint lists `reasoning`,
+  `reasoning_effort` and `max_tokens` as supported; whether it honours the reasoning budget is **not verified yet**
+  (needs 1 real report: the printed `LLM usage:` line shows prompt/reasoning/answer tokens). Timeout 420 s (was 180).
+  The report is still 1,000–1,300 words, so with 2 operators each profile gets more room. **Budget:** keep a report
   prompt under ~20–25k tokens (~3–4k per operator); the model accepts ~262k, but mid-size free models get less
   reliable with long prompts (missed facts, empty answers, time-outs). Cap document passages per operator; if
   the prompt grows too big, trim sample rows or use fewer operators per request. This budget is a judgement:
@@ -129,8 +147,22 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   logs), and `business_context/*` except README and `_example_*` (company profile and target list are
   confidential — don't copy target-list names into committed files). The business_context README already
   pushed to GitHub names a few example target-list companies (repo is private; low risk; reword only if asked).
-- `DATABASE_URL` (default `sqlite:///…/data/metafor.db`) can point at a company DB later; keep SQL portable
-  (SQLAlchemy Core, delete-then-insert in one transaction instead of engine-specific upserts).
+- **Company database connector (2026-09-30, set up, not connected):** `backend/db_connection.py` picks the database
+  from `.env`: `DB_TYPE` = `sqlite` (default, `data/metafor.db`) | `sqlserver` (company server / SSMS) | `azure_sql`,
+  with `DB_SERVER`, `DB_NAME`, `DB_AUTH` (named after SSMS's list: `sql`, `windows`, `entra_mfa`, `entra_integrated`,
+  `entra_managed_identity`, `entra_service_principal`), `DB_USER`, `DB_PASSWORD`, optional `DB_PORT`/`DB_DRIVER`/
+  `DB_TIMEOUT`/`DB_TRUST_SERVER_CERTIFICATE`; `DATABASE_URL` still overrides all. SQL Server = `mssql+pyodbc` via
+  `odbc_connect` (always `Encrypt=yes`, certificate checked by default; values with `;{}` brace-escaped;
+  `fast_executemany`, `pool_pre_ping`). `problems()` names the .env setting to fix; `describe()` never shows a
+  password. Menu 6 = `check_connection` (driver, sign-in, collation (UTF-8 recommended), CREATE TABLE/ALTER
+  permission, tables present; changes nothing). `db.get_engine(url=None)` → `make_engine` + `create_all`. pyodbc is
+  optional (`requirements-sqlserver.txt`, 5.3.0); this PC has ODBC Driver 17/18 but no pyodbc and no SQL Server
+  (verified with pyodbc unpacked in the scratchpad: the driver accepts the strings; fails only on the missing host).
+  Checked for SQL Server: schema compiles (a test keeps it so: text in keys needs a length, key sizes ≤ 900/1,700
+  bytes, no reserved words), and today's data fits (no over-length text, no >32-bit integers, no case-insensitive
+  key clashes, every insert turns NaN into NULL, all IN lists are one report's codes). Never run on a real server.
+  Switching loses `operator_numbers` unless copied. Keep SQL portable (SQLAlchemy Core, delete-then-insert in one
+  transaction instead of engine-specific upserts).
 - Petrinex volumetric storage rules: a month's rows and its `loads` record are replaced together in one
   transaction; months not published return 404 and are skipped; the last 12 stored months are refreshed.
 - Petrinex reference tables: `save_reference_tables` replaces both tables and their `loads` record
@@ -176,9 +208,12 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
 - The user is in Calgary (Mountain Time): the OpenRouter reset is 6 PM MDT / 5 PM MST.
 
 ## Current state (2026-09-29)
-- Committed and pushed through `b5f2d5f` (operator-code fix, medallion pipeline, GHGRP, federal grants, the
-  longer report). `.gitignore` ignores all of `data/`. **Uncommitted (2026-09-30)**: the backend reorganisation
-  (files moved with `git mv`; imports, tests and docs updated); `_ba_evidence` exact-code lookup.
+- Committed through `c53029a` (backend reorganisation, company IDs steps 1–3, numeric IDs). `.gitignore` ignores
+  all of `data/`. **Uncommitted (2026-09-30)**: Petrinex Facility Operator History (silver source, gold
+  `facility_transfers`, 5 summary columns, `TRANSFERS-n` evidence, Source info card), the Sinopec Daylight review
+  correction, the Petrinex research notes and the operator-vs-company note (README, CLAUDE.md, SummaryCard).
+  Proven with a baseline (committed code vs. current, same DB): evidence identical for all 38 target operators once
+  the new sections are removed; summary identical outside the 5 new columns. No real report run yet.
 - **Target list BA codes (2026-09-30):** `business_context/target_operators.csv` had none; 37 of 38 rows now have
   the one code the report already matched (32 exact name matches after clean-up, 5 operating entities with a
   different legal name; one of those codes stopped reporting in 2023-10). One row is left blank because it has
@@ -211,7 +246,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
 - Menu 3 measured **4 min 56 s** on 2026-09-28 with nothing to re-embed (Petrinex PDFs + embedding ~2 min,
   volumetric ~1 min, AER ~2 min); a first run from scratch is roughly 13–20 min.
 - Tests are in `tests/` (`python -m pytest tests` from `metafor-agent-v3/`; pytest in `requirements-dev.txt`):
-  78 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  90 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
@@ -335,6 +370,9 @@ Suggested order: A → B (after asking) → 2 → 3 → 4 → 6 → 7 → 8 → 
 - User's review (2026-09-30): 25 confirmed, 77 rejected; one child (Sinopec Daylight `A6GD`) is confirmed under two
   parents (lines 13 and 71), so `compute_companies` applies neither and warns (a child with two different
   confirmed parents is never guessed). Result: 16 companies with a parent, 7 confirmed aliases.
+  **Corrected 2026-09-30** (user asked): line 13 (Sinopec Daylight → a midstream code) rejected; line 71 made
+  `successor` of Sinopec Canada `A97N` since 2024-01-01 (973 facilities moved 2024-01 in Facility Operator
+  History). Now 24 confirmed, 17 companies with a parent (16 successors, 1 subsidiary); 596 groups.
 - **Step 3 DONE 2026-09-30**: `operator_summary` gained `company_id`, `group_company_id`, `group_name`,
   `parent_ba_code`, `relation` and the prior-period totals `oil_prior_m3`, `gas_prior_e3m3`, `ghgrp_prior_co2e_t`;
   confirmed aliases now count under the company's own code (`_linked_names` adds `company_identifiers` rows
@@ -344,6 +382,18 @@ Suggested order: A → B (after asking) → 2 → 3 → 4 → 6 → 7 → 8 → 
   597 groups. Proven: evidence, prompt and data line identical; in `operator_summary` only the new columns and
   the GHGRP columns of the 7 alias parents changed; group sums equal per-code sums for all 46 summed columns.
   Menu 5 and the panel (`/export/company_summary`, "Export companies") export both.
+- **Target-list exports (2026-09-30, user asked):** `target_summaries(targets)` in `gold/operator_summary.py` cuts the
+  stored tables to the target list: operators = one row per target × BA code in the list's order (`target_name`,
+  `target_priority` first; the list's code, else the report's name search; no match = a blank row kept),
+  companies = the groups holding those codes (`target_names` first). Menu 5 writes `target_operators_<date>.csv`
+  and `target_companies_<date>.csv` (`export_target_csv`); the panel has `/export/target_operator_summary` and
+  `/export/target_company_summary` ("Target list: operators / companies"). Real data: 38 targets → 39 operator
+  rows (the blank-code row matches 2 codes), 37 groups; codes identical to the report's for all 38. The target
+  reader (`load_target_operators`, `search_term`, `TARGET_LIST_FILES`) moved unchanged to `backend/targets.py`
+  (evidence.py imports it) so gold and menu 5 don't load the embedding model; evidence baseline identical.
+- **Operator vs. company summary** (explained in the README's "Operator summary" section and the panel's summary
+  card): `operator_summary` = one row per BA code, as reported; `company_summary` = one row per confirmed company
+  group (parent + subsidiaries + successors), numbers summed and ratios recalculated, successors pro forma.
 - **Numeric IDs (2026-09-30, the user found `CO-` IDs hard to read):** `operator_summary` starts with
   `operator_id` (1..n) and has `group_id` (the group's top parent's `operator_id`) instead of `company_id` /
   `group_company_id`; `company_summary` is keyed by `group_id`. Numbers live in `operator_numbers` (never
@@ -353,6 +403,38 @@ Suggested order: A → B (after asking) → 2 → 3 → 4 → 6 → 7 → 8 → 
   `company_identifiers` only. `group_ba_code` is computed for grouping but not stored. Proven: evidence,
   prompt and data line identical; all other summary values and the 596 groups identical. Not done: AER-only codes
   (4,212) as companies; step 4, the report through companies.
+
+### Petrinex public data research (2026-09-30): replaces proposal B and most of step 6
+Petrinex publishes far more than the volumes and PDFs we use (Alberta Public Data page, petrinex.ca/public-data/apd/;
+each download has a "Learning Aid" PDF with its layout). All are zip-in-zip UTF-8 CSVs (or XML) via
+`https://www.petrinex.gov.ab.ca/publicdata/API/Files/AB/{Vol|Infra}/{FileName}/CSV`, no key, fast, no
+Last-Modified on the API (compare fingerprints); nightly snapshots except volumes (monthly).
+| File (Infra/…) | Size zip → CSV | Rows | What it gives |
+|---|---|---|---|
+| Facility Operator History (**BUILT 2026-09-30**, source `petrinex_operator_history`) | 7 → 49 MB | 375,720 (155,773 facilities) | every facility's operator periods (StartDate/EndDate YYYY-MM, 9999-12 = current) → **acquisitions**: same-month batches of facilities moving between operators = deals (93 batches of ≥20 since 2024; biggest: 3,169 Torxen→CNRL 2025-07, Bonavista→Tourmaline 2024-01, Sinopec Daylight→Sinopec Canada 973 2024-01, Veren→Whitecap, Gear→Cenovus, NuVista→Ovintiv; also divestitures) |
+| Well Infrastructure | 67 → 295 MB | 679,667 (665,999 wells; 2 rows when linked to 2 facilities) | per well: licence number (100% match AER licences after the digits clean-up), licensee BA, linked facility + operator, Field (100%), Area (25%), Pool/Deposit (51%, masked if confidential), status fluid/mode/type (FLOW 80k, PUMP 60k, SUSP 58k, ABAN 246k…), spud date (99%; ~9–10k/yr), horizontal (49%), depths, licence status (mixed case) → **real well counts, producing areas, drilling activity** |
+| Well to Facility Link | 15 → 63 MB | 235,494 | wells ↔ facilities with status |
+| Facility Infrastructure | 8 → 36 MB | 125,048 | facility location, licence, licensee vs operator, operational status, `TierAggregateID` (Alberta TIER), orphan flag, pipeline/terminal links |
+Also: Facility Licence, Well Licence, NGL and Marketable Gas Volumes, Business Associate downloads (not checked).
+- **The reference lists exist as CSV** (`bbreports/PRABAIdentifiers.csv`, `PRAFacilityIds.csv` 125,724 rows with an
+  `OperatorId` column, `PRAFieldandPoolCodes.csv`, `PRAFormationCodes.csv` 1,453 formations; with Last-Modified).
+  Checked: CSV facility operators equal our PDF parse for 99.998% (the rest are the 3 cut-off rows, which the CSV
+  has); status differs only in case. Replacing the PDF parsing with the CSVs is a cleaning-phase candidate
+  (changes a data source: ask first; the PDFs also feed FAISS).
+- **Formations**: pool codes don't embed formation codes (first-4-digit test: 1.7%, nonsense). Pool *names* start
+  with the formation: matching the name minus its pool letter to the formation list works for 66% of pools but
+  only 18% of producing wells, because 60% of producing wells are COMMINGLED (several zones). Producing areas are
+  fully covered by Field; formations stay partial (commingled wells would need AER zone data, e.g. ST37).
+- **Volumetric file** at facility/well level (2026-07): 524k rows, 20,225 facilities; PROD rows are per well
+  (From/To = well, 244k rows, 135k wells); facility×activity×product 192k rows/month; facility-to-facility REC/DISP
+  61k (producer → gas plant links). 56 months ≈ 13.7M per-well or 10.7M per-facility rows: too big to keep whole;
+  keep only what a use needs. Security blanket: TM, MS, PL, CT, RF and GP subtype 407 are left out of the public
+  file; oil sands and waste plants are excluded; confidential wells show `***`.
+- **Terms of use (petrinex.ca/terms)**: Government of Alberta Crown copyright; may be used for **non-commercial**
+  purposes with Crown copyright acknowledged; **commercial use needs consent first** (Communications Coordinator,
+  sheryl.moody@gov.ab.ca). Applies to all Petrinex data Atlas already uses. **Decided 2026-09-30 (user): Atlas is
+  purely research and non-commercial**, so it uses Petrinex data under these terms without asking for consent.
+  Commercial use (selling reports or the dataset, a paid product) would need consent first.
 
 ### Direction: medallion cleaning pipeline (user, 2026-09-29)
 The data is to be cleaned **automatically on every update** with a **medallion** layout: bronze = files as

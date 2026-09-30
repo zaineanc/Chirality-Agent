@@ -15,7 +15,7 @@ export default function SourceInfo() {
           the Government of Canada's grants disclosure into a database and turns it into two things:
         </p>
         <ul style={s.list}>
-          <li><b style={s.strong}>Operator reports</b>: source-cited profiles of up to 5 operators from our target
+          <li><b style={s.strong}>Operator reports</b>: source-cited profiles of up to 2 operators from our target
             list (production, oil/gas weighting, facilities, water handling, flaring and venting, reported emissions,
             wells and integrity record, federally funded projects) and which of them to approach first, emailed or
             shown in the control panel.</li>
