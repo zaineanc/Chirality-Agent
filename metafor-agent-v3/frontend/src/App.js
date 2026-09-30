@@ -53,6 +53,8 @@ function App() {
   const [selected, setSelected] = useState(null);             // chosen operator names; null until loaded
   const [recipientsText, setRecipientsText] = useState(null);  // this run's recipients, comma-separated
   const [filter, setFilter] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState(null);
   const logRef = useRef(null);
 
   const loadStatus = useCallback(async () => {
@@ -115,6 +117,26 @@ function App() {
       setShowSources(false);
     } catch (err) {
       setStartError(err.message);
+    }
+  };
+
+  // Downloads the operator summary as the last update built it (menu 5); the backend never rebuilds it here
+  const exportSummary = async () => {
+    setExportError(null);
+    setExporting(true);
+    try {
+      const res = await fetch(`${API}/export/operator_summary`);
+      if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `operator_summary_${status.summary.built_at.slice(0, 10).replaceAll("-", "")}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setExportError(err.message);
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -236,6 +258,24 @@ function App() {
               {selected?.length
                 ? selected.map(name => <div key={name} style={s.statusLine}>{name}</div>)
                 : <div style={s.muted}>{status ? "No operators selected" : "…"}</div>}
+            </section>
+
+            <section style={s.card}>
+              <h2 style={s.cardTitle}>Operator summary</h2>
+              {status?.summary ? (
+                <>
+                  <div style={s.statusLine}>{status.summary.rows.toLocaleString()} operators, one row each</div>
+                  <div style={s.muted}>Built {status.summary.built_at.replace("T", " ").slice(0, 16)} by the last update</div>
+                </>
+              ) : <div style={s.muted}>{status ? "Not built yet: run Update data first" : "…"}</div>}
+              <button
+                style={{ ...s.button, ...(!status?.summary || exporting ? s.buttonDisabled : {}) }}
+                disabled={!status?.summary || exporting}
+                onClick={exportSummary}
+              >
+                {exporting ? "Exporting…" : "Export CSV"}
+              </button>
+              {exportError && <div style={s.alert}>{exportError}</div>}
             </section>
           </div>
 

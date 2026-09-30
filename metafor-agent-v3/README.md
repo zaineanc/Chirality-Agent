@@ -54,9 +54,10 @@ python main.py
 | Option | What it does |
 |---|---|
 | `3` | **Update data sources.** Downloads the Petrinex PDFs (saving their rows to the database and the vector DB), then the Petrinex volumetric and AER data. Run this first. Uses no LLM requests. Only changed chunks are re-embedded, only missing volumetric months (plus the last 12, for amendments) are downloaded, and unchanged AER files are skipped: about 5 minutes routinely, 13–20 minutes the first time. |
-| `2` | **Web control panel.** FastAPI on `http://localhost:8000`, React on `http://localhost:3000`. Runs options 3, 4 and 1 from the browser (one at a time, with a live log) and shows the report, the data's age and the free requests left. Pick up to 5 operators from the target list and edit the recipients for that run (`.env` stays unchanged). No chat. |
+| `2` | **Web control panel.** FastAPI on `http://localhost:8000`, React on `http://localhost:3000`. Runs options 3, 4 and 1 from the browser (one at a time, with a live log) and shows the report, the data's age and the free requests left. Pick up to 5 operators from the target list and edit the recipients for that run (`.env` stays unchanged). The Operator summary card's **Export CSV** button downloads the summary as the last update built it (same file as option 5). No chat. |
 | `1` | **Update + email.** Updates the data, then builds the report and emails it to `EMAIL_RECIPIENTS`. |
 | `4` | **Email only.** Same report from the data you already have. |
+| `5` | **Export the operator summary** to `data/exports/operator_summary_<date>.csv` (opens in Excel). No LLM, about a second. The table is rebuilt at the end of every update (option 3). |
 
 The report uses **one LLM request**. The operators (by default the first 5 `high`-priority rows of
 `target_operators.csv`) are looked up in the database in Python, and all their evidence goes to the LLM
@@ -104,12 +105,40 @@ Structured data lives in a SQLite file, `data/metafor.db` (git-ignored, ~140 MB)
 | `petrinex_ba`, `petrinex_facilities` | Petrinex BA and Facility ID rows |
 | `volumes` | Petrinex monthly totals per operator × activity × product |
 | `well_licences`, `incidents`, `inactive_wells` | AER snapshots |
+| `operator_summary` | One row per operator, totalled from the tables above (see below) |
 | `loads` | What each source stored and when |
 
 To use a company database instead, set `DATABASE_URL` in `.env`, e.g. `mssql+pyodbc://...` or
 `postgresql+psycopg://...` (plus that database's driver); the code only uses portable SQL. The vector DB
 (FAISS) stays in `data/vector_db/`. To browse the data, open the file in a SQLite viewer such as DB Browser
 for SQLite, in read-only mode while an update might be running.
+
+### Operator summary
+
+`operator_summary` (`backend/operator_summary.py`) has one row per BA code that reported Petrinex volumetric
+data (~610 operators; filter on `last_production_month` for current producers). The source tables hold many
+rows per operator (months, facilities, wells, incidents), so they are never joined row to row, which would
+multiply the totals: each table is totalled per BA code first, and those results are joined on the code. It
+is rebuilt at the end of every update, and menu option 5 exports it (largest producers first). Columns
+(comments in `backend/db.py`):
+
+| Columns | From |
+|---|---|
+| `operator_name`, `ba_status`, `ba_status_date` | Name last reported in the volumes; Petrinex BA list status (ACTIVE, AMALGAMATED...) |
+| `first_month`, `last_month`, `last_production_month` | Months in the volumetric data; last month with oil, gas or condensate |
+| `oil_m3` … `steam_injected_m3`, `flared_e3m3`, `vented_e3m3`, `fuel_e3m3` | Petrinex volumes over the last 12 stored months (`period_start`–`period_end`); gas in 10³m³ |
+| `boe_per_day`, `liquids_share`, `water_oil_ratio`, `flared_vented_share` | Computed from those totals (6 Mcf = 1 boe; shares 0–1) |
+| `oil_change`, `gas_change` | Vs. the 12 months before (0.08 = +8%); blank under 10,000 before |
+| `facilities`, `facilities_active`, `active_*`, `water_facilities` | Petrinex Facility IDs, by the facility's Operator ID |
+| `well_licences`, `licences_*`, `new_licences_12m` | AER Well Licence List, by licence status |
+| `incidents`, `incidents_5y`, `incidents_12m`, `top_failure_type_5y`, `top_cause_type_5y` | AER FIS releases (rolling 5 years / 12 months) |
+| `inactive_wells`, `inactive_non_compliant` | AER Directive 013 list |
+
+Counts are 0 when a dataset has no rows for the operator, and blank when the dataset isn't downloaded yet.
+Known limits: operators are keyed by BA code only, so a company that bought another appears as two rows (the
+seller's history stays under its old code) until an operator name table links them; facilities are counted
+by Operator ID while the report still finds them by name, so the two counts can differ; the report's
+evidence does not read from this table yet.
 
 ## Tests
 
@@ -131,7 +160,8 @@ metafor-agent-v3/
 ├── backend/
 │   ├── config.py                  # Paths and .env settings
 │   ├── db.py                      # Database connection + table definitions
-│   ├── server.py                  # FastAPI control panel API (/status, /jobs)
+│   ├── operator_summary.py        # One row per operator from every table; CSV export (menu 5)
+│   ├── server.py                  # FastAPI control panel API (/status, /jobs, /export/operator_summary)
 │   ├── jobs.py                    # Runs one menu action at a time in the background
 │   ├── run_processes.py           # Starts the backend and frontend
 │   ├── ingestion/
@@ -161,7 +191,8 @@ metafor-agent-v3/
 └── data/                          # Generated, git-ignored
     ├── metafor.db                 # SQLite database
     ├── vector_db/                 # <source>_index.faiss + <source>_chunks.json
-    └── logs/                      # Raw LLM answer of each report
+    ├── logs/                      # Raw LLM answer of each report
+    └── exports/                   # operator_summary_<date>.csv (menu 5)
 ```
 
 ## Adding a data source

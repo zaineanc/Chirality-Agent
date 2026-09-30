@@ -18,7 +18,8 @@ studies). **Scope is Alberta only for now. LinkedIn is out of scope** (removed f
 Status: production, oil/gas weighting, infrastructure, produced-water indicators and emissions
 indicators (flared/vented/fuel gas) are covered from Petrinex; well count and integrity events from AER (plus inactive wells); acquisitions and formations are
 partial; emissions initiatives, technology and priorities are not in the data yet (listed in `NOT_IN_DATA` in
-`backend/rag/prompt.py`). Reports exist, but the **dataset itself does not yet** (roadmap 3).
+`backend/rag/prompt.py`). A first version of the **dataset** exists: `operator_summary` (roadmap step 5, below),
+exported to CSV with menu 5; the report doesn't read from it yet.
 
 ## How a report works (keep it this way)
 1. Menu 3 (`update_all_sources`) downloads data — no LLM involved, 0 requests:
@@ -29,6 +30,11 @@ partial; emissions initiatives, technology and priorities are not in the data ye
      `volumes` table (`backend/ingestion/volumetric.py`, tables in `backend/db.py`).
    - AER snapshots (Well Licence List, FIS Incident Release Report, Inactive Well Licence List) → SQLite
      `well_licences`, `incidents`, `inactive_wells` (`backend/ingestion/aer.py`, `download.py`).
+   - Last, `operator_summary` is rebuilt (`backend/operator_summary.py`, ~3 s): one row per BA code in the
+     volumetric data (612), each table **totalled per BA code first, then joined on the code** (never a
+     row-to-row join: different grains multiply rows). Menu 5 exports it to `data/exports/operator_summary_<date>.csv`.
+     The module must not import `backend.ingestion` (that loads the embedding model); it copies the report's
+     metric definitions, and a test checks they match `evidence.py`.
 2. Menu 4/1 (`backend/mailer/executor.py`): takes the **first 5 `high`-priority rows, in file order**, of
    `business_context/target_operators.csv` (or the operators picked in the web panel);
    `backend/mailer/evidence.py` gathers each operator's evidence in Python, **all from SQLite** (BA rows,
@@ -40,8 +46,10 @@ partial; emissions initiatives, technology and priorities are not in the data ye
    answer is saved to `data/logs/`; no email is sent if the answer has no operator table.
 
 The web app (menu 2) is a **control panel, not a chat** (since 2026-09-28): `backend/server.py` exposes
-`/status` (data age, free requests left, target list, next report's operators) and `/jobs` (run "update",
-"report" or "update_report" = menu 3, 4, 1); `backend/jobs.py` runs **one action at a time** in a background
+`/status` (data age, free requests left, target list, next report's operators, `summary` built_at/rows), `/jobs`
+(run "update", "report" or "update_report" = menu 3, 4, 1) and `/export/operator_summary` (the panel's
+**Export CSV** button: the stored table as the last update built it, never rebuilt there, so it can't clash
+with a running update; 404 until built); `backend/jobs.py` runs **one action at a time** in a background
 thread (a second start returns 409, so the database never has two writers) and captures printed output as a
 live log. The panel lets the user **pick up to 5 target-list operators** (default: first 5 `high`) and **edit
 the recipients for that run** (prefilled from `.env`, which is never changed); the server validates both
@@ -119,18 +127,21 @@ its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). React
 - `EMAIL_ALLOWED_DOMAINS=chiralityresearch.com` in `.env`.
 - The user is in Calgary (Mountain Time): the OpenRouter reset is 6 PM MDT / 5 PM MST.
 
-## Current state (2026-09-28)
-- Commits `8931119` (data, database, AER, report) and `4070a95` (Atlas styling) are pushed. **Uncommitted**:
-  control panel (`jobs.py`, `server.py`, `App.js`), operator picker and recipients, allowed domains,
-  `.env.example`, tests in `tests/`, removal of the chat agent and React boilerplate, Petrinex reference
-  tables, and doc updates.
+## Current state (2026-09-29)
+- Committed through `074ddbf` (control panel, tests, Petrinex reference tables, emissions indicators).
+  **Uncommitted**: `operator_summary` table + menu 5 CSV export + web panel Export CSV button, their tests, `.gitignore` now ignores all of
+  `data/` (before, only `vector_db/`, `*.db` and `logs/` were ignored), doc updates.
 - `data/metafor.db` (~143 MB): `volumes` 696,514 rows (56 months, 2022-01 → 2026-08), `well_licences`
   540,892, `incidents` 79,035, `inactive_wells` 77,391, `petrinex_ba` 19,370, `petrinex_facilities`
-  125,721, plus `loads`. FAISS (`data/vector_db/`, ~93 MB) holds 42,906 Petrinex chunks.
+  125,721, `operator_summary` 612, plus `loads`. FAISS (`data/vector_db/`, ~93 MB) holds 42,906 Petrinex chunks.
+- `data/ba_operator_codes.md`: BA code → operator list with status definitions (generated once from the
+  DB by a scratch script, not rebuilt by menu 3; `operator_summary` now holds the same information).
 - Menu 3 measured **4 min 56 s** on 2026-09-28 with nothing to re-embed (Petrinex PDFs + embedding ~2 min,
   volumetric ~1 min, AER ~2 min); a first run from scratch is roughly 13–20 min.
 - Tests are in `tests/` (`python -m pytest tests` from `metafor-agent-v3/`; pytest in `requirements-dev.txt`):
-  49 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. They never email, call the
+  58 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. A new table in `db.py` must be
+  created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
+  which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
   LLM or change `data/`/`business_context/` (they fingerprint both), so don't run them during an update.
 - **Decision (2026-09-28): keep the vector DB and RAG code** (`vector_store.py`, `rag/retrieval.py`,
   `rag/model.py`, the embed step in `build_db.py`) for company documents (roadmap 4). Today menu 3 still embeds
@@ -158,19 +169,60 @@ by adding a `DATASETS` entry, a parser and a table).
 time, each verified (tests, baseline comparison, a real report) before the next. Reports stay at **1 LLM
 request**; everything below is computed in Python.
 
+How each step fills the dataset's missing columns: "Filling the `operator_summary` gaps" below the table.
+
 | Step | Work | Fills | Notes |
 |---|---|---|---|
 | 1 | ~~**Petrinex flare/vent/fuel** from the existing `volumes` table~~ DONE 2026-09-28 | Emissions performance | Indicators, not measured emissions |
 | 2 | **`operators` name table**: BA codes, legal names, CRA Business Number, predecessors (e.g. Crescent Point → Veren) | Matching for every name-keyed source | Needed from step 3 on; also fixes mergers |
 | 3 | **ECCC GHGRP facility data** | Emissions performance | open.canada.ca dataset `a8ba14b7-7f23-462a-bdbb-83b0ef629823`; two CSVs (~21 MB) via `data-donnees.az.ec.gc.ca/api/file?path=…`; 2004–2024, CO2e/CH4 + flaring/venting/fugitive split; Latin-1, bilingual headers; OGL-Canada; Easy |
 | 4 | **Federal Grants & Contributions** | Technology + emissions initiatives | open.canada.ca datastore API (resource `1d15a62f-5656-49ad-8c88-f40ce689d831`), exact `recipient_legal_name` filter (Petrinex BA names usually match; a list of names works, so ~1–4 calls); dedupe amendments; OGL-Canada; Easy |
-| 5 | **Dataset**: `operator_summary` (one row per operator, dated, all ~423 active operators) + Excel export | The brief's deliverable | No table joining raw rows (different grains multiply rows and give wrong totals). Rebuilt at the end of menu 3; evidence then reads from it so email and Excel agree. Later: long `facts` table for document variables, `reports` archive, batch reports |
+| 5 | **Dataset**: `operator_summary` (one row per operator, dated) + export. **First version DONE 2026-09-29** (built before step 2 at the user's request): 612 volumetric BA codes, 51 columns, rebuilt at the end of menu 3, CSV export = menu 5 | The brief's deliverable | Still open: report evidence reading from it (needs an evidence baseline; facilities are counted by `operator_ba` there but matched by name in `evidence.py`), M&A roll-up once step 2 exists, Excel export if wanted (web-panel CSV button DONE 2026-09-29). Later: long `facts` table for document variables, `reports` archive, batch reports |
 | 6 | **AER ST37 well list + ST103 code lists** | Producing areas/formations (+ producing vs. suspended wells) | 184 MB zip, monthly; formation code = pool code // 100; names only, so join on licence number to `well_licences`; first check whether Petrinex has an easier well-level file; Medium |
 | 7 | **ERA funded projects** | Technology + emissions initiatives (detail) | eralberta.ca WordPress API (422 projects), recipient/funding only on HTML pages; licence wording differs between ERA's Open Data Licence and site terms, so internal use only; Medium |
 | 8 | **Alberta Emission Offset Registry** | Emissions initiatives (actual projects) | alberta.csaregistries.ca "Export Registry" XLSX via form postback (fragile); 417 projects; misses aggregator-run projects; CSA terms, internal use; Medium |
 | 9 | **Company documents (the RAG part)**: annual/sustainability reports, investor presentations, vendor case studies, in a drop folder per operator | Operational priorities, technology, emissions initiatives/targets, acquisitions | Index with the kept vector pipeline, tagged by operator; Python retrieves a **capped** number of passages per operator × topic; SEC EDGAR's open API can feed cross-listed operators' filings; **never automate SEDAR+** (terms forbid it, bot protection) |
 | 10 | **Public announcements** (company press releases/news) | Acquisition activity (deals), priorities | Drop folder or company news pages; Medium |
 | 11 | **Job postings** from operators' own careers sites (Workday JSON, e.g. Cenovus, Whitecap, Strathcona) | Technology signal | One request per operator per run; **never Indeed/LinkedIn** (terms forbid it); Job Bank open data has no employer names; Medium |
+
+### Filling the `operator_summary` gaps (analysed 2026-09-29; items marked NEW are proposals, not yet agreed)
+Coverage today, for the 398 operators producing in the latest 12 months: production, weighting, water,
+flaring/venting, facility counts, licences, releases and inactive wells are filled. Missing or partial:
+producing areas/formations, acquisitions, technology/emissions initiatives, priorities, measured emissions,
+producing (vs. licensed) wells, pipelines, M&A roll-up. 12 producers have 0 facilities and 23 have 0
+licences under their own BA code (probably held under a partner's or predecessor's code: check with step 2).
+
+**A. From data already stored (NEW, small, 0 new sources):** add to `operator_summary`: facilities by other
+statuses (suspended...); inactive wells by AER risk class; releases in 5 years split pipelines/wells/facilities
+and the largest liquid release in 12 months (same rules as `_aer_evidence`); data-date columns (volumes
+through, Petrinex lists retrieved, each AER dataset retrieved, from `loads`). Optional: include the ~1,200 codes
+with facilities or licences but no volumes (midstream, water disposal), with a flag.
+
+**B. Petrinex volumetric at facility level (NEW; verified 2026-09-29 on the 2026-07 file):** the monthly CSV
+also has `ReportingFacilityID`, `ReportingFacilitySubTypeDesc` (e.g. "IN-SITU OIL SANDS", "CRUDE OIL MULTIWELL
+PRORATION BATTERY"), `ReportingFacilityLocation` and township/range/meridian columns, which `_summarize` drops. A
+second table (e.g. `facility_volumes`: month × facility × operator × activity × product for PROD/INJ/FLARE/VENT/FUEL,
+plus subtype and location) would be ~53k rows/month, ~3M rows for 56 months (`volumes` is 0.7M). It fills:
+producing **areas** (production by township/range and by facility subtype); **acquisition activity**
+(facilities whose reporting operator changed between months = transfers: from whom, to whom, when, how much
+production moved); successor evidence for step 2; producing-facility counts. It needs a one-time re-download of
+all 56 months (the unchanged-fingerprint skip would otherwise skip them). Keep `volumes` unchanged (the report
+reads it). **Ask before building**: it changes the volumetric pipeline and grows the DB.
+
+**C. Step 2, `operators` table:** predecessor → successor links from B's facility transfers, the BA status
+(AMALGAMATED...) and manual entries; then roll-up columns in `operator_summary` (the group's codes, combined totals).
+
+**D. New sources (roadmap above), one summary column group each:** step 3 GHGRP → reported CO2e/CH4, flaring/
+venting/fugitive split (measured emissions); step 4 grants and step 7 ERA → count and amount of funded projects
+(technology/emissions initiatives); step 8 offsets → offset projects; step 6 ST37 + ST103 → producing vs.
+suspended wells and wells by formation (check a Petrinex well-level file first); steps 9–11 (documents, news,
+jobs) → a long `facts` table (operator, variable, value, source, date), not more columns. Pipelines: AER
+pipeline data is not researched yet (source, size, licence).
+
+**E. Afterwards:** the report's evidence reads from `operator_summary` (evidence baseline first); Excel export if
+wanted (the web panel's CSV button is done).
+
+Suggested order: A → B (after asking) → 2 → 3 → 4 → 6 → 7 → 8 → 9 → 10 → 11, each verified before the next.
 
 Optional extras: AER ST60B (venting by cause, 2020→, via `petrinex_facilities.operator_ba`), AER ST49 drilling,
 casing failures / gas migration, Oil Sands Alliance and OGMP 2.0 membership (as target-list notes). **LinkedIn

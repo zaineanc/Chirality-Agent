@@ -3,6 +3,7 @@ import hashlib
 import faiss
 import numpy as np
 from ..config import EMBEDDING_MODEL
+from ..operator_summary import build_operator_summary
 from ..rag.model import model
 from .sources import SOURCES
 from .vector_store import save_db, load_db
@@ -82,7 +83,7 @@ def update_source(source):
 
 def update_all_sources(keys=None):
     """Rebuild every registered source, then the volumetric and AER data (or just `keys`, where "volumetric"
-    and "aer" name those two). One failing source doesn't stop the others."""
+    and "aer" name those two), then the operator summary. One failing source doesn't stop the others."""
     failed = []
     for key, source in SOURCES.items():
         if keys and key not in keys:
@@ -103,4 +104,11 @@ def update_all_sources(keys=None):
 
     if not keys or "aer" in keys:
         failed += update_aer()  # each AER dataset fails on its own
+
+    # Last, from whatever is now stored (a failed source keeps its previous data, so it is still summarized)
+    try:
+        build_operator_summary()
+    except Exception as e:
+        print(f"[operator summary] Rebuild failed, keeping the previous table: {e}")
+        failed.append("operator_summary")
     return failed

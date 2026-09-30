@@ -659,3 +659,163 @@ def test_emissions_evidence(temp_volumetric):
     V.save_month("2025-01", month("2025-01", 0, 0, 0, 100000), "c")
     V.save_month("2026-01", month("2026-01", 0, 0, 0, 100000), "d")
     assert evidence._emissions_evidence(V.load_manifest(), {}, {"T001"}, 1)[0] == "Flaring and venting: none reported to Petrinex."
+
+
+# ---------- operator summary (one row per operator) ----------
+
+@pytest.fixture
+def temp_summary(tmp_path, monkeypatch):
+    """A temp database with two volumetric operators (T001, T002) and one code with no volumes (T999)."""
+    from sqlalchemy import insert
+    from backend import db, operator_summary as S
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'summary.db').as_posix()}")
+    monkeypatch.setattr(S, "get_engine", lambda: engine)
+    monkeypatch.setattr(S, "PERIOD_MONTHS", 1)  # period = 2026-08, compared with 2026-07
+
+    def vol(month, ba, activity, product, volume):
+        return {"production_month": month, "operator_ba_id": ba, "operator_name": f"{ba} ENERGY",
+                "activity_id": activity, "product_id": product, "volume": volume}
+
+    def facility(n, code, ftype, status):
+        return {"position": n, "facility_code": f"AB{ftype}000000{n}", "facility_type": ftype, "status": status,
+                "operator_ba": code, "row_text": "x", "page": 1}
+
+    def licence(number, code, status, when):
+        return {"licence_number": number, "ba_code": code, "licence_status": status, "licence_status_date": when}
+
+    with engine.begin() as conn:
+        conn.execute(insert(db.volumes), [
+            vol("2026-07", "T001", "PROD", "OIL", 20_000), vol("2026-08", "T001", "PROD", "OIL", 30_000),
+            vol("2026-08", "T001", "PROD", "GAS", 12_000), vol("2026-08", "T001", "PROD", "WATER", 60_000),
+            vol("2026-08", "T001", "FLARE", "GAS", 600), vol("2026-08", "T001", "VENT", "GAS", 300),
+            vol("2026-08", "T001", "DISP", "WATER", 999_999),  # not a summarized activity
+            vol("2026-07", "T002", "PROD", "GAS", 500)])      # stopped producing before the period
+        conn.execute(insert(db.petrinex_ba), [
+            {"position": 0, "ba_code": "T001", "row_text": "T001 TEST ENERGY LTD. ACTIVE 2020-01-01 (403) 555-0000"},
+            {"position": 1, "ba_code": "T002",
+             "row_text": "T002 OLD CORP. CONTINUED OUT/AMALGAMATED 2026-01-01 (403) 555-0001"},
+            {"position": 2, "ba_code": "T999", "row_text": "T999 NO VOLUMES INC. ACTIVE 2020-01-01"}])
+        conn.execute(insert(db.petrinex_facilities), [
+            facility(1, "T001", "IF", "ACTIVE"), facility(2, "T001", "BT", "ACTIVE"),
+            facility(3, "T001", "BT", "SUSPENDED"), facility(4, "T999", "BT", "ACTIVE")])
+        conn.execute(insert(db.well_licences), [
+            licence("1", "T001", "Issued", "2026-09-01"), licence("2", "T001", "Abandoned", "2015-01-30"),
+            licence("3", "T001", "Re-entered", "2020-01-01"), licence("4", "T999", "Issued", "2026-09-01")])
+        # Incidents are never loaded here; inactive wells are loaded but have no rows for these operators
+        conn.execute(insert(db.loads), [{"source": s, "unit": "snapshot", "loaded_at": "2026-09-28T00:00:00", "rows": 1}
+                                        for s in ("petrinex_reference", "aer_well_licences", "aer_inactive_wells")])
+    return S, engine
+
+
+def test_operator_summary_totals_each_table_per_operator(temp_summary):
+    import pandas as pd
+    from datetime import date
+    S, _ = temp_summary
+    df = S.compute_summary(date(2026, 9, 29)).set_index("ba_code")
+    assert list(df.index) == ["T001", "T002"], "one row per volumetric operator; T999 has no volumes"
+    a, b = df.loc["T001"], df.loc["T002"]
+
+    assert (a.operator_name, a.ba_status, a.ba_status_date) == ("T001 ENERGY", "ACTIVE", "2020-01-01")
+    assert (a.period_start, a.period_end, a.first_month, a.last_month) == ("2026-08", "2026-08", "2026-07", "2026-08")
+    assert (a.oil_m3, a.gas_e3m3, a.water_produced_m3, a.oil_change) == (30_000, 12_000, 60_000, 0.5)
+    assert a.boe_per_day == round((30_000 * 6.2898 + 12_000 * 35.3147 / 6) / 31, 1)
+    assert a.water_oil_ratio == 2.0 and a.flared_vented_share == 0.075  # (600 + 300) / 12,000
+    assert (a.facilities, a.facilities_active, a.active_batteries, a.active_injection_disposal, a.water_facilities) \
+        == (3, 2, 1, 1, 1)
+    assert (a.well_licences, a.licences_issued, a.licences_re_entered, a.new_licences_12m) == (3, 1, 1, 1)
+    assert a.inactive_wells == 0, "dataset loaded, no rows for the operator: zero"
+    assert pd.isna(a.incidents) and pd.isna(a.top_failure_type_5y), "dataset not loaded: blank, not zero"
+
+    assert b.ba_status == "CONTINUED OUT/AMALGAMATED" and b.last_production_month == "2026-07"
+    assert b.oil_m3 == 0 and b.boe_per_day == 0 and pd.isna(b.liquids_share)
+    assert pd.isna(b.gas_change), "500 10³m³ before is under the change threshold"
+    assert b.facilities == 0 and b.well_licences == 0
+
+
+def test_operator_summary_build_replaces_and_exports(temp_summary, tmp_path):
+    import pandas as pd
+    from sqlalchemy import select, func
+    from backend.db import operator_summary, loads
+    S, engine = temp_summary
+    assert S.build_operator_summary() == 2
+    assert S.build_operator_summary() == 2  # a rebuild replaces the rows instead of adding to them
+    with engine.connect() as conn:
+        assert conn.execute(select(func.count()).select_from(operator_summary)).scalar() == 2
+        assert conn.execute(select(loads.c.rows).where(loads.c.source == "operator_summary")).scalar() == 2
+
+    path = S.export_csv(str(tmp_path / "out.csv"))
+    df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
+    assert list(df.columns[:3]) == ["ba_code", "operator_name", "ba_status"]
+    assert list(df.ba_code) == ["T001", "T002"], "largest producer first"
+    assert df.facilities.tolist() == ["3", "0"] and df.incidents.tolist() == ["", ""], "whole numbers; blanks stay blank"
+
+
+def test_operator_summary_export_builds_it_when_missing(temp_summary, tmp_path):
+    S, _ = temp_summary
+    path = S.export_csv(str(tmp_path / "first.csv"))
+    assert open(path, encoding="utf-8-sig").read().count("\n") == 3  # header + 2 operators
+
+
+def test_operator_summary_uses_the_report_definitions():
+    from backend import operator_summary as S
+    from backend.mailer import evidence as E
+    assert [m[1:] for m in S.VOLUME_METRICS] == [m[1:] for m in E.VOLUME_METRICS]
+    assert [m[1:] for m in S.EMISSION_METRICS] == [m[1:] for m in E.EMISSION_METRICS]
+    assert (S.MIN_VOLUME_FOR_CHANGE, S.BBL_PER_M3, S.BOE_PER_10E3M3_GAS, S.WATER_TYPES) == \
+        (E.MIN_VOLUME_FOR_CHANGE, E.BBL_PER_M3, E.BOE_PER_10E3M3_GAS, E.WATER_TYPES)
+
+
+def test_update_rebuilds_operator_summary_last(monkeypatch):
+    from backend.ingestion import build_db
+    calls = []
+    monkeypatch.setattr(build_db, "build_operator_summary", lambda: calls.append("summary"))
+    assert build_db.update_all_sources(keys=["nothing"]) == [] and calls == ["summary"]
+
+    def fail():
+        raise ValueError("boom")
+    monkeypatch.setattr(build_db, "build_operator_summary", fail)
+    assert build_db.update_all_sources(keys=["nothing"]) == ["operator_summary"]
+
+
+def test_api_exports_the_stored_summary(temp_summary):
+    from fastapi.testclient import TestClient
+    from backend import server
+    S, _ = temp_summary
+    client = TestClient(server.app)
+    missing = client.get("/export/operator_summary")
+    assert missing.status_code == 404 and "Update data" in missing.json()["detail"], "never built: nothing to export"
+    assert client.get("/status").json()["summary"] is None
+
+    S.build_operator_summary()
+    built_at = S.summary_record()["built_at"]
+    res = client.get("/export/operator_summary")
+    assert res.status_code == 200 and res.headers["content-type"].startswith("text/csv")
+    assert f'filename="operator_summary_{built_at[:10].replace("-", "")}.csv"' in res.headers["content-disposition"]
+    lines = res.content.decode("utf-8-sig").splitlines()
+    assert lines[0].startswith("ba_code,operator_name") and [l[:4] for l in lines[1:]] == ["T001", "T002"]
+    assert client.get("/status").json()["summary"] == {"built_at": built_at, "rows": 2}
+
+
+def test_api_export_does_not_rebuild(temp_summary, monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend import server
+    S, _ = temp_summary
+    S.build_operator_summary()
+    monkeypatch.setattr(S, "build_operator_summary", lambda *a: pytest.fail("the export must not rebuild the table"))
+    monkeypatch.setattr(S, "compute_summary", lambda *a: pytest.fail("the export must not recompute the table"))
+    assert TestClient(server.app).get("/export/operator_summary").status_code == 200
+
+
+def test_real_operator_summary_matches_source_tables():
+    import pandas as pd
+    from sqlalchemy import select, func
+    from backend.db import get_engine, operator_summary, volumes
+    with get_engine().connect() as conn:
+        rows = pd.read_sql(select(operator_summary), conn)
+        codes = conn.execute(select(func.count(volumes.c.operator_ba_id.distinct()))).scalar()
+        start, end = rows.period_start.iloc[0], rows.period_end.iloc[0]
+        oil = conn.execute(select(func.sum(volumes.c.volume)).where(
+            volumes.c.activity_id == "PROD", volumes.c.product_id == "OIL",
+            volumes.c.production_month.between(start, end))).scalar()
+    assert len(rows) == codes and rows.ba_code.is_unique, "one row per operator in the volumetric data"
+    assert abs(rows.oil_m3.sum() - oil) < len(rows), "totals match the volumes table (rows rounded to 0.1 m³)"

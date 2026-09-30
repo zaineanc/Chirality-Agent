@@ -84,6 +84,68 @@ inactive_wells = Table(
     Index("ix_inactive_wells_ba", "ba_code"),
 )
 
+# The operator dataset (backend/operator_summary.py): one row per operator, with totals computed from the tables
+# above. Rebuilt whole at the end of every update; menu option 5 exports it to CSV.
+operator_summary = Table(
+    "operator_summary", metadata,
+    Column("ba_code", String(10), primary_key=True),
+    Column("operator_name", String(200)),        # the name it last reported volumes under
+    Column("ba_status", String(40)),             # Petrinex BA list: ACTIVE, AMALGAMATED, STRUCK...
+    Column("ba_status_date", String(10)),
+    Column("first_month", String(7)),            # first and last month in the Petrinex volumetric data
+    Column("last_month", String(7)),
+    Column("last_production_month", String(7)),  # last month with oil, gas or condensate produced
+    Column("period_start", String(7)),           # the 12 months the volume columns cover
+    Column("period_end", String(7)),
+    # Petrinex volumes over the period
+    Column("oil_m3", Float),
+    Column("gas_e3m3", Float),                   # 10³m³
+    Column("condensate_m3", Float),
+    Column("water_produced_m3", Float),
+    Column("source_water_m3", Float),
+    Column("water_injected_m3", Float),
+    Column("steam_injected_m3", Float),
+    Column("boe_per_day", Float),                # oil + condensate + gas (6 Mcf = 1 boe), per day of the period
+    Column("liquids_share", Float),              # oil + condensate share of boe, 0–1
+    Column("water_oil_ratio", Float),            # water produced ÷ oil
+    Column("oil_change", Float),                 # vs. the 12 months before, e.g. -0.12 = -12%
+    Column("gas_change", Float),
+    Column("flared_e3m3", Float),
+    Column("vented_e3m3", Float),
+    Column("fuel_e3m3", Float),
+    Column("flared_vented_share", Float),        # (flared + vented) ÷ gas produced
+    # Petrinex Facility IDs list, by the facility's Operator ID
+    Column("facilities", Integer),
+    Column("facilities_active", Integer),
+    Column("active_batteries", Integer),
+    Column("active_gas_plants", Integer),
+    Column("active_gathering_systems", Integer),
+    Column("active_compressor_stations", Integer),
+    Column("active_injection_disposal", Integer),
+    Column("active_water_source", Integer),
+    Column("water_facilities", Integer),         # injection/disposal + water source, any status
+    # AER Well Licence List, by licence status
+    Column("well_licences", Integer),
+    Column("licences_issued", Integer),
+    Column("licences_amended", Integer),
+    Column("licences_re_entered", Integer),
+    Column("licences_suspension", Integer),
+    Column("licences_abandoned", Integer),
+    Column("licences_rec_certified", Integer),
+    Column("licences_rec_exempt", Integer),
+    Column("licences_cancelled", Integer),
+    Column("new_licences_12m", Integer),         # still at Issued, status date in the last 12 months
+    # AER FIS release incidents and Directive 013 inactive wells
+    Column("incidents", Integer),
+    Column("incidents_5y", Integer),
+    Column("incidents_12m", Integer),
+    Column("top_failure_type_5y", String(60)),
+    Column("top_cause_type_5y", String(60)),
+    Column("inactive_wells", Integer),
+    Column("inactive_non_compliant", Integer),
+    Column("built_at", String(19), nullable=False),
+)
+
 # What each source has stored, so an update knows what is missing or unchanged
 loads = Table(
     "loads", metadata,

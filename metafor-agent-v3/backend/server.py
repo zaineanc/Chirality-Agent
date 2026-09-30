@@ -1,5 +1,5 @@
 import re
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from . import jobs
@@ -9,7 +9,7 @@ from .rag.quota import free_requests_left
 from .rag.output import split_answer, link_sources
 
 # The web app's control panel: the same actions as the menu in main.py (update data, email the report, or
-# both), run one at a time in the background, plus the data's status. There is no chat endpoint, so the
+# both), run one at a time in the background, plus the data's status and the operator summary's CSV (menu 5). There is no chat endpoint, so the
 # web app only uses LLM requests when someone generates a report.
 
 app = FastAPI()
@@ -59,8 +59,10 @@ class JobRequest(BaseModel):
 def status():
     from .mailer.executor import data_status, REPORT_OPERATORS
     from .mailer.evidence import load_report_operators, load_target_operators
+    from .operator_summary import summary_record
     data_note, warnings = data_status()
     return {
+        "summary": summary_record(),  # {"built_at", "rows"} of the operator summary; None until an update builds it
         "data_note": data_note,
         "warnings": warnings,
         "requests": free_requests_left(),
@@ -106,3 +108,16 @@ def start_job(req: JobRequest):
 @app.get("/jobs/current")
 def current_job():
     return jobs.current()
+
+
+@app.get("/export/operator_summary")
+def export_operator_summary():
+    """The operator summary as a CSV download, exactly as the last update built it (never rebuilt here, so it
+    can't clash with a running update; the update replaces the table in one transaction)."""
+    from .operator_summary import summary_record, stored_summary, summary_csv
+    record = summary_record()
+    if not record:
+        raise HTTPException(status_code=404, detail="The operator summary hasn't been built yet: run 'Update data' first.")
+    filename = f"operator_summary_{record['built_at'][:10].replace('-', '')}.csv"
+    return Response(summary_csv(stored_summary()), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})

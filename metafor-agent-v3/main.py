@@ -11,6 +11,7 @@ Atlas by Chirality — Oil & Gas E&P Tool
   2  Start the web control panel (backend :8000, frontend :3000)
   3  Update data sources only
   4  Email the operator report only (uses the existing data)
+  5  Export the operator summary to CSV (data/exports/)
 """
 
 
@@ -32,6 +33,9 @@ def main():
         case "4":
             from backend.mailer import run_email_report
             run_email_report(update_data=False)
+        case "5":
+            from backend.operator_summary import export_csv
+            export_csv()
         case _:
             print("Not a valid input.")
 
