@@ -21,14 +21,15 @@ export const startJob = ({ kind, email, operators, recipients }) => request("/jo
   body: JSON.stringify({ kind, email, operators, recipients })
 });
 
-// Downloads the operator summary CSV as the last update built it (the backend never rebuilds it here)
-export async function downloadOperatorSummary(builtAt) {
-  const res = await fetch(`${API}/export/operator_summary`);
+// Downloads a summary CSV as the last update built it (the backend never rebuilds it here).
+// kind: "operator" (one row per BA code) or "company" (one row per company group)
+export async function downloadSummary(kind, builtAt) {
+  const res = await fetch(`${API}/export/${kind}_summary`);
   if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
   const url = URL.createObjectURL(await res.blob());
   const link = document.createElement("a");
   link.href = url;
-  link.download = `operator_summary_${builtAt.slice(0, 10).replaceAll("-", "")}.csv`;
+  link.download = `${kind}_summary_${builtAt.slice(0, 10).replaceAll("-", "")}.csv`;
   link.click();
   URL.revokeObjectURL(url);
 }

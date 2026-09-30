@@ -88,10 +88,16 @@ inactive_wells = Table(
 # above. Rebuilt whole at the end of every update; menu option 5 exports it to CSV.
 operator_summary = Table(
     "operator_summary", metadata,
+    Column("operator_id", Integer),              # our number for the operator: 1, 2, 3... (operator_numbers)
     Column("ba_code", String(10), primary_key=True),
     Column("operator_name", String(200)),        # the name it last reported volumes under
     Column("ba_status", String(40)),             # Petrinex BA list: ACTIVE, AMALGAMATED, STRUCK...
     Column("ba_status_date", String(10)),
+    # Company groups (pipeline/company_ids.py): only links confirmed in reference/company_review.csv
+    Column("group_id", Integer),                 # the operator_id of the group's top parent (its own if none)
+    Column("group_name", String(300)),
+    Column("parent_ba_code", String(10)),        # the direct parent's BA code
+    Column("relation", String(20)),              # to the parent: subsidiary or successor
     Column("first_month", String(7)),            # first and last month in the Petrinex volumetric data
     Column("last_month", String(7)),
     Column("last_production_month", String(7)),  # last month with oil, gas or condensate produced
@@ -110,6 +116,8 @@ operator_summary = Table(
     Column("water_oil_ratio", Float),            # water produced ÷ oil
     Column("oil_change", Float),                 # vs. the 12 months before, e.g. -0.12 = -12%
     Column("gas_change", Float),
+    Column("oil_prior_m3", Float),               # the 12 months before the period (for group changes)
+    Column("gas_prior_e3m3", Float),
     Column("flared_e3m3", Float),
     Column("vented_e3m3", Float),
     Column("fuel_e3m3", Float),
@@ -148,6 +156,7 @@ operator_summary = Table(
     Column("ghgrp_facilities", Integer),
     Column("ghgrp_co2e_t", Float),               # total, tonnes CO2e (excluding CO2 from biomass)
     Column("ghgrp_co2e_change", Float),          # vs. the year before, e.g. -0.05 = -5%
+    Column("ghgrp_prior_co2e_t", Float),         # the year before
     Column("ghgrp_ch4_co2e_t", Float),           # methane, tonnes CO2e
     Column("ghgrp_flaring_co2e_t", Float),       # by source (reported from 2022)
     Column("ghgrp_venting_co2e_t", Float),
@@ -156,6 +165,33 @@ operator_summary = Table(
     Column("grants", Integer),
     Column("grants_value", Float),               # Canadian dollars, latest amendment of each agreement
     Column("grants_latest_start", String(10)),
+    Column("built_at", String(19), nullable=False),
+)
+
+# Our own simple operator numbers: 1, 2, 3... Each BA code gets one the first time it appears (the first ones A–Z by
+# name) and keeps it; new operators get the next number and numbers are never reused, so an ID in an old export
+# still means the same operator. Never rebuilt (unlike the gold tables).
+operator_numbers = Table(
+    "operator_numbers", metadata,
+    Column("ba_code", String(10), primary_key=True),
+    Column("operator_id", Integer, nullable=False, unique=True),
+    Column("assigned_at", String(19), nullable=False),
+)
+
+# One row per company group (gold, built with operator_summary): the group's BA codes added up. Sums for counts
+# and volumes; shares, ratios and changes recalculated from the sums, never averaged. A successor's history counts
+# under its buyer for the whole period (pro forma), so group totals can include months before a merger.
+_COMPANY_IDENTITY = {"operator_id", "ba_code", "operator_name", "ba_status", "ba_status_date", "group_id",
+                     "group_name", "parent_ba_code", "relation", "built_at"}
+company_summary = Table(
+    "company_summary", metadata,
+    Column("group_id", Integer, primary_key=True),  # the operator_id of the group's top parent
+    Column("group_name", String(300)),
+    Column("main_ba_code", String(10)),           # the group's own BA code
+    Column("ba_status", String(40)),              # of the group's own BA code
+    Column("members", Integer),                   # BA codes in the group (from the Petrinex volumetric data)
+    Column("member_ba_codes", String(2000)),      # "0054; 0Y8H"
+    *[Column(c.name, c.type) for c in operator_summary.columns if c.name not in _COMPANY_IDENTITY],
     Column("built_at", String(19), nullable=False),
 )
 
@@ -195,6 +231,31 @@ company_links = Table(
     Column("ba_code", String(10)),                   # None: no rule found a BA code
     Column("method", String(30)),                    # "name", "business number"
     Index("ix_company_links_ba", "ba_code"),
+)
+
+# Companies (backend/pipeline/companies.py): our own company ID, so one company can have several BA codes, names and
+# Business Numbers, and a parent (a subsidiary, or the buyer of a merged company). Rebuilt on every update from the
+# data plus the hand-checked links in reference/company_review.csv (only rows marked "confirmed" are applied).
+companies = Table(
+    "companies", metadata,
+    Column("company_id", String(20), primary_key=True),   # "CO-" + its main BA code, stable across rebuilds
+    Column("name", String(300), nullable=False),
+    Column("main_ba_code", String(10)),
+    Column("parent_company_id", String(20)),              # direct parent (confirmed links only), or None
+    Column("group_company_id", String(20), nullable=False),  # top of the parent chain; itself if no parent
+    Column("relation", String(20)),                       # to the parent: subsidiary or successor
+    Column("since", String(10)),                          # a successor's merger date, where known
+)
+
+company_identifiers = Table(
+    "company_identifiers", metadata,
+    Column("company_id", String(20), nullable=False),
+    Column("id_type", String(20), nullable=False),        # ba_code, business_number, name
+    Column("value", String(300), nullable=False),
+    Column("source", String(50), nullable=False),         # petrinex, ghgrp, federal_grants, review
+    Column("method", String(30)),                         # self, name, business number, confirmed
+    Index("ix_company_identifiers_value", "id_type", "value"),
+    Index("ix_company_identifiers_company", "company_id"),
 )
 
 # Silver: ECCC Greenhouse Gas Reporting Program, Alberta facilities (backend/pipeline/sources/ghgrp.py)

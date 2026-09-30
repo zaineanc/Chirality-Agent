@@ -5,6 +5,8 @@ import numpy as np
 from ..config import EMBEDDING_MODEL
 from .runner import run_pipeline_sources
 from .gold import build_gold
+from .company_ids import build_companies
+from .company_candidates import write_candidates
 from ..documents.embeddings import model
 from ..documents.registry import SOURCES
 from ..documents.vector_store import save_db, load_db
@@ -111,10 +113,24 @@ def update_all_sources(keys=None):
     if not keys or "pipeline" in keys:
         failed += run_pipeline_sources()
 
+    # Company IDs from all the names and codes now stored, plus the confirmed rows of reference/company_review.csv
+    try:
+        build_companies()
+    except Exception as e:
+        print(f"[companies] Rebuild failed, keeping the previous tables: {e}")
+        failed.append("companies")
+
     # Last, gold from whatever is now stored (a failed source keeps its previous data, so it is still summarized)
     try:
         build_gold()
     except Exception as e:
         print(f"[operator summary] Rebuild failed, keeping the previous table: {e}")
         failed.append("operator_summary")
+
+    # Company links for a person to check (suggestions only; never applied without "confirmed")
+    try:
+        path, count = write_candidates()
+        print(f"[companies] {count} company link candidates to review in {path}")
+    except Exception as e:
+        print(f"[companies] Could not suggest company links: {e}")
     return failed

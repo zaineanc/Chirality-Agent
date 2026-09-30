@@ -211,7 +211,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
 - Menu 3 measured **4 min 56 s** on 2026-09-28 with nothing to re-embed (Petrinex PDFs + embedding ~2 min,
   volumetric ~1 min, AER ~2 min); a first run from scratch is roughly 13–20 min.
 - Tests are in `tests/` (`python -m pytest tests` from `metafor-agent-v3/`; pytest in `requirements-dev.txt`):
-  72 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  78 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
@@ -263,7 +263,7 @@ How each step fills the dataset's missing columns: "Filling the `operator_summar
 | Step | Work | Fills | Notes |
 |---|---|---|---|
 | 1 | ~~**Petrinex flare/vent/fuel** from the existing `volumes` table~~ DONE 2026-09-28 | Emissions performance | Indicators, not measured emissions |
-| 2 | **`operators` name table**: BA codes, legal names, CRA Business Number, predecessors (e.g. Crescent Point → Veren) | Matching for every name-keyed source | Needed from step 3 on; also fixes mergers |
+| 2 | **Company IDs** (was "`operators` name table"). **Steps 1–2 DONE 2026-09-30**: `companies` + `company_identifiers`, the review file with 102 candidates; waiting for the user's review. Then step 3 (gold by company group) and step 4 (report through companies, fixes facility name matching and multi-code operators) | Matching for every name-keyed source; M&A roll-up | See "Company IDs" below |
 | 3 | ~~**ECCC GHGRP facility data**~~ **DONE 2026-09-30** (first version: exact-name links only, so subsidiaries such as Cenovus FCCL are missing until step 2) | Emissions performance | Checked 2026-09-29. Rows without an emission source (facility total only, 27 in Alberta) are dropped from `ghgrp_sources`. open.canada.ca dataset `a8ba14b7-7f23-462a-bdbb-83b0ef629823`; files on ECCC Data Mart, listed by `data-donnees.az.ec.gc.ca/api/path_contents?path=/substances/monitor/greenhouse-gas-reporting-program-ghgrp-facility-greenhouse-gas-ghg-data`, fetched by `…/api/file?path=…` (no key, ~6 s each, `If-Modified-Since`/ETag → 304). Two CSVs: by gas 2004–2024 (11 MB, 20,685 facility-years, 82 cols) and **by source 2022–2024 only** (10 MB, long format: `Emission Source` = flaring, venting, fugitive, stationary combustion, on-site transport...). **UTF-8 with BOM** (read `utf-8-sig`), bilingual headers. Has company legal/trade name and **CRA Business Number** (always filled). Annual (published ~July). Alberta oil & gas (NAICS 211/486) 2024: 561 facilities, 113 companies, 106 Mt CO2e; only facilities over the reporting threshold. Name match to Petrinex operators: 83 of 112 exactly (after suffix clean-up), but only 50% of CO2e: the big misses are subsidiaries/partnerships (Suncor oil-sands LPs, Cenovus FCCL, ConocoPhillips Surmont, Fort Hills), midstream, "&"/"and" → needs step 2's aliases. OGL-Canada; Easy |
 | 4 | ~~**Federal Grants & Contributions**~~ **DONE 2026-09-30** (POST with all ~1,300 name variants = 1 request, ~5 s; employment programs flagged `relevant = 0`; some agreements have no program name or title) | Technology + emissions initiatives | Checked 2026-09-29. Querying every GHGRP reporter's name pulled in utilities and municipalities (61% linked): only GHGRP names already linked to an operator are queried. open.canada.ca datastore API (resource `1d15a62f-5656-49ad-8c88-f40ce689d831`), 1.33M agreements, updated quarterly; full CSV is 2.3 GB, so use the API. **Full-text `q` search is refused** (over 100k rows): only exact filters; `filters={"recipient_legal_name": [list]}` works (40 operators, 80 name variants → 1 call, 2.6 s, 45 rows for 16 of the 40). Names are in UPPER or Mixed case: query both. `recipient_business_number` 52% filled, formats vary (`897686440` / `897686440RT0001`). Amendments: same `agreement_number`, rising `amendment_number`, and `agreement_value` is the **amended total, not the change** → keep the highest amendment per agreement (never sum). Filter programs (keep e.g. Emissions Reduction Fund, Energy Innovation Program, Clean Fuels, Green Industrial Facilities; drop Canada Summer Jobs). OGL-Canada; Easy |
 | 5 | **Dataset**: `operator_summary` (one row per operator, dated) + export. **First version DONE 2026-09-29** (built before step 2 at the user's request): 612 volumetric BA codes, 51 columns, rebuilt at the end of menu 3, CSV export = menu 5 | The brief's deliverable | Still open: report evidence reading from it (needs an evidence baseline; facilities are counted by `operator_ba` there but matched by name in `evidence.py`), M&A roll-up once step 2 exists, Excel export if wanted (web-panel CSV button DONE 2026-09-29). Later: long `facts` table for document variables, `reports` archive, batch reports |
@@ -312,6 +312,47 @@ pipeline data is not researched yet (source, size, licence).
 wanted (the web panel's CSV button is done).
 
 Suggested order: A → B (after asking) → 2 → 3 → 4 → 6 → 7 → 8 → 9 → 10 → 11, each verified before the next.
+
+### Company IDs (steps 1–2 built 2026-09-30)
+- `companies` (`company_id` = `CO-` + main BA code; `parent_company_id`, `group_company_id` = top of the chain,
+  `relation` subsidiary/successor, `since`) and `company_identifiers` (company, `id_type` ba_code/business_number/
+  name, value, source, method), rebuilt on every update by `pipeline/company_ids.py` (`build_companies`, between the
+  pipeline sources and gold): 706 companies (every Petrinex reporter plus codes GHGRP/grants names link to), 2,120
+  identifiers. Checks: every reporter has a company, no parent cycles (fail), confirmed rows that can't be applied,
+  a BN shared by two groups, placeholder BNs (GHGRP has `123456789`).
+- Parents come **only** from rows marked `confirmed` in `reference/company_review.csv` (committed; public names only;
+  `reference/README.md` explains the columns). Kinds: `subsidiary` (child code → parent code), `successor` (merged
+  code → buyer, `since`), `alias` (a published name without a BA code, e.g. a GHGRP partnership → parent).
+- `pipeline/company_candidates.py` suggests rows (status `candidate`): shared CRA Business Numbers (strong, but
+  direction must be checked: 7 pairs, one of them the wrong way round and one false, a forestry company paired with
+  a power producer), facilities still named after a merged code now under another operator
+  (strong if ≥50% and ≥5 facilities; the best reach 88–100%), shared brand words (check;
+  many false, e.g. BLUE/RED/WHITE), unlinked GHGRP oil & gas reporters with a brand-matched parent (15; the biggest are
+  oil-sands partnerships and subsidiaries, 14.2 Mt for the largest; an earlier ad-hoc figure of 42.5 Mt
+  triple-counted it through a join on company_links, where one name has several rows) First run wrote the review file
+  (102 rows, strongest first); later updates write only new ones to `data/company_candidates.csv`.
+- Proven: evidence, prompt, data line and operator summary identical after steps 1–2 (nothing reads the tables yet).
+- User's review (2026-09-30): 25 confirmed, 77 rejected; one child (Sinopec Daylight `A6GD`) is confirmed under two
+  parents (lines 13 and 71), so `compute_companies` applies neither and warns (a child with two different
+  confirmed parents is never guessed). Result: 16 companies with a parent, 7 confirmed aliases.
+- **Step 3 DONE 2026-09-30**: `operator_summary` gained `company_id`, `group_company_id`, `group_name`,
+  `parent_ba_code`, `relation` and the prior-period totals `oil_prior_m3`, `gas_prior_e3m3`, `ghgrp_prior_co2e_t`;
+  confirmed aliases now count under the company's own code (`_linked_names` adds `company_identifiers` rows
+  with source `review`), in the summary only. New gold table `company_summary` (one row per group, built in the
+  same transaction; `compute_company_summary`): `SUM_COLUMNS` summed, shares/ratios/changes recalculated from
+  the sums, top failure/cause recounted over the group's releases; successors count pro forma. 612 codes →
+  597 groups. Proven: evidence, prompt and data line identical; in `operator_summary` only the new columns and
+  the GHGRP columns of the 7 alias parents changed; group sums equal per-code sums for all 46 summed columns.
+  Menu 5 and the panel (`/export/company_summary`, "Export companies") export both.
+- **Numeric IDs (2026-09-30, the user found `CO-` IDs hard to read):** `operator_summary` starts with
+  `operator_id` (1..n) and has `group_id` (the group's top parent's `operator_id`) instead of `company_id` /
+  `group_company_id`; `company_summary` is keyed by `group_id`. Numbers live in `operator_numbers` (never
+  rebuilt): assigned in `build_operator_summary` via `assign_operator_ids` the first time a code appears,
+  first batch A–Z by name (1–612), later ones the next number; never changed or reused. Deleting
+  `data/metafor.db` loses them (a rebuild renumbers A–Z). `CO-` IDs remain inside `companies` /
+  `company_identifiers` only. `group_ba_code` is computed for grouping but not stored. Proven: evidence,
+  prompt and data line identical; all other summary values and the 596 groups identical. Not done: AER-only codes
+  (4,212) as companies; step 4, the report through companies.
 
 ### Direction: medallion cleaning pipeline (user, 2026-09-29)
 The data is to be cleaned **automatically on every update** with a **medallion** layout: bronze = files as

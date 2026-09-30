@@ -63,6 +63,7 @@ def status():
     data_note, warnings = data_status()
     return {
         "summary": summary_record(),  # {"built_at", "rows"} of the operator summary; None until an update builds it
+        "company_summary": summary_record("company"),  # the same for the one-row-per-company-group table
         "data_note": data_note,
         "warnings": warnings,
         "requests": free_requests_left(),
@@ -110,14 +111,25 @@ def current_job():
     return jobs.current()
 
 
-@app.get("/export/operator_summary")
-def export_operator_summary():
-    """The operator summary as a CSV download, exactly as the last update built it (never rebuilt here, so it
-    can't clash with a running update; the update replaces the table in one transaction)."""
+def _export(kind):
+    """A summary table as a CSV download, exactly as the last update built it (never rebuilt here, so it can't
+    clash with a running update; the update replaces the tables in one transaction)."""
     from ..pipeline.gold.operator_summary import summary_record, stored_summary, summary_csv
-    record = summary_record()
+    record = summary_record(kind)
     if not record:
         raise HTTPException(status_code=404, detail="The operator summary hasn't been built yet: run 'Update data' first.")
-    filename = f"operator_summary_{record['built_at'][:10].replace('-', '')}.csv"
-    return Response(summary_csv(stored_summary()), media_type="text/csv",
+    filename = f"{kind}_summary_{record['built_at'][:10].replace('-', '')}.csv"
+    return Response(summary_csv(stored_summary(kind)), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/export/operator_summary")
+def export_operator_summary():
+    """One row per BA code."""
+    return _export("operator")
+
+
+@app.get("/export/company_summary")
+def export_company_summary():
+    """One row per company group (confirmed links in reference/company_review.csv)."""
+    return _export("company")

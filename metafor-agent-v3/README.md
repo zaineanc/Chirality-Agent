@@ -54,10 +54,10 @@ python main.py
 | Option | What it does |
 |---|---|
 | `3` | **Update data sources.** Downloads the Petrinex PDFs (saving their rows to the database and the vector DB), then the Petrinex volumetric and AER data, then the pipeline sources (ECCC GHGRP, federal grants), then rebuilds the operator summary. Run this first. Uses no LLM requests. Only changed chunks are re-embedded, only missing volumetric months (plus the last 12, for amendments) are downloaded, and unchanged AER files are skipped: about 5 minutes routinely, 13–20 minutes the first time. |
-| `2` | **Web control panel.** FastAPI on `http://localhost:8000`, React on `http://localhost:3000`. The backend starts first; the frontend starts once the backend answers (it stops with a message if the backend fails, or if port 8000 is already taken by another copy). Runs options 3, 4 and 1 from the browser (one at a time, with a live log) and shows the report, the data's age and the free requests left. Pick up to 5 operators from the target list and edit the recipients for that run (`.env` stays unchanged). The Operator summary card's **Export CSV** button downloads the summary as the last update built it (same file as option 5). No chat. |
+| `2` | **Web control panel.** FastAPI on `http://localhost:8000`, React on `http://localhost:3000`. The backend starts first; the frontend starts once the backend answers (it stops with a message if the backend fails, or if port 8000 is already taken by another copy). Runs options 3, 4 and 1 from the browser (one at a time, with a live log) and shows the report, the data's age and the free requests left. Pick up to 5 operators from the target list and edit the recipients for that run (`.env` stays unchanged). The Operator summary card's **Export operators** and **Export companies** buttons download the summaries as the last update built them (same files as option 5). No chat. |
 | `1` | **Update + email.** Updates the data, then builds the report and emails it to `EMAIL_RECIPIENTS`. |
 | `4` | **Email only.** Same report from the data you already have. |
-| `5` | **Export the operator summary** to `data/exports/operator_summary_<date>.csv` (opens in Excel). No LLM, about a second. The table is rebuilt at the end of every update (option 3). |
+| `5` | **Export the summaries** to `data/exports/`: `operator_summary_<date>.csv` (one row per BA code) and `company_summary_<date>.csv` (one row per company group). Both open in Excel. No LLM, about a second. They are rebuilt at the end of every update (option 3). |
 
 The report uses **one LLM request**. The operators (by default the first 5 `high`-priority rows of
 `target_operators.csv`) are looked up in the database in Python, and all their evidence goes to the LLM
@@ -114,6 +114,16 @@ Newer sources load through `backend/pipeline/` in three layers, automatically on
 A new source is a `PipelineSource` subclass in `backend/pipeline/sources/` (fetch, to_silver, checks), its tables in
 `backend/db.py`, and a line in `SOURCES`. Petrinex and AER live in `backend/pipeline/sources/` too, but still load their own way for now.
 
+### Company IDs
+
+Every Petrinex BA code is a company in `companies` (`company_id` = `CO-` + the code), with its codes, names and CRA
+Business Numbers in `company_identifiers`. A company can have a parent (a subsidiary, or the buyer of a merged
+company) and a `group_company_id` for adding numbers up. Parents come only from rows marked `confirmed` in
+`reference/company_review.csv` (see `reference/README.md`); the data suggests candidates there from shared
+Business Numbers, shared brand words, facilities still named after a merged company, and unlinked GHGRP reporters.
+Menu 3 rebuilds the tables (`backend/pipeline/company_ids.py`) and writes new suggestions to
+`data/company_candidates.csv` (`company_candidates.py`). The summaries use the groups (below); the report doesn't yet.
+
 ### Database
 
 Structured data lives in a SQLite file, `data/metafor.db` (git-ignored, ~140 MB), with the tables defined in
@@ -124,8 +134,10 @@ Structured data lives in a SQLite file, `data/metafor.db` (git-ignored, ~140 MB)
 | `petrinex_ba`, `petrinex_facilities` | Petrinex BA and Facility ID rows |
 | `volumes` | Petrinex monthly totals per operator × activity × product |
 | `well_licences`, `incidents`, `inactive_wells` | AER snapshots |
-| `operator_summary` | One row per operator, totalled from the tables above (see below) |
+| `operator_summary`, `company_summary` | One row per operator (BA code) / per company group, totalled from the tables above (see below) |
 | `ghgrp_emissions`, `ghgrp_sources`, `federal_grants` | Pipeline silver tables (above) |
+| `companies`, `company_identifiers` | Our company IDs, parents and groups; every BA code, name and Business Number |
+| `operator_numbers` | Our operator numbers (`operator_id` 1, 2, 3...), assigned once and kept; never rebuilt |
 | `company_links`, `bronze_files`, `quality_checks` | Name links, raw files kept, quality check results |
 | `loads` | What each source stored and when |
 
@@ -158,6 +170,10 @@ is rebuilt at the end of every update, and menu option 5 exports it (largest pro
 | `grants`, `grants_value`, `grants_latest_start` | Federal grants and contributions (employment programs left out) |
 
 Counts are 0 when a dataset has no rows for the operator, and blank when the dataset isn't downloaded yet.
+
+Each row starts with `operator_id`, our own number for the operator (1, 2, 3...: assigned A–Z by name the first time an operator appears, then kept for good; a new operator gets the next number and numbers are never reused, see the `operator_numbers` table). Each row also has its company group: `group_id` (the `operator_id` of the group's top parent, its own if it has none), `group_name`, `parent_ba_code` and `relation` (subsidiary or successor), from the confirmed links in `reference/company_review.csv`. Confirmed GHGRP aliases (e.g. a reporting partnership) count under the company's own code. `oil_prior_m3`, `gas_prior_e3m3` and `ghgrp_prior_co2e_t` hold the period before, so changes can be recalculated for groups.
+
+`company_summary` has one row per company group, keyed by `group_id`, with `main_ba_code`, `members` and `member_ba_codes`. Counts, volumes, emissions and dollars are summed over the group's codes; shares, ratios and changes are recalculated from the sums (never averaged); the top failure type and cause are recounted over every code's releases. A successor's history counts under its buyer for the whole period (pro forma), so a group's totals and changes can include months before the merger. A code with no confirmed links is its own group.
 Known limits: operators are keyed by BA code only, so a company that bought another appears as two rows (the
 seller's history stays under its old code) until an operator name table links them; facilities are counted
 by Operator ID while the report still finds them by name, so the two counts can differ; the report's
@@ -189,6 +205,8 @@ metafor-agent-v3/
 │   │   ├── bronze.py, silver.py   # Raw files kept; silver transaction + cleaning helpers
 │   │   ├── quality.py             # Quality checks, recorded in quality_checks
 │   │   ├── companies.py           # Links published company names to BA codes (exact rules)
+│   │   ├── company_ids.py         # Company IDs, parents and groups (+ confirmed rows of reference/)
+│   │   ├── company_candidates.py  # Suggests company links for review
 │   │   ├── download.py            # HTTP download for the older sources (User-Agent, "not modified")
 │   │   ├── sources/               # One module per source
 │   │   │   ├── petrinex_reference.py  # Petrinex PDF lists → BA/facility tables (+ the vector DB)
@@ -223,6 +241,7 @@ metafor-agent-v3/
 │       ├── constants/             # Pages, source descriptions and links, operator fields (match report/prompt.py), menu actions
 │       ├── utils/format.js        # Headers, times, durations
 │       └── styles/                # theme.js (palette, font, shared styles), global.css
+├── reference/                     # Hand-checked, committed: company_review.csv (company links), README
 ├── tests/                         # pytest suite
 └── data/                          # Generated, git-ignored
     ├── metafor.db                 # SQLite database

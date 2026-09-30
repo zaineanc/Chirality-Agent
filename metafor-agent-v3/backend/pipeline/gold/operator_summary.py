@@ -5,7 +5,8 @@ import pandas as pd
 from sqlalchemy import select, func, delete, insert, inspect, Integer, Float
 from ...config import DATA_DIR
 from ...db import (get_engine, loads, operator_summary, volumes, petrinex_ba, petrinex_facilities, well_licences,
-                 incidents, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants)
+                 incidents, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants,
+                 companies, company_identifiers, company_summary, operator_numbers)
 
 # The operator dataset: one row per operator (BA code), with totals from every table in the database.
 # The source tables hold many rows per operator at different grains (months, facilities, wells, incidents), so
@@ -54,7 +55,7 @@ FLOAT_COLUMNS = [c.name for c in operator_summary.columns if isinstance(c.type, 
 RATIO_COLUMNS = ["liquids_share", "water_oil_ratio", "oil_change", "gas_change", "flared_vented_share",
                  "ghgrp_co2e_change"]
 # Counts that are 0 when a loaded dataset has no rows for the operator (a year is not a count)
-ZERO_WHEN_NONE = [c for c in INTEGER_COLUMNS if c != "ghgrp_year"]
+ZERO_WHEN_NONE = [c for c in INTEGER_COLUMNS if c not in ("ghgrp_year", "operator_id", "group_id")]
 GHGRP_SOURCE_COLUMNS = {"Flaring": "ghgrp_flaring_co2e_t", "Venting": "ghgrp_venting_co2e_t",
                         "Fugitive": "ghgrp_fugitive_co2e_t"}
 
@@ -110,12 +111,14 @@ def _volume_columns(conn, today):
     df["liquids_share"] = (liquids / boe).where(boe > 0)
     df["water_oil_ratio"] = (df["water_produced_m3"] / df["oil_m3"]).where(df["oil_m3"] > 0)
     df["flared_vented_share"] = ((df["flared_e3m3"] + df["vented_e3m3"]) / df["gas_e3m3"]).where(df["gas_e3m3"] > 0)
-    for column, current, products in (("oil_change", "oil_m3", ["OIL"]), ("gas_change", "gas_e3m3", ["GAS"])):
+    for column, current, products, prior_column in (("oil_change", "oil_m3", ["OIL"], "oil_prior_m3"),
+                                                    ("gas_change", "gas_e3m3", ["GAS"], "gas_prior_e3m3")):
         if len(prior) == PERIOD_MONTHS:
             before = total("PROD", products, prior)
+            df[prior_column] = before
             df[column] = (df[current] / before - 1).where(before >= MIN_VOLUME_FOR_CHANGE)
         else:
-            df[column] = None  # fewer than two full periods stored
+            df[column] = df[prior_column] = None  # fewer than two full periods stored
     return df
 
 
@@ -185,10 +188,16 @@ def _inactive_columns(conn, today):
 
 
 def _linked_names(conn, source):
-    """(published name, BA code) pairs a source's names are linked to, one row per name."""
-    return pd.read_sql(select(company_links.c.published_name, company_links.c.ba_code)
-                       .where((company_links.c.source == source) & company_links.c.ba_code.isnot(None))
-                       .distinct(), conn).drop_duplicates("published_name")
+    """(published name, BA code) pairs a source's names are linked to, one row per name: the exact-rule links, then
+    names a person confirmed as aliases in reference/company_review.csv (counted under the company's own code)."""
+    links = pd.read_sql(select(company_links.c.published_name, company_links.c.ba_code)
+                        .where((company_links.c.source == source) & company_links.c.ba_code.isnot(None)).distinct(), conn)
+    aliases = pd.read_sql(select(company_identifiers.c.value.label("published_name"),
+                                 companies.c.main_ba_code.label("ba_code"))
+                          .join(companies, companies.c.company_id == company_identifiers.c.company_id)
+                          .where((company_identifiers.c.source == "review") & (company_identifiers.c.id_type == "name")),
+                          conn)
+    return pd.concat([links, aliases]).drop_duplicates("published_name")
 
 
 def _ghgrp_columns(conn, today):
@@ -206,6 +215,7 @@ def _ghgrp_columns(conn, today):
                         "ghgrp_ch4_co2e_t": now.groupby("ba_code").ch4_co2e_t.sum()})
     out["ghgrp_year"] = latest
     prior = before.groupby("ba_code").total_co2e_t.sum().reindex(out.index)
+    out["ghgrp_prior_co2e_t"] = prior
     out["ghgrp_co2e_change"] = (out.ghgrp_co2e_t / prior - 1).where(prior > 0)
     s = ghgrp_sources.c
     by_source = pd.read_sql(select(s.ghgrp_id, s.source, s.total_co2e_t).where(s.year == latest), conn)
@@ -224,8 +234,18 @@ def _grant_columns(conn, today):
     return pd.DataFrame({"grants": by.size(), "grants_value": by.value.sum(), "grants_latest_start": by.start_date.max()})
 
 
+def _company_columns(conn, today):
+    """Each BA code's group (top parent, as its BA code) and direct parent (company IDs, confirmed links only)."""
+    c = pd.read_sql(select(companies), conn).set_index("company_id")
+    rows = c.reset_index().set_index("main_ba_code")
+    return pd.DataFrame({"group_ba_code": rows.group_company_id.map(c.main_ba_code),
+                         "group_name": rows.group_company_id.map(c.name),
+                         "parent_ba_code": rows.parent_company_id.map(c.main_ba_code), "relation": rows.relation})
+
+
 # (the `loads` record the part needs, the function that totals it per BA code)
 PARTS = [
+    ("companies", _company_columns),
     ("petrinex_reference", _ba_columns),
     ("petrinex_reference", _facility_columns),
     ("aer_well_licences", _licence_columns),
@@ -256,12 +276,43 @@ def compute_summary(today=None):
             df[counts] = df[counts].fillna(0)
 
     df.index.name = "ba_code"
-    df = df.reset_index().reindex(columns=COLUMNS)
+    df = df.reset_index()
+    if "group_ba_code" not in df:  # company tables not built yet: every code is its own group
+        df["group_ba_code"] = None
+    df["group_ba_code"] = df.group_ba_code.fillna(df.ba_code)  # used for groups and group_id, not stored
+    df = _attach_ids(df.reindex(columns=COLUMNS + ["group_ba_code"]))
     volume_columns = [c for c in FLOAT_COLUMNS if c not in RATIO_COLUMNS]
     df[volume_columns] = df[volume_columns].astype(float).round(1)
     df[RATIO_COLUMNS] = df[RATIO_COLUMNS].astype(float).round(4)
     df[INTEGER_COLUMNS] = df[INTEGER_COLUMNS].astype("Int64")
     return df
+
+
+def _attach_ids(df):
+    """operator_id for each row and group_id (its group's top parent's operator_id), from operator_numbers."""
+    with get_engine().connect() as conn:
+        numbers = dict(conn.execute(select(operator_numbers.c.ba_code, operator_numbers.c.operator_id)).all())
+    df["operator_id"] = df.ba_code.map(numbers)
+    df["group_id"] = df.group_ba_code.map(numbers)
+    return df
+
+
+def assign_operator_ids(df):
+    """Give every operator, and every group's top parent, a number the first time it appears: the next numbers,
+    new ones A–Z by name. Existing numbers never change. Returns how many were assigned."""
+    now = datetime.now().isoformat(timespec="seconds")
+    with get_engine().begin() as conn:
+        have = dict(conn.execute(select(operator_numbers.c.ba_code, operator_numbers.c.operator_id)).all())
+        company_names = dict(conn.execute(select(companies.c.main_ba_code, companies.c.name)).all())
+    names = {**company_names, **dict(zip(df.ba_code, df.operator_name))}
+    new = sorted((set(df.ba_code) | set(df.group_ba_code.dropna())) - set(have),
+                 key=lambda code: ((names.get(code) or "").upper(), code))
+    start = max(have.values(), default=0)
+    if new:
+        with get_engine().begin() as conn:
+            conn.execute(insert(operator_numbers), [{"ba_code": code, "operator_id": start + n, "assigned_at": now}
+                                                    for n, code in enumerate(new, start=1)])
+    return len(new)
 
 
 def _plain(value):
@@ -271,50 +322,135 @@ def _plain(value):
     return value.item() if hasattr(value, "item") else value
 
 
-def _schema_current(engine):
+def _schema_current(engine, table=operator_summary):
     """True if the stored table has exactly the columns defined in db.py (the database can't add columns to an
     existing table, so a table from before new columns were added needs recreating)."""
-    return {c["name"] for c in inspect(engine).get_columns(operator_summary.name)} == {c.name for c in operator_summary.columns}
+    return {c["name"] for c in inspect(engine).get_columns(table.name)} == {c.name for c in table.columns}
+
+
+# ── Company groups ───────────────────────────────────────────────────────────────────────────────────────────
+COMPANY_SOURCE = "company_summary"  # its key in the `loads` table
+COMPANY_COLUMNS = [c.name for c in company_summary.columns if c.name != "built_at"]
+# Added up across a group's codes: counts, and volumes/emissions/dollars (not shares, ratios or changes)
+SUM_COLUMNS = [c for c in COMPANY_COLUMNS if (c in ZERO_WHEN_NONE) or (c in FLOAT_COLUMNS and c not in RATIO_COLUMNS)]
+
+
+def _group_top_values(conn, codes_to_group, today):
+    """The most common failure type and cause in 5 years over every code of each group: {column: {group: value}}."""
+    i = incidents.c
+    five_years = (today - timedelta(days=5 * 365)).isoformat()
+    out = {}
+    for column, field in (("top_failure_type_5y", i.failure_type), ("top_cause_type_5y", i.cause_type)):
+        counts = pd.read_sql(select(i.ba_code, field.label("value"), func.count().label("n"))
+                             .where(i.incident_date >= five_years, field.isnot(None), field != "")
+                             .group_by(i.ba_code, field), conn)
+        counts["group"] = counts.ba_code.map(codes_to_group)
+        counts = counts.dropna(subset=["group"]).groupby(["group", "value"], as_index=False).n.sum()
+        top = counts.sort_values(["n", "value"], ascending=[False, True]).drop_duplicates("group")  # ties: A–Z
+        out[column] = dict(zip(top.group, top.value))
+    return out
+
+
+def compute_company_summary(df, today=None):
+    """One row per company group from the per-code summary `df`: counts and volumes summed, shares, ratios and
+    changes recalculated from the sums (never averaged). A code with no company yet is its own group."""
+    today = today or date.today()
+    d = df.copy()
+    d["group"] = d.group_ba_code.fillna(d.ba_code)
+    with get_engine().connect() as conn:
+        names = dict(conn.execute(select(companies.c.main_ba_code, companies.c.name)).all())
+        loaded = {source for (source,) in conn.execute(select(loads.c.source).distinct())}
+        tops = _group_top_values(conn, dict(zip(d.ba_code, d.group)), today) if "aer_incidents" in loaded else {}
+    by = d.groupby("group")
+    out = by[SUM_COLUMNS].sum(min_count=1)  # stays blank where every member is blank (e.g. no GHGRP facility)
+    out["members"] = by.size()
+    out["member_ba_codes"] = by.ba_code.agg(lambda codes: "; ".join(sorted(codes)))
+    out["main_ba_code"] = out.index
+    out["group_id"] = by.group_id.first()
+    own = d.set_index("ba_code")
+    out["group_name"] = [names.get(g) or own.operator_name.get(g) or by.get_group(g).operator_name.iloc[0]
+                         for g in out.index]
+    out["ba_status"] = out.main_ba_code.map(own.ba_status)
+    for column, how in (("first_month", "min"), ("last_month", "max"), ("last_production_month", "max"),
+                        ("period_start", "first"), ("period_end", "first"), ("ghgrp_year", "max"),
+                        ("grants_latest_start", "max")):
+        out[column] = by[column].agg(how)
+    for column in ("top_failure_type_5y", "top_cause_type_5y"):
+        out[column] = out.index.map(tops.get(column, {}))
+
+    liquids = (out.oil_m3 + out.condensate_m3) * BBL_PER_M3
+    boe = liquids + out.gas_e3m3 * BOE_PER_10E3M3_GAS
+    out["liquids_share"] = (liquids / boe).where(boe > 0)
+    out["water_oil_ratio"] = (out.water_produced_m3 / out.oil_m3).where(out.oil_m3 > 0)
+    out["flared_vented_share"] = ((out.flared_e3m3 + out.vented_e3m3) / out.gas_e3m3).where(out.gas_e3m3 > 0)
+    out["oil_change"] = (out.oil_m3 / out.oil_prior_m3 - 1).where(out.oil_prior_m3 >= MIN_VOLUME_FOR_CHANGE)
+    out["gas_change"] = (out.gas_e3m3 / out.gas_prior_e3m3 - 1).where(out.gas_prior_e3m3 >= MIN_VOLUME_FOR_CHANGE)
+    out["ghgrp_co2e_change"] = (out.ghgrp_co2e_t / out.ghgrp_prior_co2e_t - 1).where(out.ghgrp_prior_co2e_t > 0)
+
+    out = out.reset_index(drop=True).reindex(columns=COMPANY_COLUMNS)
+    amounts = [c for c in FLOAT_COLUMNS if c in COMPANY_COLUMNS and c not in RATIO_COLUMNS]
+    out[amounts] = out[amounts].astype(float).round(1)
+    out[RATIO_COLUMNS] = out[RATIO_COLUMNS].astype(float).round(4)
+    ints = [c.name for c in company_summary.columns if isinstance(c.type, Integer)]
+    out[ints] = out[ints].astype("Int64")
+    return out
+
+
+def _records(df, built_at):
+    return [{k: _plain(v) for k, v in row.items()} for row in df.assign(built_at=built_at).to_dict("records")]
 
 
 def build_operator_summary(today=None):
-    """Rebuild the table and its `loads` record in one transaction. Returns the number of operators."""
+    """Rebuild operator_summary (one row per BA code) and company_summary (one row per company group), with their
+    `loads` records, in one transaction. Returns the number of operators."""
     df = compute_summary(today)
     if df.empty:
         print("[operator summary] No Petrinex volumetric data yet, so there is nothing to summarize.")
         return 0
+    if assign_operator_ids(df):  # new operators get the next numbers, then the numbers are read back
+        df = _attach_ids(df)
+    groups = compute_company_summary(df, today)
     built_at = datetime.now().isoformat(timespec="seconds")
-    records = [{k: _plain(v) for k, v in row.items()} for row in df.assign(built_at=built_at).to_dict("records")]
     engine = get_engine()
-    if not _schema_current(engine):  # gold is rebuilt whole anyway, so recreating it loses nothing
-        operator_summary.drop(engine)
-        operator_summary.create(engine)
-        print("[operator summary] Recreated the table with its new columns")
+    for table in (operator_summary, company_summary):
+        if not _schema_current(engine, table):  # gold is rebuilt whole anyway, so recreating it loses nothing
+            table.drop(engine, checkfirst=True)
+            table.create(engine)
+            print(f"[operator summary] Recreated {table.name} with its current columns")
     with engine.begin() as conn:
-        conn.execute(delete(operator_summary))
-        conn.execute(insert(operator_summary), records)
-        conn.execute(delete(loads).where(loads.c.source == SOURCE))
-        conn.execute(insert(loads).values(source=SOURCE, unit="snapshot", rows=len(records), loaded_at=built_at,
-                                          fingerprint=None))
-    print(f"[operator summary] Saved {len(records):,} operators")
-    return len(records)
+        for table, source, frame in ((operator_summary, SOURCE, df), (company_summary, COMPANY_SOURCE, groups)):
+            conn.execute(delete(table))
+            conn.execute(insert(table), _records(frame[[c.name for c in table.columns if c.name != "built_at"]], built_at))
+            conn.execute(delete(loads).where(loads.c.source == source))
+            conn.execute(insert(loads).values(source=source, unit="snapshot", rows=len(frame), loaded_at=built_at,
+                                              fingerprint=None))
+    print(f"[operator summary] Saved {len(df):,} operators in {len(groups):,} company groups")
+    return len(df)
 
 
-def summary_record():
-    """{"built_at", "rows"} of the stored table, or None if it has never been built (or was built before its
-    current columns existed: the next update rebuilds it)."""
+# kind → (table, its `loads` key, the name column to sort by)
+TABLES = {"operator": (operator_summary, SOURCE, "operator_name"),
+          "company": (company_summary, COMPANY_SOURCE, "group_name")}
+
+
+def summary_record(kind="operator"):
+    """{"built_at", "rows"} of the stored table ("operator" or "company"), or None if it has never been built (or
+    was built before its current columns existed: the next update rebuilds it)."""
+    table, source, _ = TABLES[kind]
     engine = get_engine()
     with engine.connect() as conn:
-        row = conn.execute(select(loads.c.loaded_at, loads.c.rows).where(loads.c.source == SOURCE)).first()
-    return {"built_at": row.loaded_at, "rows": row.rows} if row and _schema_current(engine) else None
+        row = conn.execute(select(loads.c.loaded_at, loads.c.rows).where(loads.c.source == source)).first()
+    return {"built_at": row.loaded_at, "rows": row.rows} if row and _schema_current(engine, table) else None
 
 
-def stored_summary():
+def stored_summary(kind="operator"):
     """The stored table as it was last built (largest producers first), without rebuilding it."""
+    table, _, name = TABLES[kind]
     with get_engine().connect() as conn:
-        df = pd.read_sql(select(operator_summary), conn)
-    df[INTEGER_COLUMNS] = df[INTEGER_COLUMNS].astype("Int64")  # not "3.0" where a column has blanks
-    return df.sort_values(["boe_per_day", "operator_name"], ascending=[False, True], na_position="last")
+        df = pd.read_sql(select(table), conn)
+    ints = [c.name for c in table.columns if isinstance(c.type, Integer)]
+    df[ints] = df[ints].astype("Int64")  # not "3.0" where a column has blanks
+    return df.sort_values(["boe_per_day", name], ascending=[False, True], na_position="last")
 
 
 def summary_csv(df):
@@ -322,17 +458,20 @@ def summary_csv(df):
     return df.to_csv(index=False).encode("utf-8-sig")
 
 
-def export_csv(path=None):
-    """Write the table to a CSV and return its path. Builds the table first if it has never been built;
-    otherwise it is as of the last update (menu option 3)."""
-    if not summary_record():
+def export_csv(path=None, company_path=None):
+    """Write both tables to CSVs (operator_summary_<date>.csv, company_summary_<date>.csv) and return the operator
+    one's path. Builds them first if never built; otherwise they are as of the last update (menu option 3)."""
+    if not summary_record() or not summary_record("company"):
         build_operator_summary()
-    df = stored_summary()
-    if df.empty:
-        raise RuntimeError("The operator summary is empty: run 'Update data sources' (menu option 3) first.")
-    path = path or os.path.join(EXPORT_DIR, f"operator_summary_{date.today():%Y%m%d}.csv")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "wb") as f:
-        f.write(summary_csv(df))
-    print(f"Exported {len(df):,} operators (built {df['built_at'].iloc[0]}) to {path}")
-    return path
+    paths = {"operator": path or os.path.join(EXPORT_DIR, f"operator_summary_{date.today():%Y%m%d}.csv"),
+             "company": company_path or os.path.join(EXPORT_DIR, f"company_summary_{date.today():%Y%m%d}.csv")}
+    for kind, out in paths.items():
+        df = stored_summary(kind)
+        if df.empty:
+            raise RuntimeError("The operator summary is empty: run 'Update data sources' (menu option 3) first.")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "wb") as f:
+            f.write(summary_csv(df))
+        what = "operators" if kind == "operator" else "company groups"
+        print(f"Exported {len(df):,} {what} (built {df['built_at'].iloc[0]}) to {out}")
+    return paths["operator"]
