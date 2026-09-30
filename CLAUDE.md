@@ -19,18 +19,30 @@ Status: production, oil/gas weighting, infrastructure, produced-water indicators
 indicators (flared/vented/fuel gas) are covered from Petrinex; well count and integrity events from AER (plus inactive wells);
 reported GHG emissions from ECCC GHGRP and federally funded technology/emissions projects from federal grants
 (both 2026-09-30); acquisitions and formations are partial; priorities and unfunded initiatives are not in the
-data yet (listed in `NOT_IN_DATA` in `backend/rag/prompt.py`). A first version of the **dataset** exists: `operator_summary` (roadmap step 5, below),
+data yet (listed in `NOT_IN_DATA` in `backend/report/prompt.py`). A first version of the **dataset** exists: `operator_summary` (roadmap step 5, below),
 exported to CSV with menu 5; the report doesn't read from it yet.
 
+## Backend layout (reorganised 2026-09-30: files moved, no logic changed)
+`backend/` has one folder per job: `pipeline/` = data in (menu 3: `update.py`, the medallion modules, `sources/`
+with every source incl. `petrinex_reference.py`, `petrinex_volumes.py`, `aer.py`, `ghgrp.py`, `grants.py`, and
+`gold/operator_summary.py`); `documents/` = the vector DB kept for company documents (`base.py`, `registry.py`,
+`loaders.py`, `chunking.py`, `embeddings.py`, `vector_store.py`, `retrieval.py`); `report/` = data out (menus 4/1:
+`run.py`, `evidence.py`, `prompt.py`, `llm.py`, `output.py`, `mail.py`, `business_context.py`, `quota.py`); `web/` =
+the control panel (`server.py` = uvicorn `backend.web.server:app`, `jobs.py`, `launcher.py`). `config.py` and
+`db.py` stay at the top. The email writer is `mail.py`, not `email.py` (that would shadow Python's `email`).
+Proven with a baseline: evidence for all 38 target operators, the system prompt, the data line and the operator
+summary identical before and after. Importing `report.evidence` loads the embedding model (it did before too,
+via Petrinex → documents); `pipeline/__init__` and `pipeline.gold` don't.
+
 ## How a report works (keep it this way)
-1. Menu 3 (`update_all_sources`) downloads data — no LLM involved, 0 requests:
+1. Menu 3 (`update_all_sources` in `pipeline/update.py`) downloads data — no LLM involved, 0 requests:
    - Petrinex PDFs (BA list, Facility IDs, field/pool codes) → chunks → FAISS in `data/vector_db/`, and the
      BA and Facility ID rows → SQLite `petrinex_ba`, `petrinex_facilities` (`save_reference_tables` in
-     `sources/petrinex.py`, called from `build_db.update_source`).
+     `pipeline/sources/petrinex_reference.py`, called from `update_source` in `pipeline/update.py`).
    - Petrinex monthly volumetric CSVs (2022-01 →) → totals per operator × activity × product → SQLite
-     `volumes` table (`backend/ingestion/volumetric.py`, tables in `backend/db.py`).
+     `volumes` table (`backend/pipeline/sources/petrinex_volumes.py`, tables in `backend/db.py`).
    - AER snapshots (Well Licence List, FIS Incident Release Report, Inactive Well Licence List) → SQLite
-     `well_licences`, `incidents`, `inactive_wells` (`backend/ingestion/aer.py`, `download.py`).
+     `well_licences`, `incidents`, `inactive_wells` (`backend/pipeline/sources/aer.py`, `pipeline/download.py`).
    - Then the **medallion pipeline** (`backend/pipeline/`, added 2026-09-30) runs its sources, one after another:
      bronze (the latest copy of each raw file in `data/bronze/<source>/`, recorded in `bronze_files`; unchanged
      downloads skipped by "not modified"/fingerprint) → silver (`to_silver` builds cleaned tables, quality checks
@@ -42,45 +54,44 @@ exported to CSV with menu 5; the report doesn't read from it yet.
      in `SOURCES`. Bump `rules_version` when cleaning changes: silver rebuilds from bronze with no download.
      `pipeline/companies.py` links published names to BA codes by **exact rules only** (cleaned name =
      `match_key`; volumetric names first, then unique ACTIVE BA-list names; grants also via GHGRP's Business
-     Numbers). Petrinex and AER still load through `backend/ingestion/` and move into the pipeline in the cleaning
-     phase. `backend/pipeline` must not import `backend.ingestion` (embedding model), so `bronze.fetch` duplicates
-     `download.fetch` for now.
-   - Last, gold: `build_gold` (`pipeline/gold.py`) rebuilds `operator_summary` (`backend/operator_summary.py`, ~3 s): one row per BA code in the
+     Numbers). Petrinex and AER live in `pipeline/sources/` but still load their own way; they move onto the contract in the
+     cleaning phase (then `pipeline/download.py`, duplicated by `bronze.fetch`, can go).
+   - Last, gold: `build_gold` (`pipeline/gold/__init__.py`) rebuilds `operator_summary` (`pipeline/gold/operator_summary.py`, ~3 s): one row per BA code in the
      volumetric data (612), each table **totalled per BA code first, then joined on the code** (never a
      row-to-row join: different grains multiply rows). Menu 5 exports it to `data/exports/operator_summary_<date>.csv`.
-     The module must not import `backend.ingestion` (that loads the embedding model); it copies the report's
+     The module must not import `backend.documents` or `pipeline.update` (they load the embedding model); it copies the report's
      metric definitions, and a test checks they match `evidence.py`. Since 2026-09-30 it also has GHGRP columns
      (`ghgrp_year`, facilities, CO2e, change, methane, flaring/venting/fugitive; blank, not 0, when not reported)
      and grant columns (`grants`, `grants_value`, `grants_latest_start`; relevant agreements only). When db.py's
      columns change, the table is dropped and recreated on the next build (`_schema_current`); until then
      `summary_record` returns None, so the panel says "not built yet".
-2. Menu 4/1 (`backend/mailer/executor.py`): takes the **first 5 `high`-priority rows, in file order**, of
+2. Menu 4/1 (`backend/report/run.py`): takes the **first 5 `high`-priority rows, in file order**, of
    `business_context/target_operators.csv` (or the operators picked in the web panel);
-   `backend/mailer/evidence.py` gathers each operator's evidence in Python, **all from SQLite** (BA rows,
+   `backend/report/evidence.py` gathers each operator's evidence in Python, **all from SQLite** (BA rows,
    facility counts and samples, volumes, AER data, and from silver: GHGRP (`_ghgrp_evidence`: 5 years of
    totals, latest methane and sources, 3 largest facilities) and federal funding (`_grant_evidence`: count,
    total, 8 largest agreements)), then the LLM gets everything in **one request**
-   (`answer_from_evidence` in `backend/rag/llm.py`). There is no agent loop and no chat: with no operators
+   (`answer_from_evidence` in `backend/report/llm.py`). There is no agent loop and no chat: with no operators
    to report on, the report stops with an error before any update or request.
 3. The answer is JSON table + Markdown (SUMMARY, OPERATOR PROFILES, RELEVANCE TO OUR BUSINESS, DATA GAPS);
-   `backend/mailer/writer.py` builds the HTML email (data-date line, summary, table, report, sources). The raw
+   `backend/report/mail.py` builds the HTML email (data-date line, summary, table, report, sources). The raw
    answer is saved to `data/logs/`; no email is sent if the answer has no operator table. Report length is set by
    `REPORT_WORDS` ("1,000–1,300") and `PROFILE_BULLETS` ("5–8") in `prompt.py` (raised from 600 words / 2–4
    bullets on 2026-09-30 for more detail; costs output tokens, not requests). Models sometimes use `##` for the
    sections (and `###` per operator): `split_summary` and `format_report_to_html` handle either level.
 
-The web app (menu 2) is a **control panel, not a chat** (since 2026-09-28): `backend/server.py` exposes
+The web app (menu 2) is a **control panel, not a chat** (since 2026-09-28): `backend/web/server.py` exposes
 `/status` (data age, free requests left, target list, next report's operators, `summary` built_at/rows), `/jobs`
 (run "update", "report" or "update_report" = menu 3, 4, 1) and `/export/operator_summary` (the panel's
 **Export CSV** button: the stored table as the last update built it, never rebuilt there, so it can't clash
-with a running update; 404 until built); `backend/jobs.py` runs **one action at a time** in a background
+with a running update; 404 until built); `backend/web/jobs.py` runs **one action at a time** in a background
 thread (a second start returns 409, so the database never has two writers) and captures printed output as a
 live log. The panel lets the user **pick up to 5 target-list operators** (default: first 5 `high`) and **edit
 the recipients for that run** (prefilled from `.env`, which is never changed); the server validates both
-before starting (`pick_operators` in `evidence.py`, email regex in `server.py`). Optional
+before starting (`pick_operators` in `evidence.py`, email regex in `web/server.py`). Optional
 `EMAIL_ALLOWED_DOMAINS` in `.env` (set to `chiralityresearch.com`) limits recipients; `check_recipients` in
-`writer.py` enforces it in `send_email` (menu and web) and the server checks it before a job starts. The chat,
-its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). Menu 2 (`backend/run_processes.py`) starts
+`report/mail.py` enforces it in `send_email` (menu and web) and the server checks it before a job starts. The chat,
+its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). Menu 2 (`backend/web/launcher.py`) starts
 the backend, waits until `/jobs/current` answers (60 s limit), then starts `npm start`; it refuses to start if
 port 8000 is already in use (another copy would answer the readiness check). React's dev server prints
 "Local" / "On Your Network" URLs on start — that is Create React App output, not a menu option.
@@ -90,7 +101,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   across all free models, resetting 00:00 UTC. A report must stay at 1 request (max 3 on empty answers).
   Never add retries on rate-limit errors (`max_retries=0`; `_write_answer` stops on `RateLimitError`).
   Check remaining quota without spending any: `GET https://openrouter.ai/api/v1/key` →
-  `free_model_daily_requests` (`backend/rag/quota.py`). Don't rotate multiple accounts to dodge limits.
+  `free_model_daily_requests` (`backend/report/quota.py`). Don't rotate multiple accounts to dodge limits.
 - **Python computes every number** (counts, totals, ratios, changes); the LLM reports them as given and only
   interprets. Business-context notes are "our notes", never cited as sources.
 - **Keep the prompt lean.** Evidence is stated once in a preamble; rows carry short citation IDs:
@@ -125,7 +136,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
 - Petrinex reference tables: `save_reference_tables` replaces both tables and their `loads` record
   (`petrinex_reference`) in one transaction; facility rows repeated across a page break collapse by code
   (first position, last copy); a `position` column keeps the Petrinex list order. A facility's `operator_ba`
-  must be a real BA code from the BA list (`_operator_code` in `petrinex.py`): the trailing code, else the first
+  must be a real BA code from the BA list (`_operator_code` in `pipeline/sources/petrinex_reference.py`): the trailing code, else the first
   standalone code after the status date, else a code glued to its own BA name ("PARTNERSHIPA5D1"). Fixed
   2026-09-30: 66 facilities had a misread code (the name's last 4 letters, or a location such as "22W4") or
   none; 3 cut-off rows ("ABGS0122588 16-22-13-17W4 GGS FOR") correctly have none. Proven with a baseline:
@@ -165,10 +176,19 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
 - The user is in Calgary (Mountain Time): the OpenRouter reset is 6 PM MDT / 5 PM MST.
 
 ## Current state (2026-09-29)
-- Committed through `f40a3a1` (operator summary + CSV export in `645b259`; components, top nav, Source info in
-  `f40a3a1`). `.gitignore` ignores all of `data/`. **Uncommitted (2026-09-30)**: facility operator-code fix,
-  the medallion pipeline (`backend/pipeline/`), GHGRP and federal grants (silver tables, gold columns, report
-  evidence, Source info cards), the longer report prompt, the writer's `##`/`###` handling, their tests.
+- Committed and pushed through `b5f2d5f` (operator-code fix, medallion pipeline, GHGRP, federal grants, the
+  longer report). `.gitignore` ignores all of `data/`. **Uncommitted (2026-09-30)**: the backend reorganisation
+  (files moved with `git mv`; imports, tests and docs updated); `_ba_evidence` exact-code lookup.
+- **Target list BA codes (2026-09-30):** `business_context/target_operators.csv` had none; 37 of 38 rows now have
+  the one code the report already matched (32 exact name matches after clean-up, 5 operating entities with a
+  different legal name; one of those codes stopped reporting in 2023-10). One row is left blank because it has
+  two codes and the column holds one (blank = name search, which keeps both). The file was edited in place
+  (fields quoted as before; a backup was kept outside `business_context/`, whose files all go to the LLM).
+  With a code, `_ba_evidence` now looks up exactly that code (a text search found it inside other rows' phone
+  numbers) and the BA section lists only the operator's own row instead of every row naming it (68 old,
+  related or unrelated rows dropped). Volumes, AER, GHGRP and grants evidence unchanged (already code-based);
+  facilities still matched by name. Multi-code operators need either a `;`-separated list (not supported yet)
+  or the companies table.
 - **Known issue (measured 2026-09-29): the report's facility evidence matches by name.** `_facility_evidence`
   counts every Facility-ID row whose text contains the search term, including facilities under other BA codes
   (a facility still named after a previous owner, or another entity with a similar name). Over the 38 target
@@ -191,14 +211,14 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
 - Menu 3 measured **4 min 56 s** on 2026-09-28 with nothing to re-embed (Petrinex PDFs + embedding ~2 min,
   volumetric ~1 min, AER ~2 min); a first run from scratch is roughly 13–20 min.
 - Tests are in `tests/` (`python -m pytest tests` from `metafor-agent-v3/`; pytest in `requirements-dev.txt`):
-  71 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  72 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
   LLM or change `data/`/`business_context/` (they fingerprint both), so don't run them during an update.
-- **Decision (2026-09-28): keep the vector DB and RAG code** (`vector_store.py`, `rag/retrieval.py`,
-  `rag/model.py`, the embed step in `build_db.py`) for company documents (roadmap 4). Today menu 3 still embeds
-  the Petrinex PDFs, but the report doesn't search them, so `rag/retrieval.py` has no callers yet. Don't remove
+- **Decision (2026-09-28): keep the vector DB and RAG code** (now `backend/documents/`: `vector_store.py`,
+  `retrieval.py`, `embeddings.py`; the embed step in `pipeline/update.py`) for company documents (roadmap 4). Today menu 3 still embeds
+  the Petrinex PDFs, but the report doesn't search them, so `documents/retrieval.py` has no callers yet. Don't remove
   these without asking.
 - Also still open from earlier reviews: steps 2–11 of the roadmap.
 - The old `data/volumetric/` CSVs were deleted 2026-09-27 and the React boilerplate (`setupTests.js`,

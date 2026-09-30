@@ -22,19 +22,19 @@ def main():
     # Imports are inside each branch so the web UI doesn't load the embedding model twice
     match choice:
         case "1":
-            from backend.mailer import run_email_report
+            from backend.report import run_email_report
             run_email_report()
         case "2":
-            from backend.run_processes import startup_frontend_and_backend
+            from backend.web.launcher import startup_frontend_and_backend
             startup_frontend_and_backend()
         case "3":
-            from backend.ingestion import update_all_sources
+            from backend.pipeline.update import update_all_sources
             update_all_sources()
         case "4":
-            from backend.mailer import run_email_report
+            from backend.report import run_email_report
             run_email_report(update_data=False)
         case "5":
-            from backend.operator_summary import export_csv
+            from backend.pipeline.gold.operator_summary import export_csv
             export_csv()
         case _:
             print("Not a valid input.")

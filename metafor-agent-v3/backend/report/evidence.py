@@ -112,9 +112,19 @@ def _top(series, n=3):
 
 
 def _ba_evidence(operator, term, retrieved):
-    """The operator's BA list rows, each cited by its BA code: [BA-A5D4]."""
-    needle = normalize(operator["ba_code"]) or term
-    rows = _rows_containing(petrinex_ba, needle)
+    """The operator's BA list rows, each cited by its BA code: [BA-A5D4]. With a BA code from the target list, the
+    row with exactly that code (a text search for "0026" would also find it inside other rows' phone numbers);
+    without one, every row naming the operator."""
+    code = normalize(operator["ba_code"])
+    if code:
+        with get_engine().connect() as conn:
+            rows = [dict(r._mapping) for r in conn.execute(select(petrinex_ba).where(petrinex_ba.c.ba_code == code)
+                                                           .order_by(petrinex_ba.c.position))]
+        rows = list({r["row_text"]: r for r in rows}.values())  # the list repeats a few rows at page breaks
+        needle = code
+    else:
+        needle = term
+        rows = _rows_containing(petrinex_ba, needle)
     if not rows:
         return f'BA identifier rows: none contain "{needle}".', {}
     sources, lines = {}, []

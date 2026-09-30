@@ -87,11 +87,11 @@ previous data and is retried on the next update, and months Petrinex hasn't publ
 
 ### AER data
 
-`backend/ingestion/aer.py` downloads three Alberta Energy Regulator snapshots into the database: the Well
+`backend/pipeline/sources/aer.py` downloads three Alberta Energy Regulator snapshots into the database: the Well
 Licence List (daily CSV, ~60 MB, ~2 min to download), the FIS Incident Release Report (monthly CSV, ~42 MB)
 and the Inactive Well Licence List (daily XLSX, ~12 MB). Each table is replaced whole, in one transaction,
 and only when the file changed; a failed or incomplete download keeps the previous snapshot. AER blocks
-Python's default User-Agent, so `backend/ingestion/download.py` sends a descriptive one. This is an internal
+Python's default User-Agent, so `backend/pipeline/download.py` sends a descriptive one. This is an internal
 research tool: AER's terms allow that use with attribution (reports cite AER as the source). Sharing reports
 or the dataset outside Chirality would need AER's permission first.
 
@@ -112,7 +112,7 @@ Newer sources load through `backend/pipeline/` in three layers, automatically on
 | Federal grants and contributions (datastore API, one query for every operator name) | `federal_grants` (latest amendment of each agreement) | Funded projects `[GRANTS-n]`: count, total, largest agreements; employment programs left out |
 
 A new source is a `PipelineSource` subclass in `backend/pipeline/sources/` (fetch, to_silver, checks), its tables in
-`backend/db.py`, and a line in `SOURCES`. Petrinex and AER still load through `backend/ingestion/` for now.
+`backend/db.py`, and a line in `SOURCES`. Petrinex and AER live in `backend/pipeline/sources/` too, but still load their own way for now.
 
 ### Database
 
@@ -136,7 +136,7 @@ for SQLite, in read-only mode while an update might be running.
 
 ### Operator summary
 
-`operator_summary` (`backend/operator_summary.py`) has one row per BA code that reported Petrinex volumetric
+`operator_summary` (`backend/pipeline/gold/operator_summary.py`) has one row per BA code that reported Petrinex volumetric
 data (~610 operators; filter on `last_production_month` for current producers). The source tables hold many
 rows per operator (months, facilities, wells, incidents), so they are never joined row to row, which would
 multiply the totals: each table is totalled per BA code first, and those results are joined on the code. It
@@ -180,41 +180,39 @@ points at a saved Petrinex monthly zip (e.g. `https://www.petrinex.gov.ab.ca/pub
 metafor-agent-v3/
 ├── main.py                        # Menu entry point
 ├── business_context/              # Files the LLM gets as business context (.md/.txt/.csv/.xlsx)
-├── backend/
+├── backend/                       # one folder per job
 │   ├── config.py                  # Paths and .env settings
-│   ├── db.py                      # Database connection + table definitions
-│   ├── operator_summary.py        # One row per operator from every table; CSV export (menu 5)
-│   ├── pipeline/                  # Medallion pipeline: bronze → silver → gold
+│   ├── db.py                      # Database connection + every table definition
+│   ├── pipeline/                  # DATA IN (menu 3): bronze → silver → gold
+│   │   ├── update.py              # Runs every source in order, then gold (update_all_sources)
 │   │   ├── base.py, runner.py     # The per-source contract, and running it
 │   │   ├── bronze.py, silver.py   # Raw files kept; silver transaction + cleaning helpers
-│   │   ├── quality.py, gold.py    # Quality checks; gold rebuild
+│   │   ├── quality.py             # Quality checks, recorded in quality_checks
 │   │   ├── companies.py           # Links published company names to BA codes (exact rules)
-│   │   └── sources/               # ghgrp.py, grants.py
-│   ├── server.py                  # FastAPI control panel API (/status, /jobs, /export/operator_summary)
-│   ├── jobs.py                    # Runs one menu action at a time in the background
-│   ├── run_processes.py           # Starts the backend and frontend
-│   ├── ingestion/
-│   │   ├── sources/               # One scraper per document source
-│   │   │   ├── base.py            # Source base class (the scraper contract)
-│   │   │   ├── petrinex.py        # Petrinex PDF reports + their database tables
-│   │   │   └── __init__.py        # SOURCES registry
-│   │   ├── loaders.py             # File loaders (PDF, as in v2)
-│   │   ├── chunking.py            # Row-aware, change-stable chunking for tables
-│   │   ├── build_db.py            # Update: chunk → tables → embed (reusing unchanged) → save; runs every source
-│   │   ├── vector_store.py        # Save/load FAISS index + chunks
-│   │   ├── volumetric.py          # Petrinex monthly volumes → per-operator totals in the database
-│   │   ├── aer.py                 # AER well licences, incidents, inactive wells → database
-│   │   └── download.py            # Shared HTTP download (User-Agent, "not modified" check)
-│   ├── rag/
-│   │   ├── model.py               # Embedding model
-│   │   ├── retrieval.py           # Reads the vector DBs (kept for company documents)
-│   │   ├── business_context.py    # Reads business_context/
-│   │   ├── prompt.py              # System prompt + operator fields
+│   │   ├── download.py            # HTTP download for the older sources (User-Agent, "not modified")
+│   │   ├── sources/               # One module per source
+│   │   │   ├── petrinex_reference.py  # Petrinex PDF lists → BA/facility tables (+ the vector DB)
+│   │   │   ├── petrinex_volumes.py    # Petrinex monthly volumes → per-operator totals
+│   │   │   ├── aer.py                 # AER well licences, incidents, inactive wells
+│   │   │   └── ghgrp.py, grants.py    # Medallion sources: ECCC GHGRP, federal grants
+│   │   └── gold/
+│   │       └── operator_summary.py    # One row per operator from every table; CSV export (menu 5)
+│   ├── documents/                 # The vector DB, kept for company documents
+│   │   ├── base.py, registry.py   # Document source contract; the registered sources
+│   │   ├── loaders.py, chunking.py    # File loaders (PDF); row-aware, change-stable chunking
+│   │   ├── embeddings.py          # Embedding model (all-MiniLM-L6-v2)
+│   │   └── vector_store.py, retrieval.py  # Save/load FAISS; search (no callers yet)
+│   ├── report/                    # DATA OUT (menus 4 and 1): the operator report
+│   │   ├── run.py                 # Runs the report (run_email_report, data_status)
+│   │   ├── evidence.py            # Gathers every operator's evidence from the database
+│   │   ├── prompt.py, llm.py      # System prompt + operator fields; the single LLM request
 │   │   ├── output.py              # Splits JSON/report, links citations
-│   │   ├── quota.py               # Free-request check (costs no request)
-│   │   └── llm.py                 # The report's single LLM request
-│   └── mailer/                    # evidence.py gathers the evidence, executor.py runs the report,
-│                                  # writer.py builds and sends the email
+│   │   ├── mail.py                # Builds and sends the email
+│   │   └── business_context.py, quota.py  # Reads business_context/; free-request check (costs no request)
+│   └── web/                       # The control panel (menu 2)
+│       ├── server.py              # FastAPI API (/status, /jobs, /export/operator_summary)
+│       ├── jobs.py                # Runs one menu action at a time in the background
+│       └── launcher.py            # Starts the backend, waits until it answers, then the frontend
 ├── frontend/                      # React control panel (Atlas by Chirality)
 │   └── src/
 │       ├── App.js                 # Top navigation bar over the current page
@@ -222,7 +220,7 @@ metafor-agent-v3/
 │       ├── components/            # By feature: layout/ (TopNav), status/, operators/, run/, report/, sources/, common/
 │       ├── hooks/                 # useStatus (/status), useJob (polls a running action), usePage (the #/ page)
 │       ├── api/client.js          # Every call to the backend
-│       ├── constants/             # Pages, source descriptions and links, operator fields (match rag/prompt.py), menu actions
+│       ├── constants/             # Pages, source descriptions and links, operator fields (match report/prompt.py), menu actions
 │       ├── utils/format.js        # Headers, times, durations
 │       └── styles/                # theme.js (palette, font, shared styles), global.css
 ├── tests/                         # pytest suite
@@ -236,26 +234,28 @@ metafor-agent-v3/
 
 ## Adding a data source
 
-**A table of records** (like the volumetric and AER data): add a table to `backend/db.py` and a download,
-check and save step (see `aer.py`, where a new dataset is a `DATASETS` entry plus a parser), call it from
-`update_all_sources` in `build_db.py`, and add an evidence section in `mailer/evidence.py` that queries it.
+**A table of records** (the usual case): write a `PipelineSource` in `backend/pipeline/sources/<name>.py`
+(`fetch`, `to_silver`, `checks`; see `ghgrp.py`), define its silver tables in `backend/db.py`, add it to
+`SOURCES` in `backend/pipeline/sources/__init__.py`, then add its columns to
+`backend/pipeline/gold/operator_summary.py` and an evidence section in `backend/report/evidence.py`.
 
 **Documents** (PDFs or pages of text, for the vector DB):
 
-1. Create `backend/ingestion/sources/<name>.py` with a `Source` subclass. Set `key`, `name` and a
+1. Create a `Source` subclass (`backend/documents/base.py`). Set `key`, `name` and a
    `description` of what the data can and can't answer (the LLM reads this). Implement
    `fetch_documents()` so it returns LangChain `Document`s with `title`, `url`, `page`, `columns` and
    `retrieved_at` in their metadata.
-2. If you need a new file type (HTML, CSV, a Playwright download), add a loader to `loaders.py`.
+2. If you need a new file type (HTML, CSV, a Playwright download), add a loader to `documents/loaders.py`.
    Prose documents can use the default chunking (v2's text splitter). For tables, override
-   `split_documents()` like `petrinex.py` does. It uses `chunking.py` to keep whole rows together,
-   with chunk boundaries that don't move when rows are added, so unchanged chunks are never re-embedded.
-3. Register an instance in `backend/ingestion/sources/__init__.py`.
+   `split_documents()` like `pipeline/sources/petrinex_reference.py` does. It uses `documents/chunking.py` to
+   keep whole rows together, with chunk boundaries that don't move when rows are added, so unchanged chunks are
+   never re-embedded.
+3. Register an instance in `backend/documents/registry.py`.
 4. Run menu option 3.
 
 Each document source gets its own vector DB. The report doesn't search the vector DB yet: a source whose
-rows the report needs saves them to the database too (see `save_tables` in `petrinex.py`), and
-`mailer/evidence.py` queries them.
+rows the report needs saves them to the database too (see `save_tables` in `petrinex_reference.py`), and
+`report/evidence.py` queries them.
 
 ## Current limitations
 

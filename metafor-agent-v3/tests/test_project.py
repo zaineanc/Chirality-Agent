@@ -45,13 +45,13 @@ def no_network_llm_or_email(monkeypatch):
 # ---------- output parsing and citations ----------
 
 def test_split_answer_json_then_markdown():
-    from backend.rag.output import split_answer
+    from backend.report.output import split_answer
     table, report = split_answer('{"operators": [{"operator": "X"}]}\n### SUMMARY\nhi')
     assert table["operators"][0]["operator"] == "X" and report.startswith("### SUMMARY")
 
 
 def test_split_answer_fenced_and_conversational_and_broken():
-    from backend.rag.output import split_answer
+    from backend.report.output import split_answer
     table, _ = split_answer('```json\n{"operators": [{"operator": "Y"}]}\n```\ntext')
     assert table["operators"][0]["operator"] == "Y"
     assert split_answer("Hello there")[0] == {"operators": []}
@@ -59,7 +59,7 @@ def test_split_answer_fenced_and_conversational_and_broken():
 
 
 def test_citation_ids_do_not_match_longer_ids():
-    from backend.rag.output import cited_sources, link_sources
+    from backend.report.output import cited_sources, link_sources
     sources = {"PETRINEX-1": {"url": "u1"}, "PETRINEX-12": {"url": "u12"}, "VOLUMES-1": {"url": "v1"}}
     assert set(cited_sources("see [PETRINEX-12] and [VOLUMES-1]", sources)) == {"PETRINEX-12", "VOLUMES-1"}
     linked = link_sources("[PETRINEX-12]", sources)
@@ -68,7 +68,7 @@ def test_citation_ids_do_not_match_longer_ids():
 
 
 def test_split_summary():
-    from backend.mailer.writer import split_summary
+    from backend.report.mail import split_summary
     summary, rest = split_summary("### SUMMARY\nGo to A first.\n\n### OPERATOR PROFILES\n- a")
     assert summary == "Go to A first." and rest.startswith("### OPERATOR PROFILES")
     assert split_summary("### OPERATOR PROFILES\n- a") == ("", "### OPERATOR PROFILES\n- a")
@@ -77,7 +77,7 @@ def test_split_summary():
 def test_report_with_two_heading_levels():
     """A real report (2026-09-30) used ## for its sections and ### for each operator: the summary still goes on
     top, and headings still become <h2> sections with <h3> operators."""
-    from backend.mailer.writer import split_summary, format_report_to_html
+    from backend.report.mail import split_summary, format_report_to_html
     report = ("## SUMMARY\nGo to A first.\n\n## OPERATOR PROFILES\n### Operator A\n- big\n### Operator B\n- small\n\n"
               "## DATA GAPS\n- priorities")
     summary, rest = split_summary(report)
@@ -91,7 +91,7 @@ def test_report_with_two_heading_levels():
 # ---------- email (built, never sent) ----------
 
 def test_email_layout_and_escaping():
-    from backend.mailer.writer import build_email_from_body
+    from backend.report.mail import build_email_from_body
     body = json.dumps({"operators": [{"operator": "<script>x</script>", "status": "Active [S-1]",
                                       "production": "Not in sources", "sources": "[S-1]"}]})
     body += "\n### SUMMARY\nApproach A [S-1].\n\n### OPERATOR PROFILES\n- **A** <b>raw</b>"
@@ -105,7 +105,7 @@ def test_email_layout_and_escaping():
 
 
 def test_send_email_refuses_without_recipients():
-    from backend.mailer.writer import send_email
+    from backend.report.mail import send_email
     with pytest.raises(ValueError):
         send_email("{}", {}, [])
 
@@ -113,7 +113,7 @@ def test_send_email_refuses_without_recipients():
 # ---------- prompt and business context ----------
 
 def test_prompt():
-    from backend.rag.prompt import system_prompt, OPERATOR_FIELDS, NOT_IN_DATA, REPORT_WORDS, PROFILE_BULLETS
+    from backend.report.prompt import system_prompt, OPERATOR_FIELDS, NOT_IN_DATA, REPORT_WORDS, PROFILE_BULLETS
     text = system_prompt("CTX", "SRC")
     assert "already been retrieved" in text and "keyword_search" not in text and "CONVERSATIONAL" not in text
     assert "CTX" in text and "SRC" in text and f"Aim for {REPORT_WORDS} words" in text and "### SUMMARY" in text
@@ -125,17 +125,17 @@ def test_prompt():
 
 def test_frontend_fields_match_backend():
     import re
-    from backend.rag.prompt import OPERATOR_FIELDS
+    from backend.report.prompt import OPERATOR_FIELDS
     js = open(os.path.join(PROJECT, "frontend", "src", "constants", "operatorFields.js"), encoding="utf-8").read()
     block = re.search(r"const OPERATOR_FIELDS = \[(.*?)\];", js, re.DOTALL).group(1)
     assert re.findall(r'"(\w+)"', block) == OPERATOR_FIELDS
 
 
 def test_source_info_page_links_every_cited_source():
-    from backend.ingestion.aer import DATASETS
-    from backend.ingestion.volumetric import CITATION_URL
-    from backend.ingestion.sources.petrinex import REPORTS, BASE_URL
-    from backend.mailer.evidence import GHGRP_SITE, GRANTS_SITE
+    from backend.pipeline.sources.aer import DATASETS
+    from backend.pipeline.sources.petrinex_volumes import CITATION_URL
+    from backend.pipeline.sources.petrinex_reference import REPORTS, BASE_URL
+    from backend.report.evidence import GHGRP_SITE, GRANTS_SITE
     js = open(os.path.join(PROJECT, "frontend", "src", "constants", "sources.js"), encoding="utf-8").read()
     cited = ([CITATION_URL] + [BASE_URL + r["file"] for r in REPORTS] + [d[2] for d in DATASETS.values()]
              + [GHGRP_SITE, GRANTS_SITE])
@@ -144,7 +144,7 @@ def test_source_info_page_links_every_cited_source():
 
 
 def test_business_context_skip():
-    from backend.rag.business_context import load_business_context
+    from backend.report.business_context import load_business_context
     full, report = load_business_context(), load_business_context(skip=("target_operators.csv",))
     assert "#### target_operators.csv" in full and "#### target_operators.csv" not in report
     assert "#### company_profile.md" in report and "README" not in full and "_example" not in full
@@ -160,7 +160,7 @@ def test_business_context_skip():
     ("Tourmaline Oil Corp", "TOURMALINE OIL"),
 ])
 def test_search_term(name, term):
-    from backend.mailer.evidence import search_term
+    from backend.report.evidence import search_term
     assert search_term(name) == term
 
 
@@ -168,13 +168,13 @@ def test_search_term(name, term):
     (29060678, "29.1M"), (999600, "1M"), (6314, "6.31k"), (44, "44"), (0, "0"), (1.8, "1.8"), (-2500, "-2.5k"),
 ])
 def test_rounding(value, text):
-    from backend.mailer.evidence import _fmt
+    from backend.report.evidence import _fmt
     assert _fmt(value) == text
 
 
 def test_report_operators_are_first_five_high():
     import pandas as pd
-    from backend.mailer.evidence import load_report_operators
+    from backend.report.evidence import load_report_operators
     df = pd.read_csv(os.path.join(PROJECT, "business_context", "target_operators.csv"), dtype=str).fillna("")
     expected = df[df.priority.str.lower() == "high"].operator_name.head(5).tolist()
     operators = load_report_operators(5)
@@ -185,7 +185,7 @@ def test_evidence_for_every_target_operator():
     """Every operator on the list builds evidence without errors, and each citation ID resolves."""
     import re
     import pandas as pd
-    from backend.mailer.evidence import build_report_evidence
+    from backend.report.evidence import build_report_evidence
     df = pd.read_csv(os.path.join(PROJECT, "business_context", "target_operators.csv"), dtype=str).fillna("")
     operators = [{"name": r.operator_name, "ba_code": r.ba_code, "notes": r.notes} for r in df.itertuples()]
     evidence, sources = build_report_evidence(operators)
@@ -198,7 +198,7 @@ def test_evidence_for_every_target_operator():
 
 def test_evidence_size_for_report():
     import tiktoken
-    from backend.mailer.evidence import load_report_operators, build_report_evidence
+    from backend.report.evidence import load_report_operators, build_report_evidence
     evidence, _ = build_report_evidence(load_report_operators(5))
     tokens = len(tiktoken.get_encoding("o200k_base").encode(evidence))
     # ~11.4k with GHGRP and funding (2026-09-30); plus ~3k of system prompt, inside the 20–25k budget in CLAUDE.md
@@ -206,7 +206,7 @@ def test_evidence_size_for_report():
 
 
 def test_data_status_staleness():
-    from backend.mailer.executor import data_status
+    from backend.report.run import data_status
     note, warnings = data_status(today=date(2026, 9, 27))
     assert note.startswith("Data: ") and "2022-01 to 2026-08" in note and not warnings
     _, warnings = data_status(today=date(2027, 6, 1))
@@ -219,7 +219,7 @@ def test_data_status_staleness():
 def temp_volumetric(tmp_path, monkeypatch):
     """The volumetric module pointed at an empty throwaway SQLite database."""
     from backend import db
-    from backend.ingestion import volumetric as V
+    from backend.pipeline.sources import petrinex_volumes as V
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'test.db').as_posix()}")
     monkeypatch.setattr(V, "get_engine", lambda: engine)
     return V, engine
@@ -236,13 +236,13 @@ def _count(engine, month=None):
 
 
 def test_months_across_years():
-    from backend.ingestion.volumetric import _months
+    from backend.pipeline.sources.petrinex_volumes import _months
     assert _months("2025-11", "2026-02") == ["2025-11", "2025-12", "2026-01", "2026-02"]
 
 
 @pytest.mark.skipif(not os.path.exists(REAL_ZIP_JULY), reason="set PETRINEX_SAMPLE_ZIP to a Petrinex monthly zip")
 def test_summarize_real_file_and_reject_wrong_month():
-    from backend.ingestion.volumetric import _summarize
+    from backend.pipeline.sources.petrinex_volumes import _summarize
     data = open(REAL_ZIP_JULY, "rb").read()
     summary = _summarize(data, "2026-07")
     assert len(summary) > 10000 and set(summary.ProductionMonth) == {"2026-07"}
@@ -310,7 +310,7 @@ def test_failed_save_leaves_nothing(temp_volumetric):
 def test_real_stored_data_is_consistent():
     from sqlalchemy import select, func
     from backend.db import get_engine, volumes
-    from backend.ingestion.volumetric import load_manifest, _months
+    from backend.pipeline.sources.petrinex_volumes import load_manifest, _months
     manifest = load_manifest()
     assert list(manifest) == _months("2022-01", max(manifest)), "gap or duplicate in stored months"
     with get_engine().connect() as conn:
@@ -336,14 +336,14 @@ LICENCES_CSV = (b"01.Licence Number,02.Company Name,03.Latitude,04.Longitude,05.
 @pytest.fixture
 def temp_aer(tmp_path, monkeypatch):
     from backend import db
-    from backend.ingestion import aer
+    from backend.pipeline.sources import aer
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'aer.db').as_posix()}")
     monkeypatch.setattr(aer, "get_engine", lambda: engine)
     return aer
 
 
 def test_parse_well_licences():
-    from backend.ingestion.aer import parse_well_licences
+    from backend.pipeline.sources.aer import parse_well_licences
     rows = parse_well_licences(LICENCES_CSV)
     assert rows["ba_code"].tolist() == ["T001", "T001", "T002"]
     assert rows["licence_status_date"].tolist() == ["2026-09-01", "2015-01-30", "2020-01-01"]
@@ -370,7 +370,7 @@ def test_aer_update_flow(temp_aer, monkeypatch):
 
 def test_aer_evidence_section(temp_aer):
     from datetime import date
-    from backend.mailer import evidence
+    from backend.report import evidence
     aer = temp_aer
     aer.save_snapshot("aer_well_licences", aer.well_licences, aer.parse_well_licences(LICENCES_CSV), "x")
     loads = {k: aer.load_record(k) for k in aer.DATASETS}
@@ -382,7 +382,7 @@ def test_aer_evidence_section(temp_aer):
 
 
 def test_real_aer_data_loaded():
-    from backend.ingestion.aer import DATASETS, load_record, operator_rows
+    from backend.pipeline.sources.aer import DATASETS, load_record, operator_rows
     for key in DATASETS:
         assert load_record(key).get("rows", 0) >= DATASETS[key][5], f"{key} not loaded"
     assert len(operator_rows("aer_incidents", {"A5D4"})) > 500
@@ -414,8 +414,8 @@ def _fake_chat_model(mode, calls):
 
 
 def test_report_is_one_request_with_report_prompt(monkeypatch):
-    from backend.rag import llm as L
-    from backend.mailer import executor, writer
+    from backend.report import llm as L
+    from backend.report import run as executor, mail as writer
     calls, sent = [], {}
     monkeypatch.setattr(L, "llm", _fake_chat_model("ok", calls))
     monkeypatch.setattr(writer, "send_email", lambda body, sources, receiver_email_list, data_note="":
@@ -430,8 +430,8 @@ def test_report_is_one_request_with_report_prompt(monkeypatch):
 
 
 def test_report_empty_answers_stop_after_three(monkeypatch):
-    from backend.rag import llm as L
-    from backend.mailer import executor
+    from backend.report import llm as L
+    from backend.report import run as executor
     calls = []
     monkeypatch.setattr(L, "llm", _fake_chat_model("empty", calls))
     monkeypatch.setattr(executor, "_save_raw_answer", lambda answer: "not saved")
@@ -443,7 +443,7 @@ def test_report_empty_answers_stop_after_three(monkeypatch):
 def test_rate_limit_stops_immediately(monkeypatch):
     import httpx
     from openai import RateLimitError
-    from backend.rag import llm as L
+    from backend.report import llm as L
     calls = []
 
     class Limited:
@@ -460,7 +460,7 @@ def test_rate_limit_stops_immediately(monkeypatch):
 
 def test_api_status(monkeypatch):
     from fastapi.testclient import TestClient
-    from backend import server
+    from backend.web import server
     monkeypatch.setattr(server, "free_requests_left", lambda: {"used": 3, "limit": 50, "remaining": 47})
     data = TestClient(server.app).get("/status").json()
     assert data["data_note"].startswith("Data: ") and data["requests"]["remaining"] == 47
@@ -471,7 +471,7 @@ def test_api_status(monkeypatch):
 def test_api_jobs_run_one_at_a_time(monkeypatch):
     import threading, time
     from fastapi.testclient import TestClient
-    from backend import server
+    from backend.web import server
     release = threading.Event()
 
     def slow_action(email):
@@ -497,7 +497,7 @@ def test_api_jobs_run_one_at_a_time(monkeypatch):
 def test_api_failed_job_reports_error(monkeypatch):
     import time
     from fastapi.testclient import TestClient
-    from backend import server
+    from backend.web import server
 
     def broken(email):
         raise RuntimeError("no data")
@@ -514,8 +514,8 @@ def test_api_failed_job_reports_error(monkeypatch):
 
 
 def test_report_without_email(monkeypatch):
-    from backend.rag import llm as L
-    from backend.mailer import executor, writer
+    from backend.report import llm as L
+    from backend.report import run as executor, mail as writer
     calls = []
     monkeypatch.setattr(L, "llm", _fake_chat_model("ok", calls))
     monkeypatch.setattr(writer, "send_email", lambda *a, **k: pytest.fail("must not email"))
@@ -527,7 +527,7 @@ def test_report_without_email(monkeypatch):
 # ---------- operator choice and recipients ----------
 
 def test_pick_operators():
-    from backend.mailer.evidence import load_target_operators, pick_operators
+    from backend.report.evidence import load_target_operators, pick_operators
     names = [op["name"] for op in load_target_operators()]
     assert len(names) >= 30
     picked = pick_operators([names[7], names[2], names[7]], 5)
@@ -540,8 +540,8 @@ def test_pick_operators():
 
 def test_api_rejects_bad_choices(monkeypatch):
     from fastapi.testclient import TestClient
-    from backend import server
-    from backend.mailer.evidence import load_target_operators
+    from backend.web import server
+    from backend.report.evidence import load_target_operators
     monkeypatch.setitem(server.ACTIONS, "report", lambda req: pytest.fail("must not start"))
     client = TestClient(server.app)
     names = [op["name"] for op in load_target_operators()]
@@ -555,9 +555,9 @@ def test_api_rejects_bad_choices(monkeypatch):
 
 
 def test_report_with_chosen_operators_and_recipients(monkeypatch):
-    from backend.rag import llm as L
-    from backend.mailer import executor, writer
-    from backend.mailer.evidence import load_target_operators
+    from backend.report import llm as L
+    from backend.report import run as executor, mail as writer
+    from backend.report.evidence import load_target_operators
     names = [op["name"] for op in load_target_operators()]
     chosen = [names[10], names[20]]
     calls, sent = [], {}
@@ -575,7 +575,7 @@ def test_report_with_chosen_operators_and_recipients(monkeypatch):
 # ---------- allowed email domains ----------
 
 def test_check_recipients(monkeypatch):
-    from backend.mailer import writer
+    from backend.report import mail as writer
     monkeypatch.setattr(writer, "EMAIL_ALLOWED_DOMAINS", [])
     writer.check_recipients(["anyone@anywhere.com"])  # no restriction when unset
     monkeypatch.setattr(writer, "EMAIL_ALLOWED_DOMAINS", ["chiralityresearch.com"])
@@ -587,7 +587,7 @@ def test_check_recipients(monkeypatch):
 
 
 def test_send_email_blocks_outside_domain_before_connecting(monkeypatch):
-    from backend.mailer import writer
+    from backend.report import mail as writer
     monkeypatch.setattr(writer, "SENDER_EMAIL", "sender@gmail.com")
     monkeypatch.setattr(writer, "GMAIL_APP_PASSWORD", "x")
     monkeypatch.setattr(writer, "EMAIL_ALLOWED_DOMAINS", ["chiralityresearch.com"])
@@ -597,8 +597,8 @@ def test_send_email_blocks_outside_domain_before_connecting(monkeypatch):
 
 def test_api_rejects_outside_domain(monkeypatch):
     from fastapi.testclient import TestClient
-    from backend import server
-    from backend.mailer import writer
+    from backend.web import server
+    from backend.report import mail as writer
     monkeypatch.setattr(writer, "EMAIL_ALLOWED_DOMAINS", ["chiralityresearch.com"])
     monkeypatch.setitem(server.ACTIONS, "report", lambda req: pytest.fail("must not start"))
     response = TestClient(server.app).post("/jobs", json={"kind": "report", "email": True,
@@ -621,7 +621,7 @@ FACILITY_CHUNKS = [
 
 
 def test_reference_rows_parsing():
-    from backend.ingestion.sources.petrinex import reference_rows
+    from backend.pipeline.sources.petrinex_reference import reference_rows
     ba, facilities = reference_rows([BA_CHUNK] + FACILITY_CHUNKS)
     assert [r["ba_code"] for r in ba] == ["A5D4", "A629"] and ba[0]["page"] == 3
     by_code = {f["facility_code"]: f for f in facilities}
@@ -635,7 +635,7 @@ def test_reference_rows_parsing():
 def test_facility_operator_code_in_every_layout():
     """The PDF text doesn't keep the Operator ID at the end of every row (layouts seen in the real list;
     the companies here are made up). Only real BA codes count."""
-    from backend.ingestion.sources.petrinex import reference_rows
+    from backend.pipeline.sources.petrinex_reference import reference_rows
     ba = {"title": "Petrinex — Business Associate (BA) Identifiers", "page": 1, "retrieved_at": "2026-09-30",
           "text": "0T01 NORTHWIND RESOURCES LIMITED ACTIVE 1990-01-01 (403) 555-0101\n"
                   "A7X2 BLUEFIELD ENERGY INC. ACTIVE 2005-01-01 (403) 555-0102\n"
@@ -669,8 +669,8 @@ def test_facility_operator_code_in_every_layout():
 
 def test_reference_tables_save_and_evidence(tmp_path, monkeypatch):
     from backend import db
-    from backend.ingestion.sources import petrinex
-    from backend.mailer import evidence
+    from backend.pipeline.sources import petrinex_reference as petrinex
+    from backend.report import evidence
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'ref.db').as_posix()}")
     monkeypatch.setattr(petrinex, "get_engine", lambda: engine)
     monkeypatch.setattr(evidence, "get_engine", lambda: engine)
@@ -688,6 +688,25 @@ def test_reference_tables_save_and_evidence(tmp_path, monkeypatch):
         "CENOVUS ENERGY", 1, "x")[0]
 
 
+def test_ba_evidence_with_a_code_is_an_exact_lookup(tmp_path, monkeypatch):
+    """With a BA code on the target list, only that code's row: not other rows that contain the code somewhere
+    (e.g. in a phone number), and a row repeated at a page break only once. Made-up companies."""
+    from sqlalchemy import insert
+    from backend import db
+    from backend.report import evidence
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'ba.db').as_posix()}")
+    monkeypatch.setattr(evidence, "get_engine", lambda: engine)
+    with engine.begin() as conn:
+        conn.execute(insert(db.petrinex_ba), [
+            {"position": 0, "ba_code": "0026", "row_text": "0026 NORTHWIND CANADA ULC ACTIVE 1984-12-01 (403) 555-1234", "page": 1},
+            {"position": 1, "ba_code": "0026", "row_text": "0026 NORTHWIND CANADA ULC ACTIVE 1984-12-01 (403) 555-1234", "page": 2},
+            {"position": 2, "ba_code": "A9Z9", "row_text": "A9Z9 OTHER CO. LTD. ACTIVE 2001-01-01 (403) 555-0026", "page": 3}])
+    text, sources = evidence._ba_evidence({"name": "Northwind", "ba_code": "0026"}, "NORTHWIND", "2026-09-30")
+    assert list(sources) == ["BA-0026"] and text.count("[BA-0026]") == 1 and "OTHER CO." not in text
+    text, sources = evidence._ba_evidence({"name": "Other", "ba_code": ""}, "OTHER CO", "2026-09-30")
+    assert list(sources) == ["BA-A9Z9"], "without a code, the name search as before"
+
+
 def test_real_reference_tables_loaded():
     from sqlalchemy import select, func
     from backend.db import get_engine, petrinex_ba, petrinex_facilities
@@ -700,7 +719,7 @@ def test_real_reference_tables_loaded():
 
 def test_emissions_evidence(temp_volumetric):
     import pandas as pd
-    from backend.mailer import evidence
+    from backend.report import evidence
     V, _ = temp_volumetric
 
     def month(m, flare, vent, fuel, gas, operator="T001"):
@@ -730,7 +749,8 @@ def test_emissions_evidence(temp_volumetric):
 def temp_summary(tmp_path, monkeypatch):
     """A temp database with two volumetric operators (T001, T002) and one code with no volumes (T999)."""
     from sqlalchemy import insert
-    from backend import db, operator_summary as S
+    from backend import db
+    from backend.pipeline.gold import operator_summary as S
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'summary.db').as_posix()}")
     monkeypatch.setattr(S, "get_engine", lambda: engine)
     monkeypatch.setattr(S, "PERIOD_MONTHS", 1)  # period = 2026-08, compared with 2026-07
@@ -820,8 +840,8 @@ def test_operator_summary_export_builds_it_when_missing(temp_summary, tmp_path):
 
 
 def test_operator_summary_uses_the_report_definitions():
-    from backend import operator_summary as S
-    from backend.mailer import evidence as E
+    from backend.pipeline.gold import operator_summary as S
+    from backend.report import evidence as E
     assert [m[1:] for m in S.VOLUME_METRICS] == [m[1:] for m in E.VOLUME_METRICS]
     assert [m[1:] for m in S.EMISSION_METRICS] == [m[1:] for m in E.EMISSION_METRICS]
     assert (S.MIN_VOLUME_FOR_CHANGE, S.BBL_PER_M3, S.BOE_PER_10E3M3_GAS, S.WATER_TYPES) == \
@@ -829,7 +849,7 @@ def test_operator_summary_uses_the_report_definitions():
 
 
 def test_update_rebuilds_operator_summary_last(monkeypatch):
-    from backend.ingestion import build_db
+    from backend.pipeline import update as build_db
     calls = []
     monkeypatch.setattr(build_db, "build_gold", lambda: calls.append("summary"))
     assert build_db.update_all_sources(keys=["nothing"]) == [] and calls == ["summary"]
@@ -842,7 +862,7 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
 
 def test_api_exports_the_stored_summary(temp_summary):
     from fastapi.testclient import TestClient
-    from backend import server
+    from backend.web import server
     S, _ = temp_summary
     client = TestClient(server.app)
     missing = client.get("/export/operator_summary")
@@ -861,7 +881,7 @@ def test_api_exports_the_stored_summary(temp_summary):
 
 def test_api_export_does_not_rebuild(temp_summary, monkeypatch):
     from fastapi.testclient import TestClient
-    from backend import server
+    from backend.web import server
     S, _ = temp_summary
     S.build_operator_summary()
     monkeypatch.setattr(S, "build_operator_summary", lambda *a: pytest.fail("the export must not rebuild the table"))
@@ -899,7 +919,7 @@ class _FakeProcess:
 
 def test_wait_for_backend(monkeypatch):
     import requests
-    from backend import run_processes as R
+    from backend.web import launcher as R
     answers = iter([requests.ConnectionError("not yet"), requests.ConnectionError("not yet")])
 
     class Ok:
@@ -919,7 +939,7 @@ def test_wait_for_backend(monkeypatch):
 
 
 def test_menu2_refuses_when_port_is_taken(monkeypatch, capsys):
-    from backend import run_processes as R
+    from backend.web import launcher as R
     monkeypatch.setattr(R, "_port_in_use", lambda host, port: True)
     monkeypatch.setattr(R.subprocess, "Popen", lambda *a, **k: pytest.fail("must not start anything"))
     R.startup_frontend_and_backend()
@@ -927,7 +947,7 @@ def test_menu2_refuses_when_port_is_taken(monkeypatch, capsys):
 
 
 def test_menu2_does_not_start_frontend_if_backend_fails(monkeypatch, capsys):
-    from backend import run_processes as R
+    from backend.web import launcher as R
     started = []
 
     def fake_popen(cmd, **kwargs):
@@ -948,8 +968,9 @@ def temp_pipeline(tmp_path, monkeypatch):
     """A temp database and bronze folder, with two made-up Petrinex operators: T001 (NORTHWIND RESOURCES LTD.)
     and T002 (BLUEFIELD ENERGY INC.)."""
     from sqlalchemy import insert
-    from backend import db, operator_summary
-    from backend.mailer import evidence
+    from backend import db
+    from backend.pipeline.gold import operator_summary
+    from backend.report import evidence
     from backend.pipeline import bronze, silver, quality, companies
     from backend.pipeline.sources import grants
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'pipeline.db').as_posix()}")
@@ -1115,8 +1136,8 @@ def test_ghgrp_and_grants_reach_gold_and_evidence(temp_pipeline):
     import json
     from sqlalchemy import insert
     from backend.db import loads
-    from backend import operator_summary as S
-    from backend.mailer import evidence
+    from backend.pipeline.gold import operator_summary as S
+    from backend.report import evidence
     from backend.pipeline import runner
     from backend.pipeline.sources.ghgrp import GHGRPSource
     from backend.pipeline.sources.grants import FederalGrantsSource, RESULTS
