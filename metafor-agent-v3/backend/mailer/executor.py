@@ -5,6 +5,9 @@ from ..ingestion import update_all_sources
 from ..ingestion.volumetric import load_manifest
 from ..ingestion.aer import DATASETS as AER_DATASETS, load_record as aer_load_record
 from ..ingestion.sources import SOURCES
+from ..pipeline.sources import SOURCES as PIPELINE_SOURCES
+from ..pipeline.bronze import records as bronze_records
+from ..pipeline.silver import loaded as silver_loaded
 from ..rag.output import split_answer
 from ..rag.business_context import load_business_context
 from .evidence import (load_report_operators, pick_operators, build_report_evidence, petrinex_retrieved,
@@ -17,12 +20,13 @@ EVIDENCE_QUERY = (
     "Build an operator intelligence report on these operators from our target list: {names}. "
     "Their data is below, with our own notes on each: Petrinex BA identifier rows, facility counts by type and "
     "status, sample facility rows (water source and injection/disposal facilities first), production and water "
-    "volumes, flaring and venting, and AER well licences, release incidents and inactive wells. For each, give "
-    "its BA identifier and status, the facilities it operates (types, locations, operational status), especially "
-    "water source or injection/disposal facilities, its production, oil/gas weighting and produced water and "
-    "injection volumes, including how they changed, its flaring and venting, and its well count and integrity "
-    "record (releases and their causes, inactive wells). Then explain which of them we should approach first "
-    "and why."
+    "volumes, flaring and venting, AER well licences, release incidents and inactive wells, reported GHG emissions "
+    "(ECCC GHGRP) and federal funding agreements. For each, give its BA identifier and status, the facilities it "
+    "operates (types, locations, operational status), especially water source or injection/disposal facilities, "
+    "its production, oil/gas weighting and produced water and injection volumes, including how they changed, its "
+    "flaring and venting, its reported emissions and their sources, its well count and integrity record (releases "
+    "and their causes, inactive wells), and its federally funded technology or emissions projects. Then compare "
+    "them and explain which of them we should approach first, and why."
 )
 
 # Updates are manual, so every report says how old its data is
@@ -72,6 +76,16 @@ def data_status(today=None):
             warnings.append(f"{AER_DATASETS[key][0]} not downloaded yet; run 'Update data sources' to include it.")
         elif (today - date.fromisoformat(loaded)).days > STALE_DAYS:
             warnings.append(f"{AER_DATASETS[key][0]} is more than {STALE_DAYS} days old; consider updating the data.")
+
+    # Medallion pipeline sources: when they were last checked (a check that finds nothing new still counts)
+    for source in PIPELINE_SOURCES:
+        checked = max((r["checked_at"] for r in bronze_records(source.key).values()), default="")[:10]
+        if not silver_loaded(source.key):
+            warnings.append(f"{source.name} not downloaded yet; run 'Update data sources' to include it.")
+            continue
+        parts.append(f"{source.name} checked {checked}")
+        if checked and (today - date.fromisoformat(checked)).days > STALE_DAYS:
+            warnings.append(f"{source.name} was last checked more than {STALE_DAYS} days ago; consider updating the data.")
     return "Data: " + "; ".join(parts), warnings
 
 

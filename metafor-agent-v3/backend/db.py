@@ -143,7 +143,111 @@ operator_summary = Table(
     Column("top_cause_type_5y", String(60)),
     Column("inactive_wells", Integer),
     Column("inactive_non_compliant", Integer),
+    # ECCC GHGRP (reported emissions of Alberta facilities over the reporting threshold), latest year
+    Column("ghgrp_year", Integer),
+    Column("ghgrp_facilities", Integer),
+    Column("ghgrp_co2e_t", Float),               # total, tonnes CO2e (excluding CO2 from biomass)
+    Column("ghgrp_co2e_change", Float),          # vs. the year before, e.g. -0.05 = -5%
+    Column("ghgrp_ch4_co2e_t", Float),           # methane, tonnes CO2e
+    Column("ghgrp_flaring_co2e_t", Float),       # by source (reported from 2022)
+    Column("ghgrp_venting_co2e_t", Float),
+    Column("ghgrp_fugitive_co2e_t", Float),
+    # Federal grants and contributions (excluding employment programs such as Canada Summer Jobs)
+    Column("grants", Integer),
+    Column("grants_value", Float),               # Canadian dollars, latest amendment of each agreement
+    Column("grants_latest_start", String(10)),
     Column("built_at", String(19), nullable=False),
+)
+
+# ── Medallion pipeline (backend/pipeline/) ──────────────────────────────────────────────────────────────────
+# Bronze: every file as downloaded is kept on disk (data/bronze/<source>/), the latest copy of each; this table
+# records them. Silver: one cleaned table per source (below). Gold: tables for use (operator_summary above).
+bronze_files = Table(
+    "bronze_files", metadata,
+    Column("source", String(50), primary_key=True),
+    Column("name", String(200), primary_key=True),   # file name under data/bronze/<source>/
+    Column("url", String(500)),
+    Column("fingerprint", String(64), nullable=False),  # SHA-256 of the content
+    Column("bytes", Integer, nullable=False),
+    Column("fetched_at", String(19), nullable=False),   # when this content was downloaded
+    Column("checked_at", String(19), nullable=False),   # when the source was last checked (unchanged or not)
+)
+
+# The result of every quality check on every silver build, so each update's data quality can be looked up
+quality_checks = Table(
+    "quality_checks", metadata,
+    Column("run_at", String(19), nullable=False),
+    Column("source", String(50), nullable=False),
+    Column("check_name", String(100), nullable=False),
+    Column("status", String(4), nullable=False),     # pass, warn, fail (fail keeps the previous silver data)
+    Column("value", String(100)),
+    Column("detail", String(300)),
+    Index("ix_quality_checks_source", "source", "run_at"),
+)
+
+# Company names as each name-keyed source publishes them, linked to a BA code where a rule finds one. The
+# seed of the companies table (roadmap step 2); only exact rules, never guesses.
+company_links = Table(
+    "company_links", metadata,
+    Column("source", String(50), nullable=False),
+    Column("published_name", String(300), nullable=False),
+    Column("business_number", String(9)),            # CRA BN, 9 digits, where the source has one
+    Column("ba_code", String(10)),                   # None: no rule found a BA code
+    Column("method", String(30)),                    # "name", "business number"
+    Index("ix_company_links_ba", "ba_code"),
+)
+
+# Silver: ECCC Greenhouse Gas Reporting Program, Alberta facilities (backend/pipeline/sources/ghgrp.py)
+ghgrp_emissions = Table(
+    "ghgrp_emissions", metadata,
+    Column("ghgrp_id", String(20), nullable=False),
+    Column("year", Integer, nullable=False),
+    Column("facility_name", String(300)),
+    Column("city", String(100)),
+    Column("latitude", Float),
+    Column("longitude", Float),
+    Column("npri_id", String(20)),
+    Column("naics_code", String(10)),
+    Column("naics_description", String(200)),
+    Column("company_legal_name", String(300)),
+    Column("company_trade_name", String(300)),
+    Column("business_number", String(9)),
+    Column("co2_t", Float),
+    Column("ch4_t", Float),
+    Column("ch4_co2e_t", Float),
+    Column("n2o_co2e_t", Float),
+    Column("total_co2e_t", Float),                   # excluding CO2 from biomass, as ECCC reports it
+    Index("ix_ghgrp_emissions_company", "company_legal_name"),
+)
+
+ghgrp_sources = Table(
+    "ghgrp_sources", metadata,
+    Column("ghgrp_id", String(20), nullable=False),
+    Column("year", Integer, nullable=False),
+    Column("source", String(40), nullable=False),    # Flaring, Venting, Fugitive, Stationary combustion...
+    Column("ch4_co2e_t", Float),
+    Column("total_co2e_t", Float),
+    Index("ix_ghgrp_sources_facility", "ghgrp_id", "year"),
+)
+
+# Silver: federal grants and contributions to our operators, one row per agreement (latest amendment)
+federal_grants = Table(
+    "federal_grants", metadata,
+    Column("agreement_key", String(150), nullable=False),  # department + agreement number
+    Column("department", String(200)),
+    Column("program", String(300)),
+    Column("title", String(500)),
+    Column("description", String(1000)),
+    Column("recipient_legal_name", String(300)),
+    Column("recipient_operating_name", String(300)),
+    Column("business_number", String(9)),
+    Column("value", Float),                          # Canadian dollars, the agreement's latest total
+    Column("start_date", String(10)),
+    Column("end_date", String(10)),
+    Column("amendment_number", Integer),
+    Column("ref_number", String(50)),                # the published record, for citing
+    Column("relevant", Integer, nullable=False),     # 0 for employment programs (e.g. Canada Summer Jobs)
+    Index("ix_federal_grants_recipient", "recipient_legal_name"),
 )
 
 # What each source has stored, so an update knows what is missing or unchanged

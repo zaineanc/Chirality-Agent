@@ -3,9 +3,10 @@ import re
 from collections import Counter
 from datetime import date, timedelta
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import select, func
 from ..config import BUSINESS_CONTEXT_DIR
-from ..db import get_engine, loads, petrinex_ba, petrinex_facilities
+from ..db import (get_engine, loads, petrinex_ba, petrinex_facilities, company_links, ghgrp_emissions, ghgrp_sources,
+                  federal_grants)
 from ..ingestion.aer import DATASETS as AER_DATASETS, load_record as aer_load_record, operator_rows as aer_rows
 from ..ingestion.sources.petrinex import (REPORTS_BY_TITLE, BA_TITLE, FACILITY_TITLE, TABLES_SOURCE, normalize,
                                           report_url)
@@ -332,11 +333,116 @@ def _aer_evidence(aer_loads, ba_codes, number, today):
     return "\n".join(sections), sources
 
 
+# Medallion pipeline sources (silver tables), cited once per operator
+GHGRP_SITE = "https://open.canada.ca/data/en/dataset/a8ba14b7-7f23-462a-bdbb-83b0ef629823"
+GRANTS_SITE = "https://open.canada.ca/data/en/dataset/432527ab-7aac-45b5-81d6-7597107a7013"
+GHGRP_YEARS = 5         # years of totals shown
+GHGRP_FACILITIES = 3    # largest facilities named
+GRANT_ROWS = 8          # agreements listed (largest first); the count and total cover all of them
+
+
+def _silver_loaded(source):
+    """The source's silver `loads` row as a dict ({} if not built)."""
+    with get_engine().connect() as conn:
+        row = conn.execute(select(loads).where((loads.c.source == source) & (loads.c.unit == "silver"))).first()
+    return dict(row._mapping) if row else {}
+
+
+def _published_names(source, ba_codes):
+    """The names a source publishes for these BA codes (company_links, exact rules only)."""
+    with get_engine().connect() as conn:
+        return sorted({n for (n,) in conn.execute(select(company_links.c.published_name).where(
+            (company_links.c.source == source) & company_links.c.ba_code.in_(list(ba_codes))))})
+
+
+def _ghgrp_evidence(loaded, ba_codes, number):
+    """Reported greenhouse gas emissions of the Alberta facilities whose reporting company is linked to these BA
+    codes: yearly totals, the latest year's methane and sources, and the largest facilities."""
+    if not loaded:
+        return "", {}
+    names = _published_names("ghgrp", ba_codes) if ba_codes else []
+    if not names:
+        return ("Reported GHG emissions (ECCC GHGRP): no reporting company is linked to these BA codes (only "
+                "facilities over the reporting threshold report, and names are linked by exact rules only)."), {}
+    e = ghgrp_emissions.c
+    with get_engine().connect() as conn:
+        rows = pd.read_sql(select(e.ghgrp_id, e.year, e.facility_name, e.city, e.total_co2e_t, e.ch4_co2e_t)
+                           .where(e.company_legal_name.in_(names)), conn)
+        latest_overall = conn.execute(select(func.max(e.year))).scalar()
+    source_id = f"GHGRP-{number}"
+    sources = {source_id: {"source": f"ECCC Greenhouse Gas Reporting Program, Alberta facilities reported by "
+                                     f"{'; '.join(names)}", "url": GHGRP_SITE, "retrieved_at": loaded["loaded_at"][:10]}}
+    years = sorted(rows.year.unique())[-GHGRP_YEARS:]
+    by_year = rows.groupby("year").agg(t=("total_co2e_t", "sum"), n=("ghgrp_id", "nunique"))
+    trend = ", ".join(f"{y} {_fmt(by_year.t[y])} ({by_year.n[y]} facilities)" for y in years)
+    latest = int(years[-1])  # a plain int: SQLite can't compare a numpy integer with a stored year
+    now = rows[rows.year == latest]
+    text = (f"Reported GHG emissions [{source_id}] (reported as: {'; '.join(names)}), tonnes CO2e: {trend}.")
+    if latest != latest_overall:
+        text += f" No facility reported for {latest_overall}."
+    if latest - 1 in by_year.index and by_year.t[latest - 1] > 0:
+        text += f" {latest} vs. {latest - 1}: {by_year.t[latest] / by_year.t[latest - 1] - 1:+.0%}."
+    text += f" Methane in {latest}: {_fmt(now.ch4_co2e_t.sum())} t CO2e."
+    s = ghgrp_sources.c
+    with get_engine().connect() as conn:
+        by_source = pd.read_sql(select(s.source, s.total_co2e_t).where((s.year == latest) & s.ghgrp_id.in_(list(now.ghgrp_id))), conn)
+    split = by_source.groupby("source").total_co2e_t.sum().sort_values(ascending=False)
+    split = split[split > 0]
+    if len(split):
+        text += f" By source in {latest}: " + ", ".join(f"{k.lower()} {_fmt(v)}" for k, v in split.items()) + "."
+    top = now.sort_values("total_co2e_t", ascending=False).head(GHGRP_FACILITIES)
+    text += (f" Largest facilities in {latest}: " +
+             "; ".join(f"{r.facility_name} ({r.city or 'Alberta'}) {_fmt(r.total_co2e_t)}" for r in top.itertuples()) + ".")
+    return text, sources
+
+
+def _grant_evidence(loaded, ba_codes, number):
+    """Federal grants and contributions to these BA codes' companies: latest amendment of each agreement,
+    employment programs left out, largest first."""
+    if not loaded:
+        return "", {}
+    names = _published_names("federal_grants", ba_codes) if ba_codes else []
+    g = federal_grants.c
+    with get_engine().connect() as conn:
+        rows = pd.read_sql(select(g.recipient_legal_name, g.department, g.program, g.title, g.value, g.start_date,
+                                  g.end_date).where(g.recipient_legal_name.in_(names) & (g.relevant == 1)), conn) \
+            if names else pd.DataFrame()
+    if rows.empty:
+        return "Federal funding: no federal grant or contribution agreements found under these operators' names.", {}
+    source_id = f"GRANTS-{number}"
+    sources = {source_id: {"source": f"Government of Canada grants and contributions, recipients: "
+                                     f"{'; '.join(sorted(rows.recipient_legal_name.unique()))}",
+                           "url": GRANTS_SITE, "retrieved_at": loaded["loaded_at"][:10]}}
+    rows = rows.sort_values("value", ascending=False)
+    lines = [f"- {r.start_date or 'undated'}: {r.program or 'program not named'} ({r.department}): "
+             f"{(r.title or 'untitled')[:120]}; ${_fmt(r.value)}" for r in rows.head(GRANT_ROWS).itertuples()]
+    more = f"\n(and {len(rows) - GRANT_ROWS} smaller agreements)" if len(rows) > GRANT_ROWS else ""
+    return (f"Federal funding [{source_id}]: {len(rows)} agreements, ${_fmt(rows.value.sum())} in total, "
+            f"{rows.start_date.min()} to {rows.start_date.max()}:\n" + "\n".join(lines) + more), sources
+
+
 def petrinex_retrieved():
     """The date the Petrinex reference lists in the database were downloaded, or None if they aren't there."""
     with get_engine().connect() as conn:
         row = conn.execute(select(loads.c.loaded_at).where(loads.c.source == TABLES_SOURCE)).first()
     return row.loaded_at[:10] if row else None
+
+
+def _pipeline_preamble(ghgrp_loaded, grants_loaded):
+    """The preamble's lines for the medallion pipeline sources."""
+    text = ""
+    if ghgrp_loaded:
+        text += ("\nReported GHG emissions come from ECCC's Greenhouse Gas Reporting Program: measured or estimated "
+                 "emissions that facilities over the reporting threshold report each year (published about 19 months "
+                 "later), in tonnes CO2e. They cover only those facilities, so an operator's total understates its "
+                 "footprint; the breakdown by source (combustion, flaring, venting, fugitive...) starts in 2022. "
+                 "Reporting companies are linked to Petrinex operators by exact name, so subsidiaries and partnerships "
+                 "reporting under their own names can be missing.")
+    if grants_loaded:
+        text += ("\nFederal funding comes from the Government of Canada's disclosure of grants and contributions: one "
+                 "line per agreement at its latest amended total, with employment programs (such as Canada Summer Jobs) "
+                 "left out. Agreement values are what the government committed, not necessarily what was paid.")
+    return text
 
 
 def _preamble(retrieved, stored, aer_loads):
@@ -364,9 +470,10 @@ def build_report_evidence(operators):
     stored = load_manifest()
     operator_names = load_operator_names() if stored else {}
     aer_loads = {key: aer_load_record(key) for key in AER_DATASETS}
+    ghgrp_loaded, grants_loaded = _silver_loaded("ghgrp"), _silver_loaded("federal_grants")
     today = date.today()
 
-    blocks, sources = [_preamble(retrieved, stored, aer_loads)], {}
+    blocks, sources = [_preamble(retrieved, stored, aer_loads) + _pipeline_preamble(ghgrp_loaded, grants_loaded)], {}
     for number, operator in enumerate(operators, start=1):
         term = search_term(operator["name"])
         ba_codes = _operator_ba_codes(operator, term, operator_names)
@@ -377,7 +484,9 @@ def build_report_evidence(operators):
                             _facility_evidence(term, number, retrieved),
                             _volume_evidence(stored, operator_names, ba_codes, operator, term, number),
                             _emissions_evidence(stored, operator_names, ba_codes, number),
-                            _aer_evidence(aer_loads, ba_codes, number, today)):
+                            _aer_evidence(aer_loads, ba_codes, number, today),
+                            _ghgrp_evidence(ghgrp_loaded, ba_codes, number),
+                            _grant_evidence(grants_loaded, ba_codes, number)):
             if text:
                 sections.append(text)
             sources.update(found)

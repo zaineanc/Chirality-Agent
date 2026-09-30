@@ -1,0 +1,92 @@
+import re
+from datetime import datetime
+import pandas as pd
+from sqlalchemy import select, delete, insert
+from ..db import get_engine, loads, company_links
+
+# Silver: one cleaned table per source, replaced whole in one transaction together with the source's company
+# links and its `loads` record (fingerprint = the bronze files + rules it was built from). Shared cleaning
+# helpers live here too, so every source cleans values the same way.
+
+
+def loaded(source):
+    """The source's silver `loads` row as a dict ({} if silver was never built)."""
+    with get_engine().connect() as conn:
+        row = conn.execute(select(loads).where((loads.c.source == source) & (loads.c.unit == "silver"))).first()
+    return dict(row._mapping) if row else {}
+
+
+def _plain(value):
+    """numpy/pandas values as plain Python values (None for missing), so any database driver accepts them."""
+    if value is None or (not isinstance(value, str) and pd.isna(value)):
+        return None
+    return value.item() if hasattr(value, "item") else value
+
+
+def records(df):
+    return [{k: _plain(v) for k, v in row.items()} for row in df.to_dict("records")]
+
+
+def replace(source, tables, links, fingerprint):
+    """Replace each {Table: DataFrame} and the source's company links in one transaction, with its loads
+    record: all of it is saved, or none."""
+    rows = 0
+    with get_engine().begin() as conn:
+        for table, df in tables.items():
+            conn.execute(delete(table))
+            if len(df):
+                conn.execute(insert(table), records(df[[c.name for c in table.columns]]))
+            rows += len(df)
+        conn.execute(delete(company_links).where(company_links.c.source == source))
+        if len(links):
+            conn.execute(insert(company_links), records(links.assign(source=source)[[c.name for c in company_links.columns]]))
+        conn.execute(delete(loads).where((loads.c.source == source) & (loads.c.unit == "silver")))
+        conn.execute(insert(loads).values(source=source, unit="silver", rows=rows, fingerprint=fingerprint,
+                                          loaded_at=datetime.now().isoformat(timespec="seconds")))
+    return rows
+
+
+# ── Cleaning helpers ─────────────────────────────────────────────────────────────────────────────────────────
+
+def text(series):
+    """Trimmed text, with runs of spaces collapsed; empty strings become missing."""
+    cleaned = series.astype("string").str.replace(r"\s+", " ", regex=True).str.strip()
+    return cleaned.where(cleaned != "", None)
+
+
+def number(series):
+    """Numbers written with thousands separators ("1,234.5") as floats; anything else missing."""
+    return pd.to_numeric(series.astype("string").str.replace(",", "", regex=False).str.strip(), errors="coerce")
+
+
+def iso_date(series, fmt=None):
+    parsed = pd.to_datetime(series, format=fmt, errors="coerce")
+    return parsed.dt.strftime("%Y-%m-%d").where(parsed.notna(), None)
+
+
+def business_number(series):
+    """CRA Business Numbers as their 9 digits ("897686440RT0001" → "897686440"); missing if not 9 digits."""
+    digits = series.astype("string").str.replace(r"\D", "", regex=True).str[:9]
+    return digits.where(digits.str.len() == 9, None)
+
+
+def column(df, english_start):
+    """The column whose (bilingual) header starts with this English text."""
+    matches = [c for c in df.columns if c.startswith(english_start)]
+    if len(matches) != 1:
+        raise KeyError(f"expected one column starting with {english_start!r}, found {matches}")
+    return matches[0]
+
+
+_legal_words = re.compile(r"\b(INCORPORATED|INC|LTD|LIMITED|CORP|CORPORATION|ULC|LLP|LP|L P|PARTNERSHIP|COMPANY|CO|THE)\b")
+
+
+def match_key(name):
+    """A company name reduced for exact matching across sources: upper case, "&" as AND, no punctuation,
+    numbered suffixes or legal words ("Headwater Exploration Incorporated" → "HEADWATER EXPLORATION")."""
+    if name is None or (not isinstance(name, str) and pd.isna(name)):
+        return ""
+    key = str(name).upper().replace("&", " AND ")
+    key = re.sub(r"\(\d+\)", " ", key)
+    key = re.sub(r"[^A-Z0-9 ]", " ", key)
+    return " ".join(_legal_words.sub(" ", key).split())

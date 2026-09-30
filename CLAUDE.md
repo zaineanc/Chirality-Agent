@@ -16,9 +16,10 @@ initiatives, emissions initiatives, integrity events, and operational priorities
 studies). **Scope is Alberta only for now. LinkedIn is out of scope** (removed from the brief 2026-09-28).
 
 Status: production, oil/gas weighting, infrastructure, produced-water indicators and emissions
-indicators (flared/vented/fuel gas) are covered from Petrinex; well count and integrity events from AER (plus inactive wells); acquisitions and formations are
-partial; emissions initiatives, technology and priorities are not in the data yet (listed in `NOT_IN_DATA` in
-`backend/rag/prompt.py`). A first version of the **dataset** exists: `operator_summary` (roadmap step 5, below),
+indicators (flared/vented/fuel gas) are covered from Petrinex; well count and integrity events from AER (plus inactive wells);
+reported GHG emissions from ECCC GHGRP and federally funded technology/emissions projects from federal grants
+(both 2026-09-30); acquisitions and formations are partial; priorities and unfunded initiatives are not in the
+data yet (listed in `NOT_IN_DATA` in `backend/rag/prompt.py`). A first version of the **dataset** exists: `operator_summary` (roadmap step 5, below),
 exported to CSV with menu 5; the report doesn't read from it yet.
 
 ## How a report works (keep it this way)
@@ -30,20 +31,43 @@ exported to CSV with menu 5; the report doesn't read from it yet.
      `volumes` table (`backend/ingestion/volumetric.py`, tables in `backend/db.py`).
    - AER snapshots (Well Licence List, FIS Incident Release Report, Inactive Well Licence List) → SQLite
      `well_licences`, `incidents`, `inactive_wells` (`backend/ingestion/aer.py`, `download.py`).
-   - Last, `operator_summary` is rebuilt (`backend/operator_summary.py`, ~3 s): one row per BA code in the
+   - Then the **medallion pipeline** (`backend/pipeline/`, added 2026-09-30) runs its sources, one after another:
+     bronze (the latest copy of each raw file in `data/bronze/<source>/`, recorded in `bronze_files`; unchanged
+     downloads skipped by "not modified"/fingerprint) → silver (`to_silver` builds cleaned tables, quality checks
+     are recorded in `quality_checks` and a **fail keeps the previous silver**, then tables + `company_links` +
+     `loads` (unit `silver`, fingerprint = bronze files + `rules_version`) are replaced in one transaction).
+     Sources: `ghgrp` (→ `ghgrp_emissions`, `ghgrp_sources`, Alberta only) and `federal_grants` (→
+     `federal_grants`, one POST for every operator name + GHGRP names linked to operators). A source =
+     `PipelineSource` subclass (`fetch`, `to_silver`, `checks`) in `pipeline/sources/` + tables in `db.py` + a line
+     in `SOURCES`. Bump `rules_version` when cleaning changes: silver rebuilds from bronze with no download.
+     `pipeline/companies.py` links published names to BA codes by **exact rules only** (cleaned name =
+     `match_key`; volumetric names first, then unique ACTIVE BA-list names; grants also via GHGRP's Business
+     Numbers). Petrinex and AER still load through `backend/ingestion/` and move into the pipeline in the cleaning
+     phase. `backend/pipeline` must not import `backend.ingestion` (embedding model), so `bronze.fetch` duplicates
+     `download.fetch` for now.
+   - Last, gold: `build_gold` (`pipeline/gold.py`) rebuilds `operator_summary` (`backend/operator_summary.py`, ~3 s): one row per BA code in the
      volumetric data (612), each table **totalled per BA code first, then joined on the code** (never a
      row-to-row join: different grains multiply rows). Menu 5 exports it to `data/exports/operator_summary_<date>.csv`.
      The module must not import `backend.ingestion` (that loads the embedding model); it copies the report's
-     metric definitions, and a test checks they match `evidence.py`.
+     metric definitions, and a test checks they match `evidence.py`. Since 2026-09-30 it also has GHGRP columns
+     (`ghgrp_year`, facilities, CO2e, change, methane, flaring/venting/fugitive; blank, not 0, when not reported)
+     and grant columns (`grants`, `grants_value`, `grants_latest_start`; relevant agreements only). When db.py's
+     columns change, the table is dropped and recreated on the next build (`_schema_current`); until then
+     `summary_record` returns None, so the panel says "not built yet".
 2. Menu 4/1 (`backend/mailer/executor.py`): takes the **first 5 `high`-priority rows, in file order**, of
    `business_context/target_operators.csv` (or the operators picked in the web panel);
    `backend/mailer/evidence.py` gathers each operator's evidence in Python, **all from SQLite** (BA rows,
-   facility counts and samples, volumes, AER data), then the LLM gets everything in **one request**
+   facility counts and samples, volumes, AER data, and from silver: GHGRP (`_ghgrp_evidence`: 5 years of
+   totals, latest methane and sources, 3 largest facilities) and federal funding (`_grant_evidence`: count,
+   total, 8 largest agreements)), then the LLM gets everything in **one request**
    (`answer_from_evidence` in `backend/rag/llm.py`). There is no agent loop and no chat: with no operators
    to report on, the report stops with an error before any update or request.
 3. The answer is JSON table + Markdown (SUMMARY, OPERATOR PROFILES, RELEVANCE TO OUR BUSINESS, DATA GAPS);
    `backend/mailer/writer.py` builds the HTML email (data-date line, summary, table, report, sources). The raw
-   answer is saved to `data/logs/`; no email is sent if the answer has no operator table.
+   answer is saved to `data/logs/`; no email is sent if the answer has no operator table. Report length is set by
+   `REPORT_WORDS` ("1,000–1,300") and `PROFILE_BULLETS` ("5–8") in `prompt.py` (raised from 600 words / 2–4
+   bullets on 2026-09-30 for more detail; costs output tokens, not requests). Models sometimes use `##` for the
+   sections (and `###` per operator): `split_summary` and `format_report_to_html` handle either level.
 
 The web app (menu 2) is a **control panel, not a chat** (since 2026-09-28): `backend/server.py` exposes
 `/status` (data age, free requests left, target list, next report's operators, `summary` built_at/rows), `/jobs`
@@ -71,8 +95,8 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   interprets. Business-context notes are "our notes", never cited as sources.
 - **Keep the prompt lean.** Evidence is stated once in a preamble; rows carry short citation IDs:
   `BA-<BA code>` and `FAC-<facility code>` (stable across updates), and `FACILITY-COUNT-n`, `VOLUMES-n`,
-  `EMISSIONS-n`, `WELLS-n`, `INCIDENTS-n`, `INACTIVE-n` (n = operator's place in the report). A 5-operator report prompt is
-  ~12k tokens (evidence ~9.7k). Up to 5 operators per request keeps free-model answers reliable. **Budget:** keep a report
+  `EMISSIONS-n`, `WELLS-n`, `INCIDENTS-n`, `INACTIVE-n`, `GHGRP-n`, `GRANTS-n` (n = operator's place in the report). A
+  5-operator report prompt is ~15k tokens (evidence ~11.4k with GHGRP and funding, measured 2026-09-30; was ~9.7k). Up to 5 operators per request keeps free-model answers reliable. **Budget:** keep a report
   prompt under ~20–25k tokens (~3–4k per operator); the model accepts ~262k, but mid-size free models get less
   reliable with long prompts (missed facts, empty answers, time-outs). Cap document passages per operator; if
   the prompt grows too big, trim sample rows or use fewer operators per request. This budget is a judgement:
@@ -100,7 +124,13 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   transaction; months not published return 404 and are skipped; the last 12 stored months are refreshed.
 - Petrinex reference tables: `save_reference_tables` replaces both tables and their `loads` record
   (`petrinex_reference`) in one transaction; facility rows repeated across a page break collapse by code
-  (first position, last copy); a `position` column keeps the Petrinex list order.
+  (first position, last copy); a `position` column keeps the Petrinex list order. A facility's `operator_ba`
+  must be a real BA code from the BA list (`_operator_code` in `petrinex.py`): the trailing code, else the first
+  standalone code after the status date, else a code glued to its own BA name ("PARTNERSHIPA5D1"). Fixed
+  2026-09-30: 66 facilities had a misread code (the name's last 4 letters, or a location such as "22W4") or
+  none; 3 cut-off rows ("ABGS0122588 16-22-13-17W4 GGS FOR") correctly have none. Proven with a baseline:
+  report evidence identical for all 38 target operators; `operator_summary` changed only in facility columns
+  (+53 facilities across 29 operators, mostly CNRL `0HE9` +14).
 - **AER** (`static.aer.ca`, `www2.aer.ca`) returns 403 to the default `python-requests` User-Agent; send a
   descriptive one (e.g. `MetaforAgent/1.0 (Chirality Research; …)`). The tool is for **internal research
   only** (decided 2026-09-27), which AER's terms allow with attribution (reports cite AER). Sharing reports
@@ -126,23 +156,43 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   - 2026-09-28, with emissions indicators: 1 request each, 80–98 s, 5 operators, all sections, all citations
     valid, `emissions_indicators` filled. The first run wrote flared gas in 10³m³ as "m³" (1,000× too
     small), so the prompt now says to keep units exactly; the second run got every unit right.
+  - 2026-09-30, with GHGRP, federal funding and the longer report: 1 request, 4.5 min (incl. loading the
+    embedding model), 5 operators, all 4 sections, 45 distinct citations all valid (GHGRP-1..5, GRANTS-1..5),
+    `reported_ghg_emissions` and `funded_initiatives` filled for 5 of 5, every GHGRP/funding number found in the
+    evidence; ~1,645 words vs. the 1,000–1,300 asked, ~9 bullets per operator vs. 5–8. It used `##` sections,
+    which the email writer now handles (and the prompt now asks for `###` explicitly). Not emailed.
 - `EMAIL_ALLOWED_DOMAINS=chiralityresearch.com` in `.env`.
 - The user is in Calgary (Mountain Time): the OpenRouter reset is 6 PM MDT / 5 PM MST.
 
 ## Current state (2026-09-29)
-- Committed through `074ddbf` (control panel, tests, Petrinex reference tables, emissions indicators).
-  **Uncommitted**: `operator_summary` table + menu 5 CSV export + web panel Export CSV button, their tests, the
-  frontend split into components with a top navigation bar, `.gitignore` now ignores all of `data/` (before,
-  only `vector_db/`, `*.db` and `logs/` were ignored), doc updates.
+- Committed through `f40a3a1` (operator summary + CSV export in `645b259`; components, top nav, Source info in
+  `f40a3a1`). `.gitignore` ignores all of `data/`. **Uncommitted (2026-09-30)**: facility operator-code fix,
+  the medallion pipeline (`backend/pipeline/`), GHGRP and federal grants (silver tables, gold columns, report
+  evidence, Source info cards), the longer report prompt, the writer's `##`/`###` handling, their tests.
+- **Known issue (measured 2026-09-29): the report's facility evidence matches by name.** `_facility_evidence`
+  counts every Facility-ID row whose text contains the search term, including facilities under other BA codes
+  (a facility still named after a previous owner, or another entity with a similar name). Over the 38 target
+  operators: 25 get some such rows (850 facilities, 192 active); for 6 they are over 10% of the count, for 3
+  over 50%, and for 1 all of them. The default 5 are under 3%. `operator_summary` counts by `operator_ba`
+  instead, so the two disagree. Fix with the move of evidence onto `operator_summary` / step 2 (evidence
+  baseline first); the extra facilities under related entities (531 have the term in the operator name) are
+  what step 2's parent grouping should decide.
 - `data/metafor.db` (~143 MB): `volumes` 696,514 rows (56 months, 2022-01 → 2026-08), `well_licences`
   540,892, `incidents` 79,035, `inactive_wells` 77,391, `petrinex_ba` 19,370, `petrinex_facilities`
   125,721, `operator_summary` 612, plus `loads`. FAISS (`data/vector_db/`, ~93 MB) holds 42,906 Petrinex chunks.
+  Pipeline (2026-09-30): `ghgrp_emissions` 7,773 Alberta facility-years (2004–2024), `ghgrp_sources` 8,116
+  (2022–2024), `federal_grants` 169 agreements (134 relevant, $1.27B; 99 recipients, all linked), `company_links`
+  (GHGRP 374 of 736 names linked, grants 99 of 99), `bronze_files`, `quality_checks`; `data/bronze/` ~21 MB.
+  In gold: 96 operators have GHGRP facilities (63.8 Mt CO2e in 2024), 47 have relevant grants ($753M).
+  Note: Petrinex volume reporters include non-E&P companies (e.g. Dow, NOVA Chemicals, Air Products), which
+  hold the largest Strategic Innovation Fund agreements.
 - `data/ba_operator_codes.md`: BA code → operator list with status definitions (generated once from the
   DB by a scratch script, not rebuilt by menu 3; `operator_summary` now holds the same information).
 - Menu 3 measured **4 min 56 s** on 2026-09-28 with nothing to re-embed (Petrinex PDFs + embedding ~2 min,
   volumetric ~1 min, AER ~2 min); a first run from scratch is roughly 13–20 min.
 - Tests are in `tests/` (`python -m pytest tests` from `metafor-agent-v3/`; pytest in `requirements-dev.txt`):
-  62 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. A new table in `db.py` must be
+  71 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
   LLM or change `data/`/`business_context/` (they fingerprint both), so don't run them during an update.
@@ -194,8 +244,8 @@ How each step fills the dataset's missing columns: "Filling the `operator_summar
 |---|---|---|---|
 | 1 | ~~**Petrinex flare/vent/fuel** from the existing `volumes` table~~ DONE 2026-09-28 | Emissions performance | Indicators, not measured emissions |
 | 2 | **`operators` name table**: BA codes, legal names, CRA Business Number, predecessors (e.g. Crescent Point → Veren) | Matching for every name-keyed source | Needed from step 3 on; also fixes mergers |
-| 3 | **ECCC GHGRP facility data** | Emissions performance | open.canada.ca dataset `a8ba14b7-7f23-462a-bdbb-83b0ef629823`; two CSVs (~21 MB) via `data-donnees.az.ec.gc.ca/api/file?path=…`; 2004–2024, CO2e/CH4 + flaring/venting/fugitive split; Latin-1, bilingual headers; OGL-Canada; Easy |
-| 4 | **Federal Grants & Contributions** | Technology + emissions initiatives | open.canada.ca datastore API (resource `1d15a62f-5656-49ad-8c88-f40ce689d831`), exact `recipient_legal_name` filter (Petrinex BA names usually match; a list of names works, so ~1–4 calls); dedupe amendments; OGL-Canada; Easy |
+| 3 | ~~**ECCC GHGRP facility data**~~ **DONE 2026-09-30** (first version: exact-name links only, so subsidiaries such as Cenovus FCCL are missing until step 2) | Emissions performance | Checked 2026-09-29. Rows without an emission source (facility total only, 27 in Alberta) are dropped from `ghgrp_sources`. open.canada.ca dataset `a8ba14b7-7f23-462a-bdbb-83b0ef629823`; files on ECCC Data Mart, listed by `data-donnees.az.ec.gc.ca/api/path_contents?path=/substances/monitor/greenhouse-gas-reporting-program-ghgrp-facility-greenhouse-gas-ghg-data`, fetched by `…/api/file?path=…` (no key, ~6 s each, `If-Modified-Since`/ETag → 304). Two CSVs: by gas 2004–2024 (11 MB, 20,685 facility-years, 82 cols) and **by source 2022–2024 only** (10 MB, long format: `Emission Source` = flaring, venting, fugitive, stationary combustion, on-site transport...). **UTF-8 with BOM** (read `utf-8-sig`), bilingual headers. Has company legal/trade name and **CRA Business Number** (always filled). Annual (published ~July). Alberta oil & gas (NAICS 211/486) 2024: 561 facilities, 113 companies, 106 Mt CO2e; only facilities over the reporting threshold. Name match to Petrinex operators: 83 of 112 exactly (after suffix clean-up), but only 50% of CO2e: the big misses are subsidiaries/partnerships (Suncor oil-sands LPs, Cenovus FCCL, ConocoPhillips Surmont, Fort Hills), midstream, "&"/"and" → needs step 2's aliases. OGL-Canada; Easy |
+| 4 | ~~**Federal Grants & Contributions**~~ **DONE 2026-09-30** (POST with all ~1,300 name variants = 1 request, ~5 s; employment programs flagged `relevant = 0`; some agreements have no program name or title) | Technology + emissions initiatives | Checked 2026-09-29. Querying every GHGRP reporter's name pulled in utilities and municipalities (61% linked): only GHGRP names already linked to an operator are queried. open.canada.ca datastore API (resource `1d15a62f-5656-49ad-8c88-f40ce689d831`), 1.33M agreements, updated quarterly; full CSV is 2.3 GB, so use the API. **Full-text `q` search is refused** (over 100k rows): only exact filters; `filters={"recipient_legal_name": [list]}` works (40 operators, 80 name variants → 1 call, 2.6 s, 45 rows for 16 of the 40). Names are in UPPER or Mixed case: query both. `recipient_business_number` 52% filled, formats vary (`897686440` / `897686440RT0001`). Amendments: same `agreement_number`, rising `amendment_number`, and `agreement_value` is the **amended total, not the change** → keep the highest amendment per agreement (never sum). Filter programs (keep e.g. Emissions Reduction Fund, Energy Innovation Program, Clean Fuels, Green Industrial Facilities; drop Canada Summer Jobs). OGL-Canada; Easy |
 | 5 | **Dataset**: `operator_summary` (one row per operator, dated) + export. **First version DONE 2026-09-29** (built before step 2 at the user's request): 612 volumetric BA codes, 51 columns, rebuilt at the end of menu 3, CSV export = menu 5 | The brief's deliverable | Still open: report evidence reading from it (needs an evidence baseline; facilities are counted by `operator_ba` there but matched by name in `evidence.py`), M&A roll-up once step 2 exists, Excel export if wanted (web-panel CSV button DONE 2026-09-29). Later: long `facts` table for document variables, `reports` archive, batch reports |
 | 6 | **AER ST37 well list + ST103 code lists** | Producing areas/formations (+ producing vs. suspended wells) | 184 MB zip, monthly; formation code = pool code // 100; names only, so join on licence number to `well_licences`; first check whether Petrinex has an easier well-level file; Medium |
 | 7 | **ERA funded projects** | Technology + emissions initiatives (detail) | eralberta.ca WordPress API (422 projects), recipient/funding only on HTML pages; licence wording differs between ERA's Open Data Licence and site terms, so internal use only; Medium |
@@ -242,6 +292,26 @@ pipeline data is not researched yet (source, size, licence).
 wanted (the web panel's CSV button is done).
 
 Suggested order: A → B (after asking) → 2 → 3 → 4 → 6 → 7 → 8 → 9 → 10 → 11, each verified before the next.
+
+### Direction: medallion cleaning pipeline (user, 2026-09-29)
+The data is to be cleaned **automatically on every update** with a **medallion** layout: bronze = files as
+downloaded (latest copy + fingerprint), silver = one cleaned, typed table per source (published values that
+reports cite kept as-is; cleaned values in added columns, e.g. `licence_key`, clean status), gold = tables for
+use (`operator_summary`, a company roll-up; the report reads gold, after an evidence baseline). Menu 3 runs
+bronze → silver → gold per source, one step after another. **The user's order: add as many sources as
+possible first, then build the cleaning pipeline.** The layer structure was set up first (user, 2026-09-30):
+`backend/pipeline/` with the per-source contract, bronze, silver, quality checks and gold; GHGRP and grants are
+its first sources. Still to come: more sources in this shape, then moving Petrinex/AER in and the silver
+cleaning rules below.
+Company matching (a `companies` table with our own `company_id` + `company_identifiers`: BA code, CRA BN,
+LEI, name aliases, with match method and dates) is the shared silver key; measured 2026-09-29: 72% of GHGRP
+Alberta O&G Business Numbers link to a BA code by cleaned-up name; ~15–25 real company families and ~12
+still-producing merger successors need review by hand.
+Profile findings for the silver rules (2026-09-29): facility status "NONREPORT ING" stored as `ING` (34 rows);
+4 duplicate BA rows; licence numbers `W 0319903` (well list) vs `0000007` (inactive list) match 100% only
+after keeping digits without leading zeros; `Re-entered`/`Re-Entered`; incident cause "Conversion" is legacy
+(1975–2003 only, 42,919 rows); incident units `m3`/`103m3`/none must never be summed together; 15,135
+negative volumes in accounting activities (DIFF, INVADJ, FRAC; not used); 1 future licence date.
 
 Optional extras: AER ST60B (venting by cause, 2020→, via `petrinex_facilities.operator_ba`), AER ST49 drilling,
 casing failures / gas migration, Oil Sands Alliance and OGMP 2.0 membership (as target-list notes). **LinkedIn

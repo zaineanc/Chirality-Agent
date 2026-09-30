@@ -2,10 +2,10 @@ import os
 import re
 from datetime import date, datetime, timedelta
 import pandas as pd
-from sqlalchemy import select, func, delete, insert, Integer, Float
+from sqlalchemy import select, func, delete, insert, inspect, Integer, Float
 from .config import DATA_DIR
 from .db import (get_engine, loads, operator_summary, volumes, petrinex_ba, petrinex_facilities, well_licences,
-                 incidents, inactive_wells)
+                 incidents, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants)
 
 # The operator dataset: one row per operator (BA code), with totals from every table in the database.
 # The source tables hold many rows per operator at different grains (months, facilities, wells, incidents), so
@@ -50,7 +50,12 @@ LICENCE_STATUSES = {"issued": "licences_issued", "amended": "licences_amended", 
 COLUMNS = [c.name for c in operator_summary.columns if c.name != "built_at"]
 INTEGER_COLUMNS = [c.name for c in operator_summary.columns if isinstance(c.type, Integer)]
 FLOAT_COLUMNS = [c.name for c in operator_summary.columns if isinstance(c.type, Float)]
-RATIO_COLUMNS = ["liquids_share", "water_oil_ratio", "oil_change", "gas_change", "flared_vented_share"]
+RATIO_COLUMNS = ["liquids_share", "water_oil_ratio", "oil_change", "gas_change", "flared_vented_share",
+                 "ghgrp_co2e_change"]
+# Counts that are 0 when a loaded dataset has no rows for the operator (a year is not a count)
+ZERO_WHEN_NONE = [c for c in INTEGER_COLUMNS if c != "ghgrp_year"]
+GHGRP_SOURCE_COLUMNS = {"Flaring": "ghgrp_flaring_co2e_t", "Venting": "ghgrp_venting_co2e_t",
+                        "Fugitive": "ghgrp_fugitive_co2e_t"}
 
 # BA row: code, name, status, status date, phone... Three statuses are two words.
 _ba_status = re.compile(r"^\S+ .*? (CONTINUED OUT/AMALGAMATED|CONTINUED OUT|NON REGISTERED|\S+) (\d{4}-\d{2}-\d{2})\b")
@@ -178,6 +183,46 @@ def _inactive_columns(conn, today):
                          "inactive_non_compliant": _count_by(conn, a.ba_code, a.compliance_status == "Non Compliant")})
 
 
+def _linked_names(conn, source):
+    """(published name, BA code) pairs a source's names are linked to, one row per name."""
+    return pd.read_sql(select(company_links.c.published_name, company_links.c.ba_code)
+                       .where((company_links.c.source == source) & company_links.c.ba_code.isnot(None))
+                       .distinct(), conn).drop_duplicates("published_name")
+
+
+def _ghgrp_columns(conn, today):
+    """ECCC GHGRP, the latest reporting year: facilities, total and methane CO2e, change vs. the year before,
+    and flaring, venting and fugitive CO2e. Only facilities over the reporting threshold report."""
+    e = ghgrp_emissions.c
+    latest = conn.execute(select(func.max(e.year))).scalar()
+    names = _linked_names(conn, "ghgrp")
+    rows = pd.read_sql(select(e.ghgrp_id, e.year, e.company_legal_name, e.total_co2e_t, e.ch4_co2e_t)
+                       .where(e.year >= latest - 1), conn)
+    rows = rows.merge(names, left_on="company_legal_name", right_on="published_name")
+    now, before = rows[rows.year == latest], rows[rows.year == latest - 1]
+    out = pd.DataFrame({"ghgrp_facilities": now.groupby("ba_code").ghgrp_id.nunique(),
+                        "ghgrp_co2e_t": now.groupby("ba_code").total_co2e_t.sum(),
+                        "ghgrp_ch4_co2e_t": now.groupby("ba_code").ch4_co2e_t.sum()})
+    out["ghgrp_year"] = latest
+    prior = before.groupby("ba_code").total_co2e_t.sum().reindex(out.index)
+    out["ghgrp_co2e_change"] = (out.ghgrp_co2e_t / prior - 1).where(prior > 0)
+    s = ghgrp_sources.c
+    by_source = pd.read_sql(select(s.ghgrp_id, s.source, s.total_co2e_t).where(s.year == latest), conn)
+    by_source = by_source.merge(now[["ghgrp_id", "ba_code"]].drop_duplicates(), on="ghgrp_id")
+    for source, col in GHGRP_SOURCE_COLUMNS.items():
+        out[col] = by_source[by_source.source == source].groupby("ba_code").total_co2e_t.sum()
+    return out
+
+
+def _grant_columns(conn, today):
+    """Federal grants and contributions (latest amendment of each agreement; employment programs left out)."""
+    g = federal_grants.c
+    grants = pd.read_sql(select(g.recipient_legal_name, g.value, g.start_date).where(g.relevant == 1), conn)
+    grants = grants.merge(_linked_names(conn, "federal_grants"), left_on="recipient_legal_name", right_on="published_name")
+    by = grants.groupby("ba_code")
+    return pd.DataFrame({"grants": by.size(), "grants_value": by.value.sum(), "grants_latest_start": by.start_date.max()})
+
+
 # (the `loads` record the part needs, the function that totals it per BA code)
 PARTS = [
     ("petrinex_reference", _ba_columns),
@@ -185,6 +230,8 @@ PARTS = [
     ("aer_well_licences", _licence_columns),
     ("aer_incidents", _incident_columns),
     ("aer_inactive_wells", _inactive_columns),
+    ("ghgrp", _ghgrp_columns),              # silver, from the medallion pipeline
+    ("federal_grants", _grant_columns),
 ]
 
 
@@ -204,7 +251,7 @@ def compute_summary(today=None):
             if not part.index.is_unique:
                 raise ValueError(f"{part_columns.__name__} returned more than one row for a BA code")
             df = df.join(part)  # left join: keeps exactly the volumetric operators, one row each
-            counts = [c for c in part.columns if c in INTEGER_COLUMNS]
+            counts = [c for c in part.columns if c in ZERO_WHEN_NONE]
             df[counts] = df[counts].fillna(0)
 
     df.index.name = "ba_code"
@@ -223,6 +270,12 @@ def _plain(value):
     return value.item() if hasattr(value, "item") else value
 
 
+def _schema_current(engine):
+    """True if the stored table has exactly the columns defined in db.py (the database can't add columns to an
+    existing table, so a table from before new columns were added needs recreating)."""
+    return {c["name"] for c in inspect(engine).get_columns(operator_summary.name)} == {c.name for c in operator_summary.columns}
+
+
 def build_operator_summary(today=None):
     """Rebuild the table and its `loads` record in one transaction. Returns the number of operators."""
     df = compute_summary(today)
@@ -231,7 +284,12 @@ def build_operator_summary(today=None):
         return 0
     built_at = datetime.now().isoformat(timespec="seconds")
     records = [{k: _plain(v) for k, v in row.items()} for row in df.assign(built_at=built_at).to_dict("records")]
-    with get_engine().begin() as conn:
+    engine = get_engine()
+    if not _schema_current(engine):  # gold is rebuilt whole anyway, so recreating it loses nothing
+        operator_summary.drop(engine)
+        operator_summary.create(engine)
+        print("[operator summary] Recreated the table with its new columns")
+    with engine.begin() as conn:
         conn.execute(delete(operator_summary))
         conn.execute(insert(operator_summary), records)
         conn.execute(delete(loads).where(loads.c.source == SOURCE))
@@ -242,10 +300,12 @@ def build_operator_summary(today=None):
 
 
 def summary_record():
-    """{"built_at", "rows"} of the stored table, or None if it has never been built."""
-    with get_engine().connect() as conn:
+    """{"built_at", "rows"} of the stored table, or None if it has never been built (or was built before its
+    current columns existed: the next update rebuilds it)."""
+    engine = get_engine()
+    with engine.connect() as conn:
         row = conn.execute(select(loads.c.loaded_at, loads.c.rows).where(loads.c.source == SOURCE)).first()
-    return {"built_at": row.loaded_at, "rows": row.rows} if row else None
+    return {"built_at": row.loaded_at, "rows": row.rows} if row and _schema_current(engine) else None
 
 
 def stored_summary():

@@ -9,9 +9,23 @@ from ..rag.output import split_answer, link_sources
 from ..rag.prompt import OPERATOR_FIELDS, NOT_IN_SOURCES
 
 
+_heading = re.compile(r"^(#{1,4})\s+(.*?)\s*$", re.MULTILINE)
+
+
+def _section_level(text):
+    """The heading level the report's sections use (the prompt asks for ###; models sometimes write ##)."""
+    levels = [len(m.group(1)) for m in _heading.finditer(text)]
+    return min(levels) if levels else 3
+
+
 def format_report_to_html(text, source_map):
     text = html.escape(text)
-    text = re.sub(r"^### (.*)$", r"<h2>\1</h2>", text, flags=re.MULTILINE)
+    level = _section_level(text)
+
+    def heading(match):  # sections become <h2>, anything under them (e.g. one heading per operator) <h3>
+        tag = "h2" if len(match.group(1)) <= level else "h3"
+        return f"<{tag}>{match.group(2)}</{tag}>"
+    text = _heading.sub(heading, text)
     text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", text)
     text = re.sub(r"^\s*[-*] (.*)$", r"<li>\1</li>", text, flags=re.MULTILINE)
     text = re.sub(r"(?:<li>.*</li>\n?)+", lambda m: f"<ul>{m.group(0)}</ul>", text)
@@ -39,11 +53,15 @@ def build_table_html(operators, source_map):
 
 
 def split_summary(report):
-    """(summary, rest of the report): the SUMMARY section goes at the top of the email, above the table."""
-    match = re.search(r"^###\s*SUMMARY\s*$(.*?)(?=^###|\Z)", report, flags=re.MULTILINE | re.DOTALL | re.IGNORECASE)
+    """(summary, rest of the report): the SUMMARY section goes at the top of the email, above the table. It ends at
+    the next heading of the same or a higher level, whether the sections use ### (as asked) or ##."""
+    match = re.search(r"^(#{1,4})\s*SUMMARY\s*$", report, flags=re.MULTILINE | re.IGNORECASE)
     if not match:
         return "", report
-    return match.group(1).strip(), (report[:match.start()] + report[match.end():]).strip()
+    level = len(match.group(1))
+    end = re.compile(rf"^#{{1,{level}}}\s", re.MULTILINE).search(report, match.end())
+    stop = end.start() if end else len(report)
+    return report[match.end():stop].strip(), (report[:match.start()] + report[stop:]).strip()
 
 
 def build_email_from_body(raw_body, source_map, data_note=""):

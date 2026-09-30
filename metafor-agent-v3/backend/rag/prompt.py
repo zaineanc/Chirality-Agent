@@ -12,6 +12,8 @@ OPERATOR_FIELDS = [
     "operated_infrastructure",
     "produced_water_indicators",
     "emissions_indicators",
+    "reported_ghg_emissions",
+    "funded_initiatives",
     "acquisition_activity",
     "integrity_events",
     "sources",
@@ -20,7 +22,13 @@ OPERATOR_FIELDS = [
 # Variables no current source covers. They were table fields that always came back "Not in sources",
 # which cost output tokens for empty columns; now the report lists them once under Data gaps.
 # Move one back into OPERATOR_FIELDS when a source that covers it is added.
-NOT_IN_DATA = ["technology initiatives", "emissions initiatives", "operational priorities"]
+NOT_IN_DATA = ["operational priorities",
+               "technology and emissions initiatives without federal funding (only federally funded ones are in the data)"]
+
+# How long and detailed the written report is. One request writes all of it, so a longer report costs output
+# tokens, not requests.
+REPORT_WORDS = "1,000–1,300"
+PROFILE_BULLETS = "5–8"
 
 NOT_IN_SOURCES = "Not in sources"
 
@@ -63,12 +71,15 @@ EVIDENCE RULES (MANDATORY)
   ("per our notes, ..."), never cite it as a source, and treat anything marked "verify" or
   "unverified" as unconfirmed. Where it conflicts with retrieved data, the data wins.
 - If a variable is not covered by the retrieved text, write "{NOT_IN_SOURCES}". Many variables
-  (emissions initiatives, technology, acquisitions...) are not in the current sources — that is expected.
+  (operational priorities, acquisitions, unfunded initiatives...) are not in the current sources — that is expected.
 - Volume totals, ratios and changes given as "computed" are calculated from every matching row: report them
   as given instead of recalculating, and keep their units exactly: a gas figure in 10³m³ stays in 10³m³
   (write "47k 10³m³", never "47k m³"); don't convert units.
-- Cite facts with the source ID exactly as given, in square brackets, e.g. [FAC-ABIF0007067] or [VOLUMES-1].
-  Never make up an ID.
+- Cite facts with the source ID exactly as given, in square brackets, e.g. [FAC-ABIF0007067], [VOLUMES-1],
+  [GHGRP-2] or [GRANTS-3]. Never make up an ID.
+- Reported GHG emissions (GHGRP) cover only facilities over the reporting threshold; flared/vented gas volumes
+  (EMISSIONS-n) are Petrinex indicators. Keep the two apart and say which is which. Federal funding values are
+  committed agreement totals.
 - Sample rows (e.g. sample facility rows) are examples, not full lists: don't count them yourself. Use the
   counts given, which cover every matching row.
 - Label anything that is not directly stated in a source as "Inference:" and keep it separate from facts.
@@ -85,21 +96,28 @@ PART 1 — JSON (TABLE DATA)
 {json_template}
 
 - One entry per operator relevant to the question (maximum 5)
-- Keep each field to one short sentence; use "{NOT_IN_SOURCES}" where there is no evidence
-- "sources": the source IDs supporting that row, e.g. "[BA-A5D4], [FAC-ABIF0007067], [VOLUMES-1]"
+- Keep each field to one or two short sentences with the key numbers; use "{NOT_IN_SOURCES}" where there is no
+  evidence
+- "sources": the source IDs supporting that row, e.g. "[BA-A5D4], [FAC-ABIF0007067], [VOLUMES-1], [GHGRP-1]"
 
-PART 2 — REPORT (MARKDOWN), immediately after the JSON. Keep the whole report under 600 words
-and don't repeat the table field by field.
+PART 2 — REPORT (MARKDOWN), immediately after the JSON. Aim for {REPORT_WORDS} words in total. Use the
+space for analysis and comparison, not for repeating the table field by field. Use exactly these four
+section headings, with three # each.
 
 ### SUMMARY
-2–3 sentences: which operator to approach first and why, and the single most important finding.
+3–5 sentences: which operator to approach first and why, the most important findings across the operators,
+and how they compare (e.g. the largest producer, the heaviest water handler, the biggest emitter).
 
 ### OPERATOR PROFILES
-For each operator: **Operator Name**, then 2–4 bullet points of the most important facts, with citations.
+For each operator: **Operator Name**, then {PROFILE_BULLETS} bullet points with citations, covering in turn
+where there is evidence: production and oil/gas weighting and their trend; operated infrastructure and water
+handling; flaring and venting indicators; reported GHG emissions and their main sources; integrity record
+(releases, inactive wells); federally funded projects. Give the numbers and what changed, and explain what they
+suggest about the operator (labelled "Inference:").
 
 ### RELEVANCE TO OUR BUSINESS
-How the findings connect to the business context: which operators to prioritize, why, and what
-to approach them about. Label inferences.
+How the findings connect to the business context: rank the operators, explain why, and for each say what to
+approach them about and what evidence supports it. Label inferences.
 
 ### DATA GAPS
 One short list: {", ".join(NOT_IN_DATA)} are not in the current data, plus any other variable with no

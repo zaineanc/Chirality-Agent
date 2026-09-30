@@ -128,7 +128,16 @@ FACILITY_TITLE = "Petrinex — Facility IDs"
 TABLES_SOURCE = "petrinex_reference"  # this source's key in the `loads` table
 # The status is followed by its date. The narrow column wraps "RECCERTIFIED" into "RECCERTIFI ED".
 _status = re.compile(r"\b([A-Z/]+(?: ED)?) \d{4}-\d{2}-\d{2}\b")
-_trailing_code = re.compile(r"([A-Z0-9]{4})$")  # facility rows end with the Operator ID
+# The Operator ID is a BA code: 4 letters/digits with at least one digit. Most facility rows end with it, but the
+# PDF text doesn't always keep the column order: the name can be printed on both sides of the code
+# ("CANADIAN NATURAL RESOURCES LIMITED 0HE9 CANADIAN NATURAL ..."), the code can be glued to the name
+# ("CENOVUS ENERGY INC.A5D4", "WHITECAP PARTNERSHIPA5D1"), and the next facility's name can run into the row. So
+# a code only counts if it is a real BA code from the BA list.
+_code = r"(?=[A-Z]*\d)[A-Z0-9]{4}"
+_trailing_code = re.compile(f"({_code})$")
+_standalone_code = re.compile(f"(?<![A-Z0-9])({_code})(?![A-Z0-9])")  # alone, or after "INC." with no space
+_glued_code = re.compile(f"({_code})(?=\\s|$)")                      # glued to the end of a word
+_ba_name = re.compile(r"^\S+ (.*?) (?:CONTINUED OUT/AMALGAMATED|CONTINUED OUT|NON REGISTERED|\S+) \d{4}-\d{2}-\d{2}")
 
 
 def normalize(text):
@@ -147,9 +156,29 @@ def _rows(chunk, title):
     return [row for row in map(normalize, split.split(chunk["text"])) if match.match(row)]
 
 
+def _operator_code(row, status_end, ba_names):
+    """The facility row's Operator ID, or None. `status_end` is where the status date ends (the operator
+    columns follow it); `ba_names` is {BA code: legal name} from the BA list."""
+    trailing = _trailing_code.search(row)
+    if trailing and (not ba_names or trailing.group(1) in ba_names):
+        return trailing.group(1)
+    if status_end is None or not ba_names:
+        return None
+    tail = row[status_end:]
+    for match in _standalone_code.finditer(tail):
+        if match.group(1) in ba_names:
+            return match.group(1)
+    # Glued with no separator ("PARTNERSHIPA5D1"): only if the text before it is that code's own name
+    for match in _glued_code.finditer(tail):
+        code = match.group(1)
+        if code in ba_names and ba_names[code] and tail[:match.start()].rstrip().endswith(ba_names[code]):
+            return code
+    return None
+
+
 def reference_rows(chunks):
     """(BA rows, facility rows) as table records, from chunks of the two reports."""
-    ba, facilities = [], {}
+    ba, facilities, status_ends = [], {}, {}
     for chunk in chunks:
         if chunk["title"] == BA_TITLE:
             ba += [{"position": len(ba) + n, "ba_code": row.split()[0], "row_text": row, "page": chunk.get("page")}
@@ -157,14 +186,21 @@ def reference_rows(chunks):
         elif chunk["title"] == FACILITY_TITLE:
             for row in _rows(chunk, FACILITY_TITLE):
                 status = _status.search(row)
-                operator = _trailing_code.search(row)
                 # Rows carried over a page break repeat; keyed by facility code, the last copy is kept
                 facilities[row[:11]] = {
                     "position": facilities.get(row[:11], {}).get("position", len(facilities)),
                     "facility_code": row[:11], "facility_type": row[2:4],
                     "status": status.group(1).replace(" ", "") if status else "UNKNOWN",
-                    "operator_ba": operator.group(1) if operator else None,
+                    "operator_ba": None,  # set below, once the whole BA list is read
                     "row_text": row, "page": chunk.get("page")}
+                status_ends[row[:11]] = status.end() if status else None
+
+    ba_names = {}
+    for row in ba:
+        name = _ba_name.match(row["row_text"])
+        ba_names.setdefault(row["ba_code"], name.group(1) if name else "")
+    for code, facility in facilities.items():
+        facility["operator_ba"] = _operator_code(facility["row_text"], status_ends[code], ba_names)
     return ba, list(facilities.values())
 
 

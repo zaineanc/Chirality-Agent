@@ -11,13 +11,14 @@ export default function SourceInfo() {
       <Card title="About Atlas">
         <p style={s.lead}>
           Atlas is Chirality Research's internal tool for researching oil and gas operators in Alberta. It downloads
-          public regulatory data from Petrinex and the Alberta Energy Regulator (AER) into a database and turns it
-          into two things:
+          public data from Petrinex, the Alberta Energy Regulator (AER), Environment and Climate Change Canada and
+          the Government of Canada's grants disclosure into a database and turns it into two things:
         </p>
         <ul style={s.list}>
           <li><b style={s.strong}>Operator reports</b>: source-cited profiles of up to 5 operators from our target
-            list (production, oil/gas weighting, facilities, water handling, flaring and venting, wells and integrity
-            record) and which of them to approach first, emailed or shown in the control panel.</li>
+            list (production, oil/gas weighting, facilities, water handling, flaring and venting, reported emissions,
+            wells and integrity record, federally funded projects) and which of them to approach first, emailed or
+            shown in the control panel.</li>
           <li><b style={s.strong}>The operator summary</b>: one row per operator that reports volumes to Petrinex,
             with totals from every source, exported as a CSV from the control panel.</li>
         </ul>

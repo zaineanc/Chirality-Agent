@@ -74,6 +74,20 @@ def test_split_summary():
     assert split_summary("### OPERATOR PROFILES\n- a") == ("", "### OPERATOR PROFILES\n- a")
 
 
+def test_report_with_two_heading_levels():
+    """A real report (2026-09-30) used ## for its sections and ### for each operator: the summary still goes on
+    top, and headings still become <h2> sections with <h3> operators."""
+    from backend.mailer.writer import split_summary, format_report_to_html
+    report = ("## SUMMARY\nGo to A first.\n\n## OPERATOR PROFILES\n### Operator A\n- big\n### Operator B\n- small\n\n"
+              "## DATA GAPS\n- priorities")
+    summary, rest = split_summary(report)
+    assert summary == "Go to A first." and rest.startswith("## OPERATOR PROFILES") and "### Operator B" in rest
+    html = format_report_to_html(rest, {})
+    assert "<h2>OPERATOR PROFILES</h2>" in html and "<h3>Operator A</h3>" in html and "<h2>DATA GAPS</h2>" in html
+    assert "#" not in html
+    assert "<h2>SUMMARY</h2>" in format_report_to_html("### SUMMARY\nx", {}), "the usual ### sections are unchanged"
+
+
 # ---------- email (built, never sent) ----------
 
 def test_email_layout_and_escaping():
@@ -99,10 +113,11 @@ def test_send_email_refuses_without_recipients():
 # ---------- prompt and business context ----------
 
 def test_prompt():
-    from backend.rag.prompt import system_prompt, OPERATOR_FIELDS, NOT_IN_DATA
+    from backend.rag.prompt import system_prompt, OPERATOR_FIELDS, NOT_IN_DATA, REPORT_WORDS, PROFILE_BULLETS
     text = system_prompt("CTX", "SRC")
     assert "already been retrieved" in text and "keyword_search" not in text and "CONVERSATIONAL" not in text
-    assert "CTX" in text and "SRC" in text and "600 words" in text and "### SUMMARY" in text
+    assert "CTX" in text and "SRC" in text and f"Aim for {REPORT_WORDS} words" in text and "### SUMMARY" in text
+    assert f"then {PROFILE_BULLETS} bullet points" in text and "[GHGRP-2]" in text and "[GRANTS-3]" in text
     assert all(f'"{field}"' in text for field in OPERATOR_FIELDS)
     assert ", ".join(NOT_IN_DATA) in text and "well counts, " not in text
     assert "per our notes" in text and "counts given, which cover every matching row" in text
@@ -120,8 +135,10 @@ def test_source_info_page_links_every_cited_source():
     from backend.ingestion.aer import DATASETS
     from backend.ingestion.volumetric import CITATION_URL
     from backend.ingestion.sources.petrinex import REPORTS, BASE_URL
+    from backend.mailer.evidence import GHGRP_SITE, GRANTS_SITE
     js = open(os.path.join(PROJECT, "frontend", "src", "constants", "sources.js"), encoding="utf-8").read()
-    cited = [CITATION_URL] + [BASE_URL + r["file"] for r in REPORTS] + [d[2] for d in DATASETS.values()]
+    cited = ([CITATION_URL] + [BASE_URL + r["file"] for r in REPORTS] + [d[2] for d in DATASETS.values()]
+             + [GHGRP_SITE, GRANTS_SITE])
     missing = [url for url in cited if f'"{url}"' not in js]
     assert not missing, f"Source info page is missing links the reports cite: {missing}"
 
@@ -184,7 +201,8 @@ def test_evidence_size_for_report():
     from backend.mailer.evidence import load_report_operators, build_report_evidence
     evidence, _ = build_report_evidence(load_report_operators(5))
     tokens = len(tiktoken.get_encoding("o200k_base").encode(evidence))
-    assert 5000 < tokens < 11000, tokens
+    # ~11.4k with GHGRP and funding (2026-09-30); plus ~3k of system prompt, inside the 20–25k budget in CLAUDE.md
+    assert 5000 < tokens < 14000, tokens
 
 
 def test_data_status_staleness():
@@ -192,7 +210,7 @@ def test_data_status_staleness():
     note, warnings = data_status(today=date(2026, 9, 27))
     assert note.startswith("Data: ") and "2022-01 to 2026-08" in note and not warnings
     _, warnings = data_status(today=date(2027, 6, 1))
-    assert len(warnings) == 5  # reference lists, volumes and the 3 AER datasets all stale
+    assert len(warnings) == 7  # reference lists, volumes, the 3 AER datasets, GHGRP and grants all stale
 
 
 # ---------- volumetric (temp database, fake downloader) ----------
@@ -614,6 +632,41 @@ def test_reference_rows_parsing():
     assert by_code["ABBT0000002"]["status"] == "RECCERTIFIED", "the wrapped status is joined"
 
 
+def test_facility_operator_code_in_every_layout():
+    """The PDF text doesn't keep the Operator ID at the end of every row (layouts seen in the real list;
+    the companies here are made up). Only real BA codes count."""
+    from backend.ingestion.sources.petrinex import reference_rows
+    ba = {"title": "Petrinex — Business Associate (BA) Identifiers", "page": 1, "retrieved_at": "2026-09-30",
+          "text": "0T01 NORTHWIND RESOURCES LIMITED ACTIVE 1990-01-01 (403) 555-0101\n"
+                  "A7X2 BLUEFIELD ENERGY INC. ACTIVE 2005-01-01 (403) 555-0102\n"
+                  "A5Q9 GREYSTONE PARTNERSHIP ACTIVE 2010-01-01 (403) 555-0103\n"
+                  "0Z44 HALDEN OIL CORP. STRUCK 2001-01-01 (403) 555-0104"}
+    rows = [
+        "ABBT0000101 NORMAL BATTERY 00-01-01-050-01W4 ACTIVE 2020-01-01 BLUEFIELD ENERGY INC. A7X2",
+        # the name printed on both sides of the code
+        "ABBT0000102 BOTH SIDES 00-01-02-050-01W4 SUSPENDED 2019-01-01 NORTHWIND RESOURCES LIMITED 0T01 "
+        "NORTHWIND RESOURCES LIMITED",
+        # the code glued after "INC.", with the next facility's name run into the row
+        "ABBT0000103 GLUED DOT 00-01-03-050-01W4 ACTIVE 2021-01-01 BLUEFIELD ENERGY INC.A7X2 OTHER PLACE 13-24",
+        # glued with no separator: accepted only because the text before it is the code's own name
+        "ABBT0000104 GLUED NAME 00-01-04-050-01W4 Y ACTIVE 2022-01-01 Y GREYSTONE PARTNERSHIPA5Q9 FIELD 9-16-85- 12W6",
+        # a location fragment at the end is not a BA code
+        "ABGS0000105 LOCATION END 00-01-05-050-01W4 ACTIVE 2018-01-01 Y HALDEN OIL CORP.0Z44 MIKWAN 7-29- 36-22W4",
+        # the NGL flag "Y" before the name, name on both sides
+        "ABGS0000106 FLAG 00-01-06-050-01W4 ACTIVE 2018-01-01 Y NORTHWIND RESOURCES LIMITED 0T01 NORTHWIND RESOURCES LIMITED",
+        # cut-off row: no status date, no operator
+        "ABGS0000107 00-01-07-050-01W4 GGS FOR",
+    ]
+    facilities = {"title": "Petrinex — Facility IDs", "page": 2, "retrieved_at": "2026-09-30", "text": "\n".join(rows)}
+    _, parsed = reference_rows([ba, facilities])
+    operators = {f["facility_code"]: f["operator_ba"] for f in parsed}
+    assert operators == {"ABBT0000101": "A7X2", "ABBT0000102": "0T01", "ABBT0000103": "A7X2", "ABBT0000104": "A5Q9",
+                         "ABGS0000105": "0Z44", "ABGS0000106": "0T01", "ABGS0000107": None}
+    # A glued code whose name doesn't match the text before it is not taken
+    wrong_name = dict(facilities, text="ABBT0000108 X 00-01-08-050-01W4 ACTIVE 2020-01-01 SOMEONE ELSEA5Q9 FIELD")
+    assert reference_rows([ba, wrong_name])[1][0]["operator_ba"] is None
+
+
 def test_reference_tables_save_and_evidence(tmp_path, monkeypatch):
     from backend import db
     from backend.ingestion.sources import petrinex
@@ -778,12 +831,12 @@ def test_operator_summary_uses_the_report_definitions():
 def test_update_rebuilds_operator_summary_last(monkeypatch):
     from backend.ingestion import build_db
     calls = []
-    monkeypatch.setattr(build_db, "build_operator_summary", lambda: calls.append("summary"))
+    monkeypatch.setattr(build_db, "build_gold", lambda: calls.append("summary"))
     assert build_db.update_all_sources(keys=["nothing"]) == [] and calls == ["summary"]
 
     def fail():
         raise ValueError("boom")
-    monkeypatch.setattr(build_db, "build_operator_summary", fail)
+    monkeypatch.setattr(build_db, "build_gold", fail)
     assert build_db.update_all_sources(keys=["nothing"]) == ["operator_summary"]
 
 
@@ -886,3 +939,234 @@ def test_menu2_does_not_start_frontend_if_backend_fails(monkeypatch, capsys):
     R.startup_frontend_and_backend()
     assert len(started) == 1 and "uvicorn" in started[0], "only the backend was started"
     assert "the frontend was not started" in capsys.readouterr().out
+
+
+# ---------- medallion pipeline: bronze, silver, quality, GHGRP, federal grants (temp database, no network) ----------
+
+@pytest.fixture
+def temp_pipeline(tmp_path, monkeypatch):
+    """A temp database and bronze folder, with two made-up Petrinex operators: T001 (NORTHWIND RESOURCES LTD.)
+    and T002 (BLUEFIELD ENERGY INC.)."""
+    from sqlalchemy import insert
+    from backend import db, operator_summary
+    from backend.mailer import evidence
+    from backend.pipeline import bronze, silver, quality, companies
+    from backend.pipeline.sources import grants
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'pipeline.db').as_posix()}")
+    for module in (bronze, silver, quality, companies, grants, evidence, operator_summary):
+        monkeypatch.setattr(module, "get_engine", lambda: engine)
+    monkeypatch.setattr(bronze, "BRONZE_DIR", str(tmp_path / "bronze"))
+    with engine.begin() as conn:
+        conn.execute(insert(db.volumes), [
+            {"production_month": "2026-08", "operator_ba_id": "T001", "operator_name": "NORTHWIND RESOURCES LTD.",
+             "activity_id": "PROD", "product_id": "GAS", "volume": 5000.0},
+            {"production_month": "2026-08", "operator_ba_id": "T002", "operator_name": "BLUEFIELD ENERGY INC.",
+             "activity_id": "PROD", "product_id": "OIL", "volume": 900.0}])
+        conn.execute(insert(db.petrinex_ba), [
+            {"position": 0, "ba_code": "T001", "row_text": "T001 NORTHWIND RESOURCES LTD. ACTIVE 2000-01-01"},
+            {"position": 1, "ba_code": "T002", "row_text": "T002 BLUEFIELD ENERGY INC. ACTIVE 2000-01-01"},
+            {"position": 2, "ba_code": "T003", "row_text": "T003 GREYSTONE MIDSTREAM LTD. ACTIVE 2000-01-01"}])
+    return engine
+
+
+def _ghgrp_csvs():
+    """Tiny GHGRP files with the real bilingual headers (UTF-8 with a BOM, thousands separators)."""
+    import csv, io
+    gas_header = ["GHGRP ID No. / No d'identification du PDGES", "Reference Year / Année de référence",
+                  "Facility Name / Nom de l'installation", "Facility City or District or Municipality / Ville",
+                  "Facility Province or Territory / Province ou territoire", "Latitude", "Longitude",
+                  "Facility NPRI ID / Numéro d'identification de l'INRP", "Facility NAICS Code / Code SCIAN",
+                  "English Facility NAICS Code Description / Description anglaise",
+                  "Reporting Company Legal Name / Dénomination sociale", "Reporting Company Trade Name / Nom commercial",
+                  "Reporting Company Business Number / Numéro d'entreprise", "CO2 (tonnes)", "CH4 (tonnes)",
+                  "CH4 (tonnes CO2e / tonnes éq. CO2)", "N2O (tonnes CO2e / tonnes éq. CO2)",
+                  "Total Emissions (tonnes CO2e) / Émissions totales (tonnes éq. CO2) - excl. CO2bio"]
+    gas_rows = [
+        ["G1", "2023", "Northwind Gas Plant", "Grande Prairie", "Alberta", "55", "-118", "1", "211110", "Oil and gas",
+         "Northwind Resources Incorporated", "", "123456789RC0001", "90,000", "400", "10,000", "500", "100,500"],
+        ["G1", "2024", "Northwind Gas Plant", "Grande Prairie", "Alberta", "55", "-118", "1", "211110", "Oil and gas",
+         "Northwind Resources Incorporated", "", "123456789RC0001", "99,000", "400", "10,000", "1,000", "110,000"],
+        ["G2", "2024", "Greystone Plant", "Edson", "Alberta", "53", "-116", "2", "486210", "Pipelines",
+         "Greystone Midstream Ltd.", "", "987654321", "50,000", "100", "2,500", "0", "52,500"],
+        ["G3", "2024", "Ontario Mill", "Sudbury", "Ontario", "46", "-81", "3", "322", "Paper",
+         "Somebody Else Inc.", "", "111222333", "1", "0", "0", "0", "1"]]
+    src_header = ["GHGRP ID No. / No d'identification du PDGES", "Reference Year / Année de référence",
+                  "Facility Province or Territory / Province ou territoire", "Emission Source / Source d'emission",
+                  "CH4 (tonnes CO2e / tonnes éq. CO2)", "Total Emissions from Source (tonnes CO2e) / Émissions totales",
+                  "Total Facility Emissions (tonnes CO2e) / Émissions totales de l'installation"]
+    src_rows = [["G1", "2024", "Alberta", "EC_FlaringEmissions", "1,000", "30,000", "110,000"],
+                ["G1", "2024", "Alberta", "EC_GeneralStationaryCombustionEmissions", "500", "80,000", "110,000"],
+                ["G2", "2024", "Alberta", "", "", "", "52,500"],  # a facility total with no source breakdown
+                ["G3", "2024", "Ontario", "EC_VentingEmissions", "0", "1", "1"]]
+
+    def as_csv(header, rows):
+        out = io.StringIO()
+        csv.writer(out).writerows([header] + rows)
+        return out.getvalue().encode("utf-8-sig")
+    from backend.pipeline.sources.ghgrp import BY_GAS, BY_SOURCE
+    return {BY_GAS: as_csv(gas_header, gas_rows), BY_SOURCE: as_csv(src_header, src_rows)}
+
+
+def test_cleaning_helpers():
+    import pandas as pd
+    from backend.pipeline.silver import match_key, business_number, number, text
+    assert match_key("Headwater Exploration Incorporated") == match_key("HEADWATER EXPLORATION INC.") == "HEADWATER EXPLORATION"
+    assert match_key("Westbrick Energy Ltd (1)") == "WESTBRICK ENERGY" and match_key("Oil & Gas Co.") == "OIL AND GAS"
+    bns = business_number(pd.Series(["897686440RT0001", "897686440", "12345", None])).tolist()
+    assert bns[:2] == ["897686440", "897686440"] and pd.isna(bns[2]) and pd.isna(bns[3]), "not 9 digits: missing"
+    assert number(pd.Series(["1,234.5", "x"])).tolist()[0] == 1234.5 and text(pd.Series(["  a   b ", ""])).tolist()[:1] == ["a b"]
+
+
+def test_bronze_keeps_latest_copy_and_spots_unchanged(temp_pipeline):
+    from backend.pipeline import bronze
+    assert bronze.save("demo", "file.csv", "http://x", b"one") is True
+    first = bronze.records("demo")["file.csv"]
+    assert bronze.save("demo", "file.csv", "http://x", b"one") is False, "same content: not a change"
+    assert bronze.save("demo", "file.csv", "http://x", b"two") is True and bronze.read("demo", "file.csv") == b"two"
+    again = bronze.records("demo")["file.csv"]
+    assert again["fingerprint"] != first["fingerprint"] and again["bytes"] == 3
+    assert not os.path.exists(bronze.path("demo", "file.csv") + ".part"), "no half-written file left"
+
+
+def test_ghgrp_to_silver(temp_pipeline):
+    from backend.db import ghgrp_emissions, ghgrp_sources
+    from backend.pipeline.sources.ghgrp import GHGRPSource
+    tables, links = GHGRPSource().to_silver(_ghgrp_csvs())
+    e, s = tables[ghgrp_emissions], tables[ghgrp_sources]
+    assert sorted(e.ghgrp_id.unique()) == ["G1", "G2"], "Alberta only"
+    g1 = e[(e.ghgrp_id == "G1") & (e.year == 2024)].iloc[0]
+    assert (g1.total_co2e_t, g1.business_number, g1.company_legal_name) == (110000.0, "123456789", "Northwind Resources Incorporated")
+    assert set(s.source) == {"Flaring", "Stationary combustion"} and s.attrs["dropped_without_source"] == 1
+    by_name = dict(zip(links.published_name, links.ba_code))
+    assert by_name["Northwind Resources Incorporated"] == "T001", "matches NORTHWIND RESOURCES LTD. by cleaned name"
+    assert by_name["Greystone Midstream Ltd."] == "T003", "an ACTIVE BA-list company without volumes still links"
+
+
+def test_grants_keep_latest_amendment_and_link(temp_pipeline):
+    import json
+    from sqlalchemy import insert
+    from backend.db import company_links, federal_grants
+    from backend.pipeline.sources.grants import FederalGrantsSource, RESULTS, FIELDS
+    with temp_pipeline.begin() as conn:  # GHGRP linked this business number to T001
+        conn.execute(insert(company_links).values(source="ghgrp", published_name="Northwind Resources Incorporated",
+                                                  business_number="123456789", ba_code="T001", method="name"))
+
+    def grant(**kw):
+        row = dict.fromkeys(FIELDS)
+        row.update(owner_org="nrcan-rncan", owner_org_title="Natural Resources Canada | Ressources naturelles Canada",
+                   prog_name_en="The Emissions Reduction Fund", agreement_title_en="Venting reduction")
+        row.update(kw)
+        return row
+    records = [
+        grant(ref_number="R1", agreement_number="ERF-1", amendment_number="0", agreement_value="1000000",
+              recipient_legal_name="NORTHWIND RESOURCES LTD.", agreement_start_date="2022-03-10"),
+        grant(ref_number="R2", agreement_number="ERF-1", amendment_number="1", amendment_date="2022-07-06",
+              agreement_value="600000.0", recipient_legal_name="NORTHWIND RESOURCES LTD.", agreement_start_date="2022-03-10"),
+        grant(ref_number="R3", agreement_number="CSJ-9", amendment_number="0", agreement_value="2500",
+              owner_org="esdc-edsc", owner_org_title="Employment and Social Development Canada | Emploi",
+              prog_name_en="Youth - Canada Summer Jobs", recipient_legal_name="Bluefield Energy Inc."),
+        grant(ref_number="R4", agreement_number="X-1", amendment_number="0", agreement_value="50000",
+              recipient_legal_name="Northwind Holdco", recipient_business_number="123456789RT0001")]
+    raw = {RESULTS: json.dumps({"queried_names": [], "records": records}).encode()}
+    tables, links = FederalGrantsSource().to_silver(raw)
+    g = tables[federal_grants].set_index("ref_number")
+    assert "R1" not in g.index and g.loc["R2", "value"] == 600000.0, "the latest amendment's total, not a sum"
+    assert g.loc["R3", "relevant"] == 0 and g.loc["R2", "relevant"] == 1, "employment programs aren't initiatives"
+    by_name = dict(zip(links.published_name, zip(links.ba_code, links.method)))
+    assert by_name["NORTHWIND RESOURCES LTD."] == ("T001", "name") and by_name["Bluefield Energy Inc."] == ("T002", "name")
+    assert by_name["Northwind Holdco"] == ("T001", "business number"), "linked through GHGRP's business number"
+
+
+def test_runner_skips_unchanged_and_keeps_silver_when_checks_fail(temp_pipeline):
+    import pandas as pd
+    from sqlalchemy import select, func
+    from backend.db import quality_checks, federal_grants
+    from backend.pipeline import runner, quality, silver
+    from backend.pipeline.base import PipelineSource
+
+    class Fake(PipelineSource):
+        key, name, content, fail = "fake", "Fake source", b"v1", False
+
+        def fetch(self, previous):
+            return {"f.txt": ("http://x", self.content)}
+
+        def to_silver(self, raw):
+            rows = pd.DataFrame([{c.name: None for c in federal_grants.columns}]).assign(
+                agreement_key=raw["f.txt"].decode(), relevant=1)
+            return {federal_grants: rows}, pd.DataFrame(columns=["published_name", "business_number", "ba_code", "method"])
+
+        def checks(self, tables, links):
+            return [quality.Check("demo", "fail" if self.fail else "pass", "", "")]
+
+    src = Fake()
+    assert runner.run_source(src) == "new" and runner.run_source(src) == "unchanged"
+    src.content, src.fail = b"v2", True
+    with pytest.raises(quality.QualityError):
+        runner.run_source(src)
+    with temp_pipeline.connect() as conn:
+        assert conn.execute(select(federal_grants.c.agreement_key)).scalar() == "v1", "the previous silver data is kept"
+        assert conn.execute(select(func.count()).select_from(quality_checks).where(quality_checks.c.status == "fail")).scalar() == 1
+    src.fail = False
+    assert runner.run_source(src) == "updated", "retried from the file already in bronze"
+    assert silver.loaded("fake")["rows"] == 1
+
+
+def test_ghgrp_and_grants_reach_gold_and_evidence(temp_pipeline):
+    import json
+    from sqlalchemy import insert
+    from backend.db import loads
+    from backend import operator_summary as S
+    from backend.mailer import evidence
+    from backend.pipeline import runner
+    from backend.pipeline.sources.ghgrp import GHGRPSource
+    from backend.pipeline.sources.grants import FederalGrantsSource, RESULTS
+
+    class OfflineGHGRP(GHGRPSource):
+        def fetch(self, previous):
+            return {name: ("http://x", content) for name, content in _ghgrp_csvs().items()}
+
+        def checks(self, tables, links):
+            return []
+
+    class OfflineGrants(FederalGrantsSource):
+        def fetch(self, previous):
+            record = {"ref_number": "R1", "agreement_number": "EIP-1", "amendment_number": "0", "agreement_value": "7000000",
+                      "recipient_legal_name": "Northwind Resources Incorporated", "prog_name_en": "Energy Innovation Program",
+                      "agreement_title_en": "CCUS pathways", "agreement_start_date": "2023-03-30", "owner_org": "nrcan",
+                      "owner_org_title": "Natural Resources Canada | Ressources naturelles Canada"}
+            return {RESULTS: ("http://x", json.dumps({"queried_names": [], "records": [record]}).encode())}
+
+    assert runner.run_source(OfflineGHGRP()) == "new" and runner.run_source(OfflineGrants()) == "new"
+    df = S.compute_summary().set_index("ba_code")
+    t1, t2 = df.loc["T001"], df.loc["T002"]
+    assert (t1.ghgrp_year, t1.ghgrp_facilities, t1.ghgrp_co2e_t, t1.ghgrp_flaring_co2e_t) == (2024, 1, 110000.0, 30000.0)
+    assert round(t1.ghgrp_co2e_change, 4) == round(110000 / 100500 - 1, 4)
+    assert (t1.grants, t1.grants_value, t1.grants_latest_start) == (1, 7000000.0, "2023-03-30")
+    assert t2.ghgrp_facilities == 0 and pd_isna(t2.ghgrp_co2e_t) and t2.grants == 0, "not reported: blank, not zero"
+
+    text, sources = evidence._ghgrp_evidence(evidence._silver_loaded("ghgrp"), {"T001"}, 2)
+    assert "[GHGRP-2] (reported as: Northwind Resources Incorporated)" in text and "2024 110k (1 facilities)" in text
+    assert "2024 vs. 2023: +9%" in text and "flaring 30k" in text and "Northwind Gas Plant (Grande Prairie) 110k" in text
+    assert list(sources) == ["GHGRP-2"] and sources["GHGRP-2"]["url"] == evidence.GHGRP_SITE
+    text, sources = evidence._grant_evidence(evidence._silver_loaded("federal_grants"), {"T001"}, 2)
+    assert "[GRANTS-2]: 1 agreements, $7M" in text and "Energy Innovation Program (Natural Resources Canada): CCUS pathways" in text
+    assert "no reporting company is linked" in evidence._ghgrp_evidence(evidence._silver_loaded("ghgrp"), {"T002"}, 1)[0]
+    assert evidence._ghgrp_evidence({}, {"T001"}, 1) == ("", {}), "not loaded: no section"
+
+
+def pd_isna(value):
+    import pandas as pd
+    return pd.isna(value)
+
+
+def test_real_pipeline_sources_loaded():
+    from sqlalchemy import select, func
+    from backend.db import get_engine, ghgrp_emissions, federal_grants, company_links
+    from backend.pipeline.silver import loaded
+    assert loaded("ghgrp").get("rows", 0) > 10_000 and loaded("federal_grants").get("rows", 0) > 50
+    with get_engine().connect() as conn:
+        assert conn.execute(select(func.min(ghgrp_emissions.c.year))).scalar() == 2004
+        linked = conn.execute(select(func.count()).select_from(company_links).where(
+            (company_links.c.source == "federal_grants") & company_links.c.ba_code.is_(None))).scalar()
+        assert linked == 0, "every grant recipient was queried by an operator's name, so every one links"
+        assert conn.execute(select(func.count()).select_from(federal_grants).where(federal_grants.c.relevant == 1)).scalar() > 20

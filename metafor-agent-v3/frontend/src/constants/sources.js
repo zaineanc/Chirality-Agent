@@ -70,13 +70,43 @@ export const SOURCES = [
     updates: "Excel file (~12 MB) that AER publishes daily",
     citedAs: ["INACTIVE-n"],
     files: [{ label: "Inactive Well Licence List (XLSX)", url: "https://static.aer.ca/prd/data/codes/Inactive_Well_Licence_List.xlsx" }]
+  },
+  {
+    name: "ECCC Greenhouse Gas Reporting Program (GHGRP)",
+    provider: "Environment and Climate Change Canada",
+    site: "https://open.canada.ca/data/en/dataset/a8ba14b7-7f23-462a-bdbb-83b0ef629823",
+    summary: "Greenhouse gas emissions that every facility over the reporting threshold reports each year.",
+    contains: [
+      "Per facility and year since 2004: CO2, methane and other gases in tonnes CO2e, the reporting company, its Business Number and the facility's location and industry",
+      "From 2022, the same broken down by source: combustion, flaring, venting, fugitive, industrial process..."
+    ],
+    usedFor: "Reported emissions: yearly totals, methane, the main sources and the largest facilities, for the Alberta facilities whose reporting company is one of our operators",
+    updates: "Two CSVs (~21 MB), published once a year about 19 months after the reporting year; Atlas only downloads them again when they change",
+    citedAs: ["GHGRP-n"],
+    notes: "Only facilities over the reporting threshold report, so an operator's total understates its footprint. Companies are linked to Petrinex operators by exact name: subsidiaries and partnerships reporting under their own names can be missing for now.",
+    files: []
+  },
+  {
+    name: "Federal grants and contributions",
+    provider: "Government of Canada",
+    site: "https://open.canada.ca/data/en/dataset/432527ab-7aac-45b5-81d6-7597107a7013",
+    summary: "Every federal grant and contribution agreement, published by the departments that fund them.",
+    contains: [
+      "Recipient, department, program, project title, agreement value and dates, with each amendment",
+      "Atlas asks for our operators' names only (1.3 million agreements in all) and keeps each agreement's latest amended total"
+    ],
+    usedFor: "Federally funded technology and emissions projects (e.g. Emissions Reduction Fund, Energy Innovation Program, Clean Fuels, Strategic Innovation Fund)",
+    updates: "Published quarterly; one query per update",
+    citedAs: ["GRANTS-n"],
+    notes: "Employment programs such as Canada Summer Jobs are left out. Values are committed agreement totals, not amounts paid.",
+    files: [{ label: "Search grants and contributions", url: "https://search.open.canada.ca/grants/" }]
   }
 ];
 
 // What no current source covers, and where it could come from (the agreed roadmap)
 export const NOT_COVERED = [
-  { variable: "Technology and emissions initiatives", from: "Federal grants and contributions, Emissions Reduction Alberta projects, the Alberta Emission Offset Registry, company documents" },
-  { variable: "Measured emissions (CO2e, methane)", from: "ECCC Greenhouse Gas Reporting Program facility data" },
+  { variable: "Technology and emissions initiatives without federal funding", from: "Emissions Reduction Alberta projects, the Alberta Emission Offset Registry, company documents" },
+  { variable: "Emissions of subsidiaries and partnerships", from: "A companies table linking them to their parent operator (planned)" },
   { variable: "Producing areas and formations", from: "AER ST37 well list and ST103 code lists" },
   { variable: "Acquisition activity", from: "Company press releases and announcements (partly: amalgamations in the BA list)" },
   { variable: "Operational priorities", from: "Annual and sustainability reports, investor presentations, job postings on operators' own careers sites" }

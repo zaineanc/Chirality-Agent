@@ -53,7 +53,7 @@ python main.py
 
 | Option | What it does |
 |---|---|
-| `3` | **Update data sources.** Downloads the Petrinex PDFs (saving their rows to the database and the vector DB), then the Petrinex volumetric and AER data. Run this first. Uses no LLM requests. Only changed chunks are re-embedded, only missing volumetric months (plus the last 12, for amendments) are downloaded, and unchanged AER files are skipped: about 5 minutes routinely, 13–20 minutes the first time. |
+| `3` | **Update data sources.** Downloads the Petrinex PDFs (saving their rows to the database and the vector DB), then the Petrinex volumetric and AER data, then the pipeline sources (ECCC GHGRP, federal grants), then rebuilds the operator summary. Run this first. Uses no LLM requests. Only changed chunks are re-embedded, only missing volumetric months (plus the last 12, for amendments) are downloaded, and unchanged AER files are skipped: about 5 minutes routinely, 13–20 minutes the first time. |
 | `2` | **Web control panel.** FastAPI on `http://localhost:8000`, React on `http://localhost:3000`. The backend starts first; the frontend starts once the backend answers (it stops with a message if the backend fails, or if port 8000 is already taken by another copy). Runs options 3, 4 and 1 from the browser (one at a time, with a live log) and shows the report, the data's age and the free requests left. Pick up to 5 operators from the target list and edit the recipients for that run (`.env` stays unchanged). The Operator summary card's **Export CSV** button downloads the summary as the last update built it (same file as option 5). No chat. |
 | `1` | **Update + email.** Updates the data, then builds the report and emails it to `EMAIL_RECIPIENTS`. |
 | `4` | **Email only.** Same report from the data you already have. |
@@ -95,6 +95,25 @@ Python's default User-Agent, so `backend/ingestion/download.py` sends a descript
 research tool: AER's terms allow that use with attribution (reports cite AER as the source). Sharing reports
 or the dataset outside Chirality would need AER's permission first.
 
+### Medallion pipeline: ECCC GHGRP and federal grants
+
+Newer sources load through `backend/pipeline/` in three layers, automatically on every update:
+
+- **Bronze**: each file exactly as downloaded, the latest copy kept in `data/bronze/<source>/` (recorded in
+  `bronze_files`). Unchanged files aren't downloaded again.
+- **Silver**: one cleaned table per source, built from bronze, checked (results in `quality_checks`), and replaced
+  in one transaction. A failed check keeps the previous data. Company names are linked to Petrinex BA codes in
+  `company_links`, by exact rules only (cleaned name, or a CRA Business Number).
+- **Gold**: tables for use, rebuilt last (`operator_summary`).
+
+| Source | Silver tables | What the report gets |
+|---|---|---|
+| ECCC Greenhouse Gas Reporting Program (two CSVs, ~21 MB, yearly) | `ghgrp_emissions` (Alberta facility-years since 2004), `ghgrp_sources` (by source, since 2022) | Reported emissions `[GHGRP-n]`: 5 years of totals, methane, sources, largest facilities |
+| Federal grants and contributions (datastore API, one query for every operator name) | `federal_grants` (latest amendment of each agreement) | Funded projects `[GRANTS-n]`: count, total, largest agreements; employment programs left out |
+
+A new source is a `PipelineSource` subclass in `backend/pipeline/sources/` (fetch, to_silver, checks), its tables in
+`backend/db.py`, and a line in `SOURCES`. Petrinex and AER still load through `backend/ingestion/` for now.
+
 ### Database
 
 Structured data lives in a SQLite file, `data/metafor.db` (git-ignored, ~140 MB), with the tables defined in
@@ -106,6 +125,8 @@ Structured data lives in a SQLite file, `data/metafor.db` (git-ignored, ~140 MB)
 | `volumes` | Petrinex monthly totals per operator × activity × product |
 | `well_licences`, `incidents`, `inactive_wells` | AER snapshots |
 | `operator_summary` | One row per operator, totalled from the tables above (see below) |
+| `ghgrp_emissions`, `ghgrp_sources`, `federal_grants` | Pipeline silver tables (above) |
+| `company_links`, `bronze_files`, `quality_checks` | Name links, raw files kept, quality check results |
 | `loads` | What each source stored and when |
 
 To use a company database instead, set `DATABASE_URL` in `.env`, e.g. `mssql+pyodbc://...` or
@@ -133,6 +154,8 @@ is rebuilt at the end of every update, and menu option 5 exports it (largest pro
 | `well_licences`, `licences_*`, `new_licences_12m` | AER Well Licence List, by licence status |
 | `incidents`, `incidents_5y`, `incidents_12m`, `top_failure_type_5y`, `top_cause_type_5y` | AER FIS releases (rolling 5 years / 12 months) |
 | `inactive_wells`, `inactive_non_compliant` | AER Directive 013 list |
+| `ghgrp_year`, `ghgrp_facilities`, `ghgrp_co2e_t`, `ghgrp_co2e_change`, `ghgrp_ch4_co2e_t`, `ghgrp_flaring_co2e_t`, `ghgrp_venting_co2e_t`, `ghgrp_fugitive_co2e_t` | ECCC GHGRP, latest year (blank when not reported: only facilities over the threshold report) |
+| `grants`, `grants_value`, `grants_latest_start` | Federal grants and contributions (employment programs left out) |
 
 Counts are 0 when a dataset has no rows for the operator, and blank when the dataset isn't downloaded yet.
 Known limits: operators are keyed by BA code only, so a company that bought another appears as two rows (the
@@ -161,6 +184,12 @@ metafor-agent-v3/
 │   ├── config.py                  # Paths and .env settings
 │   ├── db.py                      # Database connection + table definitions
 │   ├── operator_summary.py        # One row per operator from every table; CSV export (menu 5)
+│   ├── pipeline/                  # Medallion pipeline: bronze → silver → gold
+│   │   ├── base.py, runner.py     # The per-source contract, and running it
+│   │   ├── bronze.py, silver.py   # Raw files kept; silver transaction + cleaning helpers
+│   │   ├── quality.py, gold.py    # Quality checks; gold rebuild
+│   │   ├── companies.py           # Links published company names to BA codes (exact rules)
+│   │   └── sources/               # ghgrp.py, grants.py
 │   ├── server.py                  # FastAPI control panel API (/status, /jobs, /export/operator_summary)
 │   ├── jobs.py                    # Runs one menu action at a time in the background
 │   ├── run_processes.py           # Starts the backend and frontend
@@ -200,6 +229,7 @@ metafor-agent-v3/
 └── data/                          # Generated, git-ignored
     ├── metafor.db                 # SQLite database
     ├── vector_db/                 # <source>_index.faiss + <source>_chunks.json
+    ├── bronze/                    # Latest raw copy of each pipeline source's files
     ├── logs/                      # Raw LLM answer of each report
     └── exports/                   # operator_summary_<date>.csv (menu 5)
 ```

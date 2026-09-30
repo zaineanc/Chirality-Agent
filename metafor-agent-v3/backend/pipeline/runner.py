@@ -1,0 +1,43 @@
+import time
+from . import bronze, silver, quality
+
+
+def run_source(source):
+    """Bronze → silver for one source. Returns "new", "updated" or "unchanged"; raises on failure, in which
+    case the previous silver data is kept (and a newly downloaded file stays in bronze for the next try)."""
+    started = time.time()
+    fetched = source.fetch(bronze.records(source.key))
+    changed = False
+    for name, (url, content) in fetched.items():
+        if content is None:
+            bronze.mark_checked(source.key, name)
+        else:
+            changed |= bronze.save(source.key, name, url, content)
+
+    fingerprint = bronze.fingerprint(source.key, fetched, source.rules_version)
+    previous = silver.loaded(source.key)
+    if not changed and previous.get("fingerprint") == fingerprint:
+        return "unchanged"
+
+    tables, links = source.to_silver({name: bronze.read(source.key, name) for name in fetched})
+    quality.record(source.key, source.checks(tables, links))
+    rows = silver.replace(source.key, tables, links, fingerprint)
+    print(f"[{source.key}] silver: {rows:,} rows saved in {time.time() - started:.0f} s")
+    return "updated" if previous else "new"
+
+
+def run_pipeline_sources(keys=None):
+    """Bronze → silver for every pipeline source (or just `keys`), one after another. One failing source doesn't
+    stop the others. Returns the keys that failed."""
+    from .sources import SOURCES
+    failed = []
+    for source in SOURCES:
+        if keys and source.key not in keys:
+            continue
+        try:
+            result = run_source(source)
+            print(f"[{source.key}] {source.name}: {result}")
+        except Exception as e:
+            print(f"[{source.key}] {source.name} failed, keeping the previous data: {e}")
+            failed.append(source.key)
+    return failed
