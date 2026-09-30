@@ -1,4 +1,4 @@
-"""Run from metafor-agent-v3/:  python -m pytest tests
+"""Run from atlas-agent-v1/:  python -m pytest tests
 
 Non-destructive tests: no email is sent, no OpenRouter request is made, and nothing under data/ or
 business_context/ is written (volumetric update tests run in a temp folder with a fake downloader)."""
@@ -8,7 +8,7 @@ import hashlib
 from datetime import date
 import pytest
 
-PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # metafor-agent-v3/
+PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # atlas-agent-v1/
 # Optional: a real Petrinex monthly zip (e.g. .../Vol/2026-07/CSV saved as a file) for the parser test
 REAL_ZIP_JULY = os.environ.get("PETRINEX_SAMPLE_ZIP", "")
 

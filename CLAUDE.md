@@ -1,11 +1,11 @@
 # Chirality Agent — context for Claude
 
-The project lives in `metafor-agent-v3/`: **Atlas by Chirality**, an internal tool for Chirality Research that
+The project lives in `atlas-agent-v1/`: **Atlas by Chirality**, an internal tool for Chirality Research that
 turns Alberta's public regulatory data (Petrinex, AER) into source-cited operator prospect reports. It is a
 data pipeline + SQLite database with an LLM reporting layer ("structured RAG": evidence comes from exact
 database queries, every number computed in Python, one LLM request per report). The METAFOR v2 vector
 pipeline (PDF → chunks → `all-MiniLM-L6-v2` → FAISS) is **kept on purpose for company documents** (roadmap 4).
-See `metafor-agent-v3/README.md` for setup and menu options, and `business_context/README.md` for how the
+See `atlas-agent-v1/README.md` for setup and menu options, and `business_context/README.md` for how the
 company profile and target list work.
 
 ## The brief it is working toward
@@ -292,7 +292,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   DB by a scratch script, not rebuilt by menu 3; `operator_summary` now holds the same information).
 - Menu 3 measured **4 min 56 s** on 2026-09-28 with nothing to re-embed (Petrinex PDFs + embedding ~2 min,
   volumetric ~1 min, AER ~2 min); a first run from scratch is roughly 13–20 min.
-- Tests are in `tests/` (`python -m pytest tests` from `metafor-agent-v3/`; pytest in `requirements-dev.txt`):
+- Tests are in `tests/` (`python -m pytest tests` from `atlas-agent-v1/`; pytest in `requirements-dev.txt`):
   95 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
@@ -521,7 +521,7 @@ comparison, since it feeds the reference tables; hosting prep. **Offered, not de
 the report (one line; verify with 1 request); skip embedding the Petrinex chunks (saves ~2 min per update).
 
 ## Working notes
-- Run commands from `metafor-agent-v3/` (`python main.py`); scripts importing `backend` need `PYTHONPATH=.`.
+- Run commands from `atlas-agent-v1/` (`python main.py`); scripts importing `backend` need `PYTHONPATH=.`.
 - Windows machine: the Bash tool is Git Bash; PowerShell is also available. Heredoc Python scripts in Git
   Bash mangle backslash escapes (`\b`, `\n`, `\d`): write such code with the Write/Edit tools instead.
 - Embedding model load prints noisy progress bars; filter them when reading output.

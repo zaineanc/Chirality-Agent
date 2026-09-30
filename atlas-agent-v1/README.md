@@ -22,7 +22,7 @@ the Petrinex PDFs, which the report itself doesn't search.
 
 ## Setup
 
-Run these from `metafor-agent-v3/`:
+Run these from `atlas-agent-v1/`:
 
 ```bash
 cp .env.example .env              # add OPENROUTER_KEY, and the email settings to email reports
@@ -266,7 +266,7 @@ points at a saved Petrinex monthly zip (e.g. `https://www.petrinex.gov.ab.ca/pub
 ## Project structure
 
 ```
-metafor-agent-v3/
+atlas-agent-v1/
 ├── main.py                        # Menu entry point
 ├── business_context/              # Files the LLM gets as business context (.md/.txt/.csv/.xlsx)
 ├── backend/                       # one folder per job

@@ -1,4 +1,4 @@
-"""All settings in one place. Secrets and per-machine choices come from metafor-agent-v3/.env (never committed;
+"""All settings in one place. Secrets and per-machine choices come from atlas-agent-v1/.env (never committed;
 copy .env.example to .env to start). Everything else is fixed here, so every machine runs the same way.
 
 Settings read from .env:
@@ -16,7 +16,7 @@ Updating data sources (menu option 3) needs none of them.
 import os
 from dotenv import load_dotenv
 
-# metafor-agent-v3/ (the folder above backend/). All paths below hang off it, so the project works from any
+# atlas-agent-v1/ (the folder above backend/). All paths below hang off it, so the project works from any
 # location and any working directory.
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
