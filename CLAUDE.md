@@ -291,7 +291,11 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
 - `data/ba_operator_codes.md`: BA code → operator list with status definitions (generated once from the
   DB by a scratch script, not rebuilt by menu 3; `operator_summary` now holds the same information).
 - Menu 3 measured **4 min 56 s** on 2026-09-28 with nothing to re-embed (Petrinex PDFs + embedding ~2 min,
-  volumetric ~1 min, AER ~2 min); a first run from scratch is roughly 13–20 min.
+  volumetric ~1 min, AER ~2 min); a first run from scratch is **~40–45 min** (measured 2026-10-01 on a fresh clone:
+  embedding the 42,917 Petrinex chunks on CPU ~28 min, the rest ~12 min; clean `pip install` ~13 min, `npm install`
+  38 s). The fresh build matched this install on every production/facility/GHGRP figure and all 612 `operator_id`s;
+  tests on it: 95 pass with the real target list, 7 fail with only the example list (they assume 30+ targets).
+  Root `README.md` (2026-10-01) = setup-from-scratch / handover guide.
 - Tests are in `tests/` (`python -m pytest tests` from `atlas-agent-v1/`; pytest in `requirements-dev.txt`):
   95 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
