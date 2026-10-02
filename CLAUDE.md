@@ -223,6 +223,13 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     `reported_ghg_emissions` and `funded_initiatives` filled for 5 of 5, every GHGRP/funding number found in the
     evidence; ~1,645 words vs. the 1,000–1,300 asked, ~9 bullets per operator vs. 5–8. It used `##` sections,
     which the email writer now handles (and the prompt now asks for `###` explicitly). Not emailed.
+  - 2026-10-02, 2 operators with company groups, wells, in-situ decks and Saskatchewan volumes: 1 request; usage
+    prompt 15.2k + reasoning 3.3k + answer 4.3k = 22.8k tokens (the budget allowed ~5.9k reasoning: it used less;
+    the chars/2.5 estimate gave ~17k for the prompt, so it is conservative). All 4 sections, 1,290 words, 29 citations
+    all valid (2 INSITU), every table number in the evidence. **Stopped with E503**: one table value unquoted
+    (`"sources":[BA-A5T7],...`) broke the JSON. Fixed in `report/output.py`: `split_answer` retries once with
+    unquoted values quoted (`_UNQUOTED_VALUE`, table part only; valid values never touched) and turns 【ID】
+    citations (36 in that answer) into [ID]. The saved answer now parses. Not emailed.
 - `EMAIL_ALLOWED_DOMAINS=chiralityresearch.com` in `.env`.
 - The user is in Calgary (Mountain Time): the OpenRouter reset is 6 PM MDT / 5 PM MST.
 
@@ -309,7 +316,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   tests on it: 95 pass with the real target list, 7 fail with only the example list (they assume 30+ targets).
   Root `README.md` (2026-10-01) = setup-from-scratch / handover guide.
 - Tests are in `tests/` (`python -m pytest tests` from `atlas-agent-v1/`; pytest in `requirements-dev.txt`):
-  110 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  111 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the

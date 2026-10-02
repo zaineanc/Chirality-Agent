@@ -2,23 +2,57 @@ import re
 import json
 
 
+# A table line whose value the model left unquoted, e.g.  "sources":[BA-A5T7],[BA-A2J6]  (seen 2026-10-02). Values
+# that are already valid JSON (a string, number, true/false/null, an object or a list of strings) don't match.
+# (The check skips spaces itself: otherwise backtracking over the space after the colon gets every value past it.)
+_UNQUOTED_VALUE = re.compile(
+    r'^([ \t]*"[^"\n]+"[ \t]*:[ \t]*)(?![ \t]*(?:["{\d-]|true\b|false\b|null\b|\[\s*["{\d\]]))(\S[^\n]*?)(,?)[ \t]*$',
+    re.MULTILINE)
+# Citations in CJK lenticular brackets, e.g. 【VOLUMES-1】 (some models' habit) → [VOLUMES-1]
+_CJK_CITATION = re.compile(r"【\s*([A-Z][\w-]*)\s*】")
+
+
+def _repair_unquoted(text):
+    """Quote table values the model left unquoted; the text is unchanged if there are none."""
+    return _UNQUOTED_VALUE.sub(lambda m: f"{m.group(1)}{json.dumps(m.group(2).strip(), ensure_ascii=False)}{m.group(3)}", text)
+
+
+def _decode_table(text):
+    """(table, end) from the JSON at the start of `text`, or None. Retried once with unquoted values repaired."""
+    for attempt in (text, None):
+        if attempt is None:
+            end = text.find("\n}")  # the table's closing brace: repair only the table, never the report after it
+            fixed = _repair_unquoted(text[:end + 2]) if end > 0 else text
+            if fixed == text[:end + 2]:
+                return None
+            attempt = fixed + text[end + 2:]
+        try:
+            table, end = json.JSONDecoder().raw_decode(attempt)
+        except json.JSONDecodeError as e:
+            print("JSON extraction failed:", e)
+            continue
+        if isinstance(table, dict) and isinstance(table.get("operators"), list):
+            if attempt is not text:
+                print("JSON extraction: repaired unquoted values in the operator table.")
+            return table, attempt[end:]
+    return None
+
+
 def split_answer(answer):
     """Split an LLM answer into (table, report). The prompt asks for JSON first, then Markdown.
     Conversational answers have no JSON and come back as ({"operators": []}, answer)."""
+    answer = _CJK_CITATION.sub(r"[\1]", answer)
     text = answer.strip()
     fenced = re.match(r"^```(?:json)?\s*", text)
     if fenced:
         text = text[fenced.end():]
 
     if text.startswith("{"):
-        try:
-            table, end = json.JSONDecoder().raw_decode(text)
-            if isinstance(table, dict) and isinstance(table.get("operators"), list):
-                report = text[end:].strip()
-                report = re.sub(r"^```\s*", "", report)
-                return table, report
-        except json.JSONDecodeError as e:
-            print("JSON extraction failed:", e)
+        decoded = _decode_table(text)
+        if decoded:
+            table, rest = decoded
+            report = re.sub(r"^```\s*", "", rest.strip())
+            return table, report
 
     return {"operators": []}, answer.strip()
 

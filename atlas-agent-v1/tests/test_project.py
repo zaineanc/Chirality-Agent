@@ -58,6 +58,21 @@ def test_split_answer_fenced_and_conversational_and_broken():
     assert split_answer('{"operators": [ broken')[0] == {"operators": []}
 
 
+def test_split_answer_repairs_an_unquoted_value_and_cjk_citations():
+    from backend.report.output import split_answer
+    # As in the 2026-10-02 report: one value left unquoted; the other lines are valid and must stay as they are
+    answer = ('{\n  "operators": [\n    {\n      "operator": "X Energy",\n      "wells": 12,\n'
+              '      "areas": ["A", "B"],\n      "sources":[BA-T001],[VOLUMES-1]\n    }\n  ]\n}\n\n'
+              '### SUMMARY\nOil rose 5% 【VOLUMES-1】.\n"note": [not table]')
+    table, report = split_answer(answer)
+    row = table["operators"][0]
+    assert row == {"operator": "X Energy", "wells": 12, "areas": ["A", "B"], "sources": "[BA-T001],[VOLUMES-1]"}
+    assert report.startswith("### SUMMARY") and "[VOLUMES-1]" in report and "【" not in report
+    assert report.endswith('"note": [not table]'), "the report after the table is never changed"
+    assert split_answer('{\n  "operators": [\n    {"operator": oops\n  ]\n}')[0] == {"operators": []}, \
+        "still broken after the repair: no table"
+
+
 def test_citation_ids_do_not_match_longer_ids():
     from backend.report.output import cited_sources, link_sources
     sources = {"PETRINEX-1": {"url": "u1"}, "PETRINEX-12": {"url": "u12"}, "VOLUMES-1": {"url": "v1"}}
