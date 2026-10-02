@@ -1,0 +1,316 @@
+"""Gold tables and exports: the operator and company summaries, target-list exports, each target's
+monthly series and the export database."""
+import os
+from datetime import date
+import pytest
+from helpers import pd_isna, _review
+
+
+# ---------- operator summary (one row per operator) ----------
+
+def test_operator_summary_totals_each_table_per_operator(temp_summary):
+    import pandas as pd
+    from datetime import date
+    S, _ = temp_summary
+    df = S.compute_summary(date(2026, 9, 29)).set_index("ba_code")
+    assert list(df.index) == ["T001", "T002"], "one row per volumetric operator; T999 has no volumes"
+    a, b = df.loc["T001"], df.loc["T002"]
+
+    assert (a.operator_name, a.ba_status, a.ba_status_date) == ("T001 ENERGY", "ACTIVE", "2020-01-01")
+    assert (a.period_start, a.period_end, a.first_month, a.last_month) == ("2026-08", "2026-08", "2026-07", "2026-08")
+    assert (a.oil_m3, a.gas_e3m3, a.water_produced_m3, a.oil_change) == (30_000, 12_000, 60_000, 0.5)
+    assert a.boe_per_day == round((30_000 * 6.2898 + 12_000 * 35.3147 / 6) / 31, 1)
+    assert a.water_oil_ratio == 2.0 and a.flared_vented_share == 0.075  # (600 + 300) / 12,000
+    assert (a.facilities, a.facilities_active, a.active_batteries, a.active_injection_disposal, a.water_facilities) \
+        == (3, 2, 1, 1, 1)
+    assert (a.well_licences, a.licences_issued, a.licences_re_entered, a.new_licences_12m) == (3, 1, 1, 1)
+    assert a.inactive_wells == 0, "dataset loaded, no rows for the operator: zero"
+    assert pd.isna(a.incidents) and pd.isna(a.top_failure_type_5y), "dataset not loaded: blank, not zero"
+
+    assert b.ba_status == "CONTINUED OUT/AMALGAMATED" and b.last_production_month == "2026-07"
+    assert b.oil_m3 == 0 and b.boe_per_day == 0 and pd.isna(b.liquids_share)
+    assert pd.isna(b.gas_change), "500 10³m³ before is under the change threshold"
+    assert b.facilities == 0 and b.well_licences == 0
+
+
+def test_operator_summary_build_replaces_and_exports(temp_summary, tmp_path):
+    import pandas as pd
+    from sqlalchemy import select, func
+    from backend.db import operator_summary, loads
+    S, engine = temp_summary
+    assert S.build_operator_summary() == 2
+    assert S.build_operator_summary() == 2  # a rebuild replaces the rows instead of adding to them
+    with engine.connect() as conn:
+        assert conn.execute(select(func.count()).select_from(operator_summary)).scalar() == 2
+        assert conn.execute(select(loads.c.rows).where(loads.c.source == "operator_summary")).scalar() == 2
+
+    path = S.export_csv(str(tmp_path / "out.csv"), str(tmp_path / "out_companies.csv"))
+    df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
+    assert list(df.columns[:5]) == ["operator_id", "ba_code", "operator_name", "province", "ba_status"]
+    assert list(df.ba_code) == ["T001", "T002"], "largest producer first"
+    assert df.facilities.tolist() == ["3", "0"] and df.incidents.tolist() == ["", ""], "whole numbers; blanks stay blank"
+
+
+def test_operator_summary_export_builds_it_when_missing(temp_summary, tmp_path):
+    S, _ = temp_summary
+    path = S.export_csv(str(tmp_path / "first.csv"), str(tmp_path / "first_companies.csv"))
+    assert open(path, encoding="utf-8-sig").read().count("\n") == 3  # header + 2 operators
+
+
+def test_operator_summary_uses_the_report_definitions():
+    from backend.pipeline.gold import operator_summary as S
+    from backend.report import evidence as E
+    assert [m[1:] for m in S.VOLUME_METRICS] == [m[1:] for m in E.VOLUME_METRICS]
+    assert [m[1:] for m in S.EMISSION_METRICS] == [m[1:] for m in E.EMISSION_METRICS]
+    assert (S.MIN_VOLUME_FOR_CHANGE, S.BBL_PER_M3, S.BOE_PER_10E3M3_GAS, S.WATER_TYPES) == \
+        (E.MIN_VOLUME_FOR_CHANGE, E.BBL_PER_M3, E.BOE_PER_10E3M3_GAS, E.WATER_TYPES)
+
+
+def test_api_exports_the_stored_summary(temp_summary):
+    from fastapi.testclient import TestClient
+    from backend.web import server
+    S, _ = temp_summary
+    client = TestClient(server.app)
+    missing = client.get("/export/operator_summary")
+    assert missing.status_code == 404 and "Update data" in missing.json()["detail"], "never built: nothing to export"
+    assert client.get("/status").json()["summary"] is None
+
+    S.build_operator_summary()
+    built_at = S.summary_record()["built_at"]
+    res = client.get("/export/operator_summary")
+    assert res.status_code == 200 and res.headers["content-type"].startswith("text/csv")
+    assert f'filename="operator_summary_{built_at[:10].replace("-", "")}.csv"' in res.headers["content-disposition"]
+    lines = res.content.decode("utf-8-sig").splitlines()
+    assert lines[0].startswith("operator_id,ba_code,operator_name") and [l.split(",")[1] for l in lines[1:]] == ["T001", "T002"]
+    assert client.get("/status").json()["summary"] == {"built_at": built_at, "rows": 2}
+    assert client.get("/status").json()["company_summary"] == {"built_at": built_at, "rows": 2}, "no links: 2 groups"
+    res = client.get("/export/company_summary")
+    assert res.status_code == 200 and "company_summary_" in res.headers["content-disposition"]
+    assert res.content.decode("utf-8-sig").splitlines()[0].startswith("group_id,group_name,main_ba_code")
+
+
+def test_api_export_does_not_rebuild(temp_summary, monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.web import server
+    S, _ = temp_summary
+    S.build_operator_summary()
+    monkeypatch.setattr(S, "build_operator_summary", lambda *a: pytest.fail("the export must not rebuild the table"))
+    monkeypatch.setattr(S, "compute_summary", lambda *a: pytest.fail("the export must not recompute the table"))
+    assert TestClient(server.app).get("/export/operator_summary").status_code == 200
+
+
+def test_real_operator_summary_matches_source_tables():
+    import pandas as pd
+    from sqlalchemy import select, func
+    from backend.db import get_engine, operator_summary, volumes
+    with get_engine().connect() as conn:
+        rows = pd.read_sql(select(operator_summary), conn)
+        codes = conn.execute(select(func.count(volumes.c.operator_ba_id.distinct()))).scalar()
+        start, end = rows.period_start.iloc[0], rows.period_end.iloc[0]
+        oil = conn.execute(select(func.sum(volumes.c.volume)).where(
+            volumes.c.activity_id == "PROD", volumes.c.product_id == "OIL",
+            volumes.c.production_month.between(start, end))).scalar()
+    assert len(rows) == codes and rows.ba_code.is_unique, "one row per operator in the volumetric data"
+    assert abs(rows.oil_m3.sum() - oil) < len(rows), "totals match the volumes table (rows rounded to 0.1 m³)"
+
+
+# ---------- company IDs and the review file (temp database, made-up companies) ----------
+
+TARGETS = [
+    {"name": "Northwind Resources Ltd.", "ba_code": "", "priority": "high"},  # name search: T001 only
+    {"name": "Northwind", "ba_code": "", "priority": "high"},                 # name search: T001 and T004
+    {"name": "Bluefield", "ba_code": "t002", "priority": "low"},              # the list's code, any case
+    {"name": "Nobody Energy Inc.", "ba_code": "", "priority": "low"},         # no match: kept, blank
+]
+
+
+# ---------- target-list exports ----------
+
+def test_target_summaries_cut_both_tables_to_the_list(temp_companies, monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend import targets
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import operator_summary as S
+    from backend.web import server
+    company_ids.build_companies(_review(temp_companies / "targets.csv", [
+        {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"}]))
+    S.build_operator_summary()
+    ops, groups = S.target_summaries(TARGETS)
+    assert list(ops.columns[:4]) == ["target_name", "target_priority", "ba_code", "operator_id"]
+    assert [(r.target_name, r.ba_code) for r in ops.iloc[:-1].itertuples()] == [
+        ("Northwind Resources Ltd.", "T001"), ("Northwind", "T001"), ("Northwind", "T004"), ("Bluefield", "T002")], \
+        "the list's order; the same codes the report would search"
+    last = ops.iloc[-1]
+    assert last.target_name == "Nobody Energy Inc." and pd_isna(last.ba_code) and pd_isna(last.operator_id), \
+        "a target with no match keeps its row, blank"
+    t001_group = int(ops.iloc[0].group_id)
+    assert list(groups.group_id) == [t001_group, int(ops.iloc[3].group_id)], "groups in the list's order, no repeats"
+    assert groups.iloc[0].target_names == "Northwind Resources Ltd.; Northwind" and groups.iloc[0].members == 2
+    assert groups.columns[0] == "target_names"
+
+    paths = S.export_target_csv(TARGETS, str(temp_companies / "exports"))
+    assert [os.path.basename(p)[:15] for p in paths] == ["target_operator", "target_companie"]
+    assert S.export_target_csv([]) is None, "no target list: nothing written"
+
+    client = TestClient(server.app)
+    monkeypatch.setattr(targets, "load_target_operators", lambda: TARGETS)
+    res = client.get("/export/target_operator_summary")
+    assert res.status_code == 200 and "target_operator_summary_" in res.headers["content-disposition"]
+    assert len(res.content.decode("utf-8-sig").splitlines()) == 1 + len(ops)
+    res = client.get("/export/target_company_summary")
+    assert res.status_code == 200 and res.content.decode("utf-8-sig").startswith("target_names,group_id")
+    monkeypatch.setattr(targets, "load_target_operators", lambda: [])
+    assert client.get("/export/target_operator_summary").status_code == 404
+
+
+def test_real_target_summaries_match_report_codes():
+    from backend.targets import load_target_operators
+    from backend.pipeline.gold.operator_summary import target_summaries, summary_record
+    targets = load_target_operators()
+    if not targets or not summary_record():
+        pytest.skip("no target list or summary")
+    ops, groups = target_summaries(targets)
+    assert list(dict.fromkeys(ops.target_name)) == [t["name"] for t in targets], "every target, in order"
+    assert set(groups.group_id) == set(ops.group_id.dropna())
+
+
+# ---------- Saskatchewan in the company summary ----------
+
+def test_company_summary_splits_production_by_province(temp_companies):
+    from datetime import date
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import operator_summary as S
+    from backend.report import evidence
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [
+            {"production_month": "2026-08", "operator_ba_id": "10001", "operator_name": "Northwind Resources Ltd",
+             "activity_id": "PROD", "product_id": "OIL", "volume": 300.0, "province": "SK"},
+            {"production_month": "2026-08", "operator_ba_id": "10009", "operator_name": "WATER ONLY CORP.",
+             "activity_id": "DISP", "product_id": "WATER", "volume": 50.0, "province": "SK"}])
+    company_ids.build_companies(_review(temp_companies / "sk.csv", []))
+    S.build_operator_summary()
+    rows = S.compute_summary(date(2026, 9, 30)).set_index("ba_code")
+    assert (rows.loc["10001", "province"], rows.loc["10001", "relation"]) == ("SK", "same company")
+    groups = S.compute_company_summary(rows.reset_index(), date(2026, 9, 30)).set_index("main_ba_code")
+    t001 = groups.loc["T001"]
+    assert t001.provinces == "AB; SK" and t001.boe_per_day_sk > 0 and t001.boe_per_day_ab > 0
+    assert abs(t001.boe_per_day - t001.boe_per_day_ab - t001.boe_per_day_sk) < 0.2, "the split adds up"
+    assert groups.loc["10009", "provinces"] == "", "water handling isn't production"
+    codes, line = evidence._company_group({"T001"})
+    assert "10001" in codes and "(its Saskatchewan code, for T001)" in line
+
+
+# ---------- Monthly series per target (temp DB, made-up companies) ----------
+
+def test_monthly_series_per_target(temp_companies, monkeypatch):
+    import zipfile
+    from sqlalchemy import insert
+    from fastapi.testclient import TestClient
+    from backend import db, targets
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import monthly as M
+    from backend.pipeline.gold import operator_summary as S
+    from backend.web import server
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [
+            {"production_month": "2026-07", "operator_ba_id": "T001", "operator_name": "NORTHWIND RESOURCES LTD.",
+             "activity_id": "PROD", "product_id": "GAS", "volume": 3100.0, "province": "AB"},
+            {"production_month": "2026-08", "operator_ba_id": "10001", "operator_name": "Northwind Resources Ltd",
+             "activity_id": "PROD", "product_id": "OIL", "volume": 300.0, "province": "SK"}])
+        conn.execute(insert(db.well_infrastructure), [
+            {"well_id": "ABWI100010106603W400", "licensee_ba": "T001", "spud_date": "2026-07-15"},
+            {"well_id": "ABWI100010106603W402", "licensee_ba": "T001", "spud_date": "2026-07-15"},  # same wellbore
+            {"well_id": "ABWI100020106603W400", "licensee_ba": "T004", "spud_date": "2026-08-01"},
+            {"well_id": "ABWI100030106603W400", "licensee_ba": "T001", "spud_date": "2021-05-01"}])  # before the data
+        conn.execute(insert(db.facility_transfers), [
+            {"month": "2026-08", "from_ba": "T006", "to_ba": "T001", "facilities": 12, "kind": "merger"},
+            {"month": "2026-07", "from_ba": "T001", "to_ba": "T003", "facilities": 4, "kind": "asset transfer"},
+            {"month": "2026-08", "from_ba": "T001", "to_ba": "T004", "facilities": 2, "kind": "asset transfer"}])
+        conn.execute(insert(db.incidents), [
+            {"incident_number": "X1", "incident_date": "2026-08-05", "ba_code": "T004"},
+            {"incident_number": "X2", "incident_date": "2026-08-20", "ba_code": "T002"}])
+    company_ids.build_companies(_review(temp_companies / "monthly.csv", [
+        {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"}]))
+    S.build_operator_summary()
+
+    df = M.compute_monthly(TARGETS)
+    assert list(df.columns) == M.COLUMNS
+    assert list(dict.fromkeys(df.target_name)) == ["Northwind Resources Ltd.", "Northwind", "Bluefield"], \
+        "the list's order; a target matching no code has no rows"
+    north = df[df.target_name == "Northwind"].set_index(["province", "month"])
+    assert north.iloc[0].ba_codes == "10001; T001; T004", "the whole group, with its Saskatchewan code"
+    assert set(north.index) == {(p, m) for p in ("All", "AB", "SK") for m in ("2026-07", "2026-08")}
+    aug = north.loc[("All", "2026-08")]
+    assert (aug.gas_e3m3, aug.oil_m3, aug.days) == (5010.0, 300.0, 31)
+    assert abs(aug.boe_per_day - (300 * S.BBL_PER_M3 + 5010 * S.BOE_PER_10E3M3_GAS) / 31) < 0.1
+    assert north.loc[("AB", "2026-08")].oil_m3 == 0 and north.loc[("SK", "2026-08")].oil_m3 == 300
+    jul_ab = north.loc[("AB", "2026-07")]
+    assert jul_ab.gas_e3m3 == 3100 and jul_ab.liquids_share == 0 and pd_isna(jul_ab.water_oil_ratio), "no oil: no ratio"
+    jul = north.loc[("All", "2026-07")]
+    assert (jul.wells_spudded, jul.facilities_divested, jul.facilities_acquired) == (1, 4, 0), \
+        "one wellbore (two events); the sale to an outside code"
+    assert (aug.wells_spudded, aug.facilities_acquired, aug.facilities_divested, aug.releases) == (1, 12, 0, 1), \
+        "the merger counts as acquired; a move between the group's own codes doesn't count"
+    assert pd_isna(north.loc[("SK", "2026-08")].releases), "Alberta-only events are blank on Saskatchewan rows"
+    assert set(df[df.target_name == "Bluefield"].province) == {"All", "AB"}
+
+    folder = M.export_monthly(TARGETS, str(temp_companies / "monthly"))
+    assert sorted(os.listdir(folder)) == ["all_targets_monthly.csv", "bluefield.csv", "northwind.csv",
+                                          "northwind_resources_ltd.csv"]
+    assert M.export_monthly([]) is None
+
+    client = TestClient(server.app)
+    monkeypatch.setattr(targets, "load_target_operators", lambda: TARGETS)
+    res = client.get("/export/target_monthly", params={"target": "Northwind"})
+    assert res.status_code == 200 and 'filename="monthly_northwind_' in res.headers["content-disposition"]
+    assert len(res.content.decode("utf-8-sig").splitlines()) == 1 + len(north)
+    res = client.get("/export/target_monthly")
+    assert res.headers["content-type"] == "application/zip"
+    assert "northwind.csv" in zipfile.ZipFile(__import__("io").BytesIO(res.content)).namelist()
+    assert client.get("/export/target_monthly", params={"target": "Someone Else"}).status_code == 404
+    assert list(df.year.unique()) == [2026] and df.columns[4] == "year"
+
+
+def test_monthly_series_stored_and_copied_to_an_export_database(temp_companies, tmp_path, monkeypatch):
+    import sqlite3
+    import pytest as _pytest
+    from backend import db
+    from backend.alerts import AtlasError
+    from backend.db_connection import DatabaseSettings, LOCAL_SQLITE_URL
+    from backend.pipeline.gold import monthly as M
+    assert M.build_target_monthly(TARGETS) == len(M.compute_monthly(TARGETS))
+    stored = M.stored_monthly()
+    assert set(stored.target_name) == {"Northwind Resources Ltd.", "Northwind", "Bluefield"}
+    assert stored.built_at.nunique() == 1 and stored.year.dtype.kind == "i"
+
+    path = tmp_path / "company.db"
+    con = sqlite3.connect(path)
+    con.execute("create table target_monthly (target_name varchar(200), month varchar(7))")  # an older layout
+    con.execute("create table their_own_table (x integer)")
+    con.execute("insert into their_own_table values (7)")
+    con.commit()
+    con.close()
+    settings = DatabaseSettings(url=f"sqlite:///{path.as_posix()}")
+    monkeypatch.setattr(M, "build_target_monthly", lambda: None)  # export what's stored
+    assert M.export_monthly_to_db(settings) == len(stored)
+    assert M.export_monthly_to_db(settings) == len(stored), "replaced, never appended"
+    con = sqlite3.connect(path)
+    assert con.execute("select count(*) from target_monthly").fetchone()[0] == len(stored)
+    columns = [r[1] for r in con.execute("pragma table_info(target_monthly)")]
+    assert columns == [c.name for c in db.target_monthly.c], "an older layout is recreated"
+    assert con.execute("select x from their_own_table").fetchall() == [(7,)], "nothing else in their database changes"
+    assert con.execute("select count(*) from sqlite_master where type='table'").fetchone()[0] == 2
+    con.close()
+
+    assert M.export_settings({"EXPORT_DB_TYPE": "azure_sql", "EXPORT_DB_SERVER": "s.database.windows.net",
+                              "EXPORT_DB_NAME": "atlas", "EXPORT_DB_AUTH": "entra_mfa", "EXPORT_DB_USER": "a@b.com",
+                              "DB_TYPE": "sqlserver"}).type == "azure_sql", "EXPORT_ names only"
+    assert M.export_settings({"DB_TYPE": "sqlserver"}) is None
+    for bad, message in ((None, "No export database"), (DatabaseSettings(type="sqlite"), "Atlas's own"),
+                         (DatabaseSettings(type="sqlserver"), "DB_SERVER"), (DatabaseSettings(url=LOCAL_SQLITE_URL), "own database")):
+        monkeypatch.setattr(M, "export_settings", lambda: None)
+        with _pytest.raises(AtlasError) as e:
+            M.check_export_settings(bad)
+        assert e.value.code == "E401" and message in str(e.value)

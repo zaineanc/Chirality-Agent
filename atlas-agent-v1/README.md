@@ -57,6 +57,10 @@ On a new install, run option **3** first: it builds the database the other optio
 After you pick an option, Atlas says what it will do (download time, LLM requests, email) and asks
 `Continue? [y/n]`; `n` cancels with nothing done.
 
+Only one action that changes the data or uses an LLM request (options 1, 3, 4, 8, 9 and the web panel's jobs)
+runs at a time, across the terminal and the web panel: starting a second one says which action is running
+and does nothing (a lock on `data/atlas.lock`, released when the action ends, even after a crash).
+
 | Option | What it does |
 |---|---|
 | `1` | **Update + email.** Updates the data, then builds the report and emails it to `EMAIL_RECIPIENTS`. |
@@ -99,7 +103,7 @@ Codes are defined in `backend/alerts.py`.
 | `E103` | The site refused or failed the download | 403: the site is blocking the request. 404: the file moved. 5xx: the site is having problems. If it repeats, the source's address or access rules have changed. |
 | `E201` | Quality checks failed: the new data was not used | The download looks incomplete or different. The previous data is kept; if it repeats, the source has changed its files. |
 | `E202` | The file's format changed | Atlas couldn't read the file (columns, layout or zip). Needs a code fix. |
-| `E301` | Database busy | Another update or report was writing at the same time. Run one at a time. |
+| `E301` | Database busy | Another program was writing to the database at the same time (Atlas itself runs one action at a time). Close it and try again. |
 | `E302` | Database error | Check the database file and the free disk space (menu 6 checks the connection). |
 | `E303` | File or disk error | Check the free disk space and that no other program has the data files open. |
 | `E401` | A setting is missing | Add the setting named in the message to .env (see .env.example). |
@@ -347,6 +351,22 @@ python -m pytest tests
 The tests never send email, call the LLM or change `data/` and `business_context/` (they check both are
 untouched), so don't run them while an update is running. Two tests are skipped unless `PETRINEX_SAMPLE_ZIP`
 points at a saved Petrinex monthly zip (e.g. `https://www.petrinex.gov.ab.ca/publicdata/API/Files/AB/Vol/2026-07/CSV`).
+
+One file per area, so one area can be run on its own (e.g. `python -m pytest tests/test_report.py`):
+
+| File | Tests |
+|---|---|
+| `test_report.py` | The report: answer parsing and citations, the email, the prompt, evidence, the LLM request (with a fake model), operator choice, recipients and allowed email domains |
+| `test_sources.py` | Data sources: Petrinex volumes (Alberta and Saskatchewan), the Petrinex reference lists, AER snapshots, the AER in-situ presentations in the vector DB |
+| `test_pipeline.py` | The medallion pipeline: bronze, silver, quality checks, GHGRP, federal grants, Facility Operator History and its transfers, Well Infrastructure |
+| `test_companies.py` | Company IDs and groups: confirmed links, candidates and the review file, Saskatchewan same-company links, the report through company groups |
+| `test_gold.py` | Gold tables and exports: operator and company summaries, target-list exports, monthly series, the export database |
+| `test_app.py` | Running Atlas: the terminal menu, the web panel's API and jobs, menu 2, the run lock, error codes and the error-report email, the database connection, the table listing |
+| `conftest.py` | Shared fixtures: the safety checks every test gets (nothing written, no network, LLM or email) and the temp databases with made-up companies |
+| `helpers.py` | Shared made-up test data and small helpers |
+
+Most files also have a few `test_real_*` tests that check the real database (they skip when it isn't built).
+A new test goes in the file for what it tests; a fixture used by more than one file goes in `conftest.py`.
 
 ## Project structure
 

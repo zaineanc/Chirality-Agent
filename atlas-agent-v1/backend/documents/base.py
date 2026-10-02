@@ -1,5 +1,4 @@
 from langchain_core.documents import Document
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 
 class Source:
@@ -30,5 +29,7 @@ class Source:
         raise NotImplementedError
 
     def split_documents(self, documents: list[Document]) -> list[Document]:
+        # Imported here: the package's import loads sentence-transformers (~7 s), which only splitting needs
+        from langchain_text_splitters import RecursiveCharacterTextSplitter
         splitter = RecursiveCharacterTextSplitter(chunk_size=self.chunk_size, chunk_overlap=self.chunk_overlap)
         return splitter.split_documents(documents)

@@ -8,7 +8,7 @@ from .gold import build_gold
 from .gold.monthly import build_target_monthly
 from .company_ids import build_companies
 from .company_candidates import write_candidates
-from ..documents.embeddings import model
+from ..documents.embeddings import get_model
 from ..documents.registry import SOURCES
 from ..documents.vector_store import save_db, load_db, remove_db
 from .sources.petrinex_volumes import update_volumetric
@@ -74,12 +74,14 @@ def update_source(source):
     missing = [i for i, k in enumerate(keys) if k not in cache]
     print(f"[{source.key}] {len(chunks)} chunks: {len(chunks) - len(missing)} unchanged, {len(missing)} to embed")
 
-    embeddings = np.zeros((len(chunks), model.get_sentence_embedding_dimension()), dtype="float32")
+    # The model loads only when something is new: with every chunk cached, its size comes from the cache
+    size = len(next(iter(cache.values()))) if cache and not missing else get_model().get_sentence_embedding_dimension()
+    embeddings = np.zeros((len(chunks), size), dtype="float32")
     for i, k in enumerate(keys):
         if k in cache:
             embeddings[i] = cache[k]
     if missing:
-        embeddings[missing] = model.encode(
+        embeddings[missing] = get_model().encode(
             [texts[i] for i in missing],
             batch_size=64,
             convert_to_numpy=True,

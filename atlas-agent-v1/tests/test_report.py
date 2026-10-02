@@ -1,0 +1,415 @@
+"""The report: answer parsing and citations, the email, the prompt and business context, evidence,
+the LLM request (with a fake model), operator choice, recipients and allowed email domains."""
+import os
+import json
+from datetime import date
+import pytest
+from helpers import PROJECT
+
+
+# ---------- output parsing and citations ----------
+
+def test_split_answer_json_then_markdown():
+    from backend.report.output import split_answer
+    table, report = split_answer('{"operators": [{"operator": "X"}]}\n### SUMMARY\nhi')
+    assert table["operators"][0]["operator"] == "X" and report.startswith("### SUMMARY")
+
+
+def test_split_answer_fenced_and_conversational_and_broken():
+    from backend.report.output import split_answer
+    table, _ = split_answer('```json\n{"operators": [{"operator": "Y"}]}\n```\ntext')
+    assert table["operators"][0]["operator"] == "Y"
+    assert split_answer("Hello there")[0] == {"operators": []}
+    assert split_answer('{"operators": [ broken')[0] == {"operators": []}
+
+
+def test_split_answer_repairs_an_unquoted_value_and_cjk_citations():
+    from backend.report.output import split_answer
+    # As in the 2026-10-02 report: one value left unquoted; the other lines are valid and must stay as they are
+    answer = ('{\n  "operators": [\n    {\n      "operator": "X Energy",\n      "wells": 12,\n'
+              '      "areas": ["A", "B"],\n      "sources":[BA-T001],[VOLUMES-1]\n    }\n  ]\n}\n\n'
+              '### SUMMARY\nOil rose 5% 【VOLUMES-1】.\n"note": [not table]')
+    table, report = split_answer(answer)
+    row = table["operators"][0]
+    assert row == {"operator": "X Energy", "wells": 12, "areas": ["A", "B"], "sources": "[BA-T001],[VOLUMES-1]"}
+    assert report.startswith("### SUMMARY") and "[VOLUMES-1]" in report and "【" not in report
+    assert report.endswith('"note": [not table]'), "the report after the table is never changed"
+    assert split_answer('{\n  "operators": [\n    {"operator": oops\n  ]\n}')[0] == {"operators": []}, \
+        "still broken after the repair: no table"
+
+
+def test_citation_ids_do_not_match_longer_ids():
+    from backend.report.output import cited_sources, link_sources
+    sources = {"PETRINEX-1": {"url": "u1"}, "PETRINEX-12": {"url": "u12"}, "VOLUMES-1": {"url": "v1"}}
+    assert set(cited_sources("see [PETRINEX-12] and [VOLUMES-1]", sources)) == {"PETRINEX-12", "VOLUMES-1"}
+    linked = link_sources("[PETRINEX-12]", sources)
+    assert "(u12)" in linked and "(u1)" not in linked
+    assert cited_sources("no citations", sources) == sources  # falls back to all
+
+
+def test_split_summary():
+    from backend.report.mail import split_summary
+    summary, rest = split_summary("### SUMMARY\nGo to A first.\n\n### OPERATOR PROFILES\n- a")
+    assert summary == "Go to A first." and rest.startswith("### OPERATOR PROFILES")
+    assert split_summary("### OPERATOR PROFILES\n- a") == ("", "### OPERATOR PROFILES\n- a")
+
+
+def test_report_with_two_heading_levels():
+    """A real report (2026-09-30) used ## for its sections and ### for each operator: the summary still goes on
+    top, and headings still become <h2> sections with <h3> operators."""
+    from backend.report.mail import split_summary, format_report_to_html
+    report = ("## SUMMARY\nGo to A first.\n\n## OPERATOR PROFILES\n### Operator A\n- big\n### Operator B\n- small\n\n"
+              "## DATA GAPS\n- priorities")
+    summary, rest = split_summary(report)
+    assert summary == "Go to A first." and rest.startswith("## OPERATOR PROFILES") and "### Operator B" in rest
+    html = format_report_to_html(rest, {})
+    assert "<h2>OPERATOR PROFILES</h2>" in html and "<h3>Operator A</h3>" in html and "<h2>DATA GAPS</h2>" in html
+    assert "#" not in html
+    assert "<h2>SUMMARY</h2>" in format_report_to_html("### SUMMARY\nx", {}), "the usual ### sections are unchanged"
+
+
+# ---------- email (built, never sent) ----------
+
+def test_email_layout_and_escaping():
+    from backend.report.mail import build_email_from_body
+    body = json.dumps({"operators": [{"operator": "<script>x</script>", "status": "Active [S-1]",
+                                      "production": "Not in sources", "sources": "[S-1]"}]})
+    body += "\n### SUMMARY\nApproach A [S-1].\n\n### OPERATOR PROFILES\n- **A** <b>raw</b>"
+    html = build_email_from_body(body, {"S-1": {"url": "https://x", "source": "Src", "retrieved_at": "2026-09-26"}},
+                                 data_note="Data: test")
+    order = [html.index(s) for s in ("Data: test", "<h2>Summary</h2>", "<h2>Operators</h2>",
+                                     "<h2>Detailed Report</h2>", "<h2>Sources</h2>")]
+    assert order == sorted(order), "sections out of order"
+    assert "<script>" not in html and "&lt;script&gt;" in html, "model output not escaped"
+    assert "Production</th>" not in html, "all-empty column should be hidden"
+
+
+def test_send_email_refuses_without_recipients():
+    from backend.report.mail import send_email
+    with pytest.raises(ValueError):
+        send_email("{}", {}, [])
+
+
+# ---------- prompt and business context ----------
+
+def test_prompt():
+    from backend.report.prompt import system_prompt, OPERATOR_FIELDS, NOT_IN_DATA, REPORT_WORDS, PROFILE_BULLETS
+    text = system_prompt("CTX", "SRC")
+    assert "already been retrieved" in text and "keyword_search" not in text and "CONVERSATIONAL" not in text
+    assert "CTX" in text and "SRC" in text and f"Aim for {REPORT_WORDS} words" in text and "### SUMMARY" in text
+    assert f"then {PROFILE_BULLETS} bullet points" in text and "[GHGRP-2]" in text and "[GRANTS-3]" in text
+    assert all(f'"{field}"' in text for field in OPERATOR_FIELDS)
+    assert ", ".join(NOT_IN_DATA) in text and "well counts, " not in text
+    assert "per our notes" in text and "counts given, which cover every matching row" in text
+
+
+def test_frontend_fields_match_backend():
+    import re
+    from backend.report.prompt import OPERATOR_FIELDS
+    js = open(os.path.join(PROJECT, "frontend", "src", "constants", "operatorFields.js"), encoding="utf-8").read()
+    block = re.search(r"const OPERATOR_FIELDS = \[(.*?)\];", js, re.DOTALL).group(1)
+    assert re.findall(r'"(\w+)"', block) == OPERATOR_FIELDS
+
+
+def test_source_info_page_links_every_cited_source():
+    from backend.pipeline.sources.aer import DATASETS
+    from backend.pipeline.sources.petrinex_volumes import CITATION_URL
+    from backend.pipeline.sources.petrinex_reference import REPORTS, BASE_URL
+    from backend.report.evidence import GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE, INSITU_SITE
+    js = open(os.path.join(PROJECT, "frontend", "src", "constants", "sources.js"), encoding="utf-8").read()
+    cited = ([CITATION_URL] + [BASE_URL + r["file"] for r in REPORTS] + [d[2] for d in DATASETS.values()]
+             + [GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE, INSITU_SITE])
+    missing = [url for url in cited if f'"{url}"' not in js]
+    assert not missing, f"Source info page is missing links the reports cite: {missing}"
+
+
+def test_business_context_skip():
+    from backend.report.business_context import load_business_context
+    full, report = load_business_context(), load_business_context(skip=("target_operators.csv",))
+    assert "#### target_operators.csv" in full and "#### target_operators.csv" not in report
+    assert "#### company_profile.md" in report and "README" not in full and "_example" not in full
+
+
+# ---------- evidence ----------
+
+@pytest.mark.parametrize("name, term", [
+    ("Ovintiv Inc. (Canadian operations)", "OVINTIV"),
+    ("Cenovus Energy Inc.", "CENOVUS ENERGY"),
+    ("CNOOC Petroleum North America ULC", "CNOOC PETROLEUM NORTH AMERICA"),
+    ("Peyto Exploration & Development Corp.", "PEYTO EXPLORATION & DEVELOPMENT"),
+    ("Tourmaline Oil Corp", "TOURMALINE OIL"),
+])
+def test_search_term(name, term):
+    from backend.report.evidence import search_term
+    assert search_term(name) == term
+
+
+@pytest.mark.parametrize("value, text", [
+    (29060678, "29.1M"), (999600, "1M"), (6314, "6.31k"), (44, "44"), (0, "0"), (1.8, "1.8"), (-2500, "-2.5k"),
+])
+def test_rounding(value, text):
+    from backend.report.evidence import _fmt
+    assert _fmt(value) == text
+
+
+def test_report_operators_are_first_five_high():
+    import pandas as pd
+    from backend.report.evidence import load_report_operators
+    df = pd.read_csv(os.path.join(PROJECT, "business_context", "target_operators.csv"), dtype=str).fillna("")
+    expected = df[df.priority.str.lower() == "high"].operator_name.head(5).tolist()
+    operators = load_report_operators(5)
+    assert [o["name"] for o in operators] == expected and all("notes" in o for o in operators)
+
+
+def test_evidence_for_every_target_operator():
+    """Every operator on the list builds evidence without errors, and each citation ID resolves."""
+    import re
+    import pandas as pd
+    from backend.report.evidence import build_report_evidence
+    df = pd.read_csv(os.path.join(PROJECT, "business_context", "target_operators.csv"), dtype=str).fillna("")
+    operators = [{"name": r.operator_name, "ba_code": r.ba_code, "notes": r.notes} for r in df.itertuples()]
+    evidence, sources = build_report_evidence(operators)
+    ids = set(re.findall(r"\[((?:BA|FAC)-\w+|(?:FACILITY-COUNT|VOLUMES|WELLS|INCIDENTS|INACTIVE)-\d+)\]", evidence))
+    assert ids and ids <= set(sources), f"unresolved IDs: {ids - set(sources)}"
+    missing = [o["name"] for o in operators if f'"{o["name"]}' not in evidence and f'## {o["name"]}' not in evidence]
+    assert not missing
+    assert evidence.count("none contain") <= 3, "more name mismatches than expected"
+
+
+def test_evidence_size_for_report():
+    import tiktoken
+    from backend.report.evidence import load_report_operators, build_report_evidence
+    from backend.report.run import REPORT_OPERATORS
+    evidence, _ = build_report_evidence(load_report_operators(REPORT_OPERATORS))
+    tokens = len(tiktoken.get_encoding("o200k_base").encode(evidence))
+    # A 2-operator report's evidence (2026-09-30, with company groups and the normalized metrics): well inside the
+    # prompt budget in CLAUDE.md, leaving TOKEN_BUDGET's rest to reasoning and the answer
+    assert 3000 < tokens < 10000, tokens
+
+
+def test_data_status_staleness():
+    from backend.report.run import data_status
+    note, warnings = data_status(today=date(2026, 9, 27))
+    assert note.startswith("Data: ") and "2022-01 to 2026-08" in note and not warnings
+    _, warnings = data_status(today=date(2027, 6, 1))
+    assert len(warnings) == 9  # reference lists, volumes, the 3 AER datasets, GHGRP, grants, operator history, wells
+
+
+# ---------- LLM paths with a fake model ----------
+
+def _fake_chat_model(mode, calls):
+    """Stands in for ChatOpenAI: records every call and never touches the network."""
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+
+    class Fake(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "fake"
+
+        def _generate(self, messages, stop=None, run_manager=None, **kw):
+            calls.append(messages)
+            if mode == "empty":
+                msg = AIMessage(content="")
+            else:
+                msg = AIMessage(content='{"operators": [{"operator": "A", "sources": "[VOLUMES-1]"}]}\n'
+                                        '### SUMMARY\nA first [VOLUMES-1].')
+            return ChatResult(generations=[ChatGeneration(message=msg)])
+
+    return Fake()
+
+
+def test_report_is_one_request_with_report_prompt(monkeypatch):
+    from backend.report import llm as L
+    from backend.report import run as executor, mail as writer
+    calls, sent = [], {}
+    monkeypatch.setattr(L, "llm", _fake_chat_model("ok", calls))
+    monkeypatch.setattr(writer, "send_email", lambda body, sources, receiver_email_list, data_note="":
+                        sent.update(body=body, sources=sources, note=data_note))
+    monkeypatch.setattr(executor, "_save_raw_answer", lambda answer: "not saved")
+    executor.run_email_report(update_data=False)
+    assert len(calls) == 1
+    system, user = calls[0][0].content, calls[0][1].content
+    assert "#### target_operators.csv" not in system
+    assert "Our notes (target list, not a source)" in user and "RETRIEVED DATA" in user
+    assert list(sent["sources"]) == ["VOLUMES-1"] and sent["note"].startswith("Data: ")
+
+
+def test_report_empty_answers_stop_after_three(monkeypatch):
+    from backend.report import llm as L
+    from backend.report import run as executor
+    calls = []
+    monkeypatch.setattr(L, "llm", _fake_chat_model("empty", calls))
+    monkeypatch.setattr(executor, "_save_raw_answer", lambda answer: "not saved")
+    with pytest.raises(RuntimeError, match="empty answer"):
+        executor.run_email_report(update_data=False)
+    assert len(calls) == 3
+
+
+def test_rate_limit_stops_immediately(monkeypatch):
+    import httpx
+    from openai import RateLimitError
+    from backend.report import llm as L
+    calls = []
+
+    class Limited:
+        def invoke(self, messages, **kwargs):
+            calls.append(1)
+            raise RateLimitError("limit", response=httpx.Response(429, request=httpx.Request("POST", "http://x")),
+                                 body=None)
+    with pytest.raises(RuntimeError, match="rate limit"):
+        L._write_answer(Limited(), "sys", [], attempts=3)
+    assert len(calls) == 1
+
+
+def test_request_stays_within_the_token_budget():
+    """Output cap = budget - prompt; reasoning = cap - the answer's share. Fewer operators leave more reasoning."""
+    from langchain_core.messages import AIMessage, HumanMessage
+    from backend.report import llm as L
+    five, two = L.output_limits(43_678), L.output_limits(26_133)  # the request sizes measured for 5 and 2 operators
+    assert two[1] > 2 * five[1] - 1_000, "2 operators: about twice the reasoning of 5"
+    for chars, (cap, reasoning) in ((43_678, five), (26_133, two)):
+        assert chars / L.CHARS_PER_TOKEN + cap <= L.TOKEN_BUDGET and cap - reasoning == L.ANSWER_TOKENS
+    with pytest.raises(RuntimeError, match="fewer operators"):
+        L.output_limits(80_000)
+    # 2026-10-02: a real 2-operator request was 42,674 chars = 15,203 prompt tokens; the estimate stays just above it
+    assert 15_203 < 42_674 / L.CHARS_PER_TOKEN < 15_203 * 1.05
+    assert L.output_limits(42_674)[1] > 7_000, "about 1.5k more reasoning than with 2.5 chars per token"
+    sent = []
+
+    class Model:
+        def invoke(self, messages, **kwargs):
+            sent.append(kwargs)
+            return AIMessage(content="answer", response_metadata={"token_usage": {
+                "prompt_tokens": 10_000, "completion_tokens": 15_000, "total_tokens": 25_000,
+                "completion_tokens_details": {"reasoning_tokens": 11_000}}})
+    reply = L._write_answer(Model(), "s" * 10_450, [HumanMessage(content="e" * 15_683)], attempts=1)
+    body = sent[0]["extra_body"]
+    assert body == {"max_tokens": two[0], "reasoning": {"max_tokens": two[1]}}, "sent as OpenRouter names them"
+    assert L._usage(reply) == "prompt 10,000 + reasoning 11,000 + answer 4,000 = 25,000 tokens (budget 30,000)"
+    assert L._usage(AIMessage(content="x")) == "token usage not reported"
+
+
+# ---------- web API (control panel) ----------
+
+def test_report_without_email(monkeypatch):
+    from backend.report import llm as L
+    from backend.report import run as executor, mail as writer
+    calls = []
+    monkeypatch.setattr(L, "llm", _fake_chat_model("ok", calls))
+    monkeypatch.setattr(writer, "send_email", lambda *a, **k: pytest.fail("must not email"))
+    monkeypatch.setattr(executor, "_save_raw_answer", lambda answer: "not saved")
+    result = executor.run_email_report(update_data=False, send=False)
+    assert len(calls) == 1 and result["emailed"] is False and result["body"].startswith('{"operators"')
+
+
+# ---------- operator choice and recipients ----------
+
+def test_pick_operators():
+    from backend.report.evidence import load_target_operators, pick_operators
+    names = [op["name"] for op in load_target_operators()]
+    assert len(names) >= 30
+    picked = pick_operators([names[7], names[2], names[7]], 5)
+    assert [op["name"] for op in picked] == [names[7], names[2]] and "notes" in picked[0]
+    with pytest.raises(ValueError, match="Not on the target list"):
+        pick_operators(["No Such Energy Ltd."], 5)
+    with pytest.raises(ValueError, match="at most 5"):
+        pick_operators(names[:6], 5)
+
+
+def test_api_rejects_bad_choices(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.web import server
+    from backend.report.evidence import load_target_operators
+    monkeypatch.setitem(server.ACTIONS, "report", lambda req: pytest.fail("must not start"))
+    client = TestClient(server.app)
+    names = [op["name"] for op in load_target_operators()]
+    cases = [({"operators": ["No Such Energy Ltd."], "email": False}, "Not on the target list"),
+             ({"operators": names[:6], "email": False}, "at most"),
+             ({"operators": names[:2], "email": True, "recipients": ["not-an-email"]}, "Not valid email"),
+             ({"operators": names[:2], "email": True, "recipients": []}, "at least one recipient")]
+    for body, message in cases:
+        response = client.post("/jobs", json={"kind": "report", **body})
+        assert response.status_code == 400 and message in response.json()["detail"], body
+
+
+def test_report_with_chosen_operators_and_recipients(monkeypatch):
+    from backend.report import llm as L
+    from backend.report import run as executor, mail as writer
+    from backend.report.evidence import load_target_operators
+    names = [op["name"] for op in load_target_operators()]
+    chosen = [names[10], names[20]]
+    calls, sent = [], {}
+    monkeypatch.setattr(L, "llm", _fake_chat_model("ok", calls))
+    monkeypatch.setattr(writer, "send_email", lambda body, sources, receiver_email_list, data_note="":
+                        sent.update(to=receiver_email_list))
+    monkeypatch.setattr(executor, "_save_raw_answer", lambda answer: "not saved")
+    result = executor.run_email_report(update_data=False, operator_names=chosen, recipients=["a@b.com", "c@d.org"])
+    user_message = calls[0][1].content
+    assert len(calls) == 1 and all(f"## {n}" in user_message for n in chosen)
+    assert user_message.count("\n## ") == 2, "only the chosen operators are in the evidence"
+    assert sent["to"] == ["a@b.com", "c@d.org"] and result["recipients"] == ["a@b.com", "c@d.org"]
+
+
+# ---------- allowed email domains ----------
+
+def test_check_recipients(monkeypatch):
+    from backend.report import mail as writer
+    monkeypatch.setattr(writer, "EMAIL_ALLOWED_DOMAINS", [])
+    writer.check_recipients(["anyone@anywhere.com"])  # no restriction when unset
+    monkeypatch.setattr(writer, "EMAIL_ALLOWED_DOMAINS", ["chiralityresearch.com"])
+    writer.check_recipients(["a@chiralityresearch.com", "B@ChiralityResearch.com"])
+    with pytest.raises(ValueError, match="not allowed: x@gmail.com"):
+        writer.check_recipients(["a@chiralityresearch.com", "x@gmail.com"])
+    with pytest.raises(ValueError):
+        writer.check_recipients(["a@chiralityresearch.com.evil.io"])  # look-alike domains don't pass
+
+
+def test_send_email_blocks_outside_domain_before_connecting(monkeypatch):
+    from backend.report import mail as writer
+    monkeypatch.setattr(writer, "SENDER_EMAIL", "sender@gmail.com")
+    monkeypatch.setattr(writer, "GMAIL_APP_PASSWORD", "x")
+    monkeypatch.setattr(writer, "EMAIL_ALLOWED_DOMAINS", ["chiralityresearch.com"])
+    with pytest.raises(ValueError, match="not allowed"):
+        writer.send_email("{}", {}, ["someone@gmail.com"])  # the autouse fixture fails the test if SMTP is opened
+
+
+def test_api_rejects_outside_domain(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.web import server
+    from backend.report import mail as writer
+    monkeypatch.setattr(writer, "EMAIL_ALLOWED_DOMAINS", ["chiralityresearch.com"])
+    monkeypatch.setitem(server.ACTIONS, "report", lambda req: pytest.fail("must not start"))
+    response = TestClient(server.app).post("/jobs", json={"kind": "report", "email": True,
+                                                          "recipients": ["someone@gmail.com"]})
+    assert response.status_code == 400 and "@chiralityresearch.com" in response.json()["detail"]
+
+
+# ---------- emissions indicators (Petrinex flaring, venting, fuel) ----------
+
+def test_emissions_evidence(temp_volumetric):
+    import pandas as pd
+    from backend.report import evidence
+    V, _ = temp_volumetric
+
+    def month(m, flare, vent, fuel, gas, operator="T001"):
+        rows = [("FLARE", "GAS", flare), ("VENT", "GAS", vent), ("FUEL", "GAS", fuel), ("PROD", "GAS", gas),
+                ("VENT", "CO2", 99_999)]  # a non-natural-gas vent stream, which must be left out
+        return pd.DataFrame([{"ProductionMonth": m, "OperatorBAID": operator, "OperatorName": "TEST ENERGY LTD.",
+                              "ActivityID": a, "ProductID": p, "Volume": v} for a, p, v in rows])
+
+    V.save_month("2025-01", month("2025-01", 3000, 1000, 20000, 100000), "a")
+    V.save_month("2026-01", month("2026-01", 6000, 500, 20000, 100000), "b")
+    stored = V.load_manifest()
+    text, sources = evidence._emissions_evidence(stored, {"T001": "TEST ENERGY LTD."}, {"T001"}, 2)
+    assert text.startswith("Flaring and venting [EMISSIONS-2] for T001 TEST ENERGY LTD.")
+    assert "2025 (1 months, partial) | 3k | 1k | 20k | 4.0%" in text, text   # (3000 + 1000) / 100000
+    assert "2026 (1 months, partial) | 6k | 500 | 20k | 6.5%" in text
+    assert "Last 12 months (2026-01 to 2026-01, only 1 of the 12 months in the data)" in text, "a calendar window"
+    assert "Flared gas +100%" in text and "Vented gas -50%" in text and "Fuel gas +0%" in text
+    assert list(sources) == ["EMISSIONS-2"]
+    assert evidence._emissions_evidence(stored, {}, set(), 1) == ("", {})  # no BA codes: nothing to add
+    V.save_month("2025-01", month("2025-01", 0, 0, 0, 100000), "c")
+    V.save_month("2026-01", month("2026-01", 0, 0, 0, 100000), "d")
+    assert evidence._emissions_evidence(V.load_manifest(), {}, {"T001"}, 1)[0] == "Flaring and venting: none reported to Petrinex."

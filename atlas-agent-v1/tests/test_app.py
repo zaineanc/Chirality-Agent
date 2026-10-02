@@ -1,0 +1,529 @@
+"""Running Atlas: the terminal menu, the web panel's API and jobs, menu 2's launcher, the shared run
+lock, error codes and the error-report email, the database connection and the table listing."""
+import pytest
+from helpers import PROJECT
+
+
+# ---------- database tables (menu 7) ----------
+
+def test_list_tables_reads_only_and_flags_leftover_and_missing_tables(tmp_path):
+    import sqlite3
+    from sqlalchemy import create_engine
+    from backend.db_tables import table_rows, TABLES
+    from backend.db import metadata
+    assert set(TABLES) == set(metadata.tables), "every table in db.py has a layer and a description"
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)
+    con.execute("create table loads (source varchar(60), unit varchar(20), rows integer, loaded_at varchar(19))")
+    con.execute("insert into loads values ('aer_incidents', 'snapshot', 2, '2026-09-27T14:37:44')")
+    con.execute("create table incidents (incident_number varchar(20), ba_code varchar(10))")
+    con.execute("insert into incidents values ('X1', 'T001'), ('X2', 'T001')")
+    con.execute("create table old_stuff (x integer)")
+    con.commit()
+    con.close()
+    rows = {r[0]: r for r in table_rows(create_engine(f"sqlite:///{path.as_posix()}"))}
+    assert rows["incidents"][1:4] == ("Downloaded data", 2, "2026-09-27 14:37")
+    assert rows["old_stuff"][1:3] == ("Not used by Atlas", 0)
+    assert rows["volumes"][2] is None, "a db.py table the database lacks is listed as not created"
+    con = sqlite3.connect(path)
+    names = {n for (n,) in con.execute("select name from sqlite_master where type='table'")}
+    assert names == {"loads", "incidents", "old_stuff"}, "listing created nothing"
+    con.close()
+
+
+# ---------- web API (control panel) ----------
+
+def test_api_status(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.web import server
+    monkeypatch.setattr(server, "free_requests_left", lambda: {"used": 3, "limit": 50, "remaining": 47})
+    data = TestClient(server.app).get("/status").json()
+    assert data["data_note"].startswith("Data: ") and data["requests"]["remaining"] == 47
+    from backend.report.run import REPORT_OPERATORS
+    assert len(data["report_operators"]) == REPORT_OPERATORS == 2 and "email_configured" in data
+    assert len(data["target_operators"]) >= 30 and data["max_operators"] == 2 and isinstance(data["recipients"], list)
+
+
+def test_api_jobs_run_one_at_a_time(monkeypatch):
+    import threading, time
+    from fastapi.testclient import TestClient
+    from backend.web import server
+    release = threading.Event()
+
+    def slow_action(email):
+        print("step one")
+        release.wait(5)
+        return {"failed": []}
+
+    monkeypatch.setitem(server.ACTIONS, "update", slow_action)
+    client = TestClient(server.app)
+    assert client.post("/jobs", json={"kind": "nope"}).status_code == 400
+    first = client.post("/jobs", json={"kind": "update"})
+    assert first.status_code == 202 and first.json()["status"] == "running"
+    assert client.post("/jobs", json={"kind": "report"}).status_code == 409, "a second action must not start"
+    release.set()
+    for _ in range(50):
+        job = client.get("/jobs/current").json()
+        if job["status"] != "running":
+            break
+        time.sleep(0.1)
+    assert job["status"] == "done" and job["result"] == {"failed": []} and "step one" in job["log"]
+
+
+def test_api_failed_job_reports_error(monkeypatch):
+    import time
+    from fastapi.testclient import TestClient
+    from backend.web import server
+
+    def broken(email):
+        raise RuntimeError("no data")
+
+    monkeypatch.setitem(server.ACTIONS, "report", broken)
+    client = TestClient(server.app)
+    client.post("/jobs", json={"kind": "report", "email": False})
+    for _ in range(50):
+        job = client.get("/jobs/current").json()
+        if job["status"] != "running":
+            break
+        time.sleep(0.1)
+    assert job["status"] == "failed" and job["error"] == "no data" and "Stopped: [E900] report: Unexpected error. no data" in job["log"]
+
+
+# ---------- the update's order of steps ----------
+
+def test_update_rebuilds_operator_summary_last(monkeypatch):
+    from backend.pipeline import update as build_db
+    calls = []
+    monkeypatch.setattr(build_db, "build_companies", lambda: calls.append("companies"))
+    monkeypatch.setattr(build_db, "build_gold", lambda: calls.append("summary"))
+    monkeypatch.setattr(build_db, "build_target_monthly", lambda: calls.append("monthly"))
+    monkeypatch.setattr(build_db, "write_candidates", lambda: (calls.append("candidates"), ("x", 0))[1])
+    assert build_db.update_all_sources(keys=["nothing"]) == []
+    assert calls == ["companies", "summary", "monthly", "candidates"]
+
+    def fail():
+        raise ValueError("boom")
+    monkeypatch.setattr(build_db, "build_gold", fail)
+    assert build_db.update_all_sources(keys=["nothing"]) == ["operator_summary"]
+    monkeypatch.setattr(build_db, "build_companies", fail)
+    assert build_db.update_all_sources(keys=["nothing"]) == ["companies", "operator_summary"]
+    monkeypatch.setattr(build_db, "build_target_monthly", fail)
+    assert build_db.update_all_sources(keys=["nothing"]) == ["companies", "operator_summary", "target_monthly"]
+
+
+# ---------- menu 2: backend first, then frontend ----------
+
+class _FakeProcess:
+    def __init__(self, exit_code=None):
+        self.exit_code = exit_code
+
+    def poll(self):
+        return self.exit_code
+
+    def wait(self):
+        return self.exit_code
+
+
+def test_wait_for_backend(monkeypatch):
+    import requests
+    from backend.web import launcher as R
+    answers = iter([requests.ConnectionError("not yet"), requests.ConnectionError("not yet")])
+
+    class Ok:
+        ok = True
+
+    def fake_get(url, timeout):
+        try:
+            raise next(answers)
+        except StopIteration:
+            return Ok()
+
+    monkeypatch.setattr(R.requests, "get", fake_get)
+    assert R.wait_for_backend(_FakeProcess(), timeout=5, interval=0) is True, "ready after two refused attempts"
+    assert R.wait_for_backend(_FakeProcess(exit_code=1), timeout=5, interval=0) is False, "backend crashed"
+    monkeypatch.setattr(R.requests, "get", lambda url, timeout: (_ for _ in ()).throw(requests.ConnectionError()))
+    assert R.wait_for_backend(_FakeProcess(), timeout=0.2, interval=0.05) is False, "never answered: timed out"
+
+
+def test_menu2_refuses_when_port_is_taken(monkeypatch, capsys):
+    from backend.web import launcher as R
+    monkeypatch.setattr(R, "_port_in_use", lambda host, port: True)
+    monkeypatch.setattr(R.subprocess, "Popen", lambda *a, **k: pytest.fail("must not start anything"))
+    R.startup_frontend_and_backend()
+    assert "already in use" in capsys.readouterr().out
+
+
+def test_menu2_does_not_start_frontend_if_backend_fails(monkeypatch, capsys):
+    from backend.web import launcher as R
+    started = []
+
+    def fake_popen(cmd, **kwargs):
+        started.append(cmd)
+        return _FakeProcess(exit_code=1)  # the backend exits at once
+
+    monkeypatch.setattr(R, "_port_in_use", lambda host, port: False)
+    monkeypatch.setattr(R.subprocess, "Popen", fake_popen)
+    R.startup_frontend_and_backend()
+    assert len(started) == 1 and "uvicorn" in started[0], "only the backend was started"
+    assert "the frontend was not started" in capsys.readouterr().out
+
+
+# ---------- database connection (no server, no network: connection strings, settings checks, schema) ----------
+
+def _db(**env):
+    from backend.db_connection import DatabaseSettings
+    return DatabaseSettings.from_env(env)
+
+
+def test_database_defaults_to_the_local_sqlite_file():
+    from backend.db_connection import database_url, problems, LOCAL_SQLITE_URL, describe
+    s = _db()
+    assert s.type == "sqlite" and problems(s) == [] and database_url(s) == LOCAL_SQLITE_URL
+    assert describe(s).startswith("Local SQLite file") and LOCAL_SQLITE_URL.endswith("data/metafor.db")
+    assert database_url(_db(DATABASE_URL="postgresql+psycopg://u:p@h/db")) == "postgresql+psycopg://u:p@h/db", \
+        "DATABASE_URL overrides everything"
+
+
+def test_sql_server_connection_strings_are_encrypted_and_escaped():
+    from backend.db_connection import odbc_connection_string
+    azure = odbc_connection_string(_db(DB_TYPE="azure_sql", DB_SERVER="atlas.database.windows.net", DB_NAME="metafor",
+                                       DB_AUTH="sql", DB_USER="atlas_app", DB_PASSWORD="p;a}ss"))
+    parts = azure.split(";")
+    assert parts[0] == "Driver={ODBC Driver 18 for SQL Server}" and "Server=tcp:atlas.database.windows.net,1433" in parts
+    assert {"Encrypt=yes", "TrustServerCertificate=no", "UID=atlas_app", "Database=metafor"} <= set(parts)
+    assert azure.endswith("PWD={p;a}}ss}"), "a ; or } in a password is wrapped in braces, } doubled"
+    mfa = odbc_connection_string(_db(DB_TYPE="azure_sql", DB_SERVER="a.database.windows.net", DB_PORT="1444",
+                                     DB_NAME="m", DB_AUTH="entra_mfa", DB_USER="zaine@example.com"))
+    assert "Authentication=ActiveDirectoryInteractive" in mfa and "PWD" not in mfa and "Server=tcp:a.database.windows.net,1444" in mfa
+    msi = odbc_connection_string(_db(DB_TYPE="azure_sql", DB_SERVER="a", DB_NAME="m", DB_AUTH="entra_managed_identity"))
+    assert "Authentication=ActiveDirectoryMsi" in msi and "UID" not in msi, "system-assigned identity: no client ID"
+    win = odbc_connection_string(_db(DB_TYPE="sqlserver", DB_SERVER=r"sql01\SQLEXPRESS", DB_NAME="m", DB_AUTH="windows",
+                                     DB_USER="ignored", DB_TRUST_SERVER_CERTIFICATE="yes"))
+    assert r"Server=sql01\SQLEXPRESS;" in win and "Trusted_Connection=yes" in win and "UID" not in win
+    assert "TrustServerCertificate=yes" in win and "Encrypt=yes" in win, "still encrypted when the certificate isn't checked"
+
+
+def test_database_settings_problems_name_the_setting_to_fix():
+    from backend.db_connection import problems, database_url
+    assert problems(_db(DB_TYPE="oracle")) == ["DB_TYPE='oracle' is not one of: sqlite, sqlserver, azure_sql"]
+    found = problems(_db(DB_TYPE="sqlserver", DB_AUTH="sql", DB_USER="u"))
+    assert found == ["DB_SERVER is not set", "DB_NAME is not set", "DB_PASSWORD is not set (needed for DB_AUTH=sql)"]
+    base = dict(DB_TYPE="azure_sql", DB_SERVER="a.database.windows.net", DB_NAME="m")
+    assert "doesn't work with Azure SQL Database" in problems(_db(**base, DB_AUTH="windows"))[0]
+    assert "doesn't use one" in problems(_db(**base, DB_AUTH="entra_integrated", DB_PASSWORD="x"))[0]
+    assert "isn't needed for Azure SQL" in problems(_db(**base, DB_AUTH="entra_integrated", DB_TRUST_SERVER_CERTIFICATE="yes"))[0]
+    assert "not one of" in problems(_db(**base, DB_AUTH="kerberos"))[0]
+    assert problems(_db(**base, DB_AUTH="entra_service_principal", DB_USER="app-id", DB_PASSWORD="secret")) == []
+    with pytest.raises(ValueError, match="DB_SERVER is not set"):
+        database_url(_db(DB_TYPE="sqlserver", DB_NAME="m", DB_AUTH="windows"))
+
+
+def test_database_description_never_shows_a_password():
+    from backend.db_connection import describe
+    s = _db(DB_TYPE="azure_sql", DB_SERVER="a.database.windows.net", DB_NAME="m", DB_AUTH="sql", DB_USER="u",
+            DB_PASSWORD="hunter2secret")
+    assert "hunter2secret" not in describe(s) and "hunter2secret" not in repr(s)
+    assert describe(s) == "Azure SQL Database a.database.windows.net / m (SQL Server Authentication as u)"
+    for url in ("mssql+pyodbc://u:hunter2secret@host/db?driver=ODBC+Driver+18+for+SQL+Server",
+                "mssql+pyodbc:///?odbc_connect=Driver%3D%7BODBC%7D%3BPWD%3Dhunter2secret%3BUID%3Du",
+                "mssql+pyodbc:///?odbc_connect=Driver={ODBC};PWD=hunter2secret;UID=u"):
+        assert "hunter2secret" not in describe(_db(DATABASE_URL=url)), url
+
+
+def test_sql_server_engine_needs_pyodbc_and_uses_bulk_inserts(monkeypatch):
+    import sys
+    from backend.db_connection import make_engine, engine_options, database_url
+    s = _db(DB_TYPE="azure_sql", DB_SERVER="a.database.windows.net", DB_NAME="m", DB_AUTH="entra_integrated", DB_TIMEOUT="60")
+    options = engine_options(database_url(s), s)
+    assert options["fast_executemany"] and options["pool_pre_ping"] and options["connect_args"] == {"timeout": 60}
+    assert engine_options("sqlite:///x.db") == {}
+    monkeypatch.setitem(sys.modules, "pyodbc", None)  # as if not installed
+    with pytest.raises(RuntimeError, match="requirements-sqlserver.txt"):
+        make_engine(settings=s)
+
+
+def test_schema_compiles_for_sql_server():
+    """Every table must also work on SQL Server / Azure SQL: text in keys and indexes needs a length (VARCHAR(max)
+    can't be indexed), key sizes within SQL Server's limits (900 bytes clustered, 1,700 other), no reserved words."""
+    from sqlalchemy import String
+    from sqlalchemy.schema import CreateTable, CreateIndex
+    from sqlalchemy.dialects import mssql
+    from sqlalchemy.dialects.mssql.base import RESERVED_WORDS
+    from backend.db import metadata
+    dialect = mssql.dialect()
+    for table in metadata.sorted_tables:
+        str(CreateTable(table).compile(dialect=dialect))
+        for index in table.indexes:
+            str(CreateIndex(index).compile(dialect=dialect))
+        keys = [("primary key", list(table.primary_key.columns), 900)] + \
+               [(i.name, list(i.columns), 1700) for i in table.indexes]
+        for name, columns, limit in keys:
+            for c in columns:
+                assert not (isinstance(c.type, String) and c.type.length is None), f"{table.name}.{c.name} needs a length"
+            size = sum(c.type.length if isinstance(c.type, String) else 8 for c in columns)
+            assert size <= limit, f"{table.name} {name}: {size} bytes"
+        assert not [c.name for c in table.columns if c.name.lower() in RESERVED_WORDS], table.name
+
+
+def test_check_connection_on_a_local_file(tmp_path, capsys):
+    from backend.db_connection import check_connection
+    from backend.db import get_engine
+    url = f"sqlite:///{(tmp_path / 'check.db').as_posix()}"
+    assert check_connection(_db(DATABASE_URL=url)) and "No Atlas tables yet" in capsys.readouterr().out
+    get_engine(url)  # creates every table
+    assert check_connection(_db(DATABASE_URL=url))
+    out = capsys.readouterr().out
+    assert "[ok] Connected" in out and " of " in out and "Atlas tables exist" in out
+    assert not check_connection(_db(DB_TYPE="sqlserver")) and "DB_SERVER is not set" in capsys.readouterr().out
+
+
+# ---------- failures: error codes, end-of-run summary, the emailed error report (no real email) ----------
+
+def _wait_for_job():
+    import time
+    from backend.web import jobs
+    for _ in range(200):
+        if jobs.current()["status"] != "running":
+            return jobs.current()
+        time.sleep(0.05)
+    pytest.fail("job didn't finish")
+
+
+def test_errors_get_codes():
+    import smtplib, sqlite3, zipfile
+    import requests
+    from sqlalchemy.exc import OperationalError
+    from backend import alerts
+    from backend.pipeline.quality import QualityError
+    response = requests.Response()
+    response.status_code = 403
+    cases = {
+        "E101": requests.exceptions.ReadTimeout("read timed out"),
+        "E102": requests.exceptions.ConnectionError("no route"),
+        "E103": requests.exceptions.HTTPError("403 Forbidden", response=response),
+        "E201": QualityError("quality checks failed: well events"),
+        "E202": zipfile.BadZipFile("not a zip"),
+        "E301": OperationalError("insert", {}, sqlite3.OperationalError("database is locked")),
+        "E302": OperationalError("select", {}, sqlite3.OperationalError("no such table: x")),
+        "E303": PermissionError("file in use"),
+        "E601": smtplib.SMTPAuthenticationError(535, b"bad password"),
+        "E701": alerts.AtlasError("E701", "No data has been ingested yet"),
+        "E900": ZeroDivisionError("x"),
+    }
+    for code, error in cases.items():
+        assert alerts.classify(error) == code, (code, type(error).__name__)
+    assert set(alerts.CODES) >= set(cases) and all(len(v) == 2 for v in alerts.CODES.values())
+    assert isinstance(alerts.AtlasError("E701", "x"), RuntimeError), "callers catching RuntimeError still work"
+
+
+def test_failures_are_recorded_and_summarized(monkeypatch):
+    from backend import alerts
+    from backend.pipeline.sources import aer
+
+    def slow(key):
+        raise TimeoutError("AER slow")
+    alerts.start_run()
+    key = next(iter(aer.DATASETS))
+    monkeypatch.setattr(aer, "update_dataset", slow)
+    assert aer.update_aer([key]) == [key], "the source fails, the run goes on"
+    [failure] = alerts.failures()
+    assert (failure.source, failure.code, failure.message) == (key, "E101", "AER slow")
+    lines = alerts.summary_lines()
+    assert lines[0].startswith("1 failure(s)") and "[E101]" in lines[1] and lines[-1].startswith("  E101: The site is slow")
+    alerts.start_run()
+    assert alerts.failures() == [] and alerts.summary_lines() == ["No failures."]
+
+
+def test_error_report_email_holds_error_details_only(monkeypatch):
+    from backend import alerts
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def starttls(self):
+            pass
+
+        def login(self, user, password):
+            sent.append(("login", user))
+
+        def sendmail(self, sender, to, message):
+            sent.append((sender, to, message))
+
+    monkeypatch.setattr(alerts.smtplib, "SMTP", FakeSMTP)
+    monkeypatch.setattr(alerts, "SENDER_EMAIL", "atlas@example.com")
+    monkeypatch.setattr(alerts, "GMAIL_APP_PASSWORD", "x")
+    monkeypatch.setattr(alerts, "ALERT_EMAIL", "me@example.org")  # outside EMAIL_ALLOWED_DOMAINS on purpose
+    alerts.start_run()
+    alerts.record("aer_incidents", TimeoutError("AER slow"))
+    alerts.record("report", alerts.AtlasError("E501", "rate limit reached"))
+    alerts.send_alert(alerts.failures(), "update + report (menu 1)")
+    sender, to, message = sent[-1]
+    assert (sender, to) == ("atlas@example.com", "me@example.org")
+    assert "Subject: Atlas: 2 failure(s) in update + report (menu 1)" in message and "(E101, E501)" in message
+    subject, body = alerts.build_alert(alerts.failures(), "x")
+    assert "[E101] aer_incidents" in body and "E501: The free requests are used up" in body
+
+    monkeypatch.setattr(alerts, "ALERT_EMAIL", "")
+    with pytest.raises(alerts.AtlasError, match="ALERT_EMAIL"):
+        alerts.send_alert(alerts.failures(), "x")
+
+
+def test_end_of_run_offers_the_error_report(monkeypatch, capsys):
+    import types
+    from backend import alerts
+    sent = []
+    monkeypatch.setattr(alerts, "send_alert", lambda items, label: sent.append((len(items), label)))
+    monkeypatch.setattr(alerts, "alert_configured", lambda: True)
+    monkeypatch.setattr(alerts, "ALERT_EMAIL", "me@example.org")
+    monkeypatch.setattr(alerts.sys, "stdin", types.SimpleNamespace(isatty=lambda: True))
+    alerts.start_run()
+    alerts.finish_run("update (menu 3)", ask=lambda prompt: pytest.fail("no failures: no question"))
+    assert "No failures." in capsys.readouterr().out
+    alerts.record("ghgrp", TimeoutError("slow"))
+    alerts.finish_run("update (menu 3)", ask=lambda prompt: "")      # Enter = yes
+    alerts.finish_run("update (menu 3)", ask=lambda prompt: "n")
+    assert sent == [(1, "update (menu 3)")]
+    monkeypatch.setattr(alerts.sys, "stdin", types.SimpleNamespace(isatty=lambda: False))
+    alerts.finish_run("update (menu 3)", ask=lambda prompt: pytest.fail("not interactive: no question"))
+    assert "Not interactive" in capsys.readouterr().out and len(sent) == 1
+
+
+def test_menu_records_a_stopped_report(monkeypatch, capsys):
+    import main
+    from backend import alerts
+    import backend.report as report
+    asked = []
+
+    def stopped(**kwargs):
+        raise alerts.AtlasError("E701", "No data has been ingested yet")
+    replies = iter(["4", "y"])  # the option, then yes to "Continue?"
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(replies))
+    monkeypatch.setattr(report, "run_email_report", stopped)
+    monkeypatch.setattr(alerts, "finish_run", lambda label, ask=None: asked.append((label, [f.code for f in alerts.failures()])))
+    main.main()
+    assert "Stopped: [E701] report: No data yet." in capsys.readouterr().out
+    assert asked == [("report (menu 4)", ["E701"])]
+
+
+def test_web_job_failures_and_error_report(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend import alerts
+    from backend.web import jobs, server
+    sent = []
+    monkeypatch.setattr(alerts, "send_alert", lambda items, label: sent.append(([f.code for f in items], label)))
+    monkeypatch.setattr(alerts, "alert_configured", lambda: True)
+    monkeypatch.setattr(alerts, "ALERT_EMAIL", "me@example.org")
+    monkeypatch.setattr(jobs, "_job", None)
+
+    def update():
+        alerts.record("aer_incidents", TimeoutError("slow"))  # a source failed, the job carried on
+        return {"failed": ["aer_incidents"]}
+    jobs.start("update", update)
+    job = _wait_for_job()
+    assert job["status"] == "done" and [f["code"] for f in job["failures"]] == ["E101"]
+    assert any("What to do:" in line for line in job["log"])
+    client = TestClient(server.app)
+    res = client.post("/jobs/alert")
+    assert res.status_code == 200 and res.json() == {"sent_to": "me@example.org", "failures": 1}
+    assert sent[0][0] == ["E101"] and sent[0][1].startswith("update (web panel")
+
+    def report():
+        raise alerts.AtlasError("E501", "rate limit")
+    jobs.start("report", report)
+    job = _wait_for_job()
+    assert (job["status"], job["error_code"], [f["code"] for f in job["failures"]]) == ("failed", "E501", ["E501"])
+
+    jobs.start("update", lambda: {"failed": []})
+    _wait_for_job()
+    assert client.post("/jobs/alert").status_code == 404, "no failures: nothing to send"
+    jobs._job["failures"] = [vars(alerts.record("x", TimeoutError("t")))]
+    monkeypatch.setattr(alerts, "alert_configured", lambda: False)
+    assert client.post("/jobs/alert").status_code == 400
+
+
+# ---------- Terminal menu: every option asks y/n first ----------
+
+def test_menu_options_ask_to_confirm(monkeypatch, capsys):
+    import main
+    answers = iter(["maybe", "Y"])
+    assert main.confirm("3", ask=lambda _: next(answers)) is True, "asked again until y or n"
+    assert "Please type y or n." in capsys.readouterr().out
+    assert main.confirm("4", ask=lambda _: "no") is False and "Cancelled" in capsys.readouterr().out
+
+    def eof(_):
+        raise EOFError
+    assert main.confirm("1", ask=eof) is False, "no answer counts as no"
+    assert set(main.OPTIONS) >= set(main.RUN_LABELS) and all(effect for _, effect in main.OPTIONS.values())
+
+    ran = []
+    monkeypatch.setattr(main, "run", lambda choice: ran.append(choice))
+    replies = iter(["3", "n"])
+    monkeypatch.setattr("builtins.input", lambda _="": next(replies))
+    main.main()
+    assert ran == [], "cancelled: the option never runs"
+    replies = iter(["6", "y"])
+    main.main()
+    assert ran == ["6"]
+
+
+# ---------- Shared run lock: one action at a time across the terminal and the web panel ----------
+
+def test_run_lock_is_shared_between_processes_and_freed_when_one_ends(tmp_path):
+    import subprocess
+    import sys
+    import pytest as _pytest
+    from backend.run_lock import RunLock, Busy, holder
+    path = str(tmp_path / "atlas.lock")
+    child = ("import sys, time; sys.path.insert(0, {root!r}); from backend.run_lock import RunLock; "
+             "held = RunLock('update (menu 3)', 'terminal menu', {path!r}).acquire(); print('held', flush=True); "
+             "time.sleep({hold})").format(root=PROJECT, path=path, hold=60)
+    proc = subprocess.Popen([sys.executable, "-c", child], stdout=subprocess.PIPE, text=True)
+    try:
+        assert proc.stdout.readline().strip() == "held"
+        with _pytest.raises(Busy) as e:
+            RunLock("update", "web panel", path).acquire()
+        assert "update (menu 3) from the terminal menu" in str(e.value)
+        assert holder(path)["where"] == "terminal menu"
+    finally:
+        proc.kill()  # ends without releasing: the operating system frees the lock
+        proc.wait()
+    with RunLock("update", "web panel", path):
+        assert holder(path)["where"] == "web panel"
+        with _pytest.raises(Busy):
+            RunLock("report", "terminal menu", path).acquire()  # another handle, even in the same process
+    assert holder(path) is None, "released on exit"
+    RunLock("report", "terminal menu", path).acquire().release()
+
+
+def test_menu_and_web_jobs_wait_for_the_run_lock(monkeypatch, capsys):
+    import main
+    from backend.run_lock import RunLock
+    from backend.web import jobs
+    monkeypatch.setattr(jobs, "_job", None)
+    ran = []
+    monkeypatch.setattr(main, "run", lambda choice: ran.append(choice))
+    with RunLock("update", "web panel"):
+        replies = iter(["3", "y"])
+        monkeypatch.setattr("builtins.input", lambda _="": next(replies))
+        main.main()
+        assert ran == [] and "Another Atlas action is running (update from the web panel" in capsys.readouterr().out
+        replies = iter(["7", "y"])
+        main.main()
+        assert ran == ["7"], "read-only options don't need the lock"
+        with pytest.raises(RuntimeError, match="Another Atlas action is running"):
+            jobs.start("report", lambda: None)
+    job = jobs.start("report", lambda: "ok")
+    for _ in range(100):
+        if jobs.current()["status"] != "running":
+            break
+        __import__("time").sleep(0.05)
+    assert jobs.current()["status"] == "done"
+    RunLock("update", "terminal menu").acquire().release()  # the finished job released it

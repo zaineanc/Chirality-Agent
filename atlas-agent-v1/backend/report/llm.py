@@ -23,10 +23,12 @@ llm = ChatOpenAI(
 # went to 2 operators (2026-09-30), estimated as ~17.5k prompt + ~7k answer + ~6k default reasoning. Each request's
 # output is capped at the budget minus its prompt, and all of that except ANSWER_TOKENS goes to reasoning, so fewer
 # operators = more reasoning and the total never exceeds the budget. The prompt is estimated from its length
-# (CHARS_PER_TOKEN, from the 2026-09-30 measurement of the evidence); the actual usage is printed after each request.
+# (CHARS_PER_TOKEN); the actual usage is printed after each request. Measured 2026-10-02 on a real 2-operator report:
+# 42,674 chars = 15,203 prompt tokens (2.81 chars per token; 2.5 before, which overestimated the prompt by ~1.9k
+# tokens and took them from reasoning). 2.75 keeps a small margin; check it again against later "LLM usage:" lines.
 TOKEN_BUDGET = 30_000
 ANSWER_TOKENS = 7_000
-CHARS_PER_TOKEN = 2.5
+CHARS_PER_TOKEN = 2.75
 
 FINAL_ANSWER_RETRIES = 2
 

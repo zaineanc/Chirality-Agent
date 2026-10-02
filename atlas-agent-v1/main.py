@@ -33,6 +33,10 @@ OPTIONS = {
 MENU = "\nAtlas by Chirality — Oil & Gas E&P Tool\n" + "".join(f"  {k}  {label}\n" for k, (label, _) in OPTIONS.items())
 
 
+# Options that change the data or use an LLM request: they hold the shared run lock (backend/run_lock.py), so only
+# one runs at a time across this terminal and the web panel
+LOCKED = {"1", "3", "4", "8", "9"}
+
 # Menu actions whose failures are summarized at the end, with the option to email the error report
 RUN_LABELS = {"1": "update + report (menu 1)", "3": "update (menu 3)", "4": "report (menu 4)", "5": "export (menu 5)",
               "8": "monthly to export database (menu 8)", "9": "update + monthly to export database (menu 9)"}
@@ -65,16 +69,28 @@ def main():
         return
     if not confirm(choice):
         return
-    if choice not in RUN_LABELS:
-        return run(choice)
-    from backend import alerts
-    alerts.start_run()
+    lock = None
+    if choice in LOCKED:
+        from backend.run_lock import RunLock, Busy
+        try:
+            lock = RunLock(RUN_LABELS[choice], "terminal menu").acquire()
+        except Busy as e:
+            print(f"\n{e}")
+            return
     try:
-        run(choice)
-    except Exception as e:  # a failure that stopped the action (a failed source never does)
-        failure = alerts.record(RUN_LABELS[choice].split(" (")[0], e)
-        print(f"\nStopped: {failure.line()}")
-    alerts.finish_run(RUN_LABELS[choice])
+        if choice not in RUN_LABELS:
+            return run(choice)
+        from backend import alerts
+        alerts.start_run()
+        try:
+            run(choice)
+        except Exception as e:  # a failure that stopped the action (a failed source never does)
+            failure = alerts.record(RUN_LABELS[choice].split(" (")[0], e)
+            print(f"\nStopped: {failure.line()}")
+        alerts.finish_run(RUN_LABELS[choice])
+    finally:
+        if lock:
+            lock.release()
 
 
 def run(choice):

@@ -5,7 +5,6 @@ import re
 from datetime import date, datetime
 import pandas as pd
 from langchain_core.documents import Document
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pypdf import PdfReader
 from sqlalchemy import delete, insert
 from ...config import DATA_DIR
@@ -151,6 +150,7 @@ class AerInsituSource(Source):
 
     def split_documents(self, documents):
         """One chunk per slide; the few dense slides (tables) are split further. Each chunk keeps its page."""
+        from langchain_text_splitters import RecursiveCharacterTextSplitter  # slow import (see documents/base.py)
         splitter = RecursiveCharacterTextSplitter(chunk_size=self.chunk_size, chunk_overlap=self.chunk_overlap)
         return splitter.split_documents(documents)
 

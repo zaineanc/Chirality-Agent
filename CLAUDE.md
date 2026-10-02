@@ -36,8 +36,11 @@ with every source incl. `petrinex_reference.py`, `petrinex_volumes.py`, `aer.py`
 the control panel (`server.py` = uvicorn `backend.web.server:app`, `jobs.py`, `launcher.py`). `config.py` and
 `db.py` stay at the top. The email writer is `mail.py`, not `email.py` (that would shadow Python's `email`).
 Proven with a baseline: evidence for all 38 target operators, the system prompt, the data line and the operator
-summary identical before and after. Importing `report.evidence` loads the embedding model (it did before too,
-via Petrinex → documents); `pipeline/__init__` and `pipeline.gold` don't.
+summary identical before and after. **Since 2026-10-02 no import loads the embedding model**: `documents/embeddings.
+get_model()` loads it on first use (embedding new chunks; `retrieval._encode` for in-situ passages), and the slow
+`langchain_text_splitters` / `langchain_community` imports sit inside `split_documents` and `load_pdf` (their package
+imports pull in sentence-transformers + transformers). Importing `report.evidence`, `web.server` or `pipeline.update`
+went from ~9 s to ~1 s; a report loads the model only for an operator with in-situ decks. Keep these imports lazy.
 
 ## How a report works (keep it this way)
 1. Menu 3 (`update_all_sources` in `pipeline/update.py`) downloads data — no LLM involved, 0 requests:
@@ -104,7 +107,11 @@ The web app (menu 2) is a **control panel, not a chat** (since 2026-09-28): `bac
 **Export CSV** button: the stored table as the last update built it, never rebuilt there, so it can't clash
 with a running update; 404 until built); `backend/web/jobs.py` runs **one action at a time** in a background
 thread (a second start returns 409, so the database never has two writers) and captures printed output as a
-live log. The panel lets the user **pick up to 2 target-list operators** (default: first 2 `high`) and **edit
+live log. **Shared run lock (2026-10-02):** `backend/run_lock.py` `RunLock(action, where)` = an OS lock on
+`data/atlas.lock` (msvcrt / fcntl, freed when the process ends, even on a crash; holder info in `atlas.lock.json`),
+held by every web job and by menu options 1, 3, 4, 8, 9 (`main.LOCKED`), so the terminal and the panel never run two
+of them at once (the panel answers 409 with who holds it; the menu prints it). Keep a reference to the acquired lock
+(a dropped object closes the file and frees it). Tests point `LOCK_PATH` at tmp (autouse fixture). The panel lets the user **pick up to 2 target-list operators** (default: first 2 `high`) and **edit
 the recipients for that run** (prefilled from `.env`, which is never changed); the server validates both
 before starting (`pick_operators` in `evidence.py`, email regex in `web/server.py`). Optional
 `EMAIL_ALLOWED_DOMAINS` in `.env` (set to `chiralityresearch.com`) limits recipients; `check_recipients` in
@@ -139,7 +146,8 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   5-operator report prompt is ~15k tokens (evidence ~11.4k with GHGRP and funding, measured 2026-09-30; was ~9.7k; acquisitions add ~1k more, ~+14%). **Since 2026-09-30 reports cover 2 operators** (`REPORT_OPERATORS` in `run.py`, the
   user's choice) and the freed tokens go to reasoning: `TOKEN_BUDGET = 30_000` in `llm.py` (prompt + reasoning + answer,
   = the estimated 5-operator total: ~17.5k prompt + ~7k answer + ~6k default reasoning); each request sends
-  `max_tokens` = budget − ceil(prompt chars / 2.5) and `reasoning.max_tokens` = that − `ANSWER_TOKENS` (7,000), in
+  `max_tokens` = budget − ceil(prompt chars / `CHARS_PER_TOKEN`) (2.5 until 2026-10-02, now **2.75**: a real report
+  measured 2.81, 42,674 chars = 15,203 tokens; reasoning for that size 5.9k → 7.5k) and `reasoning.max_tokens` = that − `ANSWER_TOKENS` (7,000), in
   the body (LangChain would rename `max_tokens`). 2 operators: 26.1k chars → cap 19.5k, reasoning ~12.5k (about 2×
   the old default; at 5 operators the formula gives 5.5k). The free Nvidia endpoint lists `reasoning`,
   `reasoning_effort` and `max_tokens` as supported; whether it honours the reasoning budget is **not verified yet**
@@ -320,8 +328,12 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   38 s). The fresh build matched this install on every production/facility/GHGRP figure and all 612 `operator_id`s;
   tests on it: 95 pass with the real target list, 7 fail with only the example list (they assume 30+ targets).
   Root `README.md` (2026-10-01) = setup-from-scratch / handover guide.
-- Tests are in `tests/` (`python -m pytest tests` from `atlas-agent-v1/`; pytest in `requirements-dev.txt`):
-  114 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+- Tests are in `tests/` (`python -m pytest tests` from `atlas-agent-v1/`; pytest in `requirements-dev.txt`), **split
+  by area on 2026-10-02** (was one 2,486-line `test_project.py`; moved unchanged, same 118 tests collected):
+  `test_report.py`, `test_sources.py`, `test_pipeline.py`, `test_companies.py`, `test_gold.py`, `test_app.py` (each
+  with a docstring saying what it covers; the README has the table), fixtures in `conftest.py` (also adds `tests/` to
+  sys.path), shared made-up data in `helpers.py` (`from helpers import ...`). New tests go in the file for their area.
+  116 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the

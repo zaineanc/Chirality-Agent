@@ -32,8 +32,8 @@ def reload_databases():
 
 
 def _encode(texts):
-    from .embeddings import model  # loaded on first search only
-    vectors = model.encode(texts, convert_to_numpy=True)
+    from .embeddings import get_model  # loaded on first search only
+    vectors = get_model().encode(texts, convert_to_numpy=True)
     return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
 
 
