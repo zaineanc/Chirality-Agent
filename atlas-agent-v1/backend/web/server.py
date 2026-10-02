@@ -20,6 +20,7 @@ app.add_middleware(
     allow_origins=["http://localhost:3000"],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],  # the monthly export's file name
 )
 
 
@@ -175,3 +176,25 @@ def export_target_operator_summary():
 def export_target_company_summary():
     """The company groups holding the target list's operators."""
     return _export("company", targets_only=True)
+
+
+@app.get("/export/target_monthly")
+def export_target_monthly(target: str | None = None):
+    """Monthly series for time-series analysis (computed from the stored data, read-only): one target's CSV, or
+    without `target` a zip with one CSV per target plus all_targets_monthly.csv."""
+    from datetime import date
+    from ..pipeline.gold.monthly import compute_monthly, monthly_zip, _slug
+    from ..pipeline.gold.operator_summary import summary_csv
+    from ..targets import load_target_operators
+    targets = load_target_operators()
+    if not targets:
+        raise HTTPException(status_code=404, detail="No target list: add business_context/target_operators.csv.")
+    stamp = f"{date.today():%Y%m%d}"
+    if target is None:
+        return Response(monthly_zip(targets), media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="target_monthly_{stamp}.zip"'})
+    chosen = [t for t in targets if t["name"] == target]
+    if not chosen:
+        raise HTTPException(status_code=404, detail=f"{target!r} isn't on the target list.")
+    return Response(summary_csv(compute_monthly(chosen)), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="monthly_{_slug(target)}_{stamp}.csv"'})

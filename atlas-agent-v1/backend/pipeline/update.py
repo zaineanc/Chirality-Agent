@@ -9,7 +9,7 @@ from .company_ids import build_companies
 from .company_candidates import write_candidates
 from ..documents.embeddings import model
 from ..documents.registry import SOURCES
-from ..documents.vector_store import save_db, load_db
+from ..documents.vector_store import save_db, load_db, remove_db
 from .sources.petrinex_volumes import update_volumetric
 from .sources.aer import update_aer
 from .. import alerts
@@ -56,10 +56,16 @@ def update_source(source):
             "page": meta.get("page"),
             "columns": meta.get("columns"),
             "retrieved_at": meta.get("retrieved_at"),
+            **{k: v for k, v in meta.items() if k not in ("title", "url", "page", "columns", "retrieved_at")},
         })
 
     if hasattr(source, "save_tables"):  # e.g. Petrinex: the report reads its rows from the database
         source.save_tables(chunks)
+    if not source.embed:  # structured rows only: nothing to search by meaning
+        if remove_db(source.key):
+            print(f"[{source.key}] Removed its old vector DB (its rows are in the database)")
+        print(f"[{source.key}] Saved to the database in {(time.time() - started) / 60:.1f} min (not embedded)")
+        return
 
     texts = [_embedding_text(c) for c in chunks]
     keys = [_text_key(t) for t in texts]
@@ -99,13 +105,16 @@ def update_all_sources(keys=None):
             print(f"[{key}] Update failed [{alerts.record(key, e).code}], keeping the previous DB: {e}")
             failed.append(key)
 
-    if not keys or "volumetric" in keys:
+    for province in ("AB", "SK"):  # Petrinex volumes, one province after the other
+        key = "volumetric" if province == "AB" else "volumetric_sk"
+        if keys and key not in keys and "volumetric" not in keys:
+            continue
         try:
-            if update_volumetric():
-                failed.append("volumetric")
+            if update_volumetric(province=province):
+                failed.append(key)
         except Exception as e:
-            print(f"[petrinex volumetric] Update failed [{alerts.record('petrinex_volumetric', e).code}], keeping the previous data: {e}")
-            failed.append("volumetric")
+            print(f"[petrinex volumetric {province}] Update failed [{alerts.record(key, e).code}], keeping the previous data: {e}")
+            failed.append(key)
 
     if not keys or "aer" in keys:
         failed += update_aer()  # each AER dataset fails on its own

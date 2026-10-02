@@ -15,7 +15,7 @@ export default function SourceCard({ source }) {
   );
   return (
     <Card title={source.name} info={details} style={s.card}>
-      <div style={s.provider}>{source.provider}</div>
+      <div style={s.provider}>{source.provider} · {source.regions.join(", ")}</div>
       <p style={s.summary}>{source.summary}</p>
       <div style={s.ids}>{source.citedAs.map(id => <code key={id} style={s.id}>{id}</code>)}</div>
       <div style={s.links}>

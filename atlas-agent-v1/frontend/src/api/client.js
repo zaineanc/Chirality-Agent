@@ -36,3 +36,18 @@ export async function downloadSummary(kind, builtAt) {
   link.click();
   URL.revokeObjectURL(url);
 }
+
+// Downloads the target list's monthly series: one target's CSV, or (target null) a zip with every target's.
+// The file name comes from the backend.
+export async function downloadMonthly(target) {
+  const query = target ? `?target=${encodeURIComponent(target)}` : "";
+  const res = await fetch(`${API}/export/target_monthly${query}`);
+  if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "target_monthly.zip";
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}

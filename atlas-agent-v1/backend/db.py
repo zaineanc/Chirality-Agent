@@ -1,5 +1,5 @@
 from functools import lru_cache
-from sqlalchemy import MetaData, Table, Column, String, Float, Integer, Index
+from sqlalchemy import MetaData, Table, Column, String, Float, Integer, Index, inspect, text
 from .db_connection import make_engine
 
 # The structured data store. Tables are defined here once; new sources (e.g. AER wells, incidents) add theirs.
@@ -16,6 +16,7 @@ volumes = Table(
     Column("activity_id", String(20), nullable=False),      # PROD, INJ, DISP, VENT...
     Column("product_id", String(20), nullable=False),       # OIL, GAS, WATER, STEAM...
     Column("volume", Float),
+    Column("province", String(2), nullable=False, server_default="AB"),  # AB or SK (added 2026-10-02)
     Index("ix_volumes_operator", "operator_ba_id"),
     Index("ix_volumes_month", "production_month"),
 )
@@ -90,13 +91,14 @@ operator_summary = Table(
     Column("operator_id", Integer),              # our number for the operator: 1, 2, 3... (operator_numbers)
     Column("ba_code", String(10), primary_key=True),
     Column("operator_name", String(200)),        # the name it last reported volumes under
-    Column("ba_status", String(40)),             # Petrinex BA list: ACTIVE, AMALGAMATED, STRUCK...
+    Column("province", String(2)),               # AB or SK: each province's Petrinex registry has its own codes
+    Column("ba_status", String(40)),             # Petrinex BA list: ACTIVE, AMALGAMATED, STRUCK... (Alberta codes)
     Column("ba_status_date", String(10)),
     # Company groups (pipeline/company_ids.py): only links confirmed in reference/company_review.csv
     Column("group_id", Integer),                 # the operator_id of the group's top parent (its own if none)
     Column("group_name", String(300)),
     Column("parent_ba_code", String(10)),        # the direct parent's BA code
-    Column("relation", String(20)),              # to the parent: subsidiary or successor
+    Column("relation", String(20)),              # to the parent: subsidiary, successor or same company (an SK code)
     Column("first_month", String(7)),            # first and last month in the Petrinex volumetric data
     Column("last_month", String(7)),
     Column("last_production_month", String(7)),  # last month with oil, gas or condensate produced
@@ -195,7 +197,7 @@ operator_numbers = Table(
 # One row per company group (gold, built with operator_summary): the group's BA codes added up. Sums for counts
 # and volumes; shares, ratios and changes recalculated from the sums, never averaged. A successor's history counts
 # under its buyer for the whole period (pro forma), so group totals can include months before a merger.
-_COMPANY_IDENTITY = {"operator_id", "ba_code", "operator_name", "ba_status", "ba_status_date", "group_id",
+_COMPANY_IDENTITY = {"operator_id", "ba_code", "operator_name", "province", "ba_status", "ba_status_date", "group_id",
                      "group_name", "parent_ba_code", "relation", "built_at"}
 company_summary = Table(
     "company_summary", metadata,
@@ -205,6 +207,9 @@ company_summary = Table(
     Column("ba_status", String(40)),              # of the group's own BA code
     Column("members", Integer),                   # BA codes in the group (from the Petrinex volumetric data)
     Column("member_ba_codes", String(2000)),      # "0054; 0Y8H"
+    Column("provinces", String(10)),              # "AB", "SK" or "AB; SK": where the group produced in the period
+    Column("boe_per_day_ab", Float),              # the group's production by province (boe_per_day = both)
+    Column("boe_per_day_sk", Float),
     *[Column(c.name, c.type) for c in operator_summary.columns if c.name not in _COMPANY_IDENTITY],
     Column("built_at", String(19), nullable=False),
 )
@@ -305,6 +310,24 @@ ghgrp_sources = Table(
     Index("ix_ghgrp_sources_facility", "ghgrp_id", "year"),
 )
 
+# AER in-situ performance presentations (pipeline/sources/aer_insitu.py): one row per deck, linked to the BA code
+# that holds its scheme approval. Their text is in the vector DB (data/vector_db/aer_insitu_*), not here.
+insitu_presentations = Table(
+    "insitu_presentations", metadata,
+    Column("file_name", String(200), primary_key=True),          # normalized file name, e.g. 2025-suncor-firebag-8870.pdf
+    Column("url", String(500), nullable=False),
+    Column("year", String(4)),
+    Column("approval", String(10)),                         # AER scheme approval number (without the amendment letter)
+    Column("scheme", String(100)),
+    Column("holder_ba", String(10)),                        # the approval's current holder (or the presenter in the name)
+    Column("holder_name", String(300)),
+    Column("linked_by", String(30)),                        # "AER approval list" or "file name"
+    Column("pages", Integer),
+    Column("chars", Integer),
+    Column("retrieved_at", String(10)),
+    Index("ix_insitu_presentations_holder", "holder_ba"),
+)
+
 # Silver: Petrinex Well Infrastructure (pipeline/sources/petrinex_well_infrastructure.py): every Alberta well event
 # (one completed zone of a wellbore; a wellbore drilled again or recompleted has several) with its current status,
 # licensee, field and pool, as published nightly. Only the columns Atlas uses are kept.
@@ -396,10 +419,25 @@ loads = Table(
 )
 
 
+# Columns added to tables after they were first created: create_all only creates missing tables, so these are
+# added to an existing table on first use: (table, column, SQL type, default for the existing rows)
+ADDED_COLUMNS = [("volumes", "province", "VARCHAR(2)", "'AB'")]
+
+
+def _add_missing_columns(engine):
+    inspector = inspect(engine)
+    for table, column, sql_type, default in ADDED_COLUMNS:
+        if inspector.has_table(table) and column not in {c["name"] for c in inspector.get_columns(table)}:
+            add = "ADD COLUMN" if engine.dialect.name == "sqlite" else "ADD"  # SQL Server has no COLUMN keyword
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {table} {add} {column} {sql_type} NOT NULL DEFAULT {default}"))
+
+
 @lru_cache(maxsize=None)
 def get_engine(url=None):
     """The database connection, with any missing tables created on first use: the database chosen in .env
     (backend/db_connection.py: local SQLite by default, or SQL Server / Azure SQL), or `url` if given."""
     engine = make_engine(url)
     metadata.create_all(engine)
+    _add_missing_columns(engine)
     return engine

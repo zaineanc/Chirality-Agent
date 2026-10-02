@@ -110,17 +110,18 @@ already stored is skipped.
 
 | Step | First run | Later runs |
 |---|---|---|
-| Petrinex reference PDFs (~10,000 pages) → database, then embedded into the vector database | **~28 min** (embedding on CPU) | ~2 min |
-| Petrinex monthly volumes since 2022-01 (56+ months, ~8 MB each) | ~5 min | ~1 min (only new months plus the last 12) |
+| Petrinex reference PDFs (~10,000 pages) → database | ~2 min | ~2 min |
+| AER in-situ presentations (~130 PDFs, ~1.4 GB) → text cache → vector database | **~12 min** (download + embedding on CPU) | <1 min (new decks only) |
+| Petrinex monthly volumes since 2022-01, Alberta (~8 MB a month) and Saskatchewan (~3 MB) | ~7 min | ~1–2 min (only new months plus the last 12) |
 | AER licences, releases, inactive wells | ~3 min | ~2 min |
 | GHGRP, federal grants, Petrinex operator history and well infrastructure | ~3 min | ~1 min (skipped when unchanged) |
 | Company groups and summary tables | <1 min | <1 min |
-| **Total** | **about 40–45 min** | **about 5–6 min** |
+| **Total** | **about 25–30 min** | **about 4–5 min** |
 
 When it finishes it prints `FAILED SOURCES: []`. If a source fails (e.g. a site is down), the others still load;
 run option 3 again later.
 
-The result is `data/metafor.db` (~330 MB, SQLite), `data/vector_db/` (~95 MB), `data/bronze/` (~90 MB of raw
+The result is `data/metafor.db` (~330 MB, SQLite), `data/vector_db/` (~13 MB), `data/documents/` (~3 MB of extracted text), `data/bronze/` (~90 MB of raw
 downloads) and `data/company_candidates.csv`.
 
 ## 5. Check that it works
@@ -202,7 +203,7 @@ Good to know:
 | Symptom | Cause / fix |
 |---|---|
 | `python -m venv` fails at `ensurepip` | Seen when the folder sits under a Windows temp directory. Create the project somewhere else, e.g. under Documents. |
-| First update seems stuck at "embedding" | It's embedding ~43,000 text chunks on CPU (~28 min the first time); later runs skip unchanged chunks. |
+| First update seems stuck at "embedding" | It's embedding ~5,000 presentation slides on CPU (~9 min the first time); later runs embed only new decks. |
 | "You are sending unauthenticated requests to the HF Hub" | Harmless: the embedding model downloads without a Hugging Face account. |
 | Menu 2 says port 8000 is in use | Another copy of the backend is running; close it (or its terminal) first. |
 | A source fails in an update | The previous data is kept and the other sources still load. The end-of-run summary lists each failure with an error code (`E101`, `E201`…) and what to do, and offers to email the report to `ALERT_EMAIL`. The codes are listed in [`atlas-agent-v1/README.md`](atlas-agent-v1/README.md) ("Failures and error codes"). |

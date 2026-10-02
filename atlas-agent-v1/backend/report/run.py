@@ -25,7 +25,7 @@ EVIDENCE_QUERY = (
     "volumes, flaring and venting, AER well licences, release incidents and inactive wells, reported GHG emissions "
     "(ECCC GHGRP), federal funding agreements, facilities bought or sold (Petrinex operator history) and wells by status, field, zone and drilling year (Petrinex well infrastructure). For each, give its BA identifier and status, the facilities it "
     "operates (types, locations, operational status), especially water source or injection/disposal facilities, "
-    "its production, oil/gas weighting and produced water and injection volumes, including how they changed, its wells, producing areas and zones and drilling, its "
+    "its production, oil/gas weighting and produced water and injection volumes, including how they changed, its wells, producing areas and zones and drilling, what its AER in-situ presentations (thermal operators only) say about technology, plans, water, emissions and compliance, its "
     "flaring and venting, its reported emissions and their sources, its well count and integrity record (releases "
     "and their causes, inactive wells), its federally funded technology or emissions projects, and its "
     "acquisitions and divestitures (mergers and asset deals). Where an operator has a company group, its numbers "
@@ -65,6 +65,9 @@ def data_status(today=None):
     months = sorted(load_manifest())
     if months:
         parts.append(f"Petrinex volumetric data {months[0]} to {months[-1]}")
+        sk = sorted(load_manifest("SK"))
+        if sk:
+            parts.append(f"Saskatchewan volumes {sk[0]} to {sk[-1]}")
         behind = (today.year * 12 + today.month) - (int(months[-1][:4]) * 12 + int(months[-1][5:]))
         if behind > STALE_MONTHS:
             warnings.append("Petrinex volumetric data is older than expected; consider updating the data.")

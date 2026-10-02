@@ -135,10 +135,10 @@ def test_source_info_page_links_every_cited_source():
     from backend.pipeline.sources.aer import DATASETS
     from backend.pipeline.sources.petrinex_volumes import CITATION_URL
     from backend.pipeline.sources.petrinex_reference import REPORTS, BASE_URL
-    from backend.report.evidence import GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE
+    from backend.report.evidence import GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE, INSITU_SITE
     js = open(os.path.join(PROJECT, "frontend", "src", "constants", "sources.js"), encoding="utf-8").read()
     cited = ([CITATION_URL] + [BASE_URL + r["file"] for r in REPORTS] + [d[2] for d in DATASETS.values()]
-             + [GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE])
+             + [GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE, INSITU_SITE])
     missing = [url for url in cited if f'"{url}"' not in js]
     assert not missing, f"Source info page is missing links the reports cite: {missing}"
 
@@ -260,7 +260,7 @@ def test_update_flow_new_unchanged_failed_unpublished(temp_volumetric, monkeypat
     real = open(REAL_ZIP_JULY, "rb").read()
     state = {"fail": False}
 
-    def fake_download(month):
+    def fake_download(month, province="AB"):
         if month == "2026-07":
             if state["fail"]:
                 raise RuntimeError("simulated network error")
@@ -313,16 +313,21 @@ def test_real_stored_data_is_consistent():
     from sqlalchemy import select, func
     from backend.db import get_engine, volumes
     from backend.pipeline.sources.petrinex_volumes import load_manifest, _months
-    manifest = load_manifest()
-    assert list(manifest) == _months("2022-01", max(manifest)), "gap or duplicate in stored months"
+    for province in ("AB", "SK"):
+        manifest = load_manifest(province)
+        assert list(manifest) == _months("2022-01", max(manifest)), f"{province}: gap or duplicate in stored months"
+        with get_engine().connect() as conn:
+            per_month = dict(conn.execute(select(volumes.c.production_month, func.count())
+                                          .where(volumes.c.province == province)
+                                          .group_by(volumes.c.production_month)).all())
+        assert per_month == {m: e["rows"] for m, e in manifest.items()}, province
     with get_engine().connect() as conn:
-        per_month = dict(conn.execute(select(volumes.c.production_month, func.count())
-                                      .group_by(volumes.c.production_month)).all())
         key = [volumes.c.production_month, volumes.c.operator_ba_id, volumes.c.operator_name,
                volumes.c.activity_id, volumes.c.product_id]
         duplicates = conn.execute(select(*key).group_by(*key).having(func.count() > 1).limit(1)).first()
-    assert per_month == {m: e["rows"] for m, e in manifest.items()}
-    assert duplicates is None
+        both = conn.execute(select(volumes.c.operator_ba_id).group_by(volumes.c.operator_ba_id)
+                            .having(func.count(volumes.c.province.distinct()) > 1).limit(1)).first()
+    assert duplicates is None and both is None, "a code belongs to one province"
 
 
 # ---------- AER (temp database, fake downloader) ----------
@@ -860,7 +865,7 @@ def test_operator_summary_build_replaces_and_exports(temp_summary, tmp_path):
 
     path = S.export_csv(str(tmp_path / "out.csv"), str(tmp_path / "out_companies.csv"))
     df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
-    assert list(df.columns[:4]) == ["operator_id", "ba_code", "operator_name", "ba_status"]
+    assert list(df.columns[:5]) == ["operator_id", "ba_code", "operator_name", "province", "ba_status"]
     assert list(df.ba_code) == ["T001", "T002"], "largest producer first"
     assert df.facilities.tolist() == ["3", "0"] and df.incidents.tolist() == ["", ""], "whole numbers; blanks stay blank"
 
@@ -1012,11 +1017,11 @@ def temp_pipeline(tmp_path, monkeypatch):
     from backend.pipeline.gold import operator_summary
     from backend.report import evidence
     from backend.pipeline import bronze, silver, quality, companies, company_ids, company_candidates
-    from backend.pipeline.gold import transfers
+    from backend.pipeline.gold import transfers, monthly
     from backend.pipeline.sources import grants
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'pipeline.db').as_posix()}")
     for module in (bronze, silver, quality, companies, company_ids, company_candidates, grants, evidence, operator_summary,
-                   transfers):
+                   transfers, monthly):
         monkeypatch.setattr(module, "get_engine", lambda: engine)
     monkeypatch.setattr(bronze, "BRONZE_DIR", str(tmp_path / "bronze"))
     with engine.begin() as conn:
@@ -1677,7 +1682,7 @@ def test_real_well_infrastructure_loaded():
     from backend.pipeline.gold.operator_summary import stored_summary
     assert loaded("petrinex_well_infrastructure").get("rows", 0) > 500_000
     s = stored_summary()
-    current = s[s.last_production_month >= "2025-09"]
+    current = s[(s.last_production_month >= "2025-09") & (s.province == "AB")]  # the well list is Alberta's
     assert (current.wells_producing > 0).mean() > 0.8, "most current producers license producing wells"
     assert s.wells_producing.sum() > 100_000
 
@@ -2019,3 +2024,284 @@ def test_web_job_failures_and_error_report(monkeypatch):
     jobs._job["failures"] = [vars(alerts.record("x", TimeoutError("t")))]
     monkeypatch.setattr(alerts, "alert_configured", lambda: False)
     assert client.post("/jobs/alert").status_code == 400
+
+
+# ---------- AER in-situ presentations and the vector DB (made-up decks, fake downloads and embeddings) ----------
+
+INSITU_PAGE = ('<a href="/prd/documents/oilsands/insitu-presentations/2025-northwind-tarsands-9001.pdf">a</a>'
+               '<a href="/documents/oilsands/insitu-presentations/2024-northwind-tarsands-9001.pdf">b</a>'
+               '<a href="/documents/oilsands/insitu-presentations/2021%2520Athabasca%2520Bluefield%2520Lake%25209002.pdf">c</a>'
+               '<a href="/documents/other/not-a-presentation.pdf">d</a>')
+
+
+def _approvals_xlsx():
+    import io
+    import pandas as pd
+    rows = [["Approval No.", "Well_Licence_Number", "Current Approval Holder Name", "Scheme Name",
+             "Current Approval Holder ID"],
+            ["9001B", "0000001", "Northwind Resources Ltd.", "Tarsands", "T001"],
+            ["9001C", "0000002", "Northwind Resources Ltd.", "Tarsands", "T001"]]
+    buffer = io.BytesIO()
+    pd.DataFrame([["Active In Situ Scheme Approval Well List"], ["Date: 2026-07-31"]] + rows).to_excel(
+        buffer, header=False, index=False)
+    return buffer.getvalue()
+
+
+def test_insitu_names_links_and_approvals():
+    from backend.pipeline.sources import aer_insitu as A
+    urls = A.list_presentations(INSITU_PAGE)
+    assert len(urls) == 3 and all(u.startswith("https://www.aer.ca/") for u in urls), "only presentation PDFs"
+    assert A.parse_name(urls[0]) == ("2025", "9001", "northwind")
+    assert A.parse_name(urls[2]) == ("2021", "9002", "bluefield"), "encoded spaces, region word skipped"
+    assert A.approval_holders(_approvals_xlsx()) == {"9001": ("T001", "Northwind Resources Ltd.", "Tarsands")}, \
+        "amendment letters dropped"
+    assert A._boilerplate.sub("", "Overview\n© 2025 Northwind Resources Ltd.\nmore").split() == ["Overview", "more"]
+
+
+def test_insitu_source_downloads_each_deck_once(temp_pipeline, tmp_path, monkeypatch):
+    from sqlalchemy import select
+    from backend import db
+    from backend.pipeline.sources import aer_insitu as A
+    downloads = []
+
+    def fake_fetch(url, since=None, timeout=600):
+        downloads.append(url)
+        if url == A.PAGE_URL:
+            return INSITU_PAGE.encode()
+        if url == A.APPROVALS_URL:
+            return _approvals_xlsx()
+        return b"%PDF fake"
+    monkeypatch.setattr(A, "fetch", fake_fetch)
+    monkeypatch.setattr(A, "extract_pages", lambda data: ["Title", "Pad 7 will start steam injection in 2026. " * 3])
+    monkeypatch.setattr(A, "CACHE_DIR", str(tmp_path / "insitu"))
+    monkeypatch.setattr(A, "FILE_NAME_HOLDERS", {"bluefield": "T002"})
+    monkeypatch.setattr(A, "get_engine", lambda: temp_pipeline)
+    source = A.AerInsituSource()
+    docs = source.fetch_documents()
+    assert len([u for u in downloads if u.endswith(".pdf")]) == 3
+    assert len(docs) == 3, "the title slide (too little text) is left out"
+    assert docs[0].metadata["holder_ba"] == "T001" and docs[0].metadata["page"] == 2
+    source.save_tables([])
+    with temp_pipeline.connect() as conn:
+        rows = {r.file_name: r for r in conn.execute(select(db.insitu_presentations))}
+    assert rows["2021-athabasca-bluefield-lake-9002.pdf"].linked_by == "file name"
+    assert rows["2025-northwind-tarsands-9001.pdf"].linked_by == "AER approval list"
+    downloads.clear()
+    source.fetch_documents()
+    assert not [u for u in downloads if u.endswith(".pdf")], "cached decks aren't downloaded again"
+
+
+def test_structured_sources_are_not_embedded(tmp_path, monkeypatch):
+    from langchain_core.documents import Document
+    from backend.documents import vector_store
+    from backend.documents.base import Source
+    from backend.documents.registry import EMBEDDED, SOURCES
+    from backend.pipeline import update
+    assert "petrinex" in SOURCES and "petrinex" not in EMBEDDED and "aer_insitu" in EMBEDDED
+    monkeypatch.setattr(vector_store, "VECTOR_DB_DIR", str(tmp_path))
+    for path in vector_store.db_paths("rows"):
+        open(path, "w").write("old")
+    saved = []
+
+    class Rows(Source):
+        key, embed = "rows", False
+
+        def fetch_documents(self):
+            return [Document(page_content="T001 NORTHWIND", metadata={"title": "List", "url": "u", "page": 1})]
+
+        def save_tables(self, chunks):
+            saved.append(len(chunks))
+    monkeypatch.setattr(update, "model", None)  # an embedding attempt would fail
+    update.update_source(Rows())
+    assert saved == [1] and not any(os.path.exists(p) for p in vector_store.db_paths("rows")), "old vectors removed"
+
+
+def _fake_vector_db(monkeypatch, chunks):
+    """retrieval sees `chunks`; a chunk's vector, and a query's, is a one-hot on its topic word."""
+    import numpy as np
+    from backend.documents import retrieval
+    words = ["technology", "plans", "water", "emissions", "compliance"]
+    topic = lambda text: next((i for i, w in enumerate(words) if w in text.lower()), 0)
+    one_hot = lambda i: np.eye(len(words), dtype="float32")[i]
+    monkeypatch.setattr(retrieval, "get_databases", lambda: {"aer_insitu": {
+        "chunks": chunks, "vectors": np.array([one_hot(topic(c["text"])) for c in chunks])}})
+    query_word = {"technology": 0, "development plans": 1, "water": 2, "emissions": 3, "compliance": 4}
+    from backend.report.evidence import INSITU_TOPICS
+    queries = {q: one_hot(query_word[t]) for t, q in INSITU_TOPICS}
+    monkeypatch.setattr(retrieval, "_encode", lambda texts: np.array([queries.get(t, one_hot(0)) for t in texts]))
+
+
+def test_insitu_evidence_takes_one_passage_per_topic_from_the_latest_decks(temp_pipeline, monkeypatch):
+    from sqlalchemy import insert
+    from backend import db
+    from backend.report import evidence
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(db.insitu_presentations), [
+            {"file_name": f"{y}-northwind-tarsands-9001.pdf", "url": f"https://x/{y}.pdf", "year": y, "approval": "9001",
+             "scheme": "Tarsands", "holder_ba": "T001", "linked_by": "AER approval list", "chars": 5000}
+            for y in ("2024", "2025")] + [
+            {"file_name": "2026-northwind-tarsands-9001.pdf", "url": "https://x/2026.pdf", "year": "2026", "approval": "9001",
+             "scheme": "Tarsands", "holder_ba": "T001", "linked_by": "AER approval list", "chars": 0}])  # scanned: no text
+
+    def chunk(year, page, text):
+        return {"text": text, "title": f"AER in-situ performance presentation: Tarsands (approval 9001), {year}",
+                "url": f"https://x/{year}.pdf", "page": page, "retrieved_at": "2026-10-02", "approval": "9001",
+                "year": year, "scheme": "Tarsands", "holder_ba": "T001"}
+    body = " The scheme continued steady operations across every pad this year." * 6  # enough words to be a passage
+    _fake_vector_db(monkeypatch, [
+        chunk("2024", 3, "Old technology slide from 2024" + body),
+        chunk("2025", 4, "Technology pilot results (chart)"),  # a chart's title only: too few words
+        chunk("2025", 5, "Technology: NCG co-injection pilot on pad 12" + body),
+        chunk("2025", 9, "Development plans: pad 14 drilling in 2026" + body),
+        chunk("2025", 11, "Water: 92% produced water recycle " + body + " " + "x" * 900),
+        chunk("2025", 14, "Compliance history: two contraventions" + body),
+    ])
+    text, sources = evidence._insitu_evidence({"T001"}, 3)
+    assert text.startswith("AER in-situ performance presentations (the operator's own statements")
+    assert "latest deck per scheme: Tarsands (9001) 2025" in text and "Old technology" not in text
+    assert "- technology [INSITU-9001-2025-p5] (Tarsands 2025, p. 5): Technology: NCG co-injection" in text
+    assert "[INSITU-9001-2025-p9]" in text and "[INSITU-9001-2025-p14]" in text
+    water = next(line for line in text.split("\n") if line.startswith("- water"))
+    assert water.endswith("…") and len(water.split("): ", 1)[1]) == evidence.INSITU_CHARS + 1, "a long passage is cut"
+    assert "INSITU-9001-2025-p4" not in sources, "a chart title alone isn't a passage"
+    assert sources["INSITU-9001-2025-p5"]["url"] == "https://x/2025.pdf#page=5"
+    assert len(sources) == 4, "no topic repeats a passage another topic took (emissions had no slide of its own)"
+    assert evidence._insitu_evidence({"T002"}, 1) == ("", {}), "no thermal scheme: no section"
+
+
+# ---------- Saskatchewan: volumes by province, SK codes in Alberta company groups (temp DB, made-up companies) ----------
+
+def test_volumes_are_kept_per_province(temp_volumetric):
+    import pandas as pd
+    V, engine = temp_volumetric
+    rows = pd.DataFrame({"ProductionMonth": ["2026-01"], "OperatorBAID": ["T001"], "OperatorName": ["NORTHWIND"],
+                         "ActivityID": ["PROD"], "ProductID": ["OIL"], "Volume": [100.0]})
+    V.save_month("2026-01", rows, "ab1")
+    V.save_month("2026-01", rows.assign(OperatorBAID="10001", Volume=40.0), "sk1", province="SK")
+    V.save_month("2026-01", rows.assign(Volume=120.0), "ab2")  # replacing Alberta's month leaves Saskatchewan's
+    got = V.operator_volumes({"T001", "10001"}).set_index("operator_ba_id")
+    assert (got.loc["T001", "volume"], got.loc["T001", "province"]) == (120.0, "AB")
+    assert (got.loc["10001", "volume"], got.loc["10001", "province"]) == (40.0, "SK")
+    assert V.load_manifest()["2026-01"]["zip_sha256"] == "ab2" and V.load_manifest("SK")["2026-01"]["zip_sha256"] == "sk1"
+    assert V.source_key("SK") == "petrinex_volumetric_sk" and V.URL.format(province="SK", month="2026-01").endswith("/SK/Vol/2026-01/CSV")
+
+
+def test_old_volumes_table_gets_its_province_column(tmp_path):
+    import sqlite3
+    from backend import db
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)
+    con.execute("create table volumes (production_month varchar(7) not null, operator_ba_id varchar(10) not null, "
+                "operator_name varchar(200), activity_id varchar(20) not null, product_id varchar(20) not null, volume float)")
+    con.execute("insert into volumes values ('2026-01', 'T001', 'X', 'PROD', 'OIL', 1.0)")
+    con.commit()
+    con.close()
+    db.get_engine(f"sqlite:///{path.as_posix()}")
+    con = sqlite3.connect(path)
+    assert con.execute("select province from volumes").fetchall() == [("AB",)], "existing rows are Alberta's"
+    con.close()
+
+
+def test_saskatchewan_codes_join_the_alberta_company_with_the_same_name():
+    from backend.pipeline.company_ids import same_company_links
+    reported = {"T001": "NORTHWIND RESOURCES LTD.", "10001": "Northwind Resources Ltd", "T002": "BLUEFIELD ENERGY INC.",
+                "T003": "BLUEFIELD ENERGY CORP.", "10002": "BLUEFIELD ENERGY", "10003": "PRAIRIE OIL LTD.", "10004": ""}
+    provinces = {"T001": "AB", "T002": "AB", "T003": "AB", "10001": "SK", "10002": "SK", "10003": "SK", "10004": "SK"}
+    assert same_company_links(reported, provinces) == {"10001": "T001"}, \
+        "an exact cleaned name only; two Alberta matches (BLUEFIELD) or none link nothing; a blank name never links"
+
+
+def test_company_summary_splits_production_by_province(temp_companies):
+    from datetime import date
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import operator_summary as S
+    from backend.report import evidence
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [
+            {"production_month": "2026-08", "operator_ba_id": "10001", "operator_name": "Northwind Resources Ltd",
+             "activity_id": "PROD", "product_id": "OIL", "volume": 300.0, "province": "SK"},
+            {"production_month": "2026-08", "operator_ba_id": "10009", "operator_name": "WATER ONLY CORP.",
+             "activity_id": "DISP", "product_id": "WATER", "volume": 50.0, "province": "SK"}])
+    company_ids.build_companies(_review(temp_companies / "sk.csv", []))
+    S.build_operator_summary()
+    rows = S.compute_summary(date(2026, 9, 30)).set_index("ba_code")
+    assert (rows.loc["10001", "province"], rows.loc["10001", "relation"]) == ("SK", "same company")
+    groups = S.compute_company_summary(rows.reset_index(), date(2026, 9, 30)).set_index("main_ba_code")
+    t001 = groups.loc["T001"]
+    assert t001.provinces == "AB; SK" and t001.boe_per_day_sk > 0 and t001.boe_per_day_ab > 0
+    assert abs(t001.boe_per_day - t001.boe_per_day_ab - t001.boe_per_day_sk) < 0.2, "the split adds up"
+    assert groups.loc["10009", "provinces"] == "", "water handling isn't production"
+    codes, line = evidence._company_group({"T001"})
+    assert "10001" in codes and "(its Saskatchewan code, for T001)" in line
+
+
+# ---------- Monthly series per target (temp DB, made-up companies) ----------
+
+def test_monthly_series_per_target(temp_companies, monkeypatch):
+    import zipfile
+    from sqlalchemy import insert
+    from fastapi.testclient import TestClient
+    from backend import db, targets
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import monthly as M
+    from backend.pipeline.gold import operator_summary as S
+    from backend.web import server
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [
+            {"production_month": "2026-07", "operator_ba_id": "T001", "operator_name": "NORTHWIND RESOURCES LTD.",
+             "activity_id": "PROD", "product_id": "GAS", "volume": 3100.0, "province": "AB"},
+            {"production_month": "2026-08", "operator_ba_id": "10001", "operator_name": "Northwind Resources Ltd",
+             "activity_id": "PROD", "product_id": "OIL", "volume": 300.0, "province": "SK"}])
+        conn.execute(insert(db.well_infrastructure), [
+            {"well_id": "ABWI100010106603W400", "licensee_ba": "T001", "spud_date": "2026-07-15"},
+            {"well_id": "ABWI100010106603W402", "licensee_ba": "T001", "spud_date": "2026-07-15"},  # same wellbore
+            {"well_id": "ABWI100020106603W400", "licensee_ba": "T004", "spud_date": "2026-08-01"},
+            {"well_id": "ABWI100030106603W400", "licensee_ba": "T001", "spud_date": "2021-05-01"}])  # before the data
+        conn.execute(insert(db.facility_transfers), [
+            {"month": "2026-08", "from_ba": "T006", "to_ba": "T001", "facilities": 12, "kind": "merger"},
+            {"month": "2026-07", "from_ba": "T001", "to_ba": "T003", "facilities": 4, "kind": "asset transfer"},
+            {"month": "2026-08", "from_ba": "T001", "to_ba": "T004", "facilities": 2, "kind": "asset transfer"}])
+        conn.execute(insert(db.incidents), [
+            {"incident_number": "X1", "incident_date": "2026-08-05", "ba_code": "T004"},
+            {"incident_number": "X2", "incident_date": "2026-08-20", "ba_code": "T002"}])
+    company_ids.build_companies(_review(temp_companies / "monthly.csv", [
+        {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"}]))
+    S.build_operator_summary()
+
+    df = M.compute_monthly(TARGETS)
+    assert list(df.columns) == M.COLUMNS
+    assert list(dict.fromkeys(df.target_name)) == ["Northwind Resources Ltd.", "Northwind", "Bluefield"], \
+        "the list's order; a target matching no code has no rows"
+    north = df[df.target_name == "Northwind"].set_index(["province", "month"])
+    assert north.iloc[0].ba_codes == "10001; T001; T004", "the whole group, with its Saskatchewan code"
+    assert set(north.index) == {(p, m) for p in ("All", "AB", "SK") for m in ("2026-07", "2026-08")}
+    aug = north.loc[("All", "2026-08")]
+    assert (aug.gas_e3m3, aug.oil_m3, aug.days) == (5010.0, 300.0, 31)
+    assert abs(aug.boe_per_day - (300 * S.BBL_PER_M3 + 5010 * S.BOE_PER_10E3M3_GAS) / 31) < 0.1
+    assert north.loc[("AB", "2026-08")].oil_m3 == 0 and north.loc[("SK", "2026-08")].oil_m3 == 300
+    jul_ab = north.loc[("AB", "2026-07")]
+    assert jul_ab.gas_e3m3 == 3100 and jul_ab.liquids_share == 0 and pd_isna(jul_ab.water_oil_ratio), "no oil: no ratio"
+    jul = north.loc[("All", "2026-07")]
+    assert (jul.wells_spudded, jul.facilities_divested, jul.facilities_acquired) == (1, 4, 0), \
+        "one wellbore (two events); the sale to an outside code"
+    assert (aug.wells_spudded, aug.facilities_acquired, aug.facilities_divested, aug.releases) == (1, 12, 0, 1), \
+        "the merger counts as acquired; a move between the group's own codes doesn't count"
+    assert pd_isna(north.loc[("SK", "2026-08")].releases), "Alberta-only events are blank on Saskatchewan rows"
+    assert set(df[df.target_name == "Bluefield"].province) == {"All", "AB"}
+
+    folder = M.export_monthly(TARGETS, str(temp_companies / "monthly"))
+    assert sorted(os.listdir(folder)) == ["all_targets_monthly.csv", "bluefield.csv", "northwind.csv",
+                                          "northwind_resources_ltd.csv"]
+    assert M.export_monthly([]) is None
+
+    client = TestClient(server.app)
+    monkeypatch.setattr(targets, "load_target_operators", lambda: TARGETS)
+    res = client.get("/export/target_monthly", params={"target": "Northwind"})
+    assert res.status_code == 200 and 'filename="monthly_northwind_' in res.headers["content-disposition"]
+    assert len(res.content.decode("utf-8-sig").splitlines()) == 1 + len(north)
+    res = client.get("/export/target_monthly")
+    assert res.headers["content-type"] == "application/zip"
+    assert "northwind.csv" in zipfile.ZipFile(__import__("io").BytesIO(res.content)).namelist()
+    assert client.get("/export/target_monthly", params={"target": "Someone Else"}).status_code == 404

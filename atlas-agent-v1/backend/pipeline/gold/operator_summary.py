@@ -85,9 +85,11 @@ def _volume_columns(conn, today):
 
     names = pd.read_sql(select(v.operator_ba_id.label("ba_code"), v.operator_name, v.production_month).distinct(), conn)
     latest = names.sort_values("production_month").groupby("ba_code").last()
+    province = dict(conn.execute(select(v.operator_ba_id, v.province).distinct()).all())
     df = pd.DataFrame({"operator_name": latest["operator_name"],
                        "first_month": names.groupby("ba_code")["production_month"].min(),
                        "last_month": latest["production_month"]})
+    df["province"] = df.index.map(province)
 
     activities = {activity for _, activity, _ in VOLUME_METRICS + EMISSION_METRICS}
     rows = pd.read_sql(select(v.operator_ba_id.label("ba_code"), v.production_month.label("month"),
@@ -422,6 +424,11 @@ def compute_company_summary(df, today=None):
     out = by[SUM_COLUMNS].sum(min_count=1)  # stays blank where every member is blank (e.g. no GHGRP facility)
     out["members"] = by.size()
     out["member_ba_codes"] = by.ba_code.agg(lambda codes: "; ".join(sorted(codes)))
+    for province in ("AB", "SK"):
+        by_province = d[d.province == province].groupby("group").boe_per_day.sum()
+        out[f"boe_per_day_{province.lower()}"] = by_province.reindex(out.index).fillna(0.0).round(1)
+    # Where the group produced in the period; a code that only handles water doesn't count
+    out["provinces"] = ["; ".join(p for p in ("AB", "SK") if out.at[g, f"boe_per_day_{p.lower()}"] > 0) for g in out.index]
     out["main_ba_code"] = out.index
     out["group_id"] = by.group_id.first()
     own = d.set_index("ba_code")

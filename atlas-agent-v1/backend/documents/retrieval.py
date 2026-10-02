@@ -1,67 +1,52 @@
-from .registry import SOURCES
+import numpy as np
+from .registry import EMBEDDED
 from .vector_store import load_db
 
-# Reads the vector DBs built by the update (menu 3). Kept for company documents (annual reports, investor
-# presentations), where the report will retrieve passages by semantic search. The operator report doesn't
-# use it today: its Petrinex, volumetric and AER facts come from SQLite (see report/evidence.py).
+# Searches the vector DBs built by the update (menu 3) by meaning. The report uses it for narrative documents (today
+# the AER in-situ performance presentations): Python picks a few passages per operator and topic, and the LLM gets
+# only those, cited by page. Structured facts never come from here: they come from SQLite (report/evidence.py).
 
 _databases = None
 
 
-def normalize(text):
-    # Table rows wrap across lines in the PDFs ("CANADIAN NATURAL\nRESOURCES LIMITED")
-    return " ".join(text.split()).upper()
-
-
 def get_databases():
-    """Load every ingested source's DB once, on first use: {key: {"index", "chunks", "search_text"}}."""
+    """Each embedded source's DB, loaded once on first use: {key: {"chunks", "vectors"}} (vectors unit length)."""
     global _databases
     if _databases is None:
         _databases = {}
-        for key in SOURCES:
+        for key in EMBEDDED:
             db = load_db(key)
             if db is None:
-                print(f"No vector DB for '{key}' yet — run 'Update data sources' from the menu.")
-                continue
+                continue  # not downloaded yet: the report says the source isn't loaded
             index, chunks, _ = db
-            _databases[key] = {
-                "index": index,
-                "chunks": chunks,
-                "search_text": [normalize(c["text"]) for c in chunks],
-            }
+            vectors = index.reconstruct_n(0, index.ntotal) if index.ntotal else np.zeros((0, index.d), "float32")
+            norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+            _databases[key] = {"chunks": chunks, "vectors": vectors / np.where(norms == 0, 1, norms)}
     return _databases
 
 
 def reload_databases():
+    """Forget the loaded DBs (after an update rebuilt them)."""
     global _databases
     _databases = None
 
 
-def format_results(databases, hits):
-    """hits: [(key, chunk_index)] → (text for the LLM, {source_id: citation info})."""
-    blocks = []
-    source_map = {}
-    for key, i in hits:
-        chunk = databases[key]["chunks"][i]
-        # IDs are the chunk's row in its source's store (they shift when the PDFs are re-ingested)
-        source_id = f"{key.upper()}-{i}"
-        page = chunk.get("page")
-        source_map[source_id] = {
-            "source": f"{chunk['title']}, p. {page}" if page else chunk["title"],
-            "url": f"{chunk['url']}#page={page}" if page else chunk["url"],
-            "retrieved_at": chunk.get("retrieved_at"),
-        }
-
-        header = f"[{source_id}] {source_map[source_id]['source']} (retrieved {chunk.get('retrieved_at')})"
-        if chunk.get("columns"):
-            header += f"\nColumns: {chunk['columns']}"
-        blocks.append(f"{header}\n{chunk['text']}")
-
-    return "\n\n".join(blocks), source_map
+def _encode(texts):
+    from .embeddings import model  # loaded on first search only
+    vectors = model.encode(texts, convert_to_numpy=True)
+    return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
 
 
-def keyword_hits(databases, term, document=""):
-    """Every [(key, chunk_index)] whose text contains `term`, optionally only in documents titled like `document`."""
-    needle = normalize(term)
-    return [(key, i) for key, db in databases.items() for i, text in enumerate(db["search_text"])
-            if needle in text and (not document or document.lower() in db["chunks"][i]["title"].lower())]
+def search(key, queries, where=lambda chunk: True, per_query=3):
+    """For each query, the `per_query` chunks most similar in meaning among those `where` accepts:
+    [[(similarity, chunk), ...] per query]. Empty lists when the source isn't loaded or nothing matches."""
+    db = get_databases().get(key)
+    rows = [i for i, chunk in enumerate(db["chunks"]) if where(chunk)] if db else []
+    if not rows:
+        return [[] for _ in queries]
+    similarity = db["vectors"][rows] @ _encode(list(queries)).T  # one column per query
+    results = []
+    for column in similarity.T:
+        best = np.argsort(-column)[:per_query]
+        results.append([(float(column[i]), db["chunks"][rows[i]]) for i in best])
+    return results

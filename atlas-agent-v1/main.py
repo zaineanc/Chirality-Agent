@@ -11,7 +11,8 @@ Atlas by Chirality — Oil & Gas E&P Tool
   2  Start the web control panel (backend :8000, frontend :3000)
   3  Update data sources only
   4  Email the operator report only (uses the existing data)
-  5  Export the operator and company summaries to CSV, all rows and the target list (data/exports/)
+  5  Export the operator and company summaries to CSV, all rows and the target list, plus each target's
+     monthly series (data/exports/)
   6  Check the database connection (changes nothing)
 """
 
@@ -52,9 +53,11 @@ def run(choice):
             run_email_report(update_data=False)
         case "5":
             from backend.pipeline.gold.operator_summary import export_csv, export_target_csv
+            from backend.pipeline.gold.monthly import export_monthly
             from backend.targets import load_target_operators
             export_csv()
             export_target_csv(load_target_operators())
+            export_monthly(load_target_operators())
         case "6":
             from backend.db_connection import check_connection
             check_connection()

@@ -59,6 +59,7 @@ def _table_lines(page_text, header):
 
 class PetrinexSource(Source):
     key = "petrinex"
+    embed = False  # structured rows: stored in SQLite (save_tables) and looked up by exact code, never searched
     name = "Petrinex public reference data (Alberta)"
     description = """Daily snapshot of Petrinex public reference reports for Alberta:
   - Business Associate (BA) Identifiers: every company registered with Petrinex — BA code, legal name,

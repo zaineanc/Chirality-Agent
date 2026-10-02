@@ -3,6 +3,7 @@
 export const SOURCES = [
   {
     name: "Petrinex public reference lists",
+    regions: ["Alberta"],
     provider: "Petrinex",
     site: "https://www.petrinex.ca/PD/Pages/default.aspx",
     summary: "Alberta's petroleum registry publishes lists of every registered company and every reporting facility.",
@@ -23,11 +24,13 @@ export const SOURCES = [
   },
   {
     name: "Petrinex volumetric data",
+    regions: ["Alberta", "Saskatchewan"],
     provider: "Petrinex",
     site: "https://www.petrinex.ca/PD/Pages/default.aspx",
-    summary: "Monthly volumes reported by every facility in Alberta: what was produced, injected, flared, vented and used as fuel.",
+    summary: "Monthly volumes reported by every facility in Alberta and Saskatchewan: produced, injected, flared, vented and used as fuel.",
     contains: [
-      "One file per production month since January 2022 (~8 MB zipped)",
+      "One file per province and production month since January 2022 (Alberta ~8 MB zipped, Saskatchewan ~3 MB)",
+      "Saskatchewan gives operators their own 5-digit codes: Atlas links each to the Alberta company with the same name, so a company's totals cover both provinces (split by province in reports and exports)",
       "Atlas totals each month per operator, activity and product; the files themselves aren't kept"
     ],
     usedFor: "Production (oil, gas, condensate), oil/gas weighting, produced and source water, water and steam injection, flared, vented and fuel gas",
@@ -38,6 +41,7 @@ export const SOURCES = [
   },
   {
     name: "AER Well Licence List",
+    regions: ["Alberta"],
     provider: "Alberta Energy Regulator",
     site: "https://www.aer.ca/data-and-performance-reports/activity-and-data/licence-reports",
     summary: "Every well licence in Alberta, with its licensee and status.",
@@ -50,6 +54,7 @@ export const SOURCES = [
   },
   {
     name: "AER FIS Incident Release Report",
+    regions: ["Alberta"],
     provider: "Alberta Energy Regulator",
     site: "https://www.aer.ca/data-and-performance-reports/activity-and-data/lists-and-activities/field-surveillance-incident-inspection-list",
     summary: "Releases recorded by AER's Field Inspection System.",
@@ -62,6 +67,7 @@ export const SOURCES = [
   },
   {
     name: "AER Inactive Well Licence List (Directive 013)",
+    regions: ["Alberta"],
     provider: "Alberta Energy Regulator",
     site: "https://www.aer.ca/regulating-development/rules-and-directives/directives/directive-013",
     summary: "Wells that are inactive under Directive 013 (suspension requirements for wells).",
@@ -72,7 +78,24 @@ export const SOURCES = [
     files: [{ label: "Inactive Well Licence List (XLSX)", url: "https://static.aer.ca/prd/data/codes/Inactive_Well_Licence_List.xlsx" }]
   },
   {
+    name: "AER in-situ performance presentations",
+    regions: ["Alberta"],
+    provider: "Alberta Energy Regulator",
+    site: "https://www.aer.ca/data-and-performance-reports/activity-and-data/in-situ-performance-presentations",
+    summary: "Thermal oil-sands operators' yearly performance presentations to the AER, searched by meaning.",
+    contains: [
+      "One slide deck per scheme per year since 2021 (about 130), e.g. Firebag, Christina Lake, Foster Creek",
+      "Atlas keeps each deck's text (not its charts) in the vector database and links it to the scheme's approval holder"
+    ],
+    usedFor: "Technology pilots, development plans, water use, emissions and compliance history of thermal operators, as passages in the report",
+    updates: "About 25 new decks a year; each update downloads only new ones",
+    citedAs: ["INSITU-<approval>-<year>-p<page>"],
+    notes: "The operator's own statements, not figures Atlas computed. Only thermal (SAGD, cyclic steam) operators present.",
+    files: []
+  },
+  {
     name: "Petrinex Facility Operator History",
+    regions: ["Alberta"],
     provider: "Petrinex",
     site: "https://www.petrinex.ca/public-data/apd/",
     summary: "Every Alberta facility's operators over time, month by month.",
@@ -88,6 +111,7 @@ export const SOURCES = [
   },
   {
     name: "Petrinex Well Infrastructure",
+    regions: ["Alberta"],
     provider: "Petrinex",
     site: "https://www.petrinex.ca/public-data/apd/",
     summary: "Every Alberta well with its current status, licensee, field and pool.",
@@ -103,6 +127,7 @@ export const SOURCES = [
   },
   {
     name: "ECCC Greenhouse Gas Reporting Program (GHGRP)",
+    regions: ["Alberta"],
     provider: "Environment and Climate Change Canada",
     site: "https://open.canada.ca/data/en/dataset/a8ba14b7-7f23-462a-bdbb-83b0ef629823",
     summary: "Greenhouse gas emissions that every facility over the reporting threshold reports each year.",
@@ -118,6 +143,7 @@ export const SOURCES = [
   },
   {
     name: "Federal grants and contributions",
+    regions: ["Canada-wide"],
     provider: "Government of Canada",
     site: "https://open.canada.ca/data/en/dataset/432527ab-7aac-45b5-81d6-7597107a7013",
     summary: "Every federal grant and contribution agreement, published by the departments that fund them.",
@@ -135,9 +161,10 @@ export const SOURCES = [
 
 // What no current source covers, and where it could come from (the agreed roadmap)
 export const NOT_COVERED = [
-  { variable: "Technology and emissions initiatives without federal funding", from: "Emissions Reduction Alberta projects, the Alberta Emission Offset Registry, company documents" },
+  { variable: "Technology and emissions initiatives without federal funding", from: "Emissions Reduction Alberta projects, the Alberta Emission Offset Registry, company documents (thermal operators: AER in-situ presentations)" },
   { variable: "Formations of commingled wells (most producing wells)", from: "AER zone data (e.g. the ST37 well list)" },
-  { variable: "Operations outside Alberta", from: "Saskatchewan, BC and US regulators' data (not in scope yet)" },
+  { variable: "Saskatchewan wells, facilities and integrity records (volumes are covered)", from: "Petrinex Saskatchewan infrastructure files, Saskatchewan Ministry of Energy and Resources" },
+  { variable: "Operations outside Alberta and Saskatchewan", from: "BC, Manitoba and US regulators' data (not in scope)" },
   { variable: "Deal terms (price, reasons)", from: "Company press releases and announcements (the facilities moved are in the data)" },
-  { variable: "Operational priorities", from: "Annual and sustainability reports, investor presentations, job postings on operators' own careers sites" }
+  { variable: "Operational priorities", from: "Annual and sustainability reports, investor presentations, job postings on operators' own careers sites (thermal operators: AER in-situ presentations)" }
 ];

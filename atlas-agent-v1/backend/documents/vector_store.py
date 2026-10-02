@@ -31,6 +31,16 @@ def save_db(key, index, chunks, embedding_model):
     os.replace(chunks_file + ".tmp", chunks_file)
 
 
+def remove_db(key):
+    """Delete a source's vector DB files. Returns True if there were any."""
+    removed = False
+    for path in db_paths(key):
+        if os.path.exists(path):
+            os.remove(path)
+            removed = True
+    return removed
+
+
 def load_db(key):
     """Return (index, chunks, embedding_model) for a source, or None if it hasn't been ingested yet."""
     index_file, chunks_file = db_paths(key)

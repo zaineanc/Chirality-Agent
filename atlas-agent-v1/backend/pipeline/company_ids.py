@@ -6,7 +6,7 @@ from ..config import PROJECT_ROOT
 from ..db import get_engine, loads, volumes, petrinex_ba, company_links, companies, company_identifiers
 from . import quality
 from .companies import _ba_row
-from .silver import records
+from .silver import records, match_key
 
 # Our own company IDs. Every BA code in the data is a company ("CO-" + the code); a company collects its BA
 # codes, published names and Business Numbers, and can have a parent: a subsidiary's parent, or the buyer of a
@@ -49,6 +49,23 @@ def _petrinex_names(conn):
     return dict(zip(latest.operator_ba_id, latest.operator_name)), listed
 
 
+def _provinces(conn):
+    """{BA code: province} for every code in the volumetric data."""
+    return dict(conn.execute(select(volumes.c.operator_ba_id, volumes.c.province).distinct()).all())
+
+
+def same_company_links(reported, provinces):
+    """{Saskatchewan code: Alberta code} where the SK code's name, cleaned (match_key), equals exactly one Alberta
+    code's: the same company registered in both provinces (Petrinex gives each province its own codes)."""
+    ab = {}
+    for code, name in reported.items():
+        if provinces.get(code, "AB") == "AB":
+            ab.setdefault(match_key(name), []).append(code)
+    unique = {key: codes[0] for key, codes in ab.items() if key and len(codes) == 1}
+    return {code: unique[match_key(name)] for code, name in reported.items()
+            if provinces.get(code) == "SK" and match_key(name) in unique}
+
+
 def _groups(parents):
     """{company: top of its parent chain} and the companies caught in a cycle (a → b → a)."""
     groups, cycles = {}, set()
@@ -68,6 +85,7 @@ def compute_companies(review_path=REVIEW_FILE):
     """(companies DataFrame, identifiers DataFrame, quality checks), without saving."""
     with get_engine().connect() as conn:
         reported, listed = _petrinex_names(conn)
+        provinces = _provinces(conn)
         links = pd.read_sql(select(company_links), conn)
     review = load_review(review_path)
     confirmed = review[review.status.str.lower() == "confirmed"]
@@ -111,6 +129,15 @@ def compute_companies(review_path=REVIEW_FILE):
         else:
             table[row.child_ba_code].update(parent_company_id=f"CO-{parent}", relation=kind, since=row.since or None)
 
+    # A Saskatchewan code joins the group of the Alberta company with the same name (exact rule only; a confirmed
+    # review row for it is applied above and wins)
+    linked_sk = 0
+    for code, ab_code in same_company_links(reported, provinces).items():
+        if table[code]["parent_company_id"] is None:
+            table[code].update(parent_company_id=f"CO-{ab_code}", relation="same company")
+            linked_sk += 1
+    sk_codes = sum(1 for p in provinces.values() if p == "SK")
+
     parents = {c["company_id"]: c["parent_company_id"] for c in table.values()}
     groups, cycles = _groups(parents)
     df = pd.DataFrame(table.values())
@@ -127,6 +154,8 @@ def compute_companies(review_path=REVIEW_FILE):
                       ", ".join(sorted(cycles))[:300]),
         quality.Check("review rows applied", "warn" if unusable else "pass",
                       f"{len(confirmed) - len(unusable)} of {len(confirmed)} confirmed", "; ".join(unusable)[:300]),
+        quality.Check("Saskatchewan codes linked to an Alberta company", "pass", f"{linked_sk} of {sk_codes}",
+                      "same cleaned name as exactly one Alberta code"),
         quality.Check("business number in one group only", "warn" if (bn_groups > 1).any() else "pass",
                       f"{int((bn_groups > 1).sum())} shared", ", ".join(bn_groups[bn_groups > 1].index)[:300]),
         quality.Check("placeholder business numbers", "warn" if bns.value.isin(PLACEHOLDER_BNS).any() else "pass",

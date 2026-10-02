@@ -13,7 +13,8 @@ A dataset of the 30–50 target operators covering: production, well count, prod
 oil vs. gas weighting, operated infrastructure, produced-water indicators, acquisition activity, technology
 initiatives, emissions initiatives, integrity events, and operational priorities — from public sources
 (Petrinex, AER, company filings/reports, investor presentations, announcements, job postings, vendor case
-studies). **Scope is Alberta only for now. LinkedIn is out of scope** (removed from the brief 2026-09-28).
+studies). **Scope: Alberta, plus Saskatchewan production volumes (added 2026-10-02, user asked); other SK data
+(wells, facilities, integrity) not yet. LinkedIn is out of scope** (removed from the brief 2026-09-28).
 
 Status: production, oil/gas weighting, infrastructure, produced-water indicators and emissions
 indicators (flared/vented/fuel gas) are covered from Petrinex; integrity events from AER (plus inactive wells); well count
@@ -308,11 +309,49 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   tests on it: 95 pass with the real target list, 7 fail with only the example list (they assume 30+ targets).
   Root `README.md` (2026-10-01) = setup-from-scratch / handover guide.
 - Tests are in `tests/` (`python -m pytest tests` from `atlas-agent-v1/`; pytest in `requirements-dev.txt`):
-  101 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  110 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
   LLM or change `data/`/`business_context/` (they fingerprint both), so don't run them during an update.
+- **AER in-situ presentations + vector DB in use (2026-10-02, user asked):** the vector DB now holds **narrative text
+  only**. `PetrinexSource.embed = False` (`documents/base.py` flag; `update_source` saves its tables, skips embedding and
+  removes old vectors via `vector_store.remove_db`): the 42,917 Petrinex chunks (96 MB, ~28 min first build) are gone.
+  New document source `pipeline/sources/aer_insitu.py` (`AerInsituSource`, registered in `documents/registry.py`;
+  `EMBEDDED` = embed sources): lists the PDFs on AER's in-situ presentations page (131, 2021–2025), downloads only new
+  ones (~1.4 GB first time), caches page text in `data/documents/aer_insitu/*.json` (PDFs not kept; copyright footers
+  stripped; pages < 80 chars dropped), links each deck to a BA code via the approval number in its file name and AER's
+  Active In-Situ Scheme Approval Well List XLSX (`Current Approval Holder ID`; approval numbers carry an amendment
+  letter, e.g. 11889C): 116 linked that way, 15 via `FILE_NAME_HOLDERS` (newer schemes / a typo). Table
+  `insitu_presentations` (`file_name` key: `file` is reserved in SQL Server). 5,113 chunks (1,200 chars, one slide each
+  mostly), 12.5 MB, ~9 min to embed first time; chunk metadata (approval, year, scheme, holder_ba) kept by
+  `update_source`. `documents/retrieval.search(key, queries, where, per_query)` = cosine over the filtered chunks
+  (vectors from the FAISS index, normalized; `_encode` patchable in tests). Report: `_insitu_evidence` (after wells):
+  latest deck *with text* per scheme of the group's codes (Strathcona Orion 2025 is a scanned deck), 5 topic queries
+  (technology, development plans, water, emissions, compliance), best passage each with cosine ≥ 0.4 and ≥ 40 words
+  (calibrated 2026-10-02: on-topic 0.41–0.59, off-topic 0.28–0.35; title-only chart slides 6–25 words), 700 chars,
+  cited `INSITU-<approval>-<year>-p<page>` (URL `pdf#page=n`). 11 of 38 targets get it (34 passages); emissions rarely
+  passes (decks say little about GHG). Prompt: attribute passages as the operator's statements, computed figures win.
+  Evidence baseline: only the new sections plus data/date drift changed. Cost: 2-operator request ~41.6k chars,
+  reasoning budget ~6.3k (was 8.2k). Not verified with a real report yet. Known: some water hits are map labels.
+- **Saskatchewan volumes (2026-10-02, user asked):** Petrinex serves SK on the same API
+  (`.../Files/SK/Vol/<month>/CSV`, same columns; also SK Well/Facility Infrastructure, Operator History and a Business
+  Associate file with 1,018 `AmalgamatedIntoBAID` links: downloaded once for research, **not loaded yet**). Terms:
+  petrinex.ca has one terms page (Government of Alberta Crown copyright, non-commercial use OK) covering the SPD pages
+  too; no separate Saskatchewan terms found. `volumes.province` (`AB`/`SK`, added to the existing table by
+  `db._add_missing_columns` / `ADDED_COLUMNS`: ALTER TABLE with default 'AB', SQL Server syntax without COLUMN);
+  `petrinex_volumes` takes `province` (`URL` has `{province}`, `source_key()` = `petrinex_volumetric` /
+  `petrinex_volumetric_sk`, `save_month` replaces month × province); `update_all_sources` runs AB then SK (keys
+  `volumetric`, `volumetric_sk`). SK: 56 months in 119 s, 189,205 rows, 292 codes (5-digit; never overlap AB codes),
+  2025 oil 25.2M m³ (~433k bbl/d, matches SK's output). `company_ids.same_company_links`: an SK code whose
+  `match_key(name)` equals exactly one AB code's becomes its child with relation **`same company`** (confirmed review
+  rows win; blank names never link): 95 of 292 linked (most SK production; the rest are SK-only operators, their own
+  groups). Summary: `operator_summary.province`; `company_summary.provinces` (produced in the period) and
+  `boe_per_day_ab` / `boe_per_day_sk`. 904 codes, 791 groups. Report: `_volume_evidence` adds "By province, last 12
+  months" when a group spans both (18 of 41 targets; e.g. Whitecap 245k AB + 94.5k SK boe/d, now 44% liquids);
+  `_company_group` says "(its Saskatchewan code, for A5BE)"; preamble and prompt SCOPE: volumes AB+SK, everything
+  else Alberta only. Data line adds "Saskatchewan volumes". Data sources page: `regions` per source + a Province
+  filter. Cost: 2-operator request ~42.7k chars, reasoning ~5.9k. Not verified with a real report yet.
 - **Decision (2026-09-28): keep the vector DB and RAG code** (now `backend/documents/`: `vector_store.py`,
   `retrieval.py`, `embeddings.py`; the embed step in `pipeline/update.py`) for company documents (roadmap 4). Today menu 3 still embeds
   the Petrinex PDFs, but the report doesn't search them, so `documents/retrieval.py` has no callers yet. Don't remove
@@ -467,6 +506,17 @@ Suggested order: A → B (after asking) → 2 → 3 → 4 → 6 → 7 → 8 → 
   rows (the blank-code row matches 2 codes), 37 groups; codes identical to the report's for all 38. The target
   reader (`load_target_operators`, `search_term`, `TARGET_LIST_FILES`) moved unchanged to `backend/targets.py`
   (evidence.py imports it) so gold and menu 5 don't load the embedding model; evidence baseline identical.
+- **Monthly series per target (2026-10-02, user asked: time-series analysis):** `backend/pipeline/gold/monthly.py`
+  (no embedding import; patched in the `temp_pipeline` fixture). `target_groups` = each target's codes from
+  `target_summaries` expanded to their whole groups' `member_ba_codes`; `compute_monthly` = rows month × province
+  (`All` + each province with volumes), 2022-01 → latest month, `VOLUME_METRICS` + `EMISSION_METRICS`, `boe_per_day`
+  (the month's days), liquids share, water/oil, flared+vented share; Alberta-only events (blank on SK rows): wellbores
+  spudded (well ID minus last char), facilities acquired/divested (`facility_transfers`, internal moves and moves
+  between own codes dropped except mergers), AER releases. Computed on export, never stored. Menu 5 writes
+  `data/exports/monthly_<date>/` (one CSV per target + `all_targets_monthly.csv`); web `/export/target_monthly`
+  (`?target=` = one CSV, none = zip; CORS exposes Content-Disposition) and a Monthly row in the Exports card. Real
+  data: 41 targets, 5,600 rows, ~4 s, 2 MB; last-12-month oil/gas/flared equal `company_summary` for all 40
+  single-group targets (two groups are each held by two targets, so their files repeat).
 - **Operator vs. company summary** (explained in the README's "Operator summary" section and the panel's summary
   card): `operator_summary` = one row per BA code, as reported; `company_summary` = one row per confirmed company
   group (parent + subsidiaries + successors), numbers summed and ratios recalculated, successors pro forma.

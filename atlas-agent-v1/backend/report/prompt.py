@@ -22,8 +22,9 @@ OPERATOR_FIELDS = [
 # Variables no current source covers. They were table fields that always came back "Not in sources",
 # which cost output tokens for empty columns; now the report lists them once under Data gaps.
 # Move one back into OPERATOR_FIELDS when a source that covers it is added.
-NOT_IN_DATA = ["operational priorities",
-               "technology and emissions initiatives without federal funding (only federally funded ones are in the data)"]
+NOT_IN_DATA = ["operational priorities (only thermal in-situ operators' AER presentations state plans)",
+               "technology and emissions initiatives without federal funding (only federally funded ones, and thermal "
+               "operators' AER presentations, are in the data)"]
 
 # How long and detailed the written report is. One request writes all of it, so a longer report costs output
 # tokens, not requests.
@@ -76,7 +77,7 @@ EVIDENCE RULES (MANDATORY)
   as given instead of recalculating, and keep their units exactly: a gas figure in 10³m³ stays in 10³m³
   (write "47k 10³m³", never "47k m³"); don't convert units.
 - Cite facts with the source ID exactly as given, in square brackets, e.g. [FAC-ABIF0007067], [VOLUMES-1],
-  [GHGRP-2], [GRANTS-3], [TRANSFERS-1] or [WELLINFRA-1]. Never make up an ID.
+  [GHGRP-2], [GRANTS-3], [TRANSFERS-1], [WELLINFRA-1] or [INSITU-8870-2025-p34]. Never make up an ID.
 - Reported GHG emissions (GHGRP) cover only facilities over the reporting threshold; flared/vented gas volumes
   (EMISSIONS-n) are Petrinex indicators. Keep the two apart and say which is which. Federal funding values are
   committed agreement totals.
@@ -84,8 +85,9 @@ EVIDENCE RULES (MANDATORY)
   counts given, which cover every matching row.
 - Label anything that is not directly stated in a source as "Inference:" and keep it separate from facts.
 - Mention the data's retrieved date when you give statuses.
-- SCOPE: Petrinex, AER and GHGRP data cover Alberta only. Say so once in the SUMMARY, and describe an operator's
-  size, weighting and footprint as its Alberta business, never as the whole company.
+- SCOPE: production volumes cover Alberta and Saskatchewan; everything else covers Alberta only. Say so once in
+  the SUMMARY. Where a "By province" line is given, give the split; never describe the figures as the whole company
+  (BC, Manitoba and US operations are not in the data).
 - COMPANY GROUPS: where a "Company group" line is given, every number covers all of the group's BA codes
   together (including merged companies, pro forma). Name the codes once in that operator's profile.
 - TIME WINDOWS: for current figures use the "Last 12 months" rows. Never compare a partial calendar year with a
@@ -100,6 +102,10 @@ EVIDENCE RULES (MANDATORY)
 - AER failure-type and cause labels are AER's own codes: quote them as given, don't expand abbreviations.
 - Federal funding is company-wide: don't present an agreement as Alberta upstream activity unless its title
   shows that.
+- AER in-situ presentation passages are the operator's own statements to the regulator: attribute them ("in its
+  2025 Firebag presentation to the AER, Suncor reported...") and cite the page ID. Use them for technology, plans,
+  water, emissions and compliance. Where a passage and Atlas's computed figures differ, use the computed figures and
+  say the presentation reports a different number. Never present a passage's claim as an Atlas finding.
 - Acquisitions: a "merger" is a company bought by the operator; an "asset transfer" is an asset sale; moves
   within a company group are reorganisations and are left out of the data.
 
@@ -126,7 +132,7 @@ these four section headings, with three # each.
 ### SUMMARY
 3–5 sentences: which operator to approach first and why, the most important findings, and how the operators
 compare on normalized figures, as ratios (e.g. "about 5x Whitecap's reported emissions, at 3x the intensity").
-Say that the data covers Alberta operations only.
+Say that volumes cover Alberta and Saskatchewan and the rest Alberta only.
 
 ### OPERATOR PROFILES
 For each operator: **Operator Name**, then {PROFILE_BULLETS} bullet points with citations, covering in turn

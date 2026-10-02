@@ -6,12 +6,15 @@ import { SOURCES, NOT_COVERED } from "../constants/sources";
 import { C, ui } from "../styles/theme";
 
 const PROVIDERS = ["All", ...new Set(SOURCES.map(source => source.provider))];
+const REGIONS = ["All", ...new Set(SOURCES.flatMap(source => source.regions))];
 
 // The public data sources Atlas is built on, filterable by provider, and what isn't covered yet
 export default function SourceInfo() {
   const [provider, setProvider] = useState("All");
+  const [region, setRegion] = useState("All");
   // Grouped by provider, in the order of the filter chips
   const shown = SOURCES.filter(source => provider === "All" || source.provider === provider)
+    .filter(source => region === "All" || source.regions.includes(region))
     .sort((a, b) => PROVIDERS.indexOf(a.provider) - PROVIDERS.indexOf(b.provider));
 
   return (
@@ -30,7 +33,18 @@ export default function SourceInfo() {
         <p style={s.lead}>{SOURCES.length} public sources behind every report. Hover <b>ⓘ</b> for details.</p>
       </header>
 
+      <div style={s.filters} role="group" aria-label="Filter by province">
+        <span style={s.filterLabel}>Province</span>
+        {REGIONS.map(r => (
+          <button key={r} type="button" onClick={() => setRegion(r)} aria-pressed={region === r}
+            style={{ ...s.chip, ...(region === r ? s.chipOn : {}) }}>
+            {r}{r !== "All" && <span style={s.count}>{SOURCES.filter(x => x.regions.includes(r)).length}</span>}
+          </button>
+        ))}
+      </div>
+
       <div style={s.filters} role="group" aria-label="Filter by provider">
+        <span style={s.filterLabel}>Provider</span>
         {PROVIDERS.map(p => (
           <button key={p} type="button" onClick={() => setProvider(p)} aria-pressed={provider === p}
             style={{ ...s.chip, ...(provider === p ? s.chipOn : {}) }}>
@@ -61,7 +75,8 @@ const s = {
   header: { display: "flex", flexDirection: "column", gap: 4 },
   h1: { display: "inline-flex", alignItems: "center", gap: 6, margin: 0, fontSize: 24, fontWeight: 700, color: C.text },
   lead: { margin: 0, fontSize: 14, color: C.muted },
-  filters: { display: "flex", flexWrap: "wrap", gap: 8 },
+  filters: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  filterLabel: { ...ui.label, width: 70 },
   chip: {
     display: "inline-flex", alignItems: "center", gap: 6, background: C.panel, border: `1px solid ${C.border}`,
     borderRadius: 2, color: C.textSoft, cursor: "pointer", fontFamily: "inherit", fontSize: 13, padding: "5px 12px"

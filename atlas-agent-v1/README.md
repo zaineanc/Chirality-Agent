@@ -8,9 +8,9 @@ which operators to approach and why, delivered by email or from the web control 
 
 How it fits together: a data pipeline and database for the facts, with the LLM as the reporting layer
 ("structured RAG": the evidence is retrieved by exact database queries, not by similarity search). The
-v2 vector pipeline (PyPDFLoader → text splitter → `all-MiniLM-L6-v2` embeddings → FAISS) is kept for
-company documents (annual reports, investor presentations), where semantic search fits; today it indexes
-the Petrinex PDFs, which the report itself doesn't search.
+vector pipeline (text → chunks → `all-MiniLM-L6-v2` embeddings → FAISS) holds **narrative documents only**, where
+search by meaning fits: today the AER in-situ performance presentations, later company reports and investor decks.
+Structured data (the Petrinex lists, volumes, AER lists) lives in SQLite and is never embedded.
 
 **Sources (Alberta):**
 - **Petrinex** public reference reports: Business Associate (BA) identifiers, Facility IDs, Field Codes,
@@ -58,9 +58,9 @@ On a new install, run option **3** first: it builds the database the other optio
 |---|---|
 | `1` | **Update + email.** Updates the data, then builds the report and emails it to `EMAIL_RECIPIENTS`. |
 | `2` | **Web control panel.** FastAPI on `http://localhost:8000`, React on `http://localhost:3000`. The backend starts first; the frontend starts once the backend answers (it stops with a message if the backend fails, or if port 8000 is already taken by another copy). Runs options 3, 4 and 1 from the browser (one at a time, with a live log) and shows the report, the data's age and the free requests left. Pick up to 2 operators from the target list and edit the recipients for that run (`.env` stays unchanged). The **Exports** card downloads the operator and company summaries as the last update built them, all rows or just the target list's (same files as option 5). A bar under the top bar jumps between the page's sections (Overview, Run, Activity, Report, Exports); each section's ⓘ explains it on hover. No chat. |
-| `3` | **Update data sources.** Downloads the Petrinex PDFs (saving their rows to the database and the vector DB), then the Petrinex volumetric and AER data, then the pipeline sources (ECCC GHGRP, federal grants, Petrinex Facility Operator History, Petrinex Well Infrastructure), then rebuilds the gold tables (facility transfers, operator and company summaries). Run this first. Uses no LLM requests. Only changed chunks are re-embedded, only missing volumetric months (plus the last 12, for amendments) are downloaded, and unchanged AER files are skipped: about 5 minutes routinely, about 40–45 minutes the first time (most of it embedding the Petrinex PDFs on CPU; measured 2026-10-01). |
+| `3` | **Update data sources.** Downloads the Petrinex PDFs (saving their rows to the database), the AER in-situ presentations (new ones only, into the vector DB), then the Petrinex volumetric and AER data, then the pipeline sources (ECCC GHGRP, federal grants, Petrinex Facility Operator History, Petrinex Well Infrastructure), then rebuilds the gold tables (facility transfers, operator and company summaries). Run this first. Uses no LLM requests. Only changed chunks are re-embedded, only missing volumetric months (plus the last 12, for amendments) are downloaded, and unchanged AER files are skipped: about 5 minutes routinely, about 40–45 minutes the first time (most of it embedding the Petrinex PDFs on CPU; measured 2026-10-01). |
 | `4` | **Email only.** Same report from the data you already have. |
-| `5` | **Export the summaries** to `data/exports/`: `operator_summary_<date>.csv` (one row per BA code) and `company_summary_<date>.csv` (one row per company group), plus the same cut to the target list: `target_operators_<date>.csv` (one row per target and BA code, in the list's order, starting with `target_name` and `target_priority`; a target with no match keeps a blank row) and `target_companies_<date>.csv` (the company groups holding those codes, with `target_names`). All open in Excel. No LLM, about a second. They are rebuilt at the end of every update (option 3). |
+| `5` | **Export the summaries** to `data/exports/`: `operator_summary_<date>.csv` (one row per BA code) and `company_summary_<date>.csv` (one row per company group), plus the same cut to the target list: `target_operators_<date>.csv` (one row per target and BA code, in the list's order, starting with `target_name` and `target_priority`; a target with no match keeps a blank row) and `target_companies_<date>.csv` (the company groups holding those codes, with `target_names`), and each target's **monthly series** in `monthly_<date>/` (one CSV per target plus `all_targets_monthly.csv`; see "Monthly series" below). All open in Excel. No LLM, about 5 seconds. The summaries are rebuilt at the end of every update (option 3); the monthly files are computed from the stored data when exported. |
 | `6` | **Check the database connection.** Shows which database is in use (local file, SQL Server or Azure SQL) and checks the settings, driver, sign-in, collation, permissions and which tables exist. Changes nothing; see "Company database". |
 
 The report uses **one LLM request**. The operators (by default the first 2 `high`-priority rows of
@@ -112,14 +112,34 @@ Codes are defined in `backend/alerts.py`.
 ### Petrinex reference lists
 
 The four Petrinex PDFs (~10,000 pages, re-published daily) are split into whole table rows. The BA and
-Facility ID rows go to the `petrinex_ba` and `petrinex_facilities` tables, which the report reads; all rows
-also go to the vector DB. Rows are cited by their code, so citations don't change between updates.
+Facility ID rows go to the `petrinex_ba` and `petrinex_facilities` tables, which the report reads. Rows are cited
+by their code, so citations don't change between updates. They aren't embedded: exact lookups by code are what the
+report needs (until 2026-10-02 they were also embedded, 42,917 chunks no report searched).
+
+### AER in-situ performance presentations (vector DB)
+
+Every thermal oil-sands scheme (SAGD, cyclic steam) presents its performance to the AER each year, and the AER posts
+the slide deck (~130 PDFs since 2021; `backend/pipeline/sources/aer_insitu.py`). Each update reads the
+[presentations page](https://www.aer.ca/data-and-performance-reports/activity-and-data/in-situ-performance-presentations),
+downloads only decks it hasn't seen, and caches their text page by page in `data/documents/aer_insitu/` (the PDFs
+themselves aren't kept; charts aren't read, since their numbers are in the Petrinex volumes). Each deck is linked to an
+operator through the approval number in its file name and AER's Active In-Situ Scheme Approval Well List, which names
+the approval's current holder by BA code (`insitu_presentations` table). The slides are embedded into the vector DB
+(`data/vector_db/aer_insitu_*`). For each report operator with a thermal scheme, Python searches its latest deck per
+scheme by meaning for five topics (technology, development plans, water, emissions, compliance) and sends the best
+passage for each, capped at 700 characters, cited `[INSITU-<approval>-<year>-p<page>]`. They are the operator's own
+statements, and the report attributes them as such.
 
 ### Petrinex volumetric data
 
-Petrinex publishes one zipped CSV per production month (~8 MB zipped, ~125 MB unzipped). Each month is
-totalled per operator × activity × product and stored in the `volumes` table (the zips are not kept); the
-`loads` table records every stored month. A month's rows are replaced in one transaction together with its
+Petrinex publishes one zipped CSV per province and production month, for **Alberta and Saskatchewan** (Petrinex
+runs both registries; same API and layout; Alberta ~8 MB zipped, Saskatchewan ~3 MB). Each month is totalled per
+operator × activity × product and stored in the `volumes` table with its `province` (the zips are not kept); the
+`loads` table records every stored month (`petrinex_volumetric`, `petrinex_volumetric_sk`). Saskatchewan gives
+operators their own 5-digit codes (`12746` is Whitecap Resources; never the same as an Alberta code). Each SK code
+whose cleaned name equals exactly one Alberta code's joins that company's group (relation `same company`), so a
+company's totals cover both provinces; the report adds a "By province" line and the summaries have province
+columns. Only volumes come from Saskatchewan: facilities, wells, AER data, acquisitions and GHGRP are Alberta's. A month's rows are replaced in one transaction together with its
 `loads` record, so nothing is counted twice or half-saved; a month that fails to download keeps its
 previous data and is retried on the next update, and months Petrinex hasn't published yet are skipped.
 
@@ -266,7 +286,7 @@ is rebuilt at the end of every update, and menu option 5 exports it (largest pro
 
 | Columns | From |
 |---|---|
-| `operator_name`, `ba_status`, `ba_status_date` | Name last reported in the volumes; Petrinex BA list status (ACTIVE, AMALGAMATED...) |
+| `operator_name`, `province`, `ba_status`, `ba_status_date` | Name last reported in the volumes; `AB` or `SK` (each province has its own codes); Petrinex BA list status (ACTIVE, AMALGAMATED...; Alberta codes) |
 | `first_month`, `last_month`, `last_production_month` | Months in the volumetric data; last month with oil, gas or condensate |
 | `oil_m3` … `steam_injected_m3`, `flared_e3m3`, `vented_e3m3`, `fuel_e3m3` | Petrinex volumes over the last 12 stored months (`period_start`–`period_end`); gas in 10³m³ |
 | `boe_per_day`, `liquids_share`, `water_oil_ratio`, `flared_vented_share` | Computed from those totals (6 Mcf = 1 boe; shares 0–1) |
@@ -284,10 +304,30 @@ Counts are 0 when a dataset has no rows for the operator, and blank when the dat
 
 Each row starts with `operator_id`, our own number for the operator (1, 2, 3...: assigned A–Z by name the first time an operator appears, then kept for good; a new operator gets the next number and numbers are never reused, see the `operator_numbers` table). Each row also has its company group: `group_id` (the `operator_id` of the group's top parent, its own if it has none), `group_name`, `parent_ba_code` and `relation` (subsidiary or successor), from the confirmed links in `reference/company_review.csv`. Confirmed GHGRP aliases (e.g. a reporting partnership) count under the company's own code. `oil_prior_m3`, `gas_prior_e3m3` and `ghgrp_prior_co2e_t` hold the period before, so changes can be recalculated for groups.
 
-`company_summary` has one row per company group, keyed by `group_id`, with `main_ba_code`, `members` and `member_ba_codes`. Counts, volumes, emissions and dollars are summed over the group's codes; shares, ratios and changes are recalculated from the sums (never averaged); the top failure type and cause are recounted over every code's releases. A successor's history counts under its buyer for the whole period (pro forma), so a group's totals and changes can include months before the merger. A code with no confirmed links is its own group.
+`company_summary` has one row per company group, keyed by `group_id`, with `main_ba_code`, `members`, `member_ba_codes`, `provinces` (where the group produced in the period: `AB`, `SK` or `AB; SK`; sort or filter on it in Excel) and `boe_per_day_ab` / `boe_per_day_sk` (the split of `boe_per_day`). Counts, volumes, emissions and dollars are summed over the group's codes; shares, ratios and changes are recalculated from the sums (never averaged); the top failure type and cause are recounted over every code's releases. A successor's history counts under its buyer for the whole period (pro forma), so a group's totals and changes can include months before the merger. A code with no confirmed links is its own group.
 Known limits: a company that bought another is two rows in the operator summary (one row in the company summary
 once the link is confirmed in `reference/company_review.csv`); the report computes its own figures from the source
 tables with the same rules (facilities by Operator ID, codes of the company group) rather than reading this table.
+
+### Monthly series (time-series analysis)
+
+Each target operator also gets a **month-by-month** file: menu 5 writes `data/exports/monthly_<date>/<target>.csv`
+for every target plus `all_targets_monthly.csv` with all of them (long format: filter or pivot on `target_name`,
+`month` and `province`); the panel's Exports card downloads one target's CSV or all of them as a zip
+(`/export/target_monthly?target=<name>`). Computed by `backend/pipeline/gold/monthly.py` from the stored tables in a
+few seconds, never stored (so it can't go stale against the data).
+
+- **Who:** the target's whole company group (as in the report and `company_summary`: subsidiaries, successors pro
+  forma, Saskatchewan codes); `ba_codes` lists the codes. A target that matches no code is left out.
+- **Rows:** one per month from 2022-01 to the latest Petrinex month, for `province` = `All` (the group's total) and
+  one per province the group reports volumes in (`AB`, `SK`). Months with no production show 0.
+- **Volumes** (same definitions as the summaries): oil, gas, condensate, water produced, source water, water and
+  steam injected, flared, vented and fuel gas (m³ or 10³m³ as in the column name), plus `days`, `boe_per_day` (the
+  month's volume ÷ its days), `liquids_share`, `water_oil_ratio` and `flared_vented_share` (blank when undefined).
+- **Events, Alberta only** (blank on `SK` rows): `wells_spudded` (wellbores, Petrinex Well Infrastructure, by
+  licensee), `facilities_acquired` / `facilities_divested` (Facility Operator History moves; moves between the
+  group's own codes don't count, except mergers, which count as acquired), `releases` (AER FIS incidents).
+- The latest month or two can still be revised by Petrinex; the update re-downloads the last 12 months.
 
 ## Tests
 
@@ -321,7 +361,8 @@ atlas-agent-v1/
 │   │   ├── company_candidates.py  # Suggests company links for review
 │   │   ├── download.py            # HTTP download for the older sources (User-Agent, "not modified")
 │   │   ├── sources/               # One module per source
-│   │   │   ├── petrinex_reference.py  # Petrinex PDF lists → BA/facility tables (+ the vector DB)
+│   │   │   ├── petrinex_reference.py  # Petrinex PDF lists → BA/facility tables
+│   │   │   ├── aer_insitu.py          # AER in-situ presentations → text cache + vector DB
 │   │   │   ├── petrinex_volumes.py    # Petrinex monthly volumes → per-operator totals
 │   │   │   ├── aer.py                 # AER well licences, incidents, inactive wells
 │   │   │   ├── ghgrp.py, grants.py    # Medallion sources: ECCC GHGRP, federal grants
@@ -330,12 +371,13 @@ atlas-agent-v1/
 │   │   │   └── petrinex_files.py      # Petrinex public-data API URLs, zip-in-zip CSV reader
 │   │   └── gold/
 │   │       ├── transfers.py           # Facilities changing operator → facility_transfers (deals, mergers)
-│   │       └── operator_summary.py    # One row per operator from every table; CSV export (menu 5)
-│   ├── documents/                 # The vector DB, kept for company documents
+│   │       ├── operator_summary.py    # One row per operator from every table; CSV export (menu 5)
+│   │       └── monthly.py             # Each target's monthly series, for time-series analysis (menu 5)
+│   ├── documents/                 # The vector DB: narrative documents only
 │   │   ├── base.py, registry.py   # Document source contract; the registered sources
 │   │   ├── loaders.py, chunking.py    # File loaders (PDF); row-aware, change-stable chunking
 │   │   ├── embeddings.py          # Embedding model (all-MiniLM-L6-v2)
-│   │   └── vector_store.py, retrieval.py  # Save/load FAISS; search (no callers yet)
+│   │   └── vector_store.py, retrieval.py  # Save/load FAISS; search by meaning, filtered by metadata
 │   ├── report/                    # DATA OUT (menus 4 and 1): the operator report
 │   │   ├── run.py                 # Runs the report (run_email_report, data_status)
 │   │   ├── evidence.py            # Gathers every operator's evidence from the database
@@ -364,7 +406,7 @@ atlas-agent-v1/
     ├── vector_db/                 # <source>_index.faiss + <source>_chunks.json
     ├── bronze/                    # Latest raw copy of each pipeline source's files
     ├── logs/                      # Raw LLM answer of each report
-    └── exports/                   # operator_summary_<date>.csv (menu 5)
+    └── exports/                   # operator_summary_<date>.csv..., monthly_<date>/ (menu 5)
 ```
 
 ## Adding a data source
@@ -374,7 +416,8 @@ atlas-agent-v1/
 `SOURCES` in `backend/pipeline/sources/__init__.py`, then add its columns to
 `backend/pipeline/gold/operator_summary.py` and an evidence section in `backend/report/evidence.py`.
 
-**Documents** (PDFs or pages of text, for the vector DB):
+**Documents** (PDFs or pages of text). Only narrative text belongs in the vector DB; for rows, set `embed = False`
+and store them with `save_tables` instead:
 
 1. Create a `Source` subclass (`backend/documents/base.py`). Set `key`, `name` and a
    `description` of what the data can and can't answer (the LLM reads this). Implement
@@ -388,9 +431,9 @@ atlas-agent-v1/
 3. Register an instance in `backend/documents/registry.py`.
 4. Run menu option 3.
 
-Each document source gets its own vector DB. The report doesn't search the vector DB yet: a source whose
-rows the report needs saves them to the database too (see `save_tables` in `petrinex_reference.py`), and
-`report/evidence.py` queries them.
+Each embedded document source gets its own vector DB. Metadata on each chunk (e.g. `holder_ba`, `year`) is kept,
+so `documents/retrieval.search()` can limit a search to one operator's documents. A report section calls it with a
+few fixed topic queries and caps what it sends (see `_insitu_evidence` in `report/evidence.py`).
 
 ## Current limitations
 

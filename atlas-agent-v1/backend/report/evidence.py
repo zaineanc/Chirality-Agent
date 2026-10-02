@@ -5,7 +5,8 @@ import pandas as pd
 from sqlalchemy import select, func
 from ..targets import TARGET_LIST_FILES, load_target_operators, search_term  # noqa: F401 (used by run.py, web)
 from ..db import (get_engine, loads, petrinex_ba, petrinex_facilities, company_links, ghgrp_emissions, ghgrp_sources,
-                  federal_grants, facility_transfers, companies, company_identifiers, well_infrastructure)
+                  federal_grants, facility_transfers, companies, company_identifiers, well_infrastructure,
+                  insitu_presentations)
 from ..pipeline.sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record, operator_rows as aer_rows
 from ..pipeline.sources.petrinex_reference import (REPORTS_BY_TITLE, BA_TITLE, FACILITY_TITLE, TABLES_SOURCE, normalize,
                                           report_url)
@@ -173,7 +174,10 @@ def _company_group(ba_codes):
             described.append(f"{m.main_ba_code} {m.name} (parent)")
         else:
             since = f" since {m.since}" if isinstance(m.since, str) and m.since else ""
-            described.append(f"{m.main_ba_code} {m.name} ({m.relation} of {m.parent_company_id[3:]}{since})")
+            if m.relation == "same company":  # the company's own Saskatchewan code
+                described.append(f"{m.main_ba_code} {m.name} (its Saskatchewan code, for {m.parent_company_id[3:]})")
+            else:
+                described.append(f"{m.main_ba_code} {m.name} ({m.relation} of {m.parent_company_id[3:]}{since})")
     return codes, (f"Company group (our confirmed company links, not a source): every number below covers these "
                    f"{len(codes)} BA codes together: " + "; ".join(described) + ".")
 
@@ -262,6 +266,17 @@ def _volume_evidence(stored, operator_names, ba_codes, operator, term, number):
         if parts:
             ratios.append(f"vs. the 12 months before ({prior12.index[0]} to {prior12.index[-1]}): " + ", ".join(parts))
     lines.append("Last 12 months: " + "; ".join(ratios))
+    if "province" in df and df["province"].nunique() > 1:  # the company reports in both provinces: show the split
+        recent = df[df["production_month"].isin(set(last12.index)) & (df["activity_id"] == "PROD")]
+        split = []
+        for province, part in recent.groupby("province"):
+            liquids = part[part["product_id"].isin(["OIL", "COND"])]["volume"].sum() * BBL_PER_M3
+            boe = liquids + part[part["product_id"] == "GAS"]["volume"].sum() * BOE_PER_10E3M3_GAS
+            if boe > 0:
+                split.append(f"{PROVINCE_NAMES.get(province, province)} ~{_fmt(boe / days12)} boe/d "
+                             f"({boe / boe12:.0%} of the total, liquids {liquids / boe:.0%})")
+        if split:
+            lines.append("By province, last 12 months: " + "; ".join(split))
 
     latest, days = months[-1], pd.Period(months[-1]).days_in_month
     now = monthly.loc[latest]
@@ -643,6 +658,63 @@ def _well_evidence(loaded, ba_codes, number, today):
     return text, sources
 
 
+PROVINCE_NAMES = {"AB": "Alberta", "SK": "Saskatchewan"}
+INSITU_SITE = "https://www.aer.ca/data-and-performance-reports/activity-and-data/in-situ-performance-presentations"
+# Topics searched in each thermal operator's latest presentations (one best passage each), by meaning
+INSITU_TOPICS = [
+    ("technology", "technology pilot, solvent or non-condensable gas co-injection, new recovery technology, demonstration"),
+    ("development plans", "future development plans, new well pads, expansion, upcoming activity and schedule"),
+    ("water", "water use: source water wells, produced water recycle, water disposal volumes, water treatment"),
+    ("emissions", "greenhouse gas emissions, GHG intensity, sulphur dioxide and air emissions, flaring, emission reduction"),
+    ("compliance", "compliance history, contraventions, incidents, spills, caprock integrity, surface heave"),
+]
+INSITU_CHARS = 700       # characters per passage (a slide is ~800 on average)
+# Below this a slide isn't about the topic (cosine, all-MiniLM-L6-v2). Measured 2026-10-02 on Cenovus, Suncor, CNRL and
+# Strathcona decks: on-topic slides scored 0.41-0.59, off-topic best matches 0.28-0.35
+INSITU_MIN_SIMILARITY = 0.4
+# A passage needs this many words (3+ letters): chart and map slides match on their title alone and say little
+INSITU_MIN_WORDS = 40
+_word = re.compile(r"[A-Za-z]{3,}")
+
+
+def _insitu_evidence(ba_codes, number):
+    """A few passages from these BA codes' latest AER in-situ performance presentations, one per topic, found by
+    meaning in the vector DB. Nothing for operators without a thermal in-situ scheme."""
+    from ..documents.retrieval import search  # loads the vector DB on first use
+    p = insitu_presentations.c
+    with get_engine().connect() as conn:
+        decks = pd.read_sql(select(p.approval, p.scheme, p.year).where(p.holder_ba.in_(sorted(ba_codes))
+                                                                       & (p.chars > 0)), conn) \
+            if ba_codes else pd.DataFrame()
+    if decks.empty:
+        return "", {}
+    # The latest deck with text per scheme (a scanned deck has none)
+    latest = decks.sort_values("year").drop_duplicates("approval", keep="last").sort_values("scheme")
+    wanted = set(zip(latest.approval, latest.year))
+    results = search("aer_insitu", [query for _, query in INSITU_TOPICS],
+                     where=lambda c: (c.get("approval"), c.get("year")) in wanted
+                     and len(_word.findall(c["text"])) >= INSITU_MIN_WORDS, per_query=3)
+    seen, lines, sources = set(), [], {}
+    for (topic, _), hits in zip(INSITU_TOPICS, results):
+        hit = next((c for score, c in hits if score >= INSITU_MIN_SIMILARITY
+                    and (c["url"], c["page"], c["text"][:40]) not in seen), None)
+        if hit is None:
+            continue
+        seen.add((hit["url"], hit["page"], hit["text"][:40]))
+        source_id = f"INSITU-{hit['approval']}-{hit['year']}-p{hit['page']}"
+        sources[source_id] = {"source": f"{hit['title']}, p. {hit['page']}", "url": f"{hit['url']}#page={hit['page']}",
+                              "retrieved_at": hit.get("retrieved_at")}
+        text = " ".join(hit["text"].split())
+        lines.append(f"- {topic} [{source_id}] ({hit['scheme']} {hit['year']}, p. {hit['page']}): "
+                     + (text[:INSITU_CHARS] + "…" if len(text) > INSITU_CHARS else text))
+    schemes = "; ".join(f"{r.scheme} ({r.approval}) {r.year}" for r in latest.itertuples())
+    if not lines:
+        return (f"AER in-situ performance presentations: decks exist ({schemes}) but their text isn't in the vector "
+                f"database yet (run Update data)."), {}
+    return (f"AER in-situ performance presentations (the operator's own statements to the AER, not figures computed "
+            f"by Atlas; latest deck per scheme: {schemes}). Passages found by topic:\n" + "\n".join(lines)), sources
+
+
 def petrinex_retrieved():
     """The date the Petrinex reference lists in the database were downloaded, or None if they aren't there."""
     with get_engine().connect() as conn:
@@ -700,9 +772,11 @@ def _preamble(retrieved, stored, aer_loads):
              "from our confirmed company links), every count and total covers all of the group's BA codes together, "
              "including a merged company's history before the merger (pro forma). Facilities are counted by the "
              "facility's operator code.")
-    text += ("\nSCOPE: Petrinex, AER and GHGRP data here cover ALBERTA ONLY. An operator's Saskatchewan, BC or US "
-             "operations are not included, so its size, oil/gas weighting and footprint describe its Alberta business "
-             "only. Federal funding is company-wide and not limited to Alberta."
+    text += ("\nSCOPE: production, water, injection, flaring and venting volumes cover ALBERTA AND SASKATCHEWAN "
+             "(Petrinex runs both registries); where a company reports in both, totals are combined and a 'By province' "
+             "line gives the split. Everything else (facilities, wells, AER licences, releases and inactive wells, "
+             "acquisitions, AER presentations, GHGRP) covers ALBERTA ONLY. BC, Manitoba and US operations are never "
+             "included. Federal funding is company-wide."
              "\nReading the numbers: 'Last 12 months' rows are the current picture; calendar years marked 'partial' "
              "are incomplete, so don't compare them with full years. For thermal (steam) operations most produced "
              "water is returned steam, so the steam-oil ratio says more than the water/oil ratio. Release rates per "
@@ -739,6 +813,7 @@ def build_report_evidence(operators):
                             _emissions_evidence(stored, operator_names, ba_codes, number),
                             _aer_evidence(aer_loads, ba_codes, number, today),
                             _well_evidence(wells_loaded, ba_codes, number, today),
+                            _insitu_evidence(ba_codes, number),
                             _ghgrp_evidence(ghgrp_loaded, ba_codes, number),
                             _grant_evidence(grants_loaded, ba_codes, number),
                             _transfer_evidence(transfers_loaded, ba_codes, number, today)):
