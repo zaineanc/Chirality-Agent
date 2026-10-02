@@ -14,6 +14,7 @@ Atlas by Chirality — Oil & Gas E&P Tool
   5  Export the operator and company summaries to CSV, all rows and the target list, plus each target's
      monthly series (data/exports/)
   6  Check the database connection (changes nothing)
+  7  List the database tables: rows, last update and what each holds (changes nothing)
 """
 
 
@@ -61,6 +62,9 @@ def run(choice):
         case "6":
             from backend.db_connection import check_connection
             check_connection()
+        case "7":
+            from backend.db_tables import list_tables
+            list_tables()
         case _:
             print("Not a valid input.")
 

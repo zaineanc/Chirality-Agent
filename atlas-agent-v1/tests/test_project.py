@@ -58,6 +58,31 @@ def test_split_answer_fenced_and_conversational_and_broken():
     assert split_answer('{"operators": [ broken')[0] == {"operators": []}
 
 
+def test_list_tables_reads_only_and_flags_leftover_and_missing_tables(tmp_path):
+    import sqlite3
+    from sqlalchemy import create_engine
+    from backend.db_tables import table_rows, TABLES
+    from backend.db import metadata
+    assert set(TABLES) == set(metadata.tables), "every table in db.py has a layer and a description"
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)
+    con.execute("create table loads (source varchar(60), unit varchar(20), rows integer, loaded_at varchar(19))")
+    con.execute("insert into loads values ('aer_incidents', 'snapshot', 2, '2026-09-27T14:37:44')")
+    con.execute("create table incidents (incident_number varchar(20), ba_code varchar(10))")
+    con.execute("insert into incidents values ('X1', 'T001'), ('X2', 'T001')")
+    con.execute("create table old_stuff (x integer)")
+    con.commit()
+    con.close()
+    rows = {r[0]: r for r in table_rows(create_engine(f"sqlite:///{path.as_posix()}"))}
+    assert rows["incidents"][1:4] == ("Downloaded data", 2, "2026-09-27 14:37")
+    assert rows["old_stuff"][1:3] == ("Not used by Atlas", 0)
+    assert rows["volumes"][2] is None, "a db.py table the database lacks is listed as not created"
+    con = sqlite3.connect(path)
+    names = {n for (n,) in con.execute("select name from sqlite_master where type='table'")}
+    assert names == {"loads", "incidents", "old_stuff"}, "listing created nothing"
+    con.close()
+
+
 def test_split_answer_repairs_an_unquoted_value_and_cjk_citations():
     from backend.report.output import split_answer
     # As in the 2026-10-02 report: one value left unquoted; the other lines are valid and must stay as they are

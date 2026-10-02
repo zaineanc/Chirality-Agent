@@ -173,7 +173,12 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   `DB_TIMEOUT`/`DB_TRUST_SERVER_CERTIFICATE`; `DATABASE_URL` still overrides all. SQL Server = `mssql+pyodbc` via
   `odbc_connect` (always `Encrypt=yes`, certificate checked by default; values with `;{}` brace-escaped;
   `fast_executemany`, `pool_pre_ping`). `problems()` names the .env setting to fix; `describe()` never shows a
-  password. Menu 6 = `check_connection` (driver, sign-in, collation (UTF-8 recommended), CREATE TABLE/ALTER
+  password. Menu 7 = `db_tables.list_tables` (2026-10-02, user asked): every table by layer with rows, last update
+  (from `loads`) and purpose (`TABLES`; a test checks every db.py table has an entry); opens the DB with `make_engine`,
+  not `get_engine`, so it creates nothing; flags tables not in db.py and db.py tables not created. Table review that
+  day: all 22 tables are read by something; overlaps (not useless): `well_licences` (AER) vs `well_infrastructure`
+  (Petrinex, has licence numbers), `petrinex_facilities` vs current `facility_operator_history` periods; the file
+  (353 MB) is ~208 MB data + indexes, no free pages (VACUUM gains nothing). Menu 6 = `check_connection` (driver, sign-in, collation (UTF-8 recommended), CREATE TABLE/ALTER
   permission, tables present; changes nothing). `db.get_engine(url=None)` → `make_engine` + `create_all`. pyodbc is
   optional (`requirements-sqlserver.txt`, 5.3.0); this PC has ODBC Driver 17/18 but no pyodbc and no SQL Server
   (verified with pyodbc unpacked in the scratchpad: the driver accepts the strings; fails only on the missing host).
@@ -316,7 +321,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   tests on it: 95 pass with the real target list, 7 fail with only the example list (they assume 30+ targets).
   Root `README.md` (2026-10-01) = setup-from-scratch / handover guide.
 - Tests are in `tests/` (`python -m pytest tests` from `atlas-agent-v1/`; pytest in `requirements-dev.txt`):
-  111 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  112 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the

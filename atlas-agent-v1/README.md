@@ -62,6 +62,7 @@ On a new install, run option **3** first: it builds the database the other optio
 | `4` | **Email only.** Same report from the data you already have. |
 | `5` | **Export the summaries** to `data/exports/`: `operator_summary_<date>.csv` (one row per BA code) and `company_summary_<date>.csv` (one row per company group), plus the same cut to the target list: `target_operators_<date>.csv` (one row per target and BA code, in the list's order, starting with `target_name` and `target_priority`; a target with no match keeps a blank row) and `target_companies_<date>.csv` (the company groups holding those codes, with `target_names`), and each target's **monthly series** in `monthly_<date>/` (one CSV per target plus `all_targets_monthly.csv`; see "Monthly series" below). All open in Excel. No LLM, about 5 seconds. The summaries are rebuilt at the end of every update (option 3); the monthly files are computed from the stored data when exported. |
 | `6` | **Check the database connection.** Shows which database is in use (local file, SQL Server or Azure SQL) and checks the settings, driver, sign-in, collation, permissions and which tables exist. Changes nothing; see "Company database". |
+| `7` | **List the database tables**, grouped by layer (downloaded data, silver, companies, gold, bookkeeping): each table's rows, when it was last updated and what it holds, plus the database file's size and the vector DB's. Flags tables Atlas doesn't use (left over from an older version) and ones not created yet. Changes nothing; works on SQLite and a company database. |
 
 The report uses **one LLM request**. The operators (by default the first 2 `high`-priority rows of
 `target_operators.csv`, or up to 2 picked in the web panel) are looked up in the database in Python, and all their evidence goes to the LLM
@@ -350,6 +351,7 @@ atlas-agent-v1/
 │   ├── config.py                  # Paths and .env settings
 │   ├── db.py                      # Every table definition; get_engine()
 │   ├── db_connection.py           # Which database (SQLite / SQL Server / Azure SQL), check (menu 6)
+│   ├── db_tables.py               # List the tables: layer, rows, last update, purpose (menu 7)
 │   ├── targets.py                 # Reads the target list (business_context/target_operators.csv)
 │   ├── pipeline/                  # DATA IN (menu 3): bronze → silver → gold
 │   │   ├── update.py              # Runs every source in order, then gold (update_all_sources)

@@ -1,0 +1,101 @@
+import os
+from sqlalchemy import inspect, select, func, table
+from .db import metadata, loads
+from .db_connection import make_engine, database_url, DatabaseSettings, describe
+from .config import DATA_DIR
+
+# Menu option 7: every table in the database, by layer, with its rows, when it was last updated and what it holds.
+# Opens the database without creating anything (make_engine, not db.get_engine) and only reads.
+
+LAYERS = ["Downloaded data", "Silver (cleaned sources)", "Companies", "Gold (built for use)", "Bookkeeping"]
+
+# table: (layer, the loads sources that date it, what it holds)
+TABLES = {
+    "volumes": ("Downloaded data", ["petrinex_volumetric", "petrinex_volumetric_sk"],
+                "Petrinex monthly volumes per operator x activity x product, Alberta and Saskatchewan"),
+    "petrinex_ba": ("Downloaded data", ["petrinex_reference"], "Petrinex Business Associate list (BA codes, status)"),
+    "petrinex_facilities": ("Downloaded data", ["petrinex_reference"], "Petrinex Facility ID list (type, status, operator)"),
+    "well_licences": ("Downloaded data", ["aer_well_licences"], "AER Well Licence List (licensee, status)"),
+    "incidents": ("Downloaded data", ["aer_incidents"], "AER FIS incident (release) reports"),
+    "inactive_wells": ("Downloaded data", ["aer_inactive_wells"], "AER Inactive Well Licence List (Directive 013)"),
+    "insitu_presentations": ("Downloaded data", ["aer_insitu"],
+                             "AER in-situ scheme presentations: one row per deck (its text is in the vector DB)"),
+    "ghgrp_emissions": ("Silver (cleaned sources)", ["ghgrp"], "ECCC GHGRP reported emissions per Alberta facility-year"),
+    "ghgrp_sources": ("Silver (cleaned sources)", ["ghgrp"], "ECCC GHGRP emissions by source (flaring, venting...)"),
+    "federal_grants": ("Silver (cleaned sources)", ["federal_grants"], "Federal grants and contributions to operators"),
+    "facility_operator_history": ("Silver (cleaned sources)", ["petrinex_operator_history"],
+                                  "Petrinex: every facility's operator periods (builds facility_transfers)"),
+    "well_infrastructure": ("Silver (cleaned sources)", ["petrinex_well_infrastructure"],
+                            "Petrinex well events: status, field, pool, spud date, licensee"),
+    "company_links": ("Companies", ["ghgrp", "federal_grants"], "Published names (GHGRP, grants) linked to BA codes"),
+    "companies": ("Companies", ["companies"], "Company groups: parent, subsidiaries, successors"),
+    "company_identifiers": ("Companies", ["companies"], "Each company's BA codes, Business Numbers and names"),
+    "facility_transfers": ("Gold (built for use)", ["facility_transfers"],
+                           "Facilities changing operator, by month x seller x buyer (acquisitions)"),
+    "operator_summary": ("Gold (built for use)", ["operator_summary"], "The dataset: one row per BA code (menu 5)"),
+    "company_summary": ("Gold (built for use)", ["company_summary"], "The dataset: one row per company group (menu 5)"),
+    "operator_numbers": ("Gold (built for use)", [], "Our permanent operator_id per BA code (never rebuilt)"),
+    "loads": ("Bookkeeping", [], "When each source, month and table was last loaded"),
+    "bronze_files": ("Bookkeeping", [], "The latest raw download of each pipeline source (files in data/bronze/)"),
+    "quality_checks": ("Bookkeeping", [], "Results of the pipeline's quality checks"),
+}
+
+
+def _sqlite_path(engine):
+    return engine.url.database if engine.url.get_backend_name() == "sqlite" else None
+
+
+def _size(path):
+    if os.path.isfile(path):
+        return os.path.getsize(path)
+    return sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(path) for f in files) if os.path.isdir(path) else 0
+
+
+def table_rows(engine):
+    """[(table, layer, rows, updated, purpose)] for every table in the database, plus the db.py tables it lacks
+    (rows None). Tables that db.py doesn't define come last with layer "Not used by Atlas"."""
+    present = set(inspect(engine).get_table_names())
+    updated = {}
+    with engine.connect() as conn:
+        if "loads" in present:
+            updated = dict(conn.execute(select(loads.c.source, func.max(loads.c.loaded_at)).group_by(loads.c.source)).all())
+        counts = {name: conn.execute(select(func.count()).select_from(table(name))).scalar() for name in sorted(present)}
+    out = []
+    for name in sorted(set(metadata.tables) | present, key=lambda n: (LAYERS.index(TABLES[n][0]) if n in TABLES else 99, n)):
+        layer, keys, purpose = TABLES.get(name, ("Not used by Atlas", [], "Not defined in backend/db.py: left over from "
+                                                 "an earlier version, or created by hand"))
+        if name in metadata.tables and name not in TABLES:
+            layer, purpose = "Bookkeeping", "(no description yet: add one to TABLES in backend/db_tables.py)"
+        dates = [updated[k] for k in keys if updated.get(k)]
+        out.append((name, layer, counts.get(name), max(dates)[:16].replace("T", " ") if dates else "", purpose))
+    return out
+
+
+def list_tables(settings=None):
+    """Menu option 7: print every table by layer. Changes nothing."""
+    s = settings or DatabaseSettings.from_env()
+    engine = make_engine(database_url(s), s)
+    path = _sqlite_path(engine)
+    print(f"Database: {describe(s)}")
+    if path and not os.path.isfile(path):
+        print("No database yet: run menu option 3 (Update data sources) to build it.")
+        return []
+    rows = table_rows(engine)
+    layer = None
+    for name, this_layer, count, updated, purpose in rows:
+        if this_layer != layer:
+            layer = this_layer
+            print(f"\n{layer}")
+        shown = "not created yet" if count is None else f"{count:,} rows"
+        print(f"  {name:<26} {shown:>16}  {updated or '':<16}  {purpose}")
+    extra = [r[0] for r in rows if r[1] == "Not used by Atlas"]
+    missing = [r[0] for r in rows if r[2] is None]
+    print(f"\n{len(rows) - len(missing)} tables, {sum(r[2] or 0 for r in rows):,} rows."
+          + (f" Not used by Atlas: {', '.join(extra)}." if extra else "")
+          + (f" Not created yet (menu 3 creates them): {', '.join(missing)}." if missing else ""))
+    if path:
+        print(f"Database file: {_size(path) / 1e6:,.0f} MB ({path})")
+    vector_db = os.path.join(DATA_DIR, "vector_db")
+    if os.path.isdir(vector_db):
+        print(f"The vector DB (document passages) is separate, as FAISS files: {_size(vector_db) / 1e6:,.1f} MB ({vector_db})")
+    return rows
