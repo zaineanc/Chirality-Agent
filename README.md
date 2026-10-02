@@ -146,7 +146,7 @@ downloads) and `data/company_candidates.csv`.
 |---|---|
 | Refresh the data | Menu **3** (or **Update** in the web panel). Updates are manual. Weekly is plenty; Petrinex volumes are monthly. |
 | A report on chosen operators | Web panel: pick up to 2 operators, choose recipients, run. Or menu 4 for the default two. |
-| Export the dataset | Menu **5**, or the export buttons on the panel's summary card |
+| Export the dataset | Menu **5**, or the panel's **Exports** card |
 | Change the prospect list | Edit `business_context/target_operators.csv` (see that folder's README; keep BA codes as text in Excel, e.g. `0045`) |
 | Link a subsidiary or merged company | Mark its row `confirmed` in `reference/company_review.csv`, then run menu 3 |
 

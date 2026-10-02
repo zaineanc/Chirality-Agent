@@ -20,12 +20,16 @@ export const FONT = "'Roboto Condensed', 'Arial Narrow', sans-serif";
 
 // Styles shared by several components; each component keeps its own styles next to it
 export const ui = {
-  page: { maxWidth: 1440, margin: "0 auto", padding: 24, display: "flex", flexDirection: "column", gap: 16 },
-  card: { background: C.panel, border: `1px solid ${C.border}`, borderRadius: 4, padding: "16px 18px" },
-  cardHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" },
-  cardTitle: {
-    margin: "0 0 10px", fontSize: 15, fontWeight: 700, color: C.gold, textTransform: "uppercase", letterSpacing: "0.06em"
+  page: { maxWidth: 1320, margin: "0 auto", padding: "20px 24px 40px", display: "flex", flexDirection: "column", gap: 16 },
+  card: { background: C.panel, border: `1px solid ${C.border}`, borderRadius: 2, padding: "16px 18px" },
+  cardHeader: {
+    display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12
   },
+  cardTitle: {
+    display: "inline-flex", alignItems: "center", gap: 6, margin: 0, fontSize: 14, fontWeight: 700, color: C.gold,
+    textTransform: "uppercase", letterSpacing: "0.07em"
+  },
+  label: { fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.08em" },
   statusLine: { fontSize: 14, color: C.text, padding: "2px 0" },
   muted: { fontSize: 13, color: C.muted },
   ok: { fontSize: 13, color: C.green, marginTop: 6 },
@@ -39,10 +43,12 @@ export const ui = {
     fontSize: 14, padding: "6px 10px", outline: "none", minWidth: 220
   },
   button: {
-    marginTop: 6, alignSelf: "flex-start", background: C.gold, color: C.black, border: "none", borderRadius: 2,
-    padding: "8px 22px", fontFamily: FONT, fontSize: 15, fontWeight: 700, textTransform: "uppercase",
-    letterSpacing: "0.04em", cursor: "pointer", boxShadow: "0 2px 4px rgba(0,0,0,0.25)"
+    background: C.gold, color: C.black, border: `1px solid ${C.gold}`, borderRadius: 2, padding: "7px 18px",
+    fontFamily: FONT, fontSize: 14, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em",
+    cursor: "pointer", whiteSpace: "nowrap"
   },
+  // The quieter button: gold outline (exports, secondary actions)
+  buttonSecondary: { background: "transparent", color: C.gold },
   buttonDisabled: { opacity: 0.4, cursor: "not-allowed" },
   linkBtn: {
     background: "none", border: "none", color: C.gold, fontFamily: FONT, cursor: "pointer", fontSize: 13,

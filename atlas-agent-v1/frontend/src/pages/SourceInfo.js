@@ -1,64 +1,78 @@
-import React from "react";
+import React, { useState } from "react";
 import Card from "../components/common/Card";
+import InfoTip from "../components/common/InfoTip";
 import SourceCard from "../components/sources/SourceCard";
 import { SOURCES, NOT_COVERED } from "../constants/sources";
 import { C, ui } from "../styles/theme";
 
-// What Atlas is, and the public data sources it is built on
+const PROVIDERS = ["All", ...new Set(SOURCES.map(source => source.provider))];
+
+// The public data sources Atlas is built on, filterable by provider, and what isn't covered yet
 export default function SourceInfo() {
+  const [provider, setProvider] = useState("All");
+  // Grouped by provider, in the order of the filter chips
+  const shown = SOURCES.filter(source => provider === "All" || source.provider === provider)
+    .sort((a, b) => PROVIDERS.indexOf(a.provider) - PROVIDERS.indexOf(b.provider));
+
   return (
     <div style={ui.page}>
-      <Card title="About Atlas">
-        <p style={s.lead}>
-          Atlas is Chirality Research's internal tool for researching oil and gas operators in Alberta. It downloads
-          public data from Petrinex, the Alberta Energy Regulator (AER), Environment and Climate Change Canada and
-          the Government of Canada's grants disclosure into a database and turns it into two things:
-        </p>
-        <ul style={s.list}>
-          <li><b style={s.strong}>Operator reports</b>: source-cited profiles of up to 2 operators from our target
-            list (production, oil/gas weighting, facilities, water handling, flaring and venting, reported emissions,
-            wells and integrity record, federally funded projects) and which of them to approach first, emailed or
-            shown in the control panel.</li>
-          <li><b style={s.strong}>The operator summary</b>: one row per operator that reports volumes to Petrinex,
-            with totals from every source, exported as a CSV from the control panel.</li>
-        </ul>
-        <p style={s.text}>
-          Every number is calculated by Atlas from the data, not by the AI. The AI writes the report around those
-          numbers in a single request and cites every fact to its source; our own notes (company profile, target
-          list) guide it but are never cited as sources. Coverage is Alberta only, and the data is updated when
-          someone runs <i>Update data</i> in the control panel.
-        </p>
-      </Card>
+      <header style={s.header}>
+        <h1 style={s.h1}>
+          Data sources
+          <InfoTip label="About Atlas">
+            Atlas is Chirality Research's internal tool for researching Alberta oil and gas operators. It downloads
+            these public sources into a database and turns them into cited operator reports and a dataset (the
+            operator summary). Every number is calculated by Atlas, not by the AI; the AI writes the report around
+            those numbers in one request and cites every fact. Our own notes guide it but are never cited. Alberta
+            only; the data updates when someone runs Update data.
+          </InfoTip>
+        </h1>
+        <p style={s.lead}>{SOURCES.length} public sources behind every report. Hover <b>ⓘ</b> for details.</p>
+      </header>
 
-      <h2 style={s.heading}>Data sources</h2>
-      <div style={s.grid}>
-        {SOURCES.map(source => <SourceCard key={source.name} source={source} />)}
+      <div style={s.filters} role="group" aria-label="Filter by provider">
+        {PROVIDERS.map(p => (
+          <button key={p} type="button" onClick={() => setProvider(p)} aria-pressed={provider === p}
+            style={{ ...s.chip, ...(provider === p ? s.chipOn : {}) }}>
+            {p}{p !== "All" && <span style={s.count}>{SOURCES.filter(x => x.provider === p).length}</span>}
+          </button>
+        ))}
       </div>
 
-      <Card title="Not in the data yet">
-        <p style={s.text}>Reports list these under Data gaps. The sources planned to fill them:</p>
-        <dl style={s.gaps}>
+      <div style={s.grid}>
+        {shown.map(source => <SourceCard key={source.name} source={source} />)}
+      </div>
+
+      <Card title="Not in the data yet" info="Reports list these under Data gaps. Next to each: the kind of source that could fill it.">
+        <ul style={s.gaps}>
           {NOT_COVERED.map(gap => (
-            <React.Fragment key={gap.variable}>
-              <dt style={s.gapTerm}>{gap.variable}</dt>
-              <dd style={s.gapValue}>{gap.from}</dd>
-            </React.Fragment>
+            <li key={gap.variable} style={s.gap}>
+              <span style={s.gapTerm}>{gap.variable}</span>
+              <InfoTip label={`Where ${gap.variable} could come from`}>{gap.from}</InfoTip>
+            </li>
           ))}
-        </dl>
+        </ul>
       </Card>
     </div>
   );
 }
 
 const s = {
-  lead: { margin: "0 0 8px", fontSize: 16, color: C.text, lineHeight: 1.55 },
-  text: { margin: "0 0 10px", fontSize: 15, color: C.textSoft, lineHeight: 1.55 },
-  list: { margin: "0 0 12px", paddingLeft: 20, fontSize: 15, color: C.textSoft, lineHeight: 1.55 },
-  strong: { color: C.text },
-  note: { ...ui.muted, margin: 0 },
-  heading: { ...ui.cardTitle, fontSize: 18, margin: "8px 0 0" },
-  grid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(420px, 100%), 1fr))", gap: 16 },
-  gaps: { display: "grid", gridTemplateColumns: "minmax(180px, 280px) 1fr", gap: "8px 16px", margin: 0, fontSize: 14 },
-  gapTerm: { color: C.text, fontWeight: 700 },
-  gapValue: { margin: 0, color: C.textSoft }
+  header: { display: "flex", flexDirection: "column", gap: 4 },
+  h1: { display: "inline-flex", alignItems: "center", gap: 6, margin: 0, fontSize: 24, fontWeight: 700, color: C.text },
+  lead: { margin: 0, fontSize: 14, color: C.muted },
+  filters: { display: "flex", flexWrap: "wrap", gap: 8 },
+  chip: {
+    display: "inline-flex", alignItems: "center", gap: 6, background: C.panel, border: `1px solid ${C.border}`,
+    borderRadius: 2, color: C.textSoft, cursor: "pointer", fontFamily: "inherit", fontSize: 13, padding: "5px 12px"
+  },
+  chipOn: { border: `1px solid ${C.gold}`, color: C.text, background: C.header },
+  count: { fontSize: 11, color: C.muted },
+  grid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(340px, 100%), 1fr))", gap: 16 },
+  gaps: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: 8 },
+  gap: {
+    display: "inline-flex", alignItems: "center", gap: 2, background: C.header, border: `1px solid ${C.border}`,
+    borderRadius: 2, padding: "4px 6px 4px 10px"
+  },
+  gapTerm: { fontSize: 13, color: C.textSoft }
 };

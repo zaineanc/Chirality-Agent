@@ -324,12 +324,22 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   `-text-splitters` remain, plus `openai` (imported directly).
 - Frontend layout (split out of the single `App.js`, 2026-09-29): **top navigation bar** (no sidebar),
   `frontend/src/`: `App.js` (TopNav over the page), `pages/ControlPanel.js` (the page's state), `components/`
-  by feature (`layout/TopNav`, `status/` four cards incl. `SummaryCard`, `operators/OperatorPicker`,
+  by feature (`layout/TopNav` + `layout/SectionNav`, `status/` (`StatusTiles` + `Tile`, `ExportsCard`), `operators/OperatorPicker`,
   `run/RunPanel` + `JobCard`, `report/ReportCard` + `OperatorTable` + `SourcesList`, `common/Card` + `Button`),
   `hooks/` (`useStatus`, `useJob` polling), `api/client.js` (all backend calls, `API` URL), `constants/`
   (`operatorFields.js`, which a backend test compares with `prompt.py`; `actions.js`), `utils/format.js`,
   `styles/theme.js` (palette `C`, font, shared styles `ui`) and `styles/global.css`. Inline style objects: shared
   ones in `theme.js`, the rest next to each component.
+- **Redesign (2026-10-02, user asked: modern, less text, info icons, easy navigation):** `common/InfoTip` (an ⓘ that
+  shows a section's explanation on hover, focus or tap; Esc/click-away closes; flips left near the right edge; a
+  120 ms fade, none with reduced motion) used by `Card` (`info` prop) and tiles; long explanations moved into tips.
+  Control panel: a sticky `SectionNav` under the top bar (buttons, not `#` links, since the hash picks the page;
+  marks the section in view; Activity shows a Running / N failed badge), four status `Tile`s, operators and Run side
+  by side, the job log folded once finished, `ExportsCard` (all / target list × operators / companies). Sources page
+  ("Data sources" in the nav): one-line intro with About in a tip, provider filter chips, compact cards (name,
+  provider, summary, citation IDs, links; details in the tip), gaps as chips with tips. Narrow screens (≤640 px): the
+  top bar scrolls away, the section bar sticks at the top, the logo hides (CSS in `global.css`). Checked with
+  screenshots at 1400 and 420 px (no horizontal overflow).
 - Pages (2026-09-29): **Control panel** (`#/`) and **Source info** (`#/sources`: "About Atlas", one card per
   data source from `constants/sources.js` with site/file links, and what's not covered yet). Navigation is by
   the address hash (`hooks/usePage.js`, `constants/pages.js`), no router library; Back/Forward work. The control

@@ -11,14 +11,12 @@ const markdownComponents = {
 };
 
 // A finished report: summary, operator table, the rest of the report and its sources
-export default function ReportCard({ result }) {
-  const note = (
-    <span style={ui.muted}>
-      {result.emailed ? `Emailed to ${(result.recipients || []).join(", ")}` : "Not emailed"} · {result.data_note}
-    </span>
-  );
+export default function ReportCard({ id, result }) {
   return (
-    <Card title="Operator report" aside={note}>
+    <Card id={id} title="Report"
+      aside={<span style={ui.muted}>{result.emailed ? `Emailed to ${(result.recipients || []).join(", ")}` : "Not emailed"}</span>}
+      info={<>Written by the LLM in one request from evidence Atlas computed; every fact is cited to its source (listed at
+        the end). Numbers come from the data, not the model. <div style={{ marginTop: 6, color: C.muted }}>{result.data_note}</div></>}>
       {result.summary && (
         <div className="markdown-content" style={s.summary}>
           <ReactMarkdown components={markdownComponents}>{result.summary}</ReactMarkdown>

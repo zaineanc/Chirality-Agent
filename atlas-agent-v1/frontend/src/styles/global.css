@@ -47,3 +47,27 @@ code {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #6A6A6A; border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: #8A8A8A; }
+
+/* Info tips: a short fade only, none when the system asks for reduced motion */
+.info-tip { animation: info-tip-in 120ms ease-out; }
+@keyframes info-tip-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* A visible focus ring for keyboard users (buttons, links, inputs) */
+button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible {
+  outline: 2px solid #FFD757; outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .info-tip { animation: none; }
+  html { scroll-behavior: auto; }
+}
+
+/* The top bar and the control panel's section bar stay in view; on narrow screens only the section bar does,
+   and the company logo is hidden so the brand and page tabs fit */
+.topnav { position: sticky; top: 0; }
+.section-nav { position: sticky; top: 60px; }
+@media (max-width: 640px) {
+  .topnav { position: static; }
+  .section-nav { top: 0; }
+  .topnav-logo { display: none !important; }
+}

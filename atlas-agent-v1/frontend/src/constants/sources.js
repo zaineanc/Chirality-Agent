@@ -136,7 +136,6 @@ export const SOURCES = [
 // What no current source covers, and where it could come from (the agreed roadmap)
 export const NOT_COVERED = [
   { variable: "Technology and emissions initiatives without federal funding", from: "Emissions Reduction Alberta projects, the Alberta Emission Offset Registry, company documents" },
-  { variable: "Emissions of subsidiaries and partnerships", from: "A companies table linking them to their parent operator (planned)" },
   { variable: "Formations of commingled wells (most producing wells)", from: "AER zone data (e.g. the ST37 well list)" },
   { variable: "Operations outside Alberta", from: "Saskatchewan, BC and US regulators' data (not in scope yet)" },
   { variable: "Deal terms (price, reasons)", from: "Company press releases and announcements (the facilities moved are in the data)" },

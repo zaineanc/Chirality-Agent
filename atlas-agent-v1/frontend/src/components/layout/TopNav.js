@@ -5,7 +5,7 @@ import { PAGES } from "../../constants/pages";
 // The top bar: brand, one link per page (constants/pages.js), company logo
 export default function TopNav({ active }) {
   return (
-    <header style={s.bar}>
+    <header className="topnav" style={s.bar}>
       <div style={s.brand}>
         <span style={s.logo}>Atlas</span>
         <span style={s.tagline}>by Chirality</span>
@@ -20,7 +20,7 @@ export default function TopNav({ active }) {
         ))}
       </nav>
 
-      <div style={s.right}>
+      <div className="topnav-logo" style={s.right}>
         <img src={`${process.env.PUBLIC_URL}/chirality-logo-white.gif`} alt="Chirality Research" style={s.companyLogo} />
       </div>
     </header>
@@ -29,7 +29,7 @@ export default function TopNav({ active }) {
 
 const s = {
   bar: {
-    position: "sticky", top: 0, zIndex: 10, display: "flex", alignItems: "stretch", gap: 32, flexWrap: "wrap",
+    zIndex: 10, display: "flex", alignItems: "stretch", gap: 32, flexWrap: "wrap",
     padding: "0 24px", minHeight: 60, background: `linear-gradient(180deg, ${C.header} 0%, ${C.nav} 100%)`,
     borderBottom: `1px solid ${C.border}`, boxShadow: "0 2px 6px rgba(0,0,0,0.25)"
   },

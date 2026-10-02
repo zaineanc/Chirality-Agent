@@ -3,16 +3,16 @@ import useStatus from "../hooks/useStatus";
 import useJob from "../hooks/useJob";
 import { API, startJob } from "../api/client";
 import { ui } from "../styles/theme";
-import DataCard from "../components/status/DataCard";
-import RequestsCard from "../components/status/RequestsCard";
-import NextReportCard from "../components/status/NextReportCard";
-import SummaryCard from "../components/status/SummaryCard";
+import SectionNav from "../components/layout/SectionNav";
+import StatusTiles from "../components/status/StatusTiles";
+import ExportsCard from "../components/status/ExportsCard";
 import OperatorPicker from "../components/operators/OperatorPicker";
 import RunPanel from "../components/run/RunPanel";
 import JobCard from "../components/run/JobCard";
 import ReportCard from "../components/report/ReportCard";
 
-// Control panel for the menu in main.py: the same actions, run by the backend one at a time
+// Control panel for the menu in main.py: the same actions, run by the backend one at a time.
+// Sections, top to bottom: Overview, Run, Activity (the running or last job), Report, Exports.
 export default function ControlPanel() {
   const { status, error: statusError, reload } = useStatus();
   const { job, setJob, running } = useJob(reload);
@@ -33,49 +33,59 @@ export default function ControlPanel() {
   const emailOn = email && !!status?.email_configured;
   const recipients = (recipientsText || "").split(/[\s,;]+/).filter(Boolean);
   const maxOperators = status?.max_operators ?? 2;
+  const hasReport = job?.status === "done" && job.result?.report !== undefined;
 
   const start = async (kind) => {
     setStartError(null);
     try {
       setJob(await startJob({ kind, email: emailOn, operators: selected, recipients }));
+      setTimeout(() => document.getElementById("activity")?.scrollIntoView({ block: "start" }), 50);
     } catch (err) {
       setStartError(err.message);
     }
   };
 
+  const sections = [
+    { id: "overview", label: "Overview" },
+    { id: "run", label: "Run" },
+    job && { id: "activity", label: "Activity", badge: running ? "Running" : job.failures?.length ? `${job.failures.length} failed` : null },
+    hasReport && { id: "report", label: "Report" },
+    { id: "exports", label: "Exports" }
+  ].filter(Boolean);
+
   return (
-    <div style={ui.page}>
-      {statusError && (
-        <div style={ui.alert}>
-          Can't reach the backend at {API} ({statusError}). Start it with menu option 2, then refresh.
+    <>
+      <SectionNav sections={sections} />
+      <div style={ui.page}>
+        {statusError && (
+          <div style={ui.alert}>
+            Can't reach the backend at {API} ({statusError}). Start it with menu option 2, then refresh.
+          </div>
+        )}
+
+        <section id="overview"><StatusTiles status={status} selected={selected} /></section>
+
+        <div id="run" style={s.runRow}>
+          {status?.target_operators?.length > 0 && selected ? (
+            <OperatorPicker operators={status.target_operators} defaults={status.report_operators}
+              selected={selected} onChange={setSelected} max={maxOperators} disabled={running} />
+          ) : <div />}
+          <RunPanel status={status} job={job} running={running} emailOn={emailOn} onEmailChange={setEmail}
+            recipientsText={recipientsText} onRecipientsChange={setRecipientsText} recipients={recipients}
+            canReport={selected?.length > 0} onStart={start} error={startError} />
         </div>
-      )}
 
-      <div style={s.cardRow}>
-        <DataCard status={status} />
-        <RequestsCard status={status} />
-        <NextReportCard status={status} selected={selected} />
-        <SummaryCard status={status} />
+        {job && <JobCard id="activity" job={job} alertConfigured={!!status?.alert_configured} />}
+
+        {/* Keyed by the job, so a new report starts with its sources collapsed */}
+        {hasReport && <ReportCard id="report" key={job.started_at} result={job.result} />}
+
+        <ExportsCard id="exports" status={status} />
       </div>
-
-      {status?.target_operators?.length > 0 && selected && (
-        <OperatorPicker operators={status.target_operators} defaults={status.report_operators}
-          selected={selected} onChange={setSelected} max={maxOperators} disabled={running} />
-      )}
-
-      <RunPanel status={status} job={job} running={running} emailOn={emailOn} onEmailChange={setEmail}
-        recipientsText={recipientsText} onRecipientsChange={setRecipientsText} recipients={recipients}
-        canReport={selected?.length > 0} onStart={start} error={startError} />
-
-      {job && <JobCard job={job} alertConfigured={!!status?.alert_configured} />}
-
-      {/* Keyed by the job, so a new report starts with its sources collapsed */}
-      {job?.status === "done" && job.result?.report !== undefined &&
-        <ReportCard key={job.started_at} result={job.result} />}
-    </div>
+    </>
   );
 }
 
 const s = {
-  cardRow: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }
+  runRow: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(380px, 100%), 1fr))", gap: 16, alignItems: "start" }
 };

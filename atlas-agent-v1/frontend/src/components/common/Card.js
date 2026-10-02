@@ -1,13 +1,20 @@
 import React from "react";
+import InfoTip from "./InfoTip";
 import { ui } from "../../styles/theme";
 
-// A panel with a gold title and, optionally, something on the right of the title (tools, a status pill)
-export default function Card({ title, aside, children, style }) {
+// A panel with a gold title, an optional info tip (more about the section, on hover) and, optionally,
+// something on the right of the title (tools, a status pill). `id` lets the section bar jump to it.
+export default function Card({ id, title, info, aside, children, style }) {
   return (
-    <section style={{ ...ui.card, ...style }}>
+    <section id={id} style={{ ...ui.card, ...style }}>
       {(title || aside) && (
         <div style={ui.cardHeader}>
-          {title && <h2 style={ui.cardTitle}>{title}</h2>}
+          {title && (
+            <h2 style={ui.cardTitle}>
+              {title}
+              {info && <InfoTip label={`About ${typeof title === "string" ? title : "this section"}`}>{info}</InfoTip>}
+            </h2>
+          )}
           {aside}
         </div>
       )}
