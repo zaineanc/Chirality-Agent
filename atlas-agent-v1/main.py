@@ -5,19 +5,32 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PROJECT_ROOT)
 os.chdir(PROJECT_ROOT)
 
-MENU = """
-Atlas by Chirality — Oil & Gas E&P Tool
-  1  Update data sources, then email the operator report
-  2  Start the web control panel (backend :8000, frontend :3000)
-  3  Update data sources only
-  4  Email the operator report only (uses the existing data)
-  5  Export the operator and company summaries to CSV, all rows and the target list, plus each target's
-     monthly series (data/exports/)
-  6  Check the database connection (changes nothing)
-  7  List the database tables: rows, last update and what each holds (changes nothing)
-  8  Write each target's monthly series to the export database (EXPORT_DB_* in .env)
-  9  Update data sources, then write the monthly series to the export database
-"""
+# Each option: (its line in the menu, what it will do, shown before asking to confirm)
+OPTIONS = {
+    "1": ("Update data sources, then email the operator report",
+          "Downloads the latest data (about 5 minutes, ~45 on a first run), then uses 1 of today's free LLM requests "
+          "and emails the report to the recipients in .env."),
+    "2": ("Start the web control panel (backend :8000, frontend :3000)",
+          "Starts the backend and the frontend; stop them with Ctrl+C."),
+    "3": ("Update data sources only",
+          "Downloads the latest data from every source and rebuilds the summaries (about 5 minutes, ~45 on a first "
+          "run). No LLM request, no email."),
+    "4": ("Email the operator report only (uses the existing data)",
+          "Uses 1 of today's free LLM requests and emails the report to the recipients in .env. No download."),
+    "5": ("Export the operator and company summaries to CSV, all rows and the target list, plus each target's\n"
+          "     monthly series (data/exports/)",
+          "Writes CSV files to data/exports/. The database isn't changed."),
+    "6": ("Check the database connection (changes nothing)", "Checks the database settings and the connection."),
+    "7": ("List the database tables: rows, last update and what each holds (changes nothing)",
+          "Lists every table with its rows and last update."),
+    "8": ("Write each target's monthly series to the export database (EXPORT_DB_* in .env)",
+          "Rebuilds the monthly series and replaces the target_monthly table in the export database. Nothing else "
+          "there changes."),
+    "9": ("Update data sources, then write the monthly series to the export database",
+          "Downloads the latest data (about 5 minutes), then replaces the target_monthly table in the export "
+          "database."),
+}
+MENU = "\nAtlas by Chirality — Oil & Gas E&P Tool\n" + "".join(f"  {k}  {label}\n" for k, (label, _) in OPTIONS.items())
 
 
 # Menu actions whose failures are summarized at the end, with the option to email the error report
@@ -25,9 +38,33 @@ RUN_LABELS = {"1": "update + report (menu 1)", "3": "update (menu 3)", "4": "rep
               "8": "monthly to export database (menu 8)", "9": "update + monthly to export database (menu 9)"}
 
 
+def confirm(choice, ask=None):
+    """Show what the chosen option will do and ask y/n (asked again until the answer is y or n). True to go ahead;
+    no answer (end of input) counts as no."""
+    ask = ask or input
+    label, effect = OPTIONS[choice]
+    print(f"\nYou chose {choice}: {' '.join(label.split())}.\n{effect}")
+    while True:
+        try:
+            answer = ask("Continue? [y/n] ").strip().lower()
+        except EOFError:
+            answer = "n"
+        if answer in ("y", "yes"):
+            return True
+        if answer in ("n", "no"):
+            print("Cancelled: nothing was done.")
+            return False
+        print("Please type y or n.")
+
+
 def main():
     print(MENU)
     choice = input("What would you like to do? ").strip()
+    if choice not in OPTIONS:
+        print("Not a valid input.")
+        return
+    if not confirm(choice):
+        return
     if choice not in RUN_LABELS:
         return run(choice)
     from backend import alerts

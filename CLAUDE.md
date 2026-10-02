@@ -321,7 +321,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   tests on it: 95 pass with the real target list, 7 fail with only the example list (they assume 30+ targets).
   Root `README.md` (2026-10-01) = setup-from-scratch / handover guide.
 - Tests are in `tests/` (`python -m pytest tests` from `atlas-agent-v1/`; pytest in `requirements-dev.txt`):
-  113 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  114 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
@@ -617,6 +617,11 @@ the report (one line; verify with 1 request); skip embedding the Petrinex chunks
 
 ## Working notes
 - Run commands from `atlas-agent-v1/` (`python main.py`); scripts importing `backend` need `PYTHONPATH=.`.
+- The terminal menu (`main.py`) asks `Continue? [y/n]` after every choice (2026-10-02, user asked): `OPTIONS` =
+  {option: (menu line, what it does)}, the menu is built from it; `confirm` re-asks until y/n, end of input = no.
+  Scripts that pipe menu input must answer it (e.g. `printf '7
+y
+' | python main.py`).
 - Windows machine: the Bash tool is Git Bash; PowerShell is also available. Heredoc Python scripts in Git
   Bash mangle backslash escapes (`\b`, `\n`, `\d`): write such code with the Write/Edit tools instead.
 - Embedding model load prints noisy progress bars; filter them when reading output.

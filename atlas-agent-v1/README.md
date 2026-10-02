@@ -54,6 +54,9 @@ python main.py
 
 On a new install, run option **3** first: it builds the database the other options use.
 
+After you pick an option, Atlas says what it will do (download time, LLM requests, email) and asks
+`Continue? [y/n]`; `n` cancels with nothing done.
+
 | Option | What it does |
 |---|---|
 | `1` | **Update + email.** Updates the data, then builds the report and emails it to `EMAIL_RECIPIENTS`. |

@@ -2026,7 +2026,8 @@ def test_menu_records_a_stopped_report(monkeypatch, capsys):
 
     def stopped(**kwargs):
         raise alerts.AtlasError("E701", "No data has been ingested yet")
-    monkeypatch.setattr("builtins.input", lambda prompt="": "4")
+    replies = iter(["4", "y"])  # the option, then yes to "Continue?"
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(replies))
     monkeypatch.setattr(report, "run_email_report", stopped)
     monkeypatch.setattr(alerts, "finish_run", lambda label, ask=None: asked.append((label, [f.code for f in alerts.failures()])))
     main.main()
@@ -2393,3 +2394,28 @@ def test_monthly_series_stored_and_copied_to_an_export_database(temp_companies, 
         with _pytest.raises(AtlasError) as e:
             M.check_export_settings(bad)
         assert e.value.code == "E401" and message in str(e.value)
+
+
+# ---------- Terminal menu: every option asks y/n first ----------
+
+def test_menu_options_ask_to_confirm(monkeypatch, capsys):
+    import main
+    answers = iter(["maybe", "Y"])
+    assert main.confirm("3", ask=lambda _: next(answers)) is True, "asked again until y or n"
+    assert "Please type y or n." in capsys.readouterr().out
+    assert main.confirm("4", ask=lambda _: "no") is False and "Cancelled" in capsys.readouterr().out
+
+    def eof(_):
+        raise EOFError
+    assert main.confirm("1", ask=eof) is False, "no answer counts as no"
+    assert set(main.OPTIONS) >= set(main.RUN_LABELS) and all(effect for _, effect in main.OPTIONS.values())
+
+    ran = []
+    monkeypatch.setattr(main, "run", lambda choice: ran.append(choice))
+    replies = iter(["3", "n"])
+    monkeypatch.setattr("builtins.input", lambda _="": next(replies))
+    main.main()
+    assert ran == [], "cancelled: the option never runs"
+    replies = iter(["6", "y"])
+    main.main()
+    assert ran == ["6"]
