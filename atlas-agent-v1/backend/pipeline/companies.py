@@ -12,21 +12,34 @@ _ba_row = re.compile(r"^(\S+) (.*?) (CONTINUED OUT/AMALGAMATED|CONTINUED OUT|NON
 
 
 def ba_code_index():
-    """{match key: BA code}. First the names operators report volumes under (a name used by two codes goes to
-    the one that reported most recently); then ACTIVE companies in the BA list, for names not taken yet.
+    """{match key: BA code}, in this order, each step only for names not taken yet (a code that reports volumes
+    wins over a BA-list name):
+    1. the names operators report Alberta volumes under (a name used by two codes goes to the one that reported most
+       recently);
+    2. the names operators report Saskatchewan volumes under. A company in both provinces has a code in each; its
+       Saskatchewan code joins the Alberta code's company group, so the Alberta code stands for both (before
+       2026-10-02 both provinces' names were mixed in one step, and a name both codes reported in the latest month
+       was dropped: GHGRP would have lost e.g. CNRL's links);
+    3. ACTIVE companies in the (Alberta) BA list.
     A name still shared by two codes is left out rather than guessed."""
     index = {}
     with get_engine().connect() as conn:
-        reporters = pd.read_sql(select(volumes.c.operator_ba_id, volumes.c.operator_name,
+        reporters = pd.read_sql(select(volumes.c.operator_ba_id, volumes.c.operator_name, volumes.c.province,
                                        func.max(volumes.c.production_month).label("last_month"))
-                                .group_by(volumes.c.operator_ba_id, volumes.c.operator_name), conn)
+                                .group_by(volumes.c.operator_ba_id, volumes.c.operator_name, volumes.c.province), conn)
         ba_rows = [row for (row,) in conn.execute(select(petrinex_ba.c.row_text))]
     reporters["key"] = reporters.operator_name.map(match_key)
-    for key, group in reporters[reporters.key != ""].groupby("key"):
-        latest = group[group.last_month == group.last_month.max()]
-        if latest.operator_ba_id.nunique() == 1:
-            index[key] = latest.operator_ba_id.iloc[0]
 
+    def add_reporters(province):
+        found = {}
+        for key, group in reporters[(reporters.key != "") & (reporters.province == province)].groupby("key"):
+            latest = group[group.last_month == group.last_month.max()]
+            if key not in index and latest.operator_ba_id.nunique() == 1:
+                found[key] = latest.operator_ba_id.iloc[0]
+        index.update(found)
+
+    add_reporters("AB")
+    add_reporters("SK")
     active = {}
     for row in ba_rows:
         m = _ba_row.match(row)

@@ -8,13 +8,20 @@ import pandas as pd
 # recognised by its fingerprint (bronze.save). Government of Alberta Crown copyright: non-commercial use with
 # acknowledgement; commercial use needs consent first (petrinex.ca/terms).
 
-API = "https://www.petrinex.gov.ab.ca/publicdata/API/Files/AB/"
+API = "https://www.petrinex.gov.ab.ca/publicdata/API/Files/{province}/"
 SITE = "https://www.petrinex.ca/public-data/apd/"
+# Petrinex runs Saskatchewan's registry too: the same downloads, in the same layout, under SK
+PROVINCES = ("AB", "SK")
 
 
-def infra_url(name):
-    """The CSV download of an "Infra" file, e.g. "Facility Operator History"."""
-    return f"{API}Infra/{quote(name)}/CSV"
+def code_province(ba_code):
+    """"SK" for a Saskatchewan BA code (5 digits), else "AB" (4 characters); the two never overlap."""
+    return "SK" if ba_code and len(ba_code) == 5 and ba_code.isdigit() else "AB"
+
+
+def infra_url(name, province="AB"):
+    """The CSV download of an "Infra" file, e.g. "Facility Operator History", for "AB" or "SK"."""
+    return f"{API.format(province=province)}Infra/{quote(name)}/CSV"
 
 
 def read_zipped_csv(content, **kwargs):

@@ -95,39 +95,39 @@ export const SOURCES = [
   },
   {
     name: "Petrinex Facility Operator History",
-    regions: ["Alberta"],
+    regions: ["Alberta", "Saskatchewan"],
     provider: "Petrinex",
     site: "https://www.petrinex.ca/public-data/apd/",
-    summary: "Every Alberta facility's operators over time, month by month.",
+    summary: "Every Alberta and Saskatchewan facility's operators over time, month by month.",
     contains: [
-      "For each facility: every operator it has had, and the production month each one took over (375,000 operator periods)",
+      "For each facility: every operator it has had, and the production month each one took over (459,000 operator periods: 376,000 in Alberta, 84,000 in Saskatchewan)",
       "Atlas groups the changes by month: many facilities moving from one operator to another at once is a deal"
     ],
     usedFor: "Acquisition activity: facilities bought and sold, mergers (the seller's company was amalgamated into the buyer) and asset transfers, with dates and counterparties",
-    updates: "Rebuilt by Petrinex every night; Atlas downloads it (~7 MB) on each update and keeps it only when it changed",
+    updates: "Rebuilt by Petrinex every night; Atlas downloads both provinces' files (~7 MB and ~1.4 MB) on each update and keeps them only when they changed",
     citedAs: ["TRANSFERS-n"],
-    notes: "Facility counts include inactive facilities, so they show a deal's size, not its production. Moves within a confirmed company group are left out.",
+    notes: "Facility counts include inactive facilities, so they show a deal's size, not its production. Moves within a confirmed company group are left out. Saskatchewan's own amalgamation records aren't used yet, so a Saskatchewan merger shows as an asset transfer unless it is confirmed in our company links.",
     files: []
   },
   {
     name: "Petrinex Well Infrastructure",
-    regions: ["Alberta"],
+    regions: ["Alberta", "Saskatchewan"],
     provider: "Petrinex",
     site: "https://www.petrinex.ca/public-data/apd/",
-    summary: "Every Alberta well with its current status, licensee, field and pool.",
+    summary: "Every Alberta and Saskatchewan well with its current status, licensee, field (Alberta) and pool.",
     contains: [
-      "One entry per well event (a completed zone of a wellbore; about 666,000): status (flowing, pumping, suspended, abandoned...), fluid, licensee, the facility it reports to, field, pool, spud date and drilling direction",
+      "One entry per well event (a completed zone of a wellbore; about 824,000: 666,000 in Alberta, 158,000 in Saskatchewan): status (flowing, pumping, suspended, abandoned...; Saskatchewan: active, suspended...), fluid, licensee, the facility it reports to, field, pool, spud date and drilling direction",
       "Atlas counts wells by their current licensee"
     ],
     usedFor: "Well count by status (producing vs. suspended), producing areas (fields), producing zones (formations of single-zone wells), drilling activity",
-    updates: "Rebuilt by Petrinex every night; Atlas downloads it (~67 MB) on each update and keeps it only when it changed",
+    updates: "Rebuilt by Petrinex every night; Atlas downloads both provinces' files (~67 MB and ~13 MB) on each update and keeps them only when they changed",
     citedAs: ["WELLINFRA-n"],
-    notes: "Most producing wells are commingled (several zones reported together), so their formation isn't given. Confidential wells hide their pool.",
+    notes: "Most producing wells are commingled (several zones reported together), so their formation isn't given. Confidential wells hide their pool. Saskatchewan's file has no field names, so its producing areas are given as pools.",
     files: []
   },
   {
     name: "ECCC Greenhouse Gas Reporting Program (GHGRP)",
-    regions: ["Alberta"],
+    regions: ["Alberta", "Saskatchewan"],
     provider: "Environment and Climate Change Canada",
     site: "https://open.canada.ca/data/en/dataset/a8ba14b7-7f23-462a-bdbb-83b0ef629823",
     summary: "Greenhouse gas emissions that every facility over the reporting threshold reports each year.",
@@ -135,7 +135,7 @@ export const SOURCES = [
       "Per facility and year since 2004: CO2, methane and other gases in tonnes CO2e, the reporting company, its Business Number and the facility's location and industry",
       "From 2022, the same broken down by source: combustion, flaring, venting, fugitive, industrial process..."
     ],
-    usedFor: "Reported emissions: yearly totals, methane, the main sources and the largest facilities, for the Alberta facilities whose reporting company is one of our operators",
+    usedFor: "Reported emissions: yearly totals, methane, the main sources and the largest facilities, for the Alberta and Saskatchewan facilities whose reporting company is one of our operators",
     updates: "Two CSVs (~21 MB), published once a year about 19 months after the reporting year; Atlas only downloads them again when they change",
     citedAs: ["GHGRP-n"],
     notes: "Only facilities over the reporting threshold report, so an operator's total understates its footprint. Companies are linked to Petrinex operators by exact name: subsidiaries and partnerships reporting under their own names can be missing for now.",

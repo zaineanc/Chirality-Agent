@@ -220,14 +220,16 @@ def test_monthly_series_per_target(temp_companies, monkeypatch):
             {"production_month": "2026-08", "operator_ba_id": "10001", "operator_name": "Northwind Resources Ltd",
              "activity_id": "PROD", "product_id": "OIL", "volume": 300.0, "province": "SK"}])
         conn.execute(insert(db.well_infrastructure), [
-            {"well_id": "ABWI100010106603W400", "licensee_ba": "T001", "spud_date": "2026-07-15"},
-            {"well_id": "ABWI100010106603W402", "licensee_ba": "T001", "spud_date": "2026-07-15"},  # same wellbore
-            {"well_id": "ABWI100020106603W400", "licensee_ba": "T004", "spud_date": "2026-08-01"},
-            {"well_id": "ABWI100030106603W400", "licensee_ba": "T001", "spud_date": "2021-05-01"}])  # before the data
+            {"well_id": "ABWI100010106603W400", "province": "AB", "licensee_ba": "T001", "spud_date": "2026-07-15"},
+            {"well_id": "ABWI100010106603W402", "province": "AB", "licensee_ba": "T001", "spud_date": "2026-07-15"},  # same bore
+            {"well_id": "ABWI100020106603W400", "province": "AB", "licensee_ba": "T004", "spud_date": "2026-08-01"},
+            {"well_id": "ABWI100030106603W400", "province": "AB", "licensee_ba": "T001", "spud_date": "2021-05-01"},  # too early
+            {"well_id": "SKWI101010100112W200", "province": "SK", "licensee_ba": "10001", "spud_date": "2026-08-10"}])
         conn.execute(insert(db.facility_transfers), [
             {"month": "2026-08", "from_ba": "T006", "to_ba": "T001", "facilities": 12, "kind": "merger"},
             {"month": "2026-07", "from_ba": "T001", "to_ba": "T003", "facilities": 4, "kind": "asset transfer"},
-            {"month": "2026-08", "from_ba": "T001", "to_ba": "T004", "facilities": 2, "kind": "asset transfer"}])
+            {"month": "2026-08", "from_ba": "T001", "to_ba": "T004", "facilities": 2, "kind": "asset transfer"},
+            {"month": "2026-08", "from_ba": "10009", "to_ba": "10001", "facilities": 3, "kind": "asset transfer"}])  # SK
         conn.execute(insert(db.incidents), [
             {"incident_number": "X1", "incident_date": "2026-08-05", "ba_code": "T004"},
             {"incident_number": "X2", "incident_date": "2026-08-20", "ba_code": "T002"}])
@@ -251,9 +253,12 @@ def test_monthly_series_per_target(temp_companies, monkeypatch):
     jul = north.loc[("All", "2026-07")]
     assert (jul.wells_spudded, jul.facilities_divested, jul.facilities_acquired) == (1, 4, 0), \
         "one wellbore (two events); the sale to an outside code"
-    assert (aug.wells_spudded, aug.facilities_acquired, aug.facilities_divested, aug.releases) == (1, 12, 0, 1), \
-        "the merger counts as acquired; a move between the group's own codes doesn't count"
-    assert pd_isna(north.loc[("SK", "2026-08")].releases), "Alberta-only events are blank on Saskatchewan rows"
+    assert (aug.wells_spudded, aug.facilities_acquired, aug.facilities_divested, aug.releases) == (2, 15, 0, 1), \
+        "the merger counts as acquired; a move between the group's own codes doesn't count; SK counts too"
+    ab_aug, sk_aug = north.loc[("AB", "2026-08")], north.loc[("SK", "2026-08")]
+    assert (ab_aug.wells_spudded, ab_aug.facilities_acquired, sk_aug.wells_spudded, sk_aug.facilities_acquired) == (1, 12, 1, 3), \
+        "each province's row has its own wells and facility moves"
+    assert pd_isna(sk_aug.releases), "AER releases are Alberta's: blank on Saskatchewan rows"
     assert set(df[df.target_name == "Bluefield"].province) == {"All", "AB"}
 
     folder = M.export_monthly(TARGETS, str(temp_companies / "monthly"))

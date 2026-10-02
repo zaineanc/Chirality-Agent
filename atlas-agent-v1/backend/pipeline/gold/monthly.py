@@ -6,6 +6,7 @@ from datetime import date, datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert, inspect
 from ...db import get_engine, volumes, well_infrastructure, facility_transfers, incidents, target_monthly, loads
+from ..sources.petrinex_files import code_province
 from .operator_summary import (EXPORT_DIR, VOLUME_METRICS, EMISSION_METRICS, BBL_PER_M3, BOE_PER_10E3M3_GAS,
                                target_summaries, summary_csv)
 
@@ -15,8 +16,8 @@ from .operator_summary import (EXPORT_DIR, VOLUME_METRICS, EMISSION_METRICS, BBL
 # they follow the current target list. A target covers its whole company group (as in the report and the company summary), merged companies pro forma.
 #   province "All" = the group's total; "AB" / "SK" = each province the group reports volumes in.
 #   Volumes use the same definitions as the summaries and the report (VOLUME_METRICS, EMISSION_METRICS).
-#   Event counts (wells spudded, facilities bought and sold, AER releases) are Alberta data: on the "All" and "AB"
-#   rows, blank on "SK" rows.
+#   Event counts: wells spudded and facilities bought and sold cover both provinces (each province's row has its
+#   own); AER releases are Alberta data, blank on "SK" rows.
 # Like operator_summary.py, this module must not import backend.documents (it would load the embedding model).
 
 METRICS = VOLUME_METRICS + EMISSION_METRICS
@@ -41,10 +42,12 @@ def target_groups(targets):
 
 
 def _events(conn, codes, months):
-    """Alberta event counts per month for these codes: {column: Series indexed by month}."""
+    """Event counts per month for these codes, {"All" / "AB" / "SK": {column: Series indexed by month}}. Wells and
+    facility moves cover both provinces; releases are AER's (Alberta), so Saskatchewan has none."""
     first = months[0]
     w = well_infrastructure.c
-    wells = pd.read_sql(select(w.well_id, w.spud_date).where(w.licensee_ba.in_(codes) & (w.spud_date >= first)), conn)
+    wells = pd.read_sql(select(w.well_id, w.province, w.spud_date)
+                        .where(w.licensee_ba.in_(codes) & (w.spud_date >= first)), conn)
     wells = wells.assign(bore=wells.well_id.str[:-1], month=wells.spud_date.str[:7]).drop_duplicates("bore")
     t = facility_transfers.c
     moves = pd.read_sql(select(t.month, t.from_ba, t.to_ba, t.facilities, t.kind)
@@ -52,14 +55,21 @@ def _events(conn, codes, months):
                                & (t.from_ba.in_(codes) | t.to_ba.in_(codes))), conn)
     inside = moves.from_ba.isin(codes) & moves.to_ba.isin(codes)
     moves = moves[~inside | (moves.kind == "merger")]  # moves between the group's own codes aren't deals
+    moves = moves.assign(province=moves.from_ba.map(code_province))  # a facility moves within one province
     i = incidents.c
     releases = pd.read_sql(select(i.incident_date).where(i.ba_code.in_(codes) & (i.incident_date >= first)), conn)
-    return {
-        "wells_spudded": wells.groupby("month").size(),
-        "facilities_acquired": moves[moves.to_ba.isin(codes)].groupby("month").facilities.sum(),
-        "facilities_divested": moves[moves.from_ba.isin(codes) & ~moves.to_ba.isin(codes)].groupby("month").facilities.sum(),
-        "releases": releases.assign(month=releases.incident_date.str[:7]).groupby("month").size(),
-    }
+    releases = releases.assign(month=releases.incident_date.str[:7])
+
+    def counts(province):
+        mine = (lambda df: df) if province == "All" else (lambda df: df[df.province == province])
+        m = mine(moves)
+        return {
+            "wells_spudded": mine(wells).groupby("month").size(),
+            "facilities_acquired": m[m.to_ba.isin(codes)].groupby("month").facilities.sum(),
+            "facilities_divested": m[m.from_ba.isin(codes) & ~m.to_ba.isin(codes)].groupby("month").facilities.sum(),
+            "releases": releases.groupby("month").size() if province != "SK" else None,  # AER: Alberta only
+        }
+    return {province: counts(province) for province in ("All", "AB", "SK")}
 
 
 def _series(rows, months):
@@ -102,10 +112,8 @@ def compute_monthly(targets):
         for province, part in parts:
             table = _series(part, months)
             for column in EVENT_COLUMNS:
-                if province in ("All", "AB"):
-                    table[column] = events.get(target, {}).get(column, pd.Series(dtype=float)).reindex(months).fillna(0)
-                else:
-                    table[column] = None
+                found = events.get(target, {}).get(province, {}).get(column, pd.Series(dtype=float))
+                table[column] = None if found is None else found.reindex(months).fillna(0)
             frames.append(table.assign(target_name=target, group_name=group, ba_codes="; ".join(codes),
                                        province=province).rename_axis("month").reset_index())
             frames[-1]["year"] = frames[-1].month.str[:4].astype(int)

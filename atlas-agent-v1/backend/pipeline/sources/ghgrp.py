@@ -11,7 +11,8 @@ from ..silver import text, number, business_number, column
 
 # ECCC Greenhouse Gas Reporting Program (GHGRP): emissions reported by every Canadian facility over the reporting
 # threshold, from 2004, in two CSVs on ECCC's Data Mart (UTF-8 with a BOM, bilingual headers; the by-source file
-# only starts in 2022). Open Government Licence – Canada. Silver keeps Alberta facilities only.
+# only starts in 2022). Open Government Licence – Canada. Silver keeps Alberta and Saskatchewan facilities
+# (Saskatchewan since 2026-10-02, as Atlas covers its production too).
 
 FOLDER = "/substances/monitor/greenhouse-gas-reporting-program-ghgrp-facility-greenhouse-gas-ghg-data/"
 FILE_API = "https://data-donnees.az.ec.gc.ca/api/file?path="
@@ -31,6 +32,7 @@ SOURCE_LABELS = {
     "EC_WastewaterEmissions": "Wastewater",
     "EC_CO2BiomassCombustion": "CO2 from biomass",
 }
+PROVINCES = {"Alberta": "AB", "Saskatchewan": "SK"}  # as the file names them: our province codes
 OIL_AND_GAS_NAICS = ("211", "486")  # oil and gas extraction, pipelines: the share the link check measures
 
 
@@ -51,7 +53,7 @@ class GHGRPSource(PipelineSource):
     key = "ghgrp"
     name = "ECCC Greenhouse Gas Reporting Program"
     site = SITE
-    rules_version = 1
+    rules_version = 2  # 2: Saskatchewan facilities kept too (province column)
 
     def fetch(self, previous):
         out = {}
@@ -65,7 +67,7 @@ class GHGRPSource(PipelineSource):
         gas = _read(raw[BY_GAS])
         ids = _facility_columns(gas)
         emissions = pd.DataFrame({
-            "ghgrp_id": ids.ghgrp_id, "year": ids.year,
+            "ghgrp_id": ids.ghgrp_id, "year": ids.year, "province": ids.province.map(PROVINCES),
             "facility_name": text(gas[column(gas, "Facility Name")]),
             "city": text(gas[column(gas, "Facility City")]),
             "latitude": number(gas["Latitude"]), "longitude": number(gas["Longitude"]),
@@ -80,7 +82,7 @@ class GHGRPSource(PipelineSource):
             "ch4_co2e_t": number(gas[column(gas, "CH4 (tonnes CO2e")]),
             "n2o_co2e_t": number(gas[column(gas, "N2O (tonnes CO2e")]),
             "total_co2e_t": number(gas[column(gas, "Total Emissions (tonnes CO2e)")]),
-        })[ids.province == "Alberta"]
+        })[ids.province.isin(PROVINCES)]
 
         src = _read(raw[BY_SOURCE])
         src_ids = _facility_columns(src)
@@ -90,7 +92,7 @@ class GHGRPSource(PipelineSource):
             "source": codes.map(SOURCE_LABELS).fillna(codes),  # a new code stays visible as itself
             "ch4_co2e_t": number(src[column(src, "CH4 (tonnes CO2e")]),
             "total_co2e_t": number(src[column(src, "Total Emissions from Source")]),
-        })[src_ids.province == "Alberta"]
+        })[src_ids.province.isin(PROVINCES)]
         # Some facilities report only a facility total, with no source breakdown (their total is in the by-gas file)
         dropped = int(sources.source.isna().sum())
         sources = sources[sources.source.notna()]
@@ -108,8 +110,9 @@ class GHGRPSource(PipelineSource):
         linked_share = (oil_gas[oil_gas.company_legal_name.isin(linked_names)].total_co2e_t.sum() / oil_gas.total_co2e_t.sum()
                         if len(oil_gas) and oil_gas.total_co2e_t.sum() else 0.0)
         return [
-            quality.min_rows(emissions, 5_000, "Alberta facility-years"),
-            quality.min_rows(sources, 1_500, "Alberta source rows"),
+            quality.min_rows(emissions[emissions.province == "AB"], 5_000, "Alberta facility-years"),
+            quality.min_rows(emissions[emissions.province == "SK"], 500, "Saskatchewan facility-years"),
+            quality.min_rows(sources, 1_500, "source rows"),
             quality.unique(emissions, ["ghgrp_id", "year"]),
             quality.unique(sources, ["ghgrp_id", "year", "source"]),
             quality.Check("source rows without an emission source (dropped)", "pass",

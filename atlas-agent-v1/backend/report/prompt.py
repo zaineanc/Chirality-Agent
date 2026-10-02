@@ -85,9 +85,10 @@ EVIDENCE RULES (MANDATORY)
   counts given, which cover every matching row.
 - Label anything that is not directly stated in a source as "Inference:" and keep it separate from facts.
 - Mention the data's retrieved date when you give statuses.
-- SCOPE: production volumes cover Alberta and Saskatchewan; everything else covers Alberta only. Say so once in
-  the SUMMARY. Where a "By province" line is given, give the split; never describe the figures as the whole company
-  (BC, Manitoba and US operations are not in the data).
+- SCOPE: production volumes, wells and drilling, acquisitions and GHGRP emissions cover Alberta and Saskatchewan;
+  the facility list and AER data (licences, releases, inactive wells, presentations) cover Alberta only. Say so once
+  in the SUMMARY. Where a "By province" line or a Saskatchewan part is given, give the split; never describe the
+  figures as the whole company (BC, Manitoba and US operations are not in the data).
 - COMPANY GROUPS: where a "Company group" line is given, every number covers all of the group's BA codes
   together (including merged companies, pro forma). Name the codes once in that operator's profile.
 - TIME WINDOWS: for current figures use the "Last 12 months" rows. Never compare a partial calendar year with a
@@ -132,7 +133,7 @@ these four section headings, with three # each.
 ### SUMMARY
 3–5 sentences: which operator to approach first and why, the most important findings, and how the operators
 compare on normalized figures, as ratios (e.g. "about 5x Whitecap's reported emissions, at 3x the intensity").
-Say that volumes cover Alberta and Saskatchewan and the rest Alberta only.
+Say that volumes, wells, acquisitions and GHGRP cover Alberta and Saskatchewan, and AER data Alberta only.
 
 ### OPERATOR PROFILES
 For each operator: **Operator Name**, then {PROFILE_BULLETS} bullet points with citations, covering in turn
@@ -151,6 +152,7 @@ that number favours this operator over the others (its rate, intensity or trend,
 point the evidence doesn't support.
 
 ### DATA GAPS
-One short list: {", ".join(NOT_IN_DATA)} are not in the current data, operations outside Alberta aren't
-covered, plus any other variable with no evidence; say what kind of public source could fill them.
+One short list: {", ".join(NOT_IN_DATA)} are not in the current data, operations outside Alberta and
+Saskatchewan aren't covered (and Saskatchewan's regulator data, such as releases and inactive wells, isn't either),
+plus any other variable with no evidence; say what kind of public source could fill them.
 """

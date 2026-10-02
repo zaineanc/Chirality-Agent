@@ -11,6 +11,8 @@ from ..pipeline.sources.aer import DATASETS as AER_DATASETS, load_record as aer_
 from ..pipeline.sources.petrinex_reference import (REPORTS_BY_TITLE, BA_TITLE, FACILITY_TITLE, TABLES_SOURCE, normalize,
                                           report_url)
 from ..pipeline.sources.petrinex_volumes import load_manifest, operator_names as load_operator_names, operator_volumes, CITATION_URL
+from ..pipeline.sources.petrinex_files import code_province
+from ..pipeline.gold.operator_summary import producing_wells, injection_wells, ABANDONED_MODES, THERMAL_TYPES
 
 # The emailed report's searches are the same every time, so they run here, in Python, and the LLM gets
 # all the evidence in a single request. Letting the agent search took one request per search round,
@@ -460,8 +462,8 @@ def _published_names(source, ba_codes):
 
 
 def _ghgrp_evidence(loaded, ba_codes, number):
-    """Reported greenhouse gas emissions of the Alberta facilities whose reporting company is linked to these BA
-    codes: yearly totals, the latest year's methane and sources, and the largest facilities."""
+    """Reported greenhouse gas emissions of the Alberta and Saskatchewan facilities whose reporting company is linked
+    to these BA codes: yearly totals, the latest year's methane and sources, and the largest facilities."""
     if not loaded:
         return "", {}
     names = _published_names("ghgrp", ba_codes) if ba_codes else []
@@ -470,11 +472,12 @@ def _ghgrp_evidence(loaded, ba_codes, number):
                 "facilities over the reporting threshold report, and names are linked by exact rules only)."), {}
     e = ghgrp_emissions.c
     with get_engine().connect() as conn:
-        rows = pd.read_sql(select(e.ghgrp_id, e.year, e.facility_name, e.city, e.total_co2e_t, e.ch4_co2e_t)
+        rows = pd.read_sql(select(e.ghgrp_id, e.year, e.province, e.facility_name, e.city, e.total_co2e_t, e.ch4_co2e_t)
                            .where(e.company_legal_name.in_(names)), conn)
         latest_overall = conn.execute(select(func.max(e.year))).scalar()
     source_id = f"GHGRP-{number}"
-    sources = {source_id: {"source": f"ECCC Greenhouse Gas Reporting Program, Alberta facilities reported by "
+    where = "Alberta and Saskatchewan" if (rows.province == "SK").any() else "Alberta"
+    sources = {source_id: {"source": f"ECCC Greenhouse Gas Reporting Program, {where} facilities reported by "
                                      f"{'; '.join(names)}", "url": GHGRP_SITE, "retrieved_at": loaded["loaded_at"][:10]}}
     years = sorted(rows.year.unique())[-GHGRP_YEARS:]
     by_year = rows.groupby("year").agg(t=("total_co2e_t", "sum"), n=("ghgrp_id", "nunique"))
@@ -487,6 +490,10 @@ def _ghgrp_evidence(loaded, ba_codes, number):
     if latest - 1 in by_year.index and by_year.t[latest - 1] > 0:
         text += f" {latest} vs. {latest - 1}: {by_year.t[latest] / by_year.t[latest - 1] - 1:+.0%}."
     total = now.total_co2e_t.sum()
+    sk_now = now[now.province == "SK"]
+    if len(sk_now):
+        text += (f" Of {latest}'s total, Saskatchewan facilities: {_fmt(sk_now.total_co2e_t.sum())} "
+                 f"({sk_now.ghgrp_id.nunique()} facilities).")
     text += f" Methane in {latest}: {_fmt(now.ch4_co2e_t.sum())} t CO2e"
     text += f" ({now.ch4_co2e_t.sum() / total:.1%} of the total)." if total else "."
     # Indicative intensity: the reported facilities' CO2e over all of the codes' Petrinex production that year
@@ -509,7 +516,8 @@ def _ghgrp_evidence(loaded, ba_codes, number):
         text += f" By source in {latest}: " + ", ".join(f"{k.lower()} {_fmt(v)}" for k, v in split.items()) + "."
     top = now.sort_values("total_co2e_t", ascending=False).head(GHGRP_FACILITIES)
     text += (f" Largest facilities in {latest}: " +
-             "; ".join(f"{r.facility_name} ({r.city or 'Alberta'}) {_fmt(r.total_co2e_t)}" for r in top.itertuples()) + ".")
+             "; ".join(f"{r.facility_name} ({r.city or PROVINCE_NAMES.get(r.province, 'Alberta')}) {_fmt(r.total_co2e_t)}"
+                       for r in top.itertuples()) + ".")
     return text, sources
 
 
@@ -579,54 +587,61 @@ def _transfer_evidence(loaded, ba_codes, number, today):
             f"Mergers, then the largest other moves:")
     # A merger is a whole company changing hands, so it is listed even when few facilities moved
     ranked = rows.assign(merger=rows.kind == "merger").sort_values(["merger", "facilities", "month"], ascending=False)
+    sk = rows.from_ba.map(code_province) == "SK"  # a facility moves between two codes of one province
+    if sk.any():
+        text = text.replace(" Mergers, then the largest", (
+            f" Of these in Saskatchewan: acquired {bought[sk[bought.index]].facilities.sum():,}, divested "
+            f"{sold[sk[sold.index]].facilities.sum():,}. Mergers, then the largest"), 1)
     for r in ranked.head(TRANSFER_ROWS).itertuples():
         if r.to_ba in ba_codes:
             what = f"acquired {r.facilities:,} facilities from {r.from_name} ({r.from_ba})"
         else:
             what = f"divested {r.facilities:,} facilities to {r.to_name} ({r.to_ba})"
-        text += f"\n- {r.month}: {what}; {r.facility_types}; {r.kind}"
+        where = " (Saskatchewan)" if code_province(r.from_ba) == "SK" else ""
+        text += f"\n- {r.month}: {what}{where}; {r.facility_types}; {r.kind}"
     return text, sources
 
 
 WELLS_SITE = "https://www.petrinex.ca/public-data/apd/"
-PRODUCING_MODES = ("FLOW", "PUMP", "GASLFT")   # same as the operator summary
-ABANDONED_MODES = ("ABAN", "ABZONE", "ABRENT", "ABDWHP")
-THERMAL_TYPES = ("SAGD", "CYCL")                 # active wells with a type but no mode
-INJECTION_TYPES = ("INJ", "DISP", "SOURCE", "STOR")
+# Well status rules (Alberta and Saskatchewan) are the operator summary's: producing_wells, injection_wells,
+# ABANDONED_MODES and THERMAL_TYPES (thermal: active wells with a type but no mode) are imported from it
 WELL_FIELDS = 6          # producing fields listed
 WELL_ZONES = 6           # producing zones listed
 FLUIDS = {"GAS": "gas", "CR-OIL": "crude oil", "CR-BIT": "crude bitumen", "CBMOT": "coalbed methane",
-          "CBMCLS": "coalbed methane", "SHG": "shale gas", "WATER": "water"}
+          "CBMCLS": "coalbed methane", "SHG": "shale gas", "WATER": "water", "OIL": "crude oil"}  # OIL: Saskatchewan
 _pool_suffix = re.compile(r"\s+[A-Z]{1,3}\d*$")  # "CARDIUM A", "MONTNEY JJJ" -> the formation; "MONTNEY" stays
 
 
 def _well_evidence(loaded, ba_codes, number, today):
-    """Wells licensed to these BA codes (Petrinex Well Infrastructure): well events by current status, producing
-    wells by fluid, producing fields and zones, and drilling (wellbores spudded) by year."""
+    """Wells licensed to these BA codes (Petrinex Well Infrastructure, Alberta and Saskatchewan): well events by
+    current status, producing wells by fluid, producing fields and zones (Alberta) or pools (Saskatchewan), and
+    drilling (wellbores spudded) by year, with the Saskatchewan share when there is one."""
     if not loaded or not ba_codes:
         return "", {}
     w = well_infrastructure.c
     with get_engine().connect() as conn:
-        df = pd.read_sql(select(w.well_id, w.status_mode, w.status_type, w.status_fluid, w.status_structure, w.field_name, w.area_name,
-                                w.pool_name, w.spud_date, w.drill_direction, w.orphan)
+        df = pd.read_sql(select(w.well_id, w.province, w.status_mode, w.status_type, w.status_fluid, w.status_structure,
+                                w.field_name, w.area_name, w.pool_name, w.spud_date, w.drill_direction, w.orphan)
                          .where(w.licensee_ba.in_(sorted(ba_codes))), conn)
     if df.empty:
         return "Wells (Petrinex well infrastructure): no well is licensed to these BA codes.", {}
     source_id = f"WELLINFRA-{number}"
     sources = {source_id: {"source": f"Petrinex Well Infrastructure, wells licensed to BA code(s) {', '.join(sorted(ba_codes))}",
                            "url": WELLS_SITE, "retrieved_at": loaded["loaded_at"][:10]}}
-    conventional = df[df.status_mode.isin(PRODUCING_MODES)]
+    conventional = df[producing_wells(df)]
     typed = df[df.status_mode.isna()]
     thermal = typed[typed.status_type.isin(THERMAL_TYPES)]
-    injection = typed[typed.status_type.isin(INJECTION_TYPES)]
-    modes = Counter(conventional.status_mode.map({"FLOW": "flowing", "PUMP": "pumping", "GASLFT": "gas lift"}))
+    injection = df[injection_wells(df)]
+    modes = Counter(conventional.status_mode.map({"FLOW": "flowing", "PUMP": "pumping", "GASLFT": "gas lift",
+                                                  "ACTIVE": "active in Saskatchewan"}))
     fluids = Counter(conventional.status_fluid.map(lambda f: FLUIDS.get(f, "other")))
     text = (f"Wells [{source_id}] (well events licensed to these codes, current status): {len(df):,} in all; producing "
             f"{len(conventional):,} ({_counts(modes)}), by fluid: {_counts(fluids)}; thermal wells active (SAGD and cyclic "
             f"steam; producers and steam injectors, not told apart in the data) {len(thermal):,}; active injection, "
             f"disposal and water source wells {len(injection):,}; suspended {int((df.status_mode == 'SUSP').sum()):,}; "
             f"abandoned (wells or zones) {int(df.status_mode.isin(ABANDONED_MODES).sum()):,}.")
-    producing = pd.concat([conventional, thermal])  # where production happens, for areas and zones
+    everywhere = pd.concat([conventional, thermal])  # where production happens, for areas and zones
+    producing = everywhere[everywhere.province == "AB"]  # Saskatchewan's file has no fields: its pools are below
     if len(producing):
         fields = producing.field_name.fillna("UNDEFINED")
         top = Counter(fields[fields != "UNDEFINED"]).most_common(WELL_FIELDS)
@@ -643,12 +658,21 @@ def _well_evidence(loaded, ba_codes, number, today):
                  + (", ".join(f"{z.title()} {n:,}" for z, n in zones.most_common(WELL_ZONES)) or "none named")
                  + f"; commingled (several zones reported together) {commingled.mean():.0%} of these wells; "
                  f"zone not given (confidential or unassigned) {masked.mean():.0%}.")
+    sk_producing = everywhere[everywhere.province == "SK"]
+    if len(sk_producing):
+        pools = Counter(sk_producing.pool_name.dropna())
+        text += (f" Saskatchewan producing wells: {len(sk_producing):,} (its data names pools, not fields); top "
+                 f"Saskatchewan pools: "
+                 + (", ".join(f"{p.title()} {n:,}" for p, n in pools.most_common(WELL_FIELDS)) or "none named") + ".")
     bores = df.assign(bore=df.well_id.str[:-1]).dropna(subset=["spud_date"]).drop_duplicates("bore")
     years = [str(y) for y in range(today.year - 3, today.year + 1)]
     by_year = Counter(bores.spud_date.str[:4])
     recent = bores[bores.spud_date.str[:4].isin(years)]
     text += (f" Drilling (wellbores spudded): " + ", ".join(f"{y} {by_year.get(y, 0):,}" for y in years)
              + f" ({today.year} to date)")
+    sk_by_year = Counter(bores[bores.province == "SK"].spud_date.str[:4])
+    if any(sk_by_year.get(y) for y in years):
+        text += "; of these in Saskatchewan: " + ", ".join(f"{y} {sk_by_year.get(y, 0):,}" for y in years)
     if len(recent):
         text += f"; horizontal {(recent.drill_direction == 'HORIZONTAL').mean():.0%} of those since {years[0]}"
     text += "."
@@ -772,11 +796,11 @@ def _preamble(retrieved, stored, aer_loads):
              "from our confirmed company links), every count and total covers all of the group's BA codes together, "
              "including a merged company's history before the merger (pro forma). Facilities are counted by the "
              "facility's operator code.")
-    text += ("\nSCOPE: production, water, injection, flaring and venting volumes cover ALBERTA AND SASKATCHEWAN "
-             "(Petrinex runs both registries); where a company reports in both, totals are combined and a 'By province' "
-             "line gives the split. Everything else (facilities, wells, AER licences, releases and inactive wells, "
-             "acquisitions, AER presentations, GHGRP) covers ALBERTA ONLY. BC, Manitoba and US operations are never "
-             "included. Federal funding is company-wide."
+    text += ("\nSCOPE: production, water, injection, flaring and venting volumes, wells and drilling, acquisitions "
+             "(facilities changing operator) and GHGRP emissions cover ALBERTA AND SASKATCHEWAN (Petrinex runs both "
+             "registries); where a company reports in both, totals are combined and the Saskatchewan part is given. "
+             "Everything else (the facility list, AER licences, releases and inactive wells, AER presentations) covers "
+             "ALBERTA ONLY. BC, Manitoba and US operations are never included. Federal funding is company-wide."
              "\nReading the numbers: 'Last 12 months' rows are the current picture; calendar years marked 'partial' "
              "are incomplete, so don't compare them with full years. For thermal (steam) operations most produced "
              "water is returned steam, so the steam-oil ratio says more than the water/oil ratio. Release rates per "

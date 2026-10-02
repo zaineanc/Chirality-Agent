@@ -297,11 +297,12 @@ company_identifiers = Table(
     Index("ix_company_identifiers_company", "company_id"),
 )
 
-# Silver: ECCC Greenhouse Gas Reporting Program, Alberta facilities (backend/pipeline/sources/ghgrp.py)
+# Silver: ECCC Greenhouse Gas Reporting Program, Alberta and Saskatchewan facilities (pipeline/sources/ghgrp.py)
 ghgrp_emissions = Table(
     "ghgrp_emissions", metadata,
     Column("ghgrp_id", String(20), nullable=False),
     Column("year", Integer, nullable=False),
+    Column("province", String(2), nullable=False),           # AB or SK
     Column("facility_name", String(300)),
     Column("city", String(100)),
     Column("latitude", Float),
@@ -348,24 +349,26 @@ insitu_presentations = Table(
     Index("ix_insitu_presentations_holder", "holder_ba"),
 )
 
-# Silver: Petrinex Well Infrastructure (pipeline/sources/petrinex_well_infrastructure.py): every Alberta well event
+# Silver: Petrinex Well Infrastructure (pipeline/sources/petrinex_well_infrastructure.py): every Alberta and
+# Saskatchewan well event
 # (one completed zone of a wellbore; a wellbore drilled again or recompleted has several) with its current status,
 # licensee, field and pool, as published nightly. Only the columns Atlas uses are kept.
 well_infrastructure = Table(
     "well_infrastructure", metadata,
     Column("well_id", String(20), primary_key=True),       # e.g. ABWI100010106603W400 (last digit = event sequence)
+    Column("province", String(2), nullable=False),         # AB or SK (SK well IDs start SKWI)
     Column("licence_number", String(10)),
     Column("licensee_ba", String(10)),                     # the current licensee's BA code: wells are counted by it
     Column("linked_facility_id", String(20)),              # the reporting facility (first link, if several)
     Column("facility_operator_ba", String(10)),
     Column("field_code", String(12)),
-    Column("field_name", String(60)),
+    Column("field_name", String(60)),                      # Alberta only (empty in Saskatchewan's file)
     Column("area_name", String(60)),                       # oil sands areas only (Athabasca, Cold Lake, Peace River)
     Column("pool_code", String(12)),
     Column("pool_name", String(60)),                       # masked for confidential wells
     Column("status_fluid", String(12)),                    # GAS, CR-OIL, CR-BIT...
-    Column("status_mode", String(12)),                     # FLOW, PUMP, GASLFT, SUSP, ABAN...
-    Column("status_type", String(12)),                     # INJ, SAGD, DISP...
+    Column("status_mode", String(12)),                     # AB: FLOW, PUMP, GASLFT, SUSP, ABAN...; SK: ACTIVE, SUSP...
+    Column("status_type", String(12)),                     # INJ, SAGD, DISP...; SK: PROD, PROD/INJ, INJ...
     Column("status_structure", String(12)),                # COMMIN (commingled)...
     Column("status_date", String(10)),
     Column("spud_date", String(10)),
@@ -375,11 +378,12 @@ well_infrastructure = Table(
     Index("ix_well_infrastructure_licensee", "licensee_ba"),
 )
 
-# Silver: Petrinex Facility Operator History (pipeline/sources/petrinex_operator_history.py): every Alberta facility's
-# operator periods, as published nightly
+# Silver: Petrinex Facility Operator History (pipeline/sources/petrinex_operator_history.py): every Alberta and
+# Saskatchewan facility's operator periods, as published nightly (SK facility IDs start SK, SK BA codes have 5 digits)
 facility_operator_history = Table(
     "facility_operator_history", metadata,
     Column("facility_id", String(20), nullable=False),     # "ABBT0030001"
+    Column("province", String(2), nullable=False),         # AB or SK
     Column("facility_type", String(2)),
     Column("facility_subtype", String(3)),
     Column("facility_subtype_desc", String(60)),

@@ -90,7 +90,8 @@ def test_company_groups_in_the_summaries(temp_companies):
     from backend.pipeline.gold import operator_summary as S
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.ghgrp_emissions), [  # a GHGRP reporter only a confirmed alias links to T001
-            {"ghgrp_id": "G9", "year": y, "company_legal_name": "Northwind Oil Sands LP", "total_co2e_t": t, "ch4_co2e_t": 1.0}
+            {"ghgrp_id": "G9", "year": y, "province": "AB", "company_legal_name": "Northwind Oil Sands LP", "total_co2e_t": t,
+             "ch4_co2e_t": 1.0}
             for y, t in ((2023, 40_000.0), (2024, 50_000.0))])
         conn.execute(insert(db.loads).values(source="ghgrp", unit="silver", rows=2, loaded_at="2026-09-30T00:00:00"))
     company_ids.build_companies(_review(temp_companies / "groups.csv", [

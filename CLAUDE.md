@@ -13,8 +13,9 @@ A dataset of the 30–50 target operators covering: production, well count, prod
 oil vs. gas weighting, operated infrastructure, produced-water indicators, acquisition activity, technology
 initiatives, emissions initiatives, integrity events, and operational priorities — from public sources
 (Petrinex, AER, company filings/reports, investor presentations, announcements, job postings, vendor case
-studies). **Scope: Alberta, plus Saskatchewan production volumes (added 2026-10-02, user asked); other SK data
-(wells, facilities, integrity) not yet. LinkedIn is out of scope** (removed from the brief 2026-09-28).
+studies). **Scope: Alberta, plus Saskatchewan volumes, wells, facility operator history and GHGRP (added
+2026-10-02, user asked); SK facility list, SK amalgamations and SK regulator data (releases, inactive wells) not yet.
+LinkedIn is out of scope** (removed from the brief 2026-09-28).
 
 Status: production, oil/gas weighting, infrastructure, produced-water indicators and emissions
 indicators (flared/vented/fuel gas) are covered from Petrinex; integrity events from AER (plus inactive wells); well count
@@ -333,7 +334,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   `test_report.py`, `test_sources.py`, `test_pipeline.py`, `test_companies.py`, `test_gold.py`, `test_app.py` (each
   with a docstring saying what it covers; the README has the table), fixtures in `conftest.py` (also adds `tests/` to
   sys.path), shared made-up data in `helpers.py` (`from helpers import ...`). New tests go in the file for their area.
-  116 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  118 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
@@ -376,6 +377,27 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   `_company_group` says "(its Saskatchewan code, for A5BE)"; preamble and prompt SCOPE: volumes AB+SK, everything
   else Alberta only. Data line adds "Saskatchewan volumes". Data sources page: `regions` per source + a Province
   filter. Cost: 2-operator request ~42.7k chars, reasoning ~5.9k. Not verified with a real report yet.
+- **Saskatchewan wells, operator history and GHGRP (2026-10-02, user asked):** `petrinex_files.infra_url(name,
+  province)`, `PROVINCES`, `code_province(ba)` (5 digits = SK). `WellInfrastructureSource` and
+  `FacilityOperatorHistorySource` (both `rules_version = 2`) download `<file>-AB.zip` and `-SK.zip` (`FILES`) into the
+  same silver table with a `province` column (SK: +158,113 well events, +83,614 operator periods; facility moves
+  18,160 → 19,950). GHGRP keeps Saskatchewan too (`PROVINCES` map, `ghgrp_emissions.province`, rules 2). SK well codes
+  differ: producing = `ACTIVE` + type PROD or PROD/INJ, injection = `ACTIVE` + INJ/DISP/SOURCE/STOR
+  (`operator_summary.producing_wells` / `injection_wells`, used by evidence too; Alberta never uses ACTIVE, so its
+  counts are unchanged); SK has no field names (evidence gives "Saskatchewan producing wells ... top pools" and a
+  Saskatchewan drilling split); transfers mark SK moves "(Saskatchewan)" plus an "Of these in Saskatchewan" total;
+  GHGRP adds "Of <year>'s total, Saskatchewan facilities". Alberta-only operators read exactly as before. Monthly
+  series: SK rows now have wells spudded and facility moves (releases stay blank). SK spuds ~1,200 wellbores/yr vs
+  AB ~5,500 (with BC, close to CAOEC's ~6,229 Western Canada wells for 2024): plausible, read as a trend. SK mergers
+  show as asset transfers unless confirmed (the SK Business Associate file's 1,018 `AmalgamatedIntoBAID` links aren't
+  used yet: user to decide auto vs. review). **Name-index bug fixed** (`companies.ba_code_index`): Alberta volume
+  names, then Saskatchewan's, then the BA list; before, a name both an AB and an SK code reported in the latest month
+  was dropped, and the next GHGRP/grants rebuild would have unlinked 10 links (incl. CNRL's and Bonavista's GHGRP).
+  Now all 489 name links keep their code except Foothills Pipe Lines and Inter Pipeline (midstream; their AB codes
+  report no volumes), which move to the SK code that reports. Evidence baseline (all 41 targets): 21 changed only in
+  the SCOPE text; the other 20 hold SK codes or SK GHGRP facilities (e.g. Cenovus GHGRP 9.7 → 13.8 Mt with the
+  Lloydminster Upgrader, IPC +410 kt Onion Lake Thermal); small Alberta well changes are 2 days of new Petrinex data.
+  New companies warning: 2 more shared Business Numbers (119430000, 878704295) from SK GHGRP names: not reviewed.
 - **Decision (2026-09-28): keep the vector DB and RAG code** (now `backend/documents/`: `vector_store.py`,
   `retrieval.py`, `embeddings.py`; the embed step in `pipeline/update.py`) for company documents (roadmap 4). Today menu 3 still embeds
   the Petrinex PDFs, but the report doesn't search them, so `documents/retrieval.py` has no callers yet. Don't remove

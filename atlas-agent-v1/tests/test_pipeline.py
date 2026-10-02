@@ -271,6 +271,11 @@ OPERATOR_HISTORY_CSV = (
     "ABBT0000003,AB,BT,0000003,NORTHWIND BATTERY,322,CRUDE OIL,T001,NORTHWIND RESOURCES LTD.,2026-03,9999-12\n"
     # F4: never moved
     "ABBT0000004,AB,BT,0000004,STAY PUT,322,CRUDE OIL,T001,NORTHWIND RESOURCES LTD.,2015-01,9999-12\n")
+# Saskatchewan's file, same layout: SK1 sold by 10009 to 10001 (Northwind's Saskatchewan code) in 2026-04
+OPERATOR_HISTORY_SK_CSV = (
+    OPERATOR_HISTORY_CSV.split("\n")[0] + "\n"
+    "SKBT0000001,SK,BT,0000001,PRAIRIE BATTERY,322,CRUDE OIL,10009,PRAIRIE OIL LTD.,2020-01,2026-03\n"
+    "SKBT0000001,SK,BT,0000001,PRAIRIE BATTERY,322,CRUDE OIL,10001,NORTHWIND RESOURCES LTD,2026-04,9999-12\n")
 
 
 # ---------- Facility Operator History and transfers ----------
@@ -280,29 +285,34 @@ def test_operator_history_silver_and_transfers(temp_companies):
     from backend.db import facility_operator_history
     from backend.pipeline import company_ids, runner
     from backend.pipeline.gold import transfers, operator_summary as S
-    from backend.pipeline.sources.petrinex_operator_history import FacilityOperatorHistorySource, FILE
+    from backend.pipeline.sources.petrinex_operator_history import FacilityOperatorHistorySource, FILES
     from backend.report import evidence
+    raw = {FILES["AB"]: _petrinex_zip(OPERATOR_HISTORY_CSV), FILES["SK"]: _petrinex_zip(OPERATOR_HISTORY_SK_CSV)}
     company_ids.build_companies(_review(temp_companies / "history.csv", [
         {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"},
         {"kind": "successor", "child_ba_code": "T006", "parent_ba_code": "T002", "status": "confirmed"}]))
 
     source = FacilityOperatorHistorySource()
-    tables, _ = source.to_silver({FILE: _petrinex_zip(OPERATOR_HISTORY_CSV)})
+    tables, _ = source.to_silver(raw)
     h = tables[facility_operator_history]
-    assert len(h) == 7 and h[h.facility_id == "ABBT0000004"].end_month.isna().all(), "9999-12 = still the operator"
+    assert len(h) == 9 and h[h.facility_id == "ABBT0000004"].end_month.isna().all(), "9999-12 = still the operator"
+    assert dict(h.groupby("province").size()) == {"AB": 7, "SK": 2}
     statuses = [c.status for c in source.checks(tables, None)]
-    assert statuses[0] == "fail" and set(statuses[1:]) == {"pass"}, "only the minimum row count fails on a tiny file"
+    assert statuses[:2] == ["fail", "fail"] and set(statuses[2:]) == {"pass"}, \
+        "only the minimum row counts fail on tiny files (5-digit SK codes are fine)"
 
     class Offline(FacilityOperatorHistorySource):
         def fetch(self, previous):
-            return {FILE: ("http://x", _petrinex_zip(OPERATOR_HISTORY_CSV))}
+            return {name: ("http://x", content) for name, content in raw.items()}
 
         def checks(self, tables, links):
             return []  # the real file's minimum row count doesn't apply to this tiny one
     assert runner.run_source(Offline()) == "new"
 
     moves = transfers.compute_transfers().set_index("month")
-    assert len(moves) == 3, "one row per month x from x to; F4 never moved"
+    assert len(moves) == 4, "one row per month x from x to; F4 never moved"
+    assert (moves.loc["2026-04", "from_ba"], moves.loc["2026-04", "to_ba"], moves.loc["2026-04", "kind"]) == \
+        ("10009", "10001", "asset transfer"), "a Saskatchewan sale"
     assert (moves.loc["2026-02", "from_ba"], moves.loc["2026-02", "to_ba"], moves.loc["2026-02", "kind"]) == ("T006", "T002", "merger")
     assert (moves.loc["2026-01", "kind"], moves.loc["2026-01", "facility_types"]) == ("asset transfer", "GS 1")
     assert moves.loc["2026-03", "kind"] == "internal", "within a confirmed group, and not a successor"
@@ -319,6 +329,10 @@ def test_operator_history_silver_and_transfers(temp_companies):
     assert text.startswith("Acquisitions and divestitures [TRANSFERS-4]") and "acquired 1 facilities in 1 moves" in text
     assert "2026-02: acquired 1 facilities from SUEDECO ENERGY LTD. (T006); BT 1; merger" in text
     assert sources["TRANSFERS-4"]["url"] == evidence.TRANSFERS_SITE
+    assert "Of these in Saskatchewan" not in text, "an Alberta-only operator reads as before"
+    sk_text, _ = evidence._transfer_evidence(loaded, {"T001", "10001"}, 2, date(2026, 9, 30))
+    assert "acquired 2 facilities in 2 moves" in sk_text and "Of these in Saskatchewan: acquired 1, divested 0." in sk_text
+    assert "2026-04: acquired 1 facilities from PRAIRIE OIL LTD. (10009) (Saskatchewan); BT 1; asset transfer" in sk_text
     assert "no facility changed hands" in evidence._transfer_evidence(loaded, {"T999"}, 1, date(2026, 9, 30))[0]
     assert evidence._transfer_evidence({}, {"T002"}, 1, date(2026, 9, 30)) == ("", {}), "not built: no section"
 
@@ -328,7 +342,7 @@ def test_amalgamated_seller_merges_only_into_its_main_buyer(temp_companies):
     amalgamation. T002 got most of them: the merger. T003's single facility: an asset sale."""
     from backend.pipeline import company_ids, runner
     from backend.pipeline.gold import transfers
-    from backend.pipeline.sources.petrinex_operator_history import FacilityOperatorHistorySource, FILE
+    from backend.pipeline.sources.petrinex_operator_history import FacilityOperatorHistorySource, FILES
     company_ids.build_companies(_review(temp_companies / "none.csv", []))
     header = OPERATOR_HISTORY_CSV.split("\n")[0]
     rows = [f"ABBT000009{n},AB,BT,000009{n},SUEDECO {n},322,CRUDE OIL,T006,SUEDECO ENERGY LTD.,2020-01,2026-01\n"
@@ -339,7 +353,8 @@ def test_amalgamated_seller_merges_only_into_its_main_buyer(temp_companies):
 
     class Offline(FacilityOperatorHistorySource):
         def fetch(self, previous):
-            return {FILE: ("http://x", _petrinex_zip(header + "\n" + "\n".join(rows) + "\n"))}
+            return {FILES["AB"]: ("http://x", _petrinex_zip(header + "\n" + "\n".join(rows) + "\n")),
+                    FILES["SK"]: ("http://x", _petrinex_zip(header + "\n"))}  # no Saskatchewan rows
 
         def checks(self, tables, links):
             return []
@@ -380,6 +395,15 @@ WELL_ROWS = [
     ["ABWI100050500505W400", "0000005", "T004", "", "", "0004", "LEISMER", "ATHABASCA", "0040001", "***",
      "N/A", "N/A", "SAGD", "N/A", "2016-01-01", "2014-01-01", "HORIZONTAL", "ISSUED", "N", "W5"],
 ]
+# Saskatchewan's file, same columns but its own values: no fields; ACTIVE plus the well's type instead of FLOW/PUMP
+WELL_ROWS_SK = [
+    ["SKWI101010100112W200", "87514", "10001", "", "", "", "", "", "511507", "TORQUAY MAIN TORQUAY POOL",
+     "OIL", "ACTIVE", "PROD", "N/A", "2024-01-01", "2026-05-01", "HORIZONTAL", "ISSUED", "N", "S1"],
+    ["SKWI101020100112W200", "87515", "10001", "", "", "", "", "", "511507", "TORQUAY MAIN TORQUAY POOL",
+     "WATER", "ACTIVE", "INJ", "N/A", "2020-01-01", "2012-01-01", "VERTICAL", "ISSUED", "N", "S2"],
+    ["SKWI101030100112W200", "87516", "10001", "", "", "", "", "", "", "",
+     "N/A", "SUSP", "N/A", "N/A", "2019-01-01", "2008-01-01", "VERTICAL", "ISSUED", "N", "S3"],
+]
 
 
 # ---------- Well Infrastructure ----------
@@ -389,17 +413,18 @@ def test_well_infrastructure_silver_evidence_and_summary(temp_companies):
     from backend.db import well_infrastructure
     from backend.pipeline import company_ids, runner
     from backend.pipeline.gold import operator_summary as S
-    from backend.pipeline.sources.petrinex_well_infrastructure import WellInfrastructureSource, FILE
+    from backend.pipeline.sources.petrinex_well_infrastructure import WellInfrastructureSource, FILES
     from backend.report import evidence
-    zipped = _petrinex_zip(_well_csv(WELL_ROWS))
-    tables, _ = WellInfrastructureSource().to_silver({FILE: zipped})
+    raw = {FILES["AB"]: _petrinex_zip(_well_csv(WELL_ROWS)), FILES["SK"]: _petrinex_zip(_well_csv(WELL_ROWS_SK))}
+    tables, _ = WellInfrastructureSource().to_silver(raw)
     wells = tables[well_infrastructure].set_index("well_id")
-    assert len(wells) == 6, "a well linked to two facilities is kept once"
+    assert len(wells) == 9, "a well linked to two facilities is kept once"
+    assert dict(wells.groupby("province").size()) == {"AB": 6, "SK": 3}
     assert wells.loc["ABWI100010100101W400", "licensee_ba"] == "T001" and pd_isna(wells.loc["ABWI100010100101W400", "status_type"])
 
     class Offline(WellInfrastructureSource):
         def fetch(self, previous):
-            return {FILE: ("http://x", zipped)}
+            return {name: ("http://x", content) for name, content in raw.items()}
 
         def checks(self, tables, links):
             return []
@@ -418,10 +443,23 @@ def test_well_infrastructure_silver_evidence_and_summary(temp_companies):
     assert "Drilling (wellbores spudded): 2023 0, 2024 0, 2025 0, 2026 1 (2026 to date); horizontal 100%" in text, \
         "the recompleted wellbore counts once"
     assert "Orphan Well Association: 1" in text
+    assert "Saskatchewan" not in text, "an Alberta-only group reads as before"
+    sk_text, _ = evidence._well_evidence(loaded, {"10001"}, 3, date(2026, 9, 30))
+    assert "3 in all; producing 1 (active in Saskatchewan 1), by fluid: crude oil 1" in sk_text
+    assert "active injection, disposal and water source wells 1; suspended 1" in sk_text
+    assert "Saskatchewan producing wells: 1 (its data names pools, not fields); top Saskatchewan pools: Torquay Main Torquay Pool 1" in sk_text
+    assert "2026 1 (2026 to date); of these in Saskatchewan: 2023 0, 2024 0, 2025 0, 2026 1" in sk_text
     assert "no well is licensed" in evidence._well_evidence(loaded, {"T006"}, 1, date(2026, 9, 30))[0]
     assert evidence._well_evidence({}, {"T001"}, 1, date(2026, 9, 30)) == ("", {}), "not loaded: no section"
 
+    from sqlalchemy import insert
+    from backend import db
+    with company_ids.get_engine().begin() as conn:  # a Saskatchewan reporter, so it gets a summary row
+        conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": "10001", "operator_name": "PRAIRIE",
+                                           "activity_id": "PROD", "product_id": "OIL", "volume": 1.0, "province": "SK"}])
     rows = S.compute_summary(date(2026, 9, 30)).set_index("ba_code")
+    assert (rows.loc["10001", "wells_producing"], rows.loc["10001", "wells_injection_active"],
+            rows.loc["10001", "wells_suspended"], rows.loc["10001", "wells_spudded_12m"]) == (1, 1, 1, 1)
     assert (rows.loc["T001", "wells_producing"], rows.loc["T001", "wells_suspended"], rows.loc["T001", "wells_spudded_12m"],
             rows.loc["T001", "wells_horizontal_spudded_12m"]) == (2, 1, 1, 1)
     assert rows.loc["T002", "wells_abandoned"] == 1 and rows.loc["T004", "wells_producing"] == 1
@@ -453,3 +491,36 @@ def test_real_operator_history_loaded():
         assert open_periods > 100_000, "most facilities have a current operator"
         kinds = dict(conn.execute(select(facility_transfers.c.kind, func.count()).group_by(facility_transfers.c.kind)).all())
         assert {"merger", "asset transfer"} <= set(kinds)
+
+
+# ---------- Saskatchewan: GHGRP facilities and the name index ----------
+
+def test_ghgrp_keeps_saskatchewan_facilities(temp_pipeline):
+    from backend.db import ghgrp_emissions
+    from backend.pipeline.sources.ghgrp import GHGRPSource, BY_GAS
+    raw = _ghgrp_csvs()
+    raw[BY_GAS] = (raw[BY_GAS].decode("utf-8-sig") +
+                   'G4,2024,Prairie Battery,Estevan,Saskatchewan,49,-103,4,211110,Oil and gas,'
+                   'Northwind Resources Incorporated,,123456789RC0001,"9,000",10,250,0,"9,250"\r\n').encode("utf-8-sig")
+    e = GHGRPSource().to_silver(raw)[0][ghgrp_emissions]
+    assert sorted(set(zip(e.ghgrp_id, e.province))) == [("G1", "AB"), ("G2", "AB"), ("G4", "SK")], \
+        "Alberta and Saskatchewan facilities, with their province; Ontario's left out"
+
+
+def test_name_index_prefers_alberta_names_then_saskatchewan_then_the_ba_list(temp_pipeline):
+    """A company in both provinces reports the same name under an Alberta and a Saskatchewan code in the same month:
+    the name goes to the Alberta code (before 2026-10-02 such a name was dropped, which would have unlinked e.g.
+    CNRL's GHGRP facilities). A Saskatchewan-only reporter keeps its code, and a reporting code wins over a BA-list
+    name with no volumes."""
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline.companies import ba_code_index, match_key
+    rows = [("10001", "NORTHWIND RESOURCES LTD."), ("10003", "PRAIRIE OIL LTD."), ("10004", "GREYSTONE MIDSTREAM LTD.")]
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": code, "operator_name": name,
+                                           "activity_id": "PROD", "product_id": "OIL", "volume": 1.0, "province": "SK"}
+                                          for code, name in rows])
+    index = ba_code_index()
+    assert index[match_key("Northwind Resources Incorporated")] == "T001"
+    assert index[match_key("Prairie Oil Ltd")] == "10003"
+    assert index[match_key("Greystone Midstream Ltd.")] == "10004", "T003 is only in the BA list, with no volumes"

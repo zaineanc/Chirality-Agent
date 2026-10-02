@@ -149,7 +149,8 @@ operator × activity × product and stored in the `volumes` table with its `prov
 operators their own 5-digit codes (`12746` is Whitecap Resources; never the same as an Alberta code). Each SK code
 whose cleaned name equals exactly one Alberta code's joins that company's group (relation `same company`), so a
 company's totals cover both provinces; the report adds a "By province" line and the summaries have province
-columns. Only volumes come from Saskatchewan: facilities, wells, AER data, acquisitions and GHGRP are Alberta's. A month's rows are replaced in one transaction together with its
+columns. Saskatchewan also comes into wells, acquisitions and GHGRP (below); the facility list and AER data are
+Alberta's. A month's rows are replaced in one transaction together with its
 `loads` record, so nothing is counted twice or half-saved; a month that fails to download keeps its
 previous data and is retried on the next update, and months Petrinex hasn't published yet are skipped.
 
@@ -177,10 +178,10 @@ Newer sources load through `backend/pipeline/` in three layers, automatically on
 
 | Source | Silver tables | What the report gets |
 |---|---|---|
-| ECCC Greenhouse Gas Reporting Program (two CSVs, ~21 MB, yearly) | `ghgrp_emissions` (Alberta facility-years since 2004), `ghgrp_sources` (by source, since 2022) | Reported emissions `[GHGRP-n]`: 5 years of totals, methane, sources, largest facilities |
+| ECCC Greenhouse Gas Reporting Program (two CSVs, ~21 MB, yearly) | `ghgrp_emissions` (Alberta and Saskatchewan facility-years since 2004, with `province`), `ghgrp_sources` (by source, since 2022) | Reported emissions `[GHGRP-n]`: 5 years of totals, methane, sources, largest facilities |
 | Federal grants and contributions (datastore API, one query for every operator name) | `federal_grants` (latest amendment of each agreement) | Funded projects `[GRANTS-n]`: count, total, largest agreements; employment programs left out |
-| Petrinex Facility Operator History (zip-in-zip CSV, ~7 MB, rebuilt nightly by Petrinex) | `facility_operator_history` (every facility's operator periods, by production month) | Acquisitions and divestitures `[TRANSFERS-n]`: facilities bought and sold over 36 months, mergers first, then the largest moves |
-| Petrinex Well Infrastructure (zip-in-zip CSV, ~67 MB, rebuilt nightly by Petrinex) | `well_infrastructure` (every well event: status, licensee, field, pool, spud date; ~666k rows, only the columns used) | Wells `[WELLINFRA-n]`: producing (flowing, pumping, gas lift), active thermal (SAGD, cyclic steam), injection, suspended and abandoned wells; producing fields and zones; wellbores drilled per year |
+| Petrinex Facility Operator History (zip-in-zip CSVs, Alberta ~7 MB + Saskatchewan ~1.4 MB, rebuilt nightly by Petrinex) | `facility_operator_history` (every facility's operator periods, by production month, with `province`) | Acquisitions and divestitures `[TRANSFERS-n]`: facilities bought and sold over 36 months, mergers first, then the largest moves |
+| Petrinex Well Infrastructure (zip-in-zip CSVs, Alberta ~67 MB + Saskatchewan ~13 MB, rebuilt nightly by Petrinex) | `well_infrastructure` (every well event: province, status, licensee, field, pool, spud date; ~824k rows, only the columns used) | Wells `[WELLINFRA-n]`: producing (flowing, pumping, gas lift; Saskatchewan: active producers), active thermal (SAGD, cyclic steam), injection, suspended and abandoned wells; producing fields and zones (Saskatchewan: pools, as its file has no fields); wellbores drilled per year, with the Saskatchewan part |
 
 **Facility transfers** (`backend/pipeline/gold/transfers.py`): a facility whose operator changes from one production
 month to the next is a move; moves are grouped by month, seller and buyer. Each group gets a kind: **merger** (the
@@ -336,9 +337,10 @@ exported, so they follow the current target list.
 - **Volumes** (same definitions as the summaries): oil, gas, condensate, water produced, source water, water and
   steam injected, flared, vented and fuel gas (m³ or 10³m³ as in the column name), plus `days`, `boe_per_day` (the
   month's volume ÷ its days), `liquids_share`, `water_oil_ratio` and `flared_vented_share` (blank when undefined).
-- **Events, Alberta only** (blank on `SK` rows): `wells_spudded` (wellbores, Petrinex Well Infrastructure, by
-  licensee), `facilities_acquired` / `facilities_divested` (Facility Operator History moves; moves between the
-  group's own codes don't count, except mergers, which count as acquired), `releases` (AER FIS incidents).
+- **Events**: `wells_spudded` (wellbores, Petrinex Well Infrastructure, by licensee) and `facilities_acquired` /
+  `facilities_divested` (Facility Operator History moves; moves between the group's own codes don't count, except
+  mergers, which count as acquired) cover both provinces, each province's row its own; `releases` (AER FIS
+  incidents) is Alberta's, blank on `SK` rows.
 - The latest month or two can still be revised by Petrinex; the update re-downloads the last 12 months.
 
 ## Tests

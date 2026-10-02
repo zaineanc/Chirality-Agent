@@ -5,13 +5,16 @@ from .. import quality
 from ..base import PipelineSource
 from ..bronze import fetch
 from ..silver import text
-from .petrinex_files import SITE, infra_url, read_zipped_csv
+from .petrinex_files import SITE, PROVINCES, infra_url, read_zipped_csv
 
-# Petrinex Well Infrastructure: every Alberta well event with its current status, licensee, linked facility, field
-# and pool. Rebuilt by Petrinex nightly; ~67 MB zip (295 MB CSV), ~680k rows, one per well event and linked facility
-# (a well linked to two facilities has two rows: the first is kept). Confidential wells have the pool masked.
+# Petrinex Well Infrastructure: every Alberta and Saskatchewan well event with its current status, licensee, linked
+# facility, field and pool. Rebuilt by Petrinex nightly; Alberta ~67 MB zip (295 MB CSV, ~680k rows), Saskatchewan
+# ~13 MB (~160k rows), the same layout. One row per well event and linked facility (a well linked to two facilities
+# has two rows: the first is kept). Confidential wells have the pool masked.
+# Saskatchewan differs in its values, not its columns: no field names; statuses are ACTIVE / SUSP / ABAN... with the
+# well's type (PROD, INJ...) instead of Alberta's FLOW / PUMP / GASLFT (the rules are in gold/operator_summary.py).
 
-FILE = "Well Infrastructure-AB.zip"
+FILES = {province: f"Well Infrastructure-{province}.zip" for province in PROVINCES}
 COLUMNS = {  # file column: silver column
     "WellID": "well_id", "LicenceNumber": "licence_number", "LicenseeID": "licensee_ba",
     "LinkedFacilityID": "linked_facility_id", "LinkedFacilityOperatorBAID": "facility_operator_ba",
@@ -29,15 +32,23 @@ class WellInfrastructureSource(PipelineSource):
     key = "petrinex_well_infrastructure"
     name = "Petrinex Well Infrastructure"
     site = SITE
-    rules_version = 1
+    rules_version = 2  # 2: Saskatchewan added (province column)
 
     def fetch(self, previous):
-        url = infra_url("Well Infrastructure")
-        return {FILE: (url, fetch(url, timeout=600))}
+        out = {}
+        for province in PROVINCES:
+            url = infra_url("Well Infrastructure", province)
+            out[FILES[province]] = (url, fetch(url, timeout=600))
+        return out
 
     def to_silver(self, raw):
-        df = read_zipped_csv(raw[FILE], usecols=list(COLUMNS)).drop_duplicates("WellID")  # first facility link
-        wells = pd.DataFrame({new: text(df[old]) for old, new in COLUMNS.items()})
+        frames = []
+        for province in PROVINCES:
+            df = read_zipped_csv(raw[FILES[province]], usecols=list(COLUMNS)).drop_duplicates("WellID")  # first link
+            wells = pd.DataFrame({new: text(df[old]) for old, new in COLUMNS.items()})
+            wells.insert(1, "province", province)
+            frames.append(wells)
+        wells = pd.concat(frames, ignore_index=True)
         for column in CODES:
             wells[column] = wells[column].str.upper()
         wells.loc[wells.status_fluid == "N/A", "status_fluid"] = None
@@ -48,11 +59,13 @@ class WellInfrastructureSource(PipelineSource):
 
     def checks(self, tables, links):
         w = tables[well_infrastructure]
+        ab, sk = w[w.province == "AB"], w[w.province == "SK"]
         bad_spud = int((w.spud_date.notna() & ~w.spud_date.fillna("").str.match(_date)).sum())
         return [
-            quality.min_rows(w, 500_000, "well events"),
+            quality.min_rows(ab, 500_000, "Alberta well events"),
+            quality.min_rows(sk, 100_000, "Saskatchewan well events"),
             quality.unique(w, ["well_id"]),
             quality.share_filled(w, "licensee_ba", 0.99, fail=True),
-            quality.share_filled(w, "field_name", 0.95),
+            quality.share_filled(ab, "field_name", 0.95),
             quality.Check("spud dates are YYYY-MM-DD", "pass" if not bad_spud else "warn", f"{bad_spud} not", ""),
         ]

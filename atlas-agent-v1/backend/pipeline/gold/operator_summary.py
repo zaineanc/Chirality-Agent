@@ -277,11 +277,25 @@ ABANDONED_MODES = ("ABAN", "ABZONE", "ABRENT", "ABDWHP")
 # Active wells with no mode, only a type: thermal (producers and steam injectors, not told apart) and injection
 THERMAL_TYPES = ("SAGD", "CYCL")
 INJECTION_TYPES = ("INJ", "DISP", "SOURCE", "STOR")
+# Saskatchewan has no flowing/pumping modes: an operating well is ACTIVE, with its type (Alberta never uses ACTIVE)
+SK_ACTIVE = "ACTIVE"
+SK_PRODUCING_TYPES = ("PROD", "PROD/INJ")
+
+
+def producing_wells(df):
+    """Producing well events: Alberta's flowing, pumping and gas-lift modes, or Saskatchewan's active producers."""
+    return df.status_mode.isin(PRODUCING_MODES) | ((df.status_mode == SK_ACTIVE) & df.status_type.isin(SK_PRODUCING_TYPES))
+
+
+def injection_wells(df):
+    """Active injection, disposal, water source and storage wells: Alberta's have a type and no mode,
+    Saskatchewan's are ACTIVE with that type."""
+    return (df.status_mode.isna() | (df.status_mode == SK_ACTIVE)) & df.status_type.isin(INJECTION_TYPES)
 
 
 def _well_columns(conn, today):
-    """Petrinex Well Infrastructure, by licensee: well events producing (flowing, pumping, gas lift), suspended and
-    abandoned; wellbores whose drilling started in the last 12 months, and how many of them are horizontal."""
+    """Petrinex Well Infrastructure (Alberta and Saskatchewan), by licensee: well events producing (flowing, pumping,
+    gas lift; Saskatchewan's active producers), suspended and abandoned; wellbores whose drilling started in the last 12 months, and how many of them are horizontal."""
     w = well_infrastructure.c
     df = pd.read_sql(select(w.well_id, w.licensee_ba, w.status_mode, w.status_type, w.spud_date, w.drill_direction), conn)
     year_ago = (today - timedelta(days=365)).isoformat()
@@ -290,9 +304,9 @@ def _well_columns(conn, today):
                .drop_duplicates(["licensee_ba", "bore"]))
     active_typed = df[df.status_mode.isna()]
     return pd.DataFrame({
-        "wells_producing": df[df.status_mode.isin(PRODUCING_MODES)].groupby("licensee_ba").size(),
+        "wells_producing": df[producing_wells(df)].groupby("licensee_ba").size(),
         "wells_thermal_active": active_typed[active_typed.status_type.isin(THERMAL_TYPES)].groupby("licensee_ba").size(),
-        "wells_injection_active": active_typed[active_typed.status_type.isin(INJECTION_TYPES)].groupby("licensee_ba").size(),
+        "wells_injection_active": df[injection_wells(df)].groupby("licensee_ba").size(),
         "wells_suspended": df[df.status_mode == "SUSP"].groupby("licensee_ba").size(),
         "wells_abandoned": df[df.status_mode.isin(ABANDONED_MODES)].groupby("licensee_ba").size(),
         "wells_spudded_12m": spudded.groupby("licensee_ba").size(),
