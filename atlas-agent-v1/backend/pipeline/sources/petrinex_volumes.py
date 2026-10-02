@@ -6,6 +6,7 @@ import requests
 import pandas as pd
 from sqlalchemy import select, delete, insert
 from ...db import get_engine, volumes, loads
+from ... import alerts
 
 # Petrinex volumetric data (Alberta): one zipped CSV per production month, ~8 MB zipped / ~125 MB unzipped.
 # It is not text for the vector DB: each month is totalled per operator × activity × product and stored in
@@ -117,7 +118,8 @@ def update_volumetric(today=None):
             summary = _summarize(zip_bytes, month)
             save_month(month, summary, sha)  # saved per month, so an interrupted update keeps what it finished
         except Exception as e:
-            print(f"[petrinex volumetric] {month} failed, keeping what was stored before: {e}")
+            print(f"[petrinex volumetric] {month} failed [{alerts.record(f'petrinex_volumetric {month}', e).code}], "
+                  f"keeping what was stored before: {e}")
             failed.append(month)
             continue
 

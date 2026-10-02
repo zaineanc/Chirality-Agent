@@ -76,6 +76,7 @@ Edit `.env`:
 | `LLM_MODEL` | Set to the model we use: `nvidia/nemotron-3-super-120b-a12b:free` |
 | `SENDER_EMAIL`, `GMAIL_APP_PASSWORD`, `EMAIL_RECIPIENTS` | Only for emailing reports |
 | `EMAIL_ALLOWED_DOMAINS=chiralityresearch.com` | Recommended: blocks sending reports outside the company |
+| `ALERT_EMAIL` | Optional: where error reports go when a run has failures (error details only) |
 
 Leave the database settings commented out to use the local SQLite file (section 8 covers using a company
 database instead).
@@ -131,7 +132,7 @@ downloads) and `data/company_candidates.csv`.
    that `data/` is left untouched, so don't run them during an update.
    Expected results (measured on a fresh clone):
    - **Before step 4:** about 20 tests fail, because they check the real database. That's expected.
-   - **After step 4 with the real target list:** 95 pass, 2 are skipped (they need a sample Petrinex file).
+   - **After step 4 with the real target list:** all pass (101 as of 2026-10-01), 2 are skipped (they need a sample Petrinex file).
    - **After step 4 with only the example target list:** 7 fail, because they assume the real list's size
      (30+ operators, at least two marked `high`).
 4. **A report** (uses 1 of the day's 50 LLM requests): `python main.py` → **4** for the first two `high`-priority
@@ -204,7 +205,7 @@ Good to know:
 | First update seems stuck at "embedding" | It's embedding ~43,000 text chunks on CPU (~28 min the first time); later runs skip unchanged chunks. |
 | "You are sending unauthenticated requests to the HF Hub" | Harmless: the embedding model downloads without a Hugging Face account. |
 | Menu 2 says port 8000 is in use | Another copy of the backend is running; close it (or its terminal) first. |
-| A source fails in an update | The previous data is kept and the other sources still load. Run menu 3 again later; the log names the source and the error. |
+| A source fails in an update | The previous data is kept and the other sources still load. The end-of-run summary lists each failure with an error code (`E101`, `E201`…) and what to do, and offers to email the report to `ALERT_EMAIL`. The codes are listed in [`atlas-agent-v1/README.md`](atlas-agent-v1/README.md) ("Failures and error codes"). |
 | "database is locked" | Two updates ran at once, e.g. a terminal and the web panel. Run one at a time. |
 | A report says "rate limit" or shows no requests left | The free tier's 50 requests a day are used up. It resets at 00:00 UTC (6 PM Mountain in summer). |
 | An operator shows no data in a report | Check its BA code in `target_operators.csv` (leading zeros lost in Excel are the usual cause). |

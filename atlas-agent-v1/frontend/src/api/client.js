@@ -11,6 +11,9 @@ async function request(path, options) {
 // Data age, free requests left, target list, operator summary, latest job
 export const getStatus = () => request("/status");
 
+// Emails the last job's error report (codes and messages only) to ALERT_EMAIL from .env
+export const sendErrorReport = () => request("/jobs/alert", { method: "POST" });
+
 // The running or last job (null if none since the backend started)
 export const getCurrentJob = () => request("/jobs/current");
 

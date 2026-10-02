@@ -1,5 +1,6 @@
 import os
 from datetime import date, datetime
+from ..alerts import AtlasError
 from ..config import DATA_DIR, EMAIL_RECIPIENTS
 from ..pipeline.update import update_all_sources
 from ..pipeline.sources.petrinex_volumes import load_manifest
@@ -101,14 +102,14 @@ def run_email_report(update_data=True, send=True, operator_names=None, recipient
     operators = (pick_operators(operator_names, REPORT_OPERATORS) if operator_names
                  else load_report_operators(REPORT_OPERATORS))
     if not operators:
-        raise RuntimeError("No operators to report on: mark some rows 'high' in business_context/target_operators.csv, "
+        raise AtlasError("E702", "No operators to report on: mark some rows 'high' in business_context/target_operators.csv, "
                            "or pick operators in the web control panel.")
     recipients = recipients or EMAIL_RECIPIENTS
     if update_data:
         update_all_sources()
 
     if not petrinex_retrieved():
-        raise RuntimeError("No data has been ingested yet — run 'Update data sources' (menu option 3) first.")
+        raise AtlasError("E701", "No data has been ingested yet — run 'Update data sources' (menu option 3) first.")
 
     from .llm import answer_from_evidence  # imported here so a missing API key doesn't block data updates
     from .mail import send_email
@@ -129,7 +130,7 @@ def run_email_report(update_data=True, send=True, operator_names=None, recipient
     # Free models sometimes return malformed or garbled text — never email a report without its operator table
     table, _ = split_answer(body)
     if not table.get("operators"):
-        raise RuntimeError(f"The LLM's answer had no operator table, so no email was sent. Raw answer: {raw_path}")
+        raise AtlasError("E503", f"The LLM's answer had no operator table, so no email was sent. Raw answer: {raw_path}")
 
     if send:
         print(f"Sending email to {len(recipients)} recipient(s)...")

@@ -2,6 +2,7 @@ import sys
 import threading
 import traceback
 from datetime import datetime
+from .. import alerts
 
 # Runs the menu's actions for the web app in a background thread, one at a time: a second action can't
 # start while one is running, so the database never has two writers. Everything the action prints goes into
@@ -45,7 +46,7 @@ def start(kind, action):
         if _job and _job["status"] == "running":
             raise RuntimeError(f"'{_job['kind']}' is still running")
         _job = {"kind": kind, "status": "running", "started_at": datetime.now().isoformat(timespec="seconds"),
-                "finished_at": None, "log": [], "result": None, "error": None}
+                "finished_at": None, "log": [], "result": None, "error": None, "error_code": None, "failures": []}
         job = _job
     threading.Thread(target=_run, args=(job, action), daemon=True).start()
     return current()
@@ -54,13 +55,20 @@ def start(kind, action):
 def _run(job, action):
     original = sys.stdout
     sys.stdout = _Tee(original, job["log"])
+    alerts.start_run()  # one job at a time, so the run's failures are this job's
+    code = None
     try:
         result, status, error = action(), "done", None
     except Exception as e:
         traceback.print_exc(file=original)
-        print(f"Failed: {e}")
-        result, status, error = None, "failed", str(e)
+        failure = alerts.record(job["kind"], e)
+        print(f"Stopped: {failure.line()}")
+        result, status, error, code = None, "failed", str(e), failure.code
     finally:
+        failures = alerts.failures_as_dicts()
+        if failures:
+            print("\n".join(alerts.summary_lines()))
         sys.stdout = original
     with _lock:
-        job.update(result=result, status=status, error=error, finished_at=datetime.now().isoformat(timespec="seconds"))
+        job.update(result=result, status=status, error=error, error_code=code, failures=failures,
+                   finished_at=datetime.now().isoformat(timespec="seconds"))

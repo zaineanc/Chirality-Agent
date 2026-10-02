@@ -3,6 +3,7 @@ from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from . import jobs
+from .. import alerts
 from ..config import EMAIL_RECIPIENTS, SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_ALLOWED_DOMAINS
 from ..report.mail import check_recipients
 from ..report.quota import free_requests_left
@@ -73,8 +74,27 @@ def status():
         "email_configured": bool(SENDER_EMAIL and GMAIL_APP_PASSWORD),
         "recipients": EMAIL_RECIPIENTS,
         "allowed_domains": EMAIL_ALLOWED_DOMAINS,
+        "alert_configured": alerts.alert_configured(),  # an error report can be emailed (ALERT_EMAIL in .env)
         "job": jobs.current(),
     }
+
+
+@app.post("/jobs/alert")
+def email_error_report():
+    """Email the last job's failures (codes and messages only) to ALERT_EMAIL."""
+    job = jobs.current()
+    if not job or job["status"] == "running":
+        raise HTTPException(status_code=409, detail="No finished job to report on yet")
+    if not job.get("failures"):
+        raise HTTPException(status_code=404, detail="The last job had no failures")
+    if not alerts.alert_configured():
+        raise HTTPException(status_code=400, detail="Set ALERT_EMAIL (and the email settings) in .env first")
+    items = [alerts.Failure(**f) for f in job["failures"]]
+    try:
+        alerts.send_alert(items, f"{job['kind']} (web panel, started {job['started_at']})")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"[{alerts.classify(e)}] The error report could not be sent: {e}")
+    return {"sent_to": alerts.ALERT_EMAIL, "failures": len(items)}
 
 
 @app.post("/jobs", status_code=202)

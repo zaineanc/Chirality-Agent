@@ -10,6 +10,7 @@ Settings read from .env:
     SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_RECIPIENTS
                         required only to email reports (menu options 1 and 4)
     EMAIL_ALLOWED_DOMAINS
+    ALERT_EMAIL         optional: where error reports are emailed when a run has failures (backend/alerts.py)
                         optional, limits which domains reports can be emailed to
 Updating data sources (menu option 3) needs none of them.
 """
@@ -47,5 +48,7 @@ GMAIL_APP_PASSWORD = os.getenv("GMAIL_APP_PASSWORD")
 EMAIL_RECIPIENTS = [e.strip() for e in os.getenv("EMAIL_RECIPIENTS", "").split(",") if e.strip()]
 # Optional safety check, comma-separated (e.g. "chiralityresearch.com"): reports are only emailed to addresses
 # at these domains, from the menu and the web control panel alike. Empty = no restriction.
+# Where error reports go (backend/alerts.py): only error details, so not limited by EMAIL_ALLOWED_DOMAINS
+ALERT_EMAIL = (os.getenv("ALERT_EMAIL") or "").strip()
 EMAIL_ALLOWED_DOMAINS = [d.strip().lower().lstrip("@") for d in os.getenv("EMAIL_ALLOWED_DOMAINS", "").split(",")
                          if d.strip()]

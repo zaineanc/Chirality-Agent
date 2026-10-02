@@ -67,7 +67,7 @@ export default function ControlPanel() {
         recipientsText={recipientsText} onRecipientsChange={setRecipientsText} recipients={recipients}
         canReport={selected?.length > 0} onStart={start} error={startError} />
 
-      {job && <JobCard job={job} />}
+      {job && <JobCard job={job} alertConfigured={!!status?.alert_configured} />}
 
       {/* Keyed by the job, so a new report starts with its sources collapsed */}
       {job?.status === "done" && job.result?.report !== undefined &&

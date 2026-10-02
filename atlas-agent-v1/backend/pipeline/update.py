@@ -12,6 +12,7 @@ from ..documents.registry import SOURCES
 from ..documents.vector_store import save_db, load_db
 from .sources.petrinex_volumes import update_volumetric
 from .sources.aer import update_aer
+from .. import alerts
 
 
 def _embedding_text(chunk):
@@ -95,7 +96,7 @@ def update_all_sources(keys=None):
         try:
             update_source(source)
         except Exception as e:
-            print(f"[{key}] Update failed, keeping the previous DB: {e}")
+            print(f"[{key}] Update failed [{alerts.record(key, e).code}], keeping the previous DB: {e}")
             failed.append(key)
 
     if not keys or "volumetric" in keys:
@@ -103,7 +104,7 @@ def update_all_sources(keys=None):
             if update_volumetric():
                 failed.append("volumetric")
         except Exception as e:
-            print(f"[petrinex volumetric] Update failed, keeping the previous data: {e}")
+            print(f"[petrinex volumetric] Update failed [{alerts.record('petrinex_volumetric', e).code}], keeping the previous data: {e}")
             failed.append("volumetric")
 
     if not keys or "aer" in keys:
@@ -117,14 +118,14 @@ def update_all_sources(keys=None):
     try:
         build_companies()
     except Exception as e:
-        print(f"[companies] Rebuild failed, keeping the previous tables: {e}")
+        print(f"[companies] Rebuild failed [{alerts.record('companies', e).code}], keeping the previous tables: {e}")
         failed.append("companies")
 
     # Last, gold from whatever is now stored (a failed source keeps its previous data, so it is still summarized)
     try:
         build_gold()
     except Exception as e:
-        print(f"[operator summary] Rebuild failed, keeping the previous table: {e}")
+        print(f"[operator summary] Rebuild failed [{alerts.record('operator_summary', e).code}], keeping the previous table: {e}")
         failed.append("operator_summary")
 
     # Company links for a person to check (suggestions only; never applied without "confirmed")
@@ -132,5 +133,9 @@ def update_all_sources(keys=None):
         path, count = write_candidates()
         print(f"[companies] {count} company link candidates to review in {path}")
     except Exception as e:
-        print(f"[companies] Could not suggest company links: {e}")
+        print(f"[companies] Could not suggest company links [{alerts.record('company_candidates', e).code}]: {e}")
+    if failed:
+        print(f"Update finished with failures: {', '.join(failed)} (codes and what to do at the end of the run)")
+    else:
+        print("Update finished: every source loaded or was unchanged.")
     return failed

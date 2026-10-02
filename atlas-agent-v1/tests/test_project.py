@@ -538,7 +538,7 @@ def test_api_failed_job_reports_error(monkeypatch):
         if job["status"] != "running":
             break
         time.sleep(0.1)
-    assert job["status"] == "failed" and job["error"] == "no data" and "Failed: no data" in job["log"]
+    assert job["status"] == "failed" and job["error"] == "no data" and "Stopped: [E900] report: Unexpected error. no data" in job["log"]
 
 
 def test_report_without_email(monkeypatch):
@@ -1848,3 +1848,174 @@ def test_check_connection_on_a_local_file(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "[ok] Connected" in out and " of " in out and "Atlas tables exist" in out
     assert not check_connection(_db(DB_TYPE="sqlserver")) and "DB_SERVER is not set" in capsys.readouterr().out
+
+
+# ---------- failures: error codes, end-of-run summary, the emailed error report (no real email) ----------
+
+def _wait_for_job():
+    import time
+    from backend.web import jobs
+    for _ in range(200):
+        if jobs.current()["status"] != "running":
+            return jobs.current()
+        time.sleep(0.05)
+    pytest.fail("job didn't finish")
+
+
+def test_errors_get_codes():
+    import smtplib, sqlite3, zipfile
+    import requests
+    from sqlalchemy.exc import OperationalError
+    from backend import alerts
+    from backend.pipeline.quality import QualityError
+    response = requests.Response()
+    response.status_code = 403
+    cases = {
+        "E101": requests.exceptions.ReadTimeout("read timed out"),
+        "E102": requests.exceptions.ConnectionError("no route"),
+        "E103": requests.exceptions.HTTPError("403 Forbidden", response=response),
+        "E201": QualityError("quality checks failed: well events"),
+        "E202": zipfile.BadZipFile("not a zip"),
+        "E301": OperationalError("insert", {}, sqlite3.OperationalError("database is locked")),
+        "E302": OperationalError("select", {}, sqlite3.OperationalError("no such table: x")),
+        "E303": PermissionError("file in use"),
+        "E601": smtplib.SMTPAuthenticationError(535, b"bad password"),
+        "E701": alerts.AtlasError("E701", "No data has been ingested yet"),
+        "E900": ZeroDivisionError("x"),
+    }
+    for code, error in cases.items():
+        assert alerts.classify(error) == code, (code, type(error).__name__)
+    assert set(alerts.CODES) >= set(cases) and all(len(v) == 2 for v in alerts.CODES.values())
+    assert isinstance(alerts.AtlasError("E701", "x"), RuntimeError), "callers catching RuntimeError still work"
+
+
+def test_failures_are_recorded_and_summarized(monkeypatch):
+    from backend import alerts
+    from backend.pipeline.sources import aer
+
+    def slow(key):
+        raise TimeoutError("AER slow")
+    alerts.start_run()
+    key = next(iter(aer.DATASETS))
+    monkeypatch.setattr(aer, "update_dataset", slow)
+    assert aer.update_aer([key]) == [key], "the source fails, the run goes on"
+    [failure] = alerts.failures()
+    assert (failure.source, failure.code, failure.message) == (key, "E101", "AER slow")
+    lines = alerts.summary_lines()
+    assert lines[0].startswith("1 failure(s)") and "[E101]" in lines[1] and lines[-1].startswith("  E101: The site is slow")
+    alerts.start_run()
+    assert alerts.failures() == [] and alerts.summary_lines() == ["No failures."]
+
+
+def test_error_report_email_holds_error_details_only(monkeypatch):
+    from backend import alerts
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def starttls(self):
+            pass
+
+        def login(self, user, password):
+            sent.append(("login", user))
+
+        def sendmail(self, sender, to, message):
+            sent.append((sender, to, message))
+
+    monkeypatch.setattr(alerts.smtplib, "SMTP", FakeSMTP)
+    monkeypatch.setattr(alerts, "SENDER_EMAIL", "atlas@example.com")
+    monkeypatch.setattr(alerts, "GMAIL_APP_PASSWORD", "x")
+    monkeypatch.setattr(alerts, "ALERT_EMAIL", "me@example.org")  # outside EMAIL_ALLOWED_DOMAINS on purpose
+    alerts.start_run()
+    alerts.record("aer_incidents", TimeoutError("AER slow"))
+    alerts.record("report", alerts.AtlasError("E501", "rate limit reached"))
+    alerts.send_alert(alerts.failures(), "update + report (menu 1)")
+    sender, to, message = sent[-1]
+    assert (sender, to) == ("atlas@example.com", "me@example.org")
+    assert "Subject: Atlas: 2 failure(s) in update + report (menu 1)" in message and "(E101, E501)" in message
+    subject, body = alerts.build_alert(alerts.failures(), "x")
+    assert "[E101] aer_incidents" in body and "E501: The free requests are used up" in body
+
+    monkeypatch.setattr(alerts, "ALERT_EMAIL", "")
+    with pytest.raises(alerts.AtlasError, match="ALERT_EMAIL"):
+        alerts.send_alert(alerts.failures(), "x")
+
+
+def test_end_of_run_offers_the_error_report(monkeypatch, capsys):
+    import types
+    from backend import alerts
+    sent = []
+    monkeypatch.setattr(alerts, "send_alert", lambda items, label: sent.append((len(items), label)))
+    monkeypatch.setattr(alerts, "alert_configured", lambda: True)
+    monkeypatch.setattr(alerts, "ALERT_EMAIL", "me@example.org")
+    monkeypatch.setattr(alerts.sys, "stdin", types.SimpleNamespace(isatty=lambda: True))
+    alerts.start_run()
+    alerts.finish_run("update (menu 3)", ask=lambda prompt: pytest.fail("no failures: no question"))
+    assert "No failures." in capsys.readouterr().out
+    alerts.record("ghgrp", TimeoutError("slow"))
+    alerts.finish_run("update (menu 3)", ask=lambda prompt: "")      # Enter = yes
+    alerts.finish_run("update (menu 3)", ask=lambda prompt: "n")
+    assert sent == [(1, "update (menu 3)")]
+    monkeypatch.setattr(alerts.sys, "stdin", types.SimpleNamespace(isatty=lambda: False))
+    alerts.finish_run("update (menu 3)", ask=lambda prompt: pytest.fail("not interactive: no question"))
+    assert "Not interactive" in capsys.readouterr().out and len(sent) == 1
+
+
+def test_menu_records_a_stopped_report(monkeypatch, capsys):
+    import main
+    from backend import alerts
+    import backend.report as report
+    asked = []
+
+    def stopped(**kwargs):
+        raise alerts.AtlasError("E701", "No data has been ingested yet")
+    monkeypatch.setattr("builtins.input", lambda prompt="": "4")
+    monkeypatch.setattr(report, "run_email_report", stopped)
+    monkeypatch.setattr(alerts, "finish_run", lambda label, ask=None: asked.append((label, [f.code for f in alerts.failures()])))
+    main.main()
+    assert "Stopped: [E701] report: No data yet." in capsys.readouterr().out
+    assert asked == [("report (menu 4)", ["E701"])]
+
+
+def test_web_job_failures_and_error_report(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend import alerts
+    from backend.web import jobs, server
+    sent = []
+    monkeypatch.setattr(alerts, "send_alert", lambda items, label: sent.append(([f.code for f in items], label)))
+    monkeypatch.setattr(alerts, "alert_configured", lambda: True)
+    monkeypatch.setattr(alerts, "ALERT_EMAIL", "me@example.org")
+    monkeypatch.setattr(jobs, "_job", None)
+
+    def update():
+        alerts.record("aer_incidents", TimeoutError("slow"))  # a source failed, the job carried on
+        return {"failed": ["aer_incidents"]}
+    jobs.start("update", update)
+    job = _wait_for_job()
+    assert job["status"] == "done" and [f["code"] for f in job["failures"]] == ["E101"]
+    assert any("What to do:" in line for line in job["log"])
+    client = TestClient(server.app)
+    res = client.post("/jobs/alert")
+    assert res.status_code == 200 and res.json() == {"sent_to": "me@example.org", "failures": 1}
+    assert sent[0][0] == ["E101"] and sent[0][1].startswith("update (web panel")
+
+    def report():
+        raise alerts.AtlasError("E501", "rate limit")
+    jobs.start("report", report)
+    job = _wait_for_job()
+    assert (job["status"], job["error_code"], [f["code"] for f in job["failures"]]) == ("failed", "E501", ["E501"])
+
+    jobs.start("update", lambda: {"failed": []})
+    _wait_for_job()
+    assert client.post("/jobs/alert").status_code == 404, "no failures: nothing to send"
+    jobs._job["failures"] = [vars(alerts.record("x", TimeoutError("t")))]
+    monkeypatch.setattr(alerts, "alert_configured", lambda: False)
+    assert client.post("/jobs/alert").status_code == 400

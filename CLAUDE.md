@@ -113,6 +113,17 @@ the backend, waits until `/jobs/current` answers (60 s limit), then starts `npm 
 port 8000 is already in use (another copy would answer the readiness check). React's dev server prints
 "Local" / "On Your Network" URLs on start — that is Create React App output, not a menu option.
 
+- **Failures and error codes (2026-10-01, user asked):** `backend/alerts.py` (no heavy imports): `CODES` (E1xx download,
+  E2xx file/quality, E3xx database/disk, E401 setting, E5xx LLM, E601 email, E70x no data/operators, E900 other),
+  `classify(exception)`, `AtlasError(code, msg)` (a `RuntimeError`; raised by report/run.py and llm.py), a run-level
+  failure log (`start_run`, `record`, `failures`). Every catch that keeps a source's previous data also calls
+  `alerts.record` (update.py, runner.py, aer.py, petrinex_volumes.py per month); return values unchanged. Menu 1/3/4/5
+  (`main.py`) and web jobs (`jobs._run`) start a run, record a stopping error, print `summary_lines()`; the terminal
+  then asks `Email this error report to ALERT_EMAIL? [Y/n]` (`finish_run`; not when non-interactive); the panel's job
+  card lists codes with an **Email error report** button (`POST /jobs/alert`). The email goes from SENDER_EMAIL to
+  `ALERT_EMAIL` (in `.env`, git-ignored; currently the user's personal Gmail), plain text, error details only, so it
+  is exempt from EMAIL_ALLOWED_DOMAINS (reports still aren't). No real email is sent in tests (FakeSMTP).
+
 ## Principles and constraints
 - **Requests are the scarce resource.** OpenRouter free models allow 50 requests/day per account, shared
   across all free models, resetting 00:00 UTC. A report must stay at 1 request (max 3 on empty answers).
@@ -297,7 +308,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   tests on it: 95 pass with the real target list, 7 fail with only the example list (they assume 30+ targets).
   Root `README.md` (2026-10-01) = setup-from-scratch / handover guide.
 - Tests are in `tests/` (`python -m pytest tests` from `atlas-agent-v1/`; pytest in `requirements-dev.txt`):
-  95 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  101 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the

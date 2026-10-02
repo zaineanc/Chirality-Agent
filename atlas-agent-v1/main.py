@@ -16,10 +16,26 @@ Atlas by Chirality — Oil & Gas E&P Tool
 """
 
 
+# Menu actions whose failures are summarized at the end, with the option to email the error report
+RUN_LABELS = {"1": "update + report (menu 1)", "3": "update (menu 3)", "4": "report (menu 4)", "5": "export (menu 5)"}
+
+
 def main():
     print(MENU)
     choice = input("What would you like to do? ").strip()
+    if choice not in RUN_LABELS:
+        return run(choice)
+    from backend import alerts
+    alerts.start_run()
+    try:
+        run(choice)
+    except Exception as e:  # a failure that stopped the action (a failed source never does)
+        failure = alerts.record(RUN_LABELS[choice].split(" (")[0], e)
+        print(f"\nStopped: {failure.line()}")
+    alerts.finish_run(RUN_LABELS[choice])
 
+
+def run(choice):
     # Imports are inside each branch so the web UI doesn't load the embedding model twice
     match choice:
         case "1":

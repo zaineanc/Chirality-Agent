@@ -4,6 +4,7 @@ from datetime import datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert
 from ...db import get_engine, loads, well_licences, incidents, inactive_wells
+from ... import alerts
 from ..download import fetch
 
 # Alberta Energy Regulator (AER) public data. Each dataset is a snapshot of the whole province that AER
@@ -137,7 +138,7 @@ def update_aer(keys=None):
             rows = load_record(key).get("rows", 0)
             print(f"[aer] {DATASETS[key][0]}: {result} ({rows:,} rows)")
         except Exception as e:
-            print(f"[aer] {DATASETS[key][0]} failed, keeping the previous data: {e}")
+            print(f"[aer] {DATASETS[key][0]} failed [{alerts.record(key, e).code}], keeping the previous data: {e}")
             failed.append(key)
     return failed
 

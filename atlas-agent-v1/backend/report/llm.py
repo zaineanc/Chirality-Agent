@@ -2,13 +2,14 @@ import math
 from openai import RateLimitError
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
+from ..alerts import AtlasError
 from ..config import OPENROUTER_KEY, OPENROUTER_BASE_URL, LLM_MODEL
 from ..documents.registry import describe_sources
 from .prompt import system_prompt
 from .output import cited_sources
 
 if not OPENROUTER_KEY:
-    raise ValueError("Missing OPENROUTER_KEY in .env")
+    raise AtlasError("E401", "Missing OPENROUTER_KEY in .env")
 
 # Low temperature: this is fact extraction, not brainstorming.
 # No client-side retries: they also fire on rate-limit errors and use up requests; _write_answer retries instead.
@@ -35,7 +36,7 @@ def output_limits(prompt_chars):
     prompt = math.ceil(prompt_chars / CHARS_PER_TOKEN)  # rounded up, so the total never exceeds the budget
     output = TOKEN_BUDGET - prompt
     if output < ANSWER_TOKENS + 1_000:
-        raise RuntimeError(f"The prompt (~{prompt:,} tokens) leaves too little of the "
+        raise AtlasError("E505", f"The prompt (~{prompt:,} tokens) leaves too little of the "
                            f"{TOKEN_BUDGET:,}-token budget for the answer: report on fewer operators.")
     return output, output - ANSWER_TOKENS
 
@@ -62,7 +63,7 @@ def _write_answer(model, system_message, messages, attempts):
                 "max_tokens": max_tokens, "reasoning": {"max_tokens": reasoning_tokens}})
             print(f"LLM usage: {_usage(reply)}")
         except RateLimitError as e:
-            raise RuntimeError(f"OpenRouter rate limit reached for {LLM_MODEL}, so no retries were made "
+            raise AtlasError("E501", f"OpenRouter rate limit reached for {LLM_MODEL}, so no retries were made "
                                f"(they would only use up more requests). {e}") from e
         except Exception as e:
             print(f"Write-up attempt {attempt}/{attempts} failed: {e}")
@@ -80,6 +81,6 @@ def answer_from_evidence(query, evidence, sources, business_context):
     message = HumanMessage(content=f"{query}\n\nRETRIEVED DATA (already searched; do not search again):\n\n{evidence}")
     reply = _write_answer(llm, system_message, [message], attempts=1 + FINAL_ANSWER_RETRIES)
     if reply is None:
-        raise RuntimeError(f"{LLM_MODEL} returned an empty answer {1 + FINAL_ANSWER_RETRIES} times. "
+        raise AtlasError("E502", f"{LLM_MODEL} returned an empty answer {1 + FINAL_ANSWER_RETRIES} times. "
                            "Try again later, or set LLM_MODEL in .env to another model.")
     return reply.text, cited_sources(reply.text, sources)

@@ -41,6 +41,7 @@ profile, and `target_operators.csv` with the operators to profile.
 | `LLM_MODEL` | Optional: another OpenRouter model |
 | `SENDER_EMAIL`, `GMAIL_APP_PASSWORD`, `EMAIL_RECIPIENTS` | Emailing reports (Gmail app password, not the account password) |
 | `EMAIL_ALLOWED_DOMAINS` | Optional: only email reports to these domains, e.g. `chiralityresearch.com` |
+| `ALERT_EMAIL` | Optional: where error reports go after a run with failures (see "Failures and error codes") |
 | `DB_TYPE`, `DB_SERVER`, `DB_NAME`, `DB_AUTH`, `DB_USER`, `DB_PASSWORD` (or `DATABASE_URL`) | Optional: a company database (SQL Server or Azure SQL) instead of the local SQLite file; see "Company database" below |
 
 Updating data (menu option 3) needs none of them.
@@ -71,6 +72,40 @@ requests a day, reset at 00:00 UTC; the control panel shows how many are left.
 
 The email is only sent if the LLM's answer contains an operator table. Otherwise nothing is sent and the
 raw answer is saved to `data/logs/` (every report's raw answer is saved there).
+
+## Failures and error codes
+
+A failing data source never stops a run: it keeps its previous data, the other sources still load, and the
+summaries are rebuilt from what's stored. Every failure gets an error code. At the end of a run Atlas prints a
+summary: each failure with its code, then what to do. If anything failed, it offers to email that error report to
+`ALERT_EMAIL` (set in `.env`) from the reporting address:
+- **Terminal** (menus 1, 3, 4, 5): a prompt, `Email this error report to …? [Y/n]`.
+- **Web panel:** an **Email error report** button on the finished job's card.
+
+The email holds only error details: source, code, message and what to do. It has no report text and no
+target-list names, so `EMAIL_ALLOWED_DOMAINS` (which keeps *reports* inside the company) doesn't apply to it.
+Codes are defined in `backend/alerts.py`.
+
+| Code | What happened | What to do |
+|---|---|---|
+| `E101` | Download timed out | The site is slow or down. Run the update again later. |
+| `E102` | Could not connect | Check the internet connection (or VPN); the site may be down. |
+| `E103` | The site refused or failed the download | 403: the site is blocking the request. 404: the file moved. 5xx: the site is having problems. If it repeats, the source's address or access rules have changed. |
+| `E201` | Quality checks failed: the new data was not used | The download looks incomplete or different. The previous data is kept; if it repeats, the source has changed its files. |
+| `E202` | The file's format changed | Atlas couldn't read the file (columns, layout or zip). Needs a code fix. |
+| `E301` | Database busy | Another update or report was writing at the same time. Run one at a time. |
+| `E302` | Database error | Check the database file and the free disk space (menu 6 checks the connection). |
+| `E303` | File or disk error | Check the free disk space and that no other program has the data files open. |
+| `E401` | A setting is missing | Add the setting named in the message to .env (see .env.example). |
+| `E501` | LLM daily limit reached | The free requests are used up; they reset at 00:00 UTC. |
+| `E502` | The LLM returned empty answers | Try again later, or set LLM_MODEL in .env to another model. |
+| `E503` | The LLM's answer had no operator table | Nothing was emailed. The raw answer is saved in data/logs/; try the report again. |
+| `E504` | The LLM request failed or timed out | Try again later; check OPENROUTER_KEY and the model name. |
+| `E505` | The report's prompt is too big for the token budget | Report on fewer operators. |
+| `E601` | The email could not be sent | Check SENDER_EMAIL and GMAIL_APP_PASSWORD in .env. |
+| `E701` | No data yet | Run 'Update data sources' (menu 3) first. |
+| `E702` | No operators to report on | Mark rows 'high' in the target list, or pick operators in the web panel. |
+| `E900` | Unexpected error | See the message and the log; the error report has the details. |
 
 ## Data
 

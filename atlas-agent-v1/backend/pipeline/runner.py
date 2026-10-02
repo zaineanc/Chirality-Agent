@@ -1,5 +1,6 @@
 import time
 from . import bronze, silver, quality
+from .. import alerts
 
 
 def run_source(source):
@@ -38,6 +39,6 @@ def run_pipeline_sources(keys=None):
             result = run_source(source)
             print(f"[{source.key}] {source.name}: {result}")
         except Exception as e:
-            print(f"[{source.key}] {source.name} failed, keeping the previous data: {e}")
+            print(f"[{source.key}] {source.name} failed [{alerts.record(source.key, e).code}], keeping the previous data: {e}")
             failed.append(source.key)
     return failed
