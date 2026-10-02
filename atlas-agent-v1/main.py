@@ -15,11 +15,14 @@ Atlas by Chirality — Oil & Gas E&P Tool
      monthly series (data/exports/)
   6  Check the database connection (changes nothing)
   7  List the database tables: rows, last update and what each holds (changes nothing)
+  8  Write each target's monthly series to the export database (EXPORT_DB_* in .env)
+  9  Update data sources, then write the monthly series to the export database
 """
 
 
 # Menu actions whose failures are summarized at the end, with the option to email the error report
-RUN_LABELS = {"1": "update + report (menu 1)", "3": "update (menu 3)", "4": "report (menu 4)", "5": "export (menu 5)"}
+RUN_LABELS = {"1": "update + report (menu 1)", "3": "update (menu 3)", "4": "report (menu 4)", "5": "export (menu 5)",
+              "8": "monthly to export database (menu 8)", "9": "update + monthly to export database (menu 9)"}
 
 
 def main():
@@ -65,6 +68,15 @@ def run(choice):
         case "7":
             from backend.db_tables import list_tables
             list_tables()
+        case "8":
+            from backend.pipeline.gold.monthly import export_monthly_to_db
+            export_monthly_to_db()
+        case "9":
+            from backend.pipeline.gold.monthly import export_monthly_to_db, check_export_settings
+            check_export_settings()  # first, so a wrong setting doesn't cost a whole update
+            from backend.pipeline.update import update_all_sources
+            update_all_sources()
+            export_monthly_to_db(rebuild=False)  # the update just stored it
         case _:
             print("Not a valid input.")
 

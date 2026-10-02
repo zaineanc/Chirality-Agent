@@ -930,8 +930,10 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
     calls = []
     monkeypatch.setattr(build_db, "build_companies", lambda: calls.append("companies"))
     monkeypatch.setattr(build_db, "build_gold", lambda: calls.append("summary"))
+    monkeypatch.setattr(build_db, "build_target_monthly", lambda: calls.append("monthly"))
     monkeypatch.setattr(build_db, "write_candidates", lambda: (calls.append("candidates"), ("x", 0))[1])
-    assert build_db.update_all_sources(keys=["nothing"]) == [] and calls == ["companies", "summary", "candidates"]
+    assert build_db.update_all_sources(keys=["nothing"]) == []
+    assert calls == ["companies", "summary", "monthly", "candidates"]
 
     def fail():
         raise ValueError("boom")
@@ -939,6 +941,8 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
     assert build_db.update_all_sources(keys=["nothing"]) == ["operator_summary"]
     monkeypatch.setattr(build_db, "build_companies", fail)
     assert build_db.update_all_sources(keys=["nothing"]) == ["companies", "operator_summary"]
+    monkeypatch.setattr(build_db, "build_target_monthly", fail)
+    assert build_db.update_all_sources(keys=["nothing"]) == ["companies", "operator_summary", "target_monthly"]
 
 
 def test_api_exports_the_stored_summary(temp_summary):
@@ -2345,3 +2349,47 @@ def test_monthly_series_per_target(temp_companies, monkeypatch):
     assert res.headers["content-type"] == "application/zip"
     assert "northwind.csv" in zipfile.ZipFile(__import__("io").BytesIO(res.content)).namelist()
     assert client.get("/export/target_monthly", params={"target": "Someone Else"}).status_code == 404
+    assert list(df.year.unique()) == [2026] and df.columns[4] == "year"
+
+
+def test_monthly_series_stored_and_copied_to_an_export_database(temp_companies, tmp_path, monkeypatch):
+    import sqlite3
+    import pytest as _pytest
+    from backend import db
+    from backend.alerts import AtlasError
+    from backend.db_connection import DatabaseSettings, LOCAL_SQLITE_URL
+    from backend.pipeline.gold import monthly as M
+    assert M.build_target_monthly(TARGETS) == len(M.compute_monthly(TARGETS))
+    stored = M.stored_monthly()
+    assert set(stored.target_name) == {"Northwind Resources Ltd.", "Northwind", "Bluefield"}
+    assert stored.built_at.nunique() == 1 and stored.year.dtype.kind == "i"
+
+    path = tmp_path / "company.db"
+    con = sqlite3.connect(path)
+    con.execute("create table target_monthly (target_name varchar(200), month varchar(7))")  # an older layout
+    con.execute("create table their_own_table (x integer)")
+    con.execute("insert into their_own_table values (7)")
+    con.commit()
+    con.close()
+    settings = DatabaseSettings(url=f"sqlite:///{path.as_posix()}")
+    monkeypatch.setattr(M, "build_target_monthly", lambda: None)  # export what's stored
+    assert M.export_monthly_to_db(settings) == len(stored)
+    assert M.export_monthly_to_db(settings) == len(stored), "replaced, never appended"
+    con = sqlite3.connect(path)
+    assert con.execute("select count(*) from target_monthly").fetchone()[0] == len(stored)
+    columns = [r[1] for r in con.execute("pragma table_info(target_monthly)")]
+    assert columns == [c.name for c in db.target_monthly.c], "an older layout is recreated"
+    assert con.execute("select x from their_own_table").fetchall() == [(7,)], "nothing else in their database changes"
+    assert con.execute("select count(*) from sqlite_master where type='table'").fetchone()[0] == 2
+    con.close()
+
+    assert M.export_settings({"EXPORT_DB_TYPE": "azure_sql", "EXPORT_DB_SERVER": "s.database.windows.net",
+                              "EXPORT_DB_NAME": "atlas", "EXPORT_DB_AUTH": "entra_mfa", "EXPORT_DB_USER": "a@b.com",
+                              "DB_TYPE": "sqlserver"}).type == "azure_sql", "EXPORT_ names only"
+    assert M.export_settings({"DB_TYPE": "sqlserver"}) is None
+    for bad, message in ((None, "No export database"), (DatabaseSettings(type="sqlite"), "Atlas's own"),
+                         (DatabaseSettings(type="sqlserver"), "DB_SERVER"), (DatabaseSettings(url=LOCAL_SQLITE_URL), "own database")):
+        monkeypatch.setattr(M, "export_settings", lambda: None)
+        with _pytest.raises(AtlasError) as e:
+            M.check_export_settings(bad)
+        assert e.value.code == "E401" and message in str(e.value)

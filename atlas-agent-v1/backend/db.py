@@ -214,6 +214,26 @@ company_summary = Table(
     Column("built_at", String(19), nullable=False),
 )
 
+# Each target's monthly series (gold, backend/pipeline/gold/monthly.py), rebuilt at the end of every update for the
+# target list at that time; menu 8/9 copy this table to an external database. One row per target × month ×
+# province ("All", "AB", "SK"). Volumes as in VOLUME_METRICS / EMISSION_METRICS; events are Alberta only (NULL on SK).
+target_monthly = Table(
+    "target_monthly", metadata,
+    Column("target_name", String(200), primary_key=True),
+    Column("month", String(7), primary_key=True),       # YYYY-MM
+    Column("province", String(3), primary_key=True),
+    Column("year", Integer, nullable=False),
+    Column("group_name", String(400)),
+    Column("ba_codes", String(1000)),
+    Column("days", Integer, nullable=False),
+    *[Column(name, Float) for name in ("oil_m3", "gas_e3m3", "condensate_m3", "water_produced_m3", "source_water_m3",
+                                       "water_injected_m3", "steam_injected_m3", "flared_e3m3", "vented_e3m3",
+                                       "fuel_e3m3", "boe_per_day", "liquids_share", "water_oil_ratio",
+                                       "flared_vented_share")],
+    *[Column(name, Integer) for name in ("wells_spudded", "facilities_acquired", "facilities_divested", "releases")],
+    Column("built_at", String(19), nullable=False),
+)
+
 # ── Medallion pipeline (backend/pipeline/) ──────────────────────────────────────────────────────────────────
 # Bronze: every file as downloaded is kept on disk (data/bronze/<source>/), the latest copy of each; this table
 # records them. Silver: one cleaned table per source (below). Gold: tables for use (operator_summary above).

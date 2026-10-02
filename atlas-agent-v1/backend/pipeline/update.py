@@ -5,6 +5,7 @@ import numpy as np
 from ..config import EMBEDDING_MODEL
 from .runner import run_pipeline_sources
 from .gold import build_gold
+from .gold.monthly import build_target_monthly
 from .company_ids import build_companies
 from .company_candidates import write_candidates
 from ..documents.embeddings import model
@@ -136,6 +137,11 @@ def update_all_sources(keys=None):
     except Exception as e:
         print(f"[operator summary] Rebuild failed [{alerts.record('operator_summary', e).code}], keeping the previous table: {e}")
         failed.append("operator_summary")
+    try:
+        build_target_monthly()  # each target's monthly series, for the target list at this time (menu 8 copies it)
+    except Exception as e:
+        print(f"[monthly] Rebuild failed [{alerts.record('target_monthly', e).code}], keeping the previous table: {e}")
+        failed.append("target_monthly")
 
     # Company links for a person to check (suggestions only; never applied without "confirmed")
     try:

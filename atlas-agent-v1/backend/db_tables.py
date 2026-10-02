@@ -34,6 +34,8 @@ TABLES = {
                            "Facilities changing operator, by month x seller x buyer (acquisitions)"),
     "operator_summary": ("Gold (built for use)", ["operator_summary"], "The dataset: one row per BA code (menu 5)"),
     "company_summary": ("Gold (built for use)", ["company_summary"], "The dataset: one row per company group (menu 5)"),
+    "target_monthly": ("Gold (built for use)", ["target_monthly"],
+                       "Each target's monthly series, month x province (menu 8/9 copy it to the export database)"),
     "operator_numbers": ("Gold (built for use)", [], "Our permanent operator_id per BA code (never rebuilt)"),
     "loads": ("Bookkeeping", [], "When each source, month and table was last loaded"),
     "bronze_files": ("Bookkeeping", [], "The latest raw download of each pipeline source (files in data/bronze/)"),

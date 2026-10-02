@@ -2,16 +2,17 @@ import io
 import os
 import re
 import zipfile
-from datetime import date
+from datetime import date, datetime
 import pandas as pd
-from sqlalchemy import select
-from ...db import get_engine, volumes, well_infrastructure, facility_transfers, incidents
+from sqlalchemy import select, delete, insert, inspect
+from ...db import get_engine, volumes, well_infrastructure, facility_transfers, incidents, target_monthly, loads
 from .operator_summary import (EXPORT_DIR, VOLUME_METRICS, EMISSION_METRICS, BBL_PER_M3, BOE_PER_10E3M3_GAS,
                                target_summaries, summary_csv)
 
 # Monthly series for each target operator, for time-series analysis: one row per month and province, from the
-# stored data (computed on export, never stored; the data only changes when an update runs). A target covers its
-# whole company group (as in the report and the company summary), merged companies pro forma.
+# stored data. Stored as the gold table target_monthly at the end of every update (for the target list at that
+# time) and copied to an external database by menu 8/9; the CSV exports (menu 5, web panel) compute it afresh, so
+# they follow the current target list. A target covers its whole company group (as in the report and the company summary), merged companies pro forma.
 #   province "All" = the group's total; "AB" / "SK" = each province the group reports volumes in.
 #   Volumes use the same definitions as the summaries and the report (VOLUME_METRICS, EMISSION_METRICS).
 #   Event counts (wells spudded, facilities bought and sold, AER releases) are Alberta data: on the "All" and "AB"
@@ -20,7 +21,7 @@ from .operator_summary import (EXPORT_DIR, VOLUME_METRICS, EMISSION_METRICS, BBL
 
 METRICS = VOLUME_METRICS + EMISSION_METRICS
 EVENT_COLUMNS = ["wells_spudded", "facilities_acquired", "facilities_divested", "releases"]
-COLUMNS = (["target_name", "group_name", "ba_codes", "month", "province", "days"] + [m[0] for m in METRICS]
+COLUMNS = (["target_name", "group_name", "ba_codes", "month", "year", "province", "days"] + [m[0] for m in METRICS]
            + ["boe_per_day", "liquids_share", "water_oil_ratio", "flared_vented_share"] + EVENT_COLUMNS)
 
 
@@ -107,6 +108,7 @@ def compute_monthly(targets):
                     table[column] = None
             frames.append(table.assign(target_name=target, group_name=group, ba_codes="; ".join(codes),
                                        province=province).rename_axis("month").reset_index())
+            frames[-1]["year"] = frames[-1].month.str[:4].astype(int)
     if not frames:
         return pd.DataFrame(columns=COLUMNS)
     df = pd.concat(frames, ignore_index=True)[COLUMNS]
@@ -158,3 +160,104 @@ def export_monthly(targets, folder=None):
             f.write(content)
     print(f"Exported monthly series for {len(files) - 1} targets to {folder} (one CSV each, plus all_targets_monthly.csv)")
     return folder
+
+
+# ── Stored in the database, and copied to an external one ────────────────────────────────────────────────────
+
+def _records(df, built_at):
+    """Rows ready to insert: NaN / <NA> as NULL, numpy numbers as plain Python ones."""
+    def plain(v):
+        return None if pd.isna(v) else v.item() if hasattr(v, "item") else v
+    return [{**{k: plain(v) for k, v in row.items()}, "built_at": built_at} for row in df.to_dict("records")]
+
+
+def write_monthly(engine, df, built_at=None):
+    """Replace the target_monthly table in `engine`'s database with `df`, in one transaction: created if missing,
+    recreated if its columns differ from db.py's. Only this table is touched. Returns the number of rows."""
+    built_at = built_at or datetime.now().isoformat(timespec="seconds")
+    rows = _records(df[COLUMNS], built_at)
+    with engine.begin() as conn:
+        exists = inspect(conn).has_table(target_monthly.name)
+        if exists:
+            conn.execute(delete(target_monthly))  # first, so the transaction is open before any DROP (SQLite)
+            if [c["name"] for c in inspect(conn).get_columns(target_monthly.name)] != [c.name for c in target_monthly.c]:
+                target_monthly.drop(conn)
+                exists = False
+        if not exists:
+            target_monthly.create(conn)
+        if rows:
+            conn.execute(insert(target_monthly), rows)
+    return len(rows)
+
+
+def build_target_monthly(targets=None):
+    """Store the target list's monthly series in target_monthly (end of every update). Returns the rows stored."""
+    from ...targets import load_target_operators
+    targets = load_target_operators() if targets is None else targets
+    df = compute_monthly(targets) if targets else pd.DataFrame(columns=COLUMNS)
+    built_at = datetime.now().isoformat(timespec="seconds")
+    engine = get_engine()
+    count = write_monthly(engine, df, built_at)
+    with engine.begin() as conn:
+        conn.execute(delete(loads).where(loads.c.source == "target_monthly"))
+        conn.execute(insert(loads), [{"source": "target_monthly", "unit": "table", "rows": count, "loaded_at": built_at}])
+    print(f"[monthly] Saved {count:,} rows for {df.target_name.nunique()} targets in target_monthly")
+    return count
+
+
+def stored_monthly():
+    """The target_monthly table as the last update (or menu 8) built it."""
+    with get_engine().connect() as conn:
+        return pd.read_sql(select(target_monthly).order_by(target_monthly.c.target_name, target_monthly.c.month,
+                                                           target_monthly.c.province), conn)
+
+
+def export_settings(env=None):
+    """The external database's settings from .env: the same names as the main database's with EXPORT_ in front
+    (EXPORT_DB_TYPE, EXPORT_DB_SERVER, EXPORT_DB_NAME, EXPORT_DB_AUTH, ..., or EXPORT_DATABASE_URL). None if
+    none are set."""
+    from ...db_connection import DatabaseSettings
+    env = os.environ if env is None else env
+    mapped = {key[len("EXPORT_"):]: value for key, value in env.items() if key.startswith("EXPORT_D") and value}
+    return DatabaseSettings.from_env(mapped) if mapped else None
+
+
+def check_export_settings(settings=None):
+    """(settings, url) of the external database, or AtlasError E401 naming the .env setting to fix. Opens no
+    connection (menu 9 checks this before its update)."""
+    from ...alerts import AtlasError
+    from ...db_connection import make_engine, database_url, problems
+    s = settings or export_settings()
+    if s is None:
+        raise AtlasError("E401", "No export database: set EXPORT_DB_TYPE (sqlserver or azure_sql) with EXPORT_DB_SERVER, "
+                                 "EXPORT_DB_NAME and EXPORT_DB_AUTH in .env, or EXPORT_DATABASE_URL (see .env.example)")
+    if s.type == "sqlite" and not s.url:
+        raise AtlasError("E401", "EXPORT_DB_TYPE=sqlite would be Atlas's own database: use EXPORT_DATABASE_URL="
+                                 "sqlite:///<path> for a separate file, or a SQL Server / Azure SQL database")
+    found = problems(s)
+    if found:
+        raise AtlasError("E401", "Export database settings in .env (with EXPORT_ in front): " + "; ".join(found))
+    url = database_url(s)
+    if str(make_engine().url) == str(make_engine(url, s).url):
+        raise AtlasError("E401", "The export database is Atlas's own database: point EXPORT_* at a different one")
+    return s, url
+
+
+def export_monthly_to_db(settings=None, rebuild=True):
+    """Menu 8 (and the end of menu 9): write the target list's monthly series to the external database in .env
+    (EXPORT_DB_*), replacing its target_monthly table in one transaction (only that table is touched). `rebuild`:
+    recompute it for the current target list first (and store it in Atlas's own database too). Returns the rows
+    written."""
+    from ...db_connection import make_engine, describe
+    s, url = check_export_settings(settings)
+    if rebuild:
+        build_target_monthly()
+    df = stored_monthly()
+    if df.empty:
+        print("No monthly series to export (no target list, or no update has run yet).")
+        return 0
+    print(f"Writing {len(df):,} monthly rows ({df.target_name.nunique()} targets, through {df.month.max()}) to "
+          f"{describe(s).replace('DATABASE_URL', 'EXPORT_DATABASE_URL', 1)} ...")
+    count = write_monthly(make_engine(url, s), df.drop(columns="built_at"), df.built_at.iloc[0])
+    print(f"Done: table target_monthly replaced with {count:,} rows.")
+    return count

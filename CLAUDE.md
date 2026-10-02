@@ -321,7 +321,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   tests on it: 95 pass with the real target list, 7 fail with only the example list (they assume 30+ targets).
   Root `README.md` (2026-10-01) = setup-from-scratch / handover guide.
 - Tests are in `tests/` (`python -m pytest tests` from `atlas-agent-v1/`; pytest in `requirements-dev.txt`):
-  112 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  113 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
@@ -529,6 +529,14 @@ Suggested order: A → B (after asking) → 2 → 3 → 4 → 6 → 7 → 8 → 
   (`?target=` = one CSV, none = zip; CORS exposes Content-Disposition) and a Monthly row in the Exports card. Real
   data: 41 targets, 5,600 rows, ~4 s, 2 MB; last-12-month oil/gas/flared equal `company_summary` for all 40
   single-group targets (two groups are each held by two targets, so their files repeat).
+  **Stored + external DB (2026-10-02, user asked):** `year` column added; gold table `target_monthly` (db.py; key
+  target × month × province) rebuilt by `build_target_monthly` at the end of every update (own try/except in
+  update.py, after `build_gold`; `loads` source `target_monthly`). Menu 8 = `export_monthly_to_db` (rebuild for the
+  current target list, then replace `target_monthly` in the **export database** = `.env` `EXPORT_` + the DB_* names,
+  `export_settings`, via `db_connection`; `write_monthly`: one transaction, DELETE first, table recreated if its
+  columns differ, nothing else touched); menu 9 = `check_export_settings` first, then menu 3, then the copy.
+  Refused (E401): no settings, `EXPORT_DB_TYPE=sqlite` without a URL, or Atlas's own database. CSV exports still
+  compute afresh. Not run against a real server (tested with a temp SQLite file as the external DB).
 - **Operator vs. company summary** (explained in the README's "Operator summary" section and the panel's summary
   card): `operator_summary` = one row per BA code, as reported; `company_summary` = one row per confirmed company
   group (parent + subsidiaries + successors), numbers summed and ratios recalculated, successors pro forma.

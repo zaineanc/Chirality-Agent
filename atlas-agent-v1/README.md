@@ -63,6 +63,8 @@ On a new install, run option **3** first: it builds the database the other optio
 | `5` | **Export the summaries** to `data/exports/`: `operator_summary_<date>.csv` (one row per BA code) and `company_summary_<date>.csv` (one row per company group), plus the same cut to the target list: `target_operators_<date>.csv` (one row per target and BA code, in the list's order, starting with `target_name` and `target_priority`; a target with no match keeps a blank row) and `target_companies_<date>.csv` (the company groups holding those codes, with `target_names`), and each target's **monthly series** in `monthly_<date>/` (one CSV per target plus `all_targets_monthly.csv`; see "Monthly series" below). All open in Excel. No LLM, about 5 seconds. The summaries are rebuilt at the end of every update (option 3); the monthly files are computed from the stored data when exported. |
 | `6` | **Check the database connection.** Shows which database is in use (local file, SQL Server or Azure SQL) and checks the settings, driver, sign-in, collation, permissions and which tables exist. Changes nothing; see "Company database". |
 | `7` | **List the database tables**, grouped by layer (downloaded data, silver, companies, gold, bookkeeping): each table's rows, when it was last updated and what it holds, plus the database file's size and the vector DB's. Flags tables Atlas doesn't use (left over from an older version) and ones not created yet. Changes nothing; works on SQLite and a company database. |
+| `8` | **Write the monthly series to the export database**: recomputes each target's monthly series for the current target list (stored in Atlas's own `target_monthly` table) and replaces the `target_monthly` table in the external database set by `EXPORT_DB_*` in `.env` (a company SQL Server or Azure SQL database; see `.env.example`). Only that table is touched, in one transaction. No LLM, a few seconds. |
+| `9` | **Update data sources, then write the monthly series to the export database**: menu 3 followed by menu 8. The export settings are checked first, so a wrong setting doesn't cost an update. |
 
 The report uses **one LLM request**. The operators (by default the first 2 `high`-priority rows of
 `target_operators.csv`, or up to 2 picked in the web panel) are looked up in the database in Python, and all their evidence goes to the LLM
@@ -316,11 +318,13 @@ Each target operator also gets a **month-by-month** file: menu 5 writes `data/ex
 for every target plus `all_targets_monthly.csv` with all of them (long format: filter or pivot on `target_name`,
 `month` and `province`); the panel's Exports card downloads one target's CSV or all of them as a zip
 (`/export/target_monthly?target=<name>`). Computed by `backend/pipeline/gold/monthly.py` from the stored tables in a
-few seconds, never stored (so it can't go stale against the data).
+few seconds. Every update also stores it as the gold table `target_monthly` (for the target list at that time), and
+menus 8 and 9 copy that table to an external database (see the menu table); the CSV files are computed afresh when
+exported, so they follow the current target list.
 
 - **Who:** the target's whole company group (as in the report and `company_summary`: subsidiaries, successors pro
   forma, Saskatchewan codes); `ba_codes` lists the codes. A target that matches no code is left out.
-- **Rows:** one per month from 2022-01 to the latest Petrinex month, for `province` = `All` (the group's total) and
+- **Rows:** one per month from 2022-01 to the latest Petrinex month (`month` as YYYY-MM, plus `year`), for `province` = `All` (the group's total) and
   one per province the group reports volumes in (`AB`, `SK`). Months with no production show 0.
 - **Volumes** (same definitions as the summaries): oil, gas, condensate, water produced, source water, water and
   steam injected, flared, vented and fuel gas (m³ or 10³m³ as in the column name), plus `days`, `boe_per_day` (the
