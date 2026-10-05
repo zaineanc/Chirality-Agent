@@ -389,7 +389,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   `test_report.py`, `test_sources.py`, `test_pipeline.py`, `test_companies.py`, `test_gold.py`, `test_app.py` (each
   with a docstring saying what it covers; the README has the table), fixtures in `conftest.py` (also adds `tests/` to
   sys.path), shared made-up data in `helpers.py` (`from helpers import ...`). New tests go in the file for their area.
-  124 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  125 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
@@ -525,6 +525,25 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   "Writing" while a report runs (`TopNav badges`); the job card shows "Open the report". `ReportCard.js` removed.
   Print CSS in `global.css` (`.no-print`, black on white). Checked with screenshots at 1400 and 420 px (a saved
   answer fed in via Playwright routes; no request). `split_answer` now puts a space before each 【ID】 citation.
+- **Data page (2026-10-05, user asked: a tab with a production time series per target):** `#/data`
+  (`pages/DataPage.js`, between Report and Data sources), fed by `GET /data/production?target=` (server.py:
+  `compute_monthly` for that target, ~0.4 s; rows month × province with days, oil, condensate, gas, water, boe/d,
+  liquids share). Operator dropdown (the target list from /status), province chips (only when the group reports
+  in both), measure chips: production boe/d stacked oil/condensate/gas (bbl/d and gas at 6 Mcf = 1 boe) or oil m³,
+  gas 10³m³, water m³ per month as single lines (one y-axis only: no dual axis). Three tiles (latest boe/d, vs a
+  year earlier, liquids share), a show-as-table toggle. `components/data/TimeSeriesChart.js` = dependency-free SVG
+  (stacked areas or a line, crosshair + tooltip listing every series, arrow keys, ResizeObserver width). Colours
+  from the dataviz skill's validated categorical order (blue #3987e5, aqua #199e70, orange #d95926) on the chart's
+  own darker surface `C.header` #333333, where all clear 3:1 (on the #454545 panel they don't). Also fixed: on
+  phones the four top-bar tabs scroll sideways (`.topnav-links`) and the current tab scrolls into view. Checked
+  with screenshots at 1400 and 420 px, no console errors, no horizontal overflow on any page.
+  **Revised the same day (user asked):** no stacked chart: plain lines with a marker on every month (production view:
+  Total boe/d as a neutral #d9d9d9 reference line + oil, condensate, gas; Oil shown in bbl/month = m³ × 6.2898);
+  zoom = Range presets (All, 3 years, 2 years, 12 months, 6 months) and drag across the chart (`onZoom`, a gold
+  selection while dragging; Reset zoom); month ticks adapt to the width (every 1/2/3/6 months, or years); the y-axis
+  fits the data when every value is > 35% of the max (lines may start above 0), tick labels as precise as the step;
+  the table follows the range. Fixed: a hover index from before a zoom crashed the chart (blanked the app):
+  `components/common/ErrorBoundary.js` now wraps each page in App.js.
 - Pages (2026-09-29): **Control panel** (`#/`) and **Source info** (`#/sources`: "About Atlas", one card per
   data source from `constants/sources.js` with site/file links, and what's not covered yet). Navigation is by
   the address hash (`hooks/usePage.js`, `constants/pages.js`), no router library; Back/Forward work. The control

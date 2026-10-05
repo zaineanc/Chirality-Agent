@@ -197,3 +197,22 @@ def export_target_monthly(target: str | None = None):
         raise HTTPException(status_code=404, detail=f"{target!r} isn't on the target list.")
     return Response(monthly_zip(chosen, single=True), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="monthly_{_slug(target)}_{stamp}.zip"'})
+
+
+@app.get("/data/production")
+def production_series(target: str):
+    """One target's monthly production for the Data page's chart: its company group's volumes per month and province
+    (the same series as the monthly export, computed from the stored data, read-only)."""
+    from ..pipeline.gold.monthly import compute_monthly
+    from ..targets import load_target_operators
+    chosen = [t for t in load_target_operators() if t["name"] == target]
+    if not chosen:
+        raise HTTPException(status_code=404, detail=f"{target!r} isn't on the target list.")
+    df = compute_monthly(chosen)
+    if df.empty:
+        return {"target": target, "group_name": None, "ba_codes": [], "provinces": [], "rows": []}
+    columns = ["month", "province", "days", "oil_m3", "condensate_m3", "gas_e3m3", "water_produced_m3", "boe_per_day",
+               "liquids_share"]
+    rows = df[columns].astype(object).where(df[columns].notna(), None).to_dict("records")
+    return {"target": target, "group_name": df.group_name.iloc[0], "ba_codes": df.ba_codes.iloc[0].split("; "),
+            "provinces": sorted(p for p in df.province.unique() if p != "All"), "rows": rows}

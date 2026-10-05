@@ -14,6 +14,9 @@ export const getStatus = () => request("/status");
 // Emails the last job's error report (codes and messages only) to ALERT_EMAIL from .env
 export const sendErrorReport = () => request("/jobs/alert", { method: "POST" });
 
+// A target operator's monthly production for the Data page (its company group, per month and province)
+export const getProduction = target => request(`/data/production?target=${encodeURIComponent(target)}`);
+
 // The running or last job (null if none since the backend started)
 export const getCurrentJob = () => request("/jobs/current");
 

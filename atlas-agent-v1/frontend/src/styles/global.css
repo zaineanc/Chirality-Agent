@@ -70,6 +70,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visibl
   .topnav { position: static; }
   .section-nav { top: 0; }
   .topnav-logo { display: none !important; }
+  /* four page tabs don't fit a phone: they scroll sideways inside the bar instead of widening the page */
+  .topnav-links { overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  .topnav-links a { padding: 0 10px !important; }
 }
 
 /* Printing the report page (or saving it as PDF): no navigation bars or buttons, dark text on white, the sources

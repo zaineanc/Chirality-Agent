@@ -1,9 +1,12 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { C } from "../../styles/theme";
 import { PAGES } from "../../constants/pages";
 
 // The top bar: brand, one link per page (constants/pages.js) with an optional badge (e.g. "New" on Report), logo
 export default function TopNav({ active, badges = {} }) {
+  useEffect(() => {  // on a phone the tabs scroll sideways: keep the current one in view
+    document.querySelector(".topnav-links [aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
   return (
     <header className="topnav" style={s.bar}>
       <div style={s.brand}>
@@ -11,7 +14,7 @@ export default function TopNav({ active, badges = {} }) {
         <span style={s.tagline}>by Chirality</span>
       </div>
 
-      <nav style={s.nav}>
+      <nav className="topnav-links" style={s.nav}>
         {PAGES.map(page => (
           <a key={page.key} href={`#/${page.path}`} style={{ ...s.link, ...(page.key === active ? s.linkActive : {}) }}
             aria-current={page.key === active ? "page" : undefined}>

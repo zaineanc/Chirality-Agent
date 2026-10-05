@@ -369,3 +369,28 @@ def test_monthly_breakdowns_by_facility_type_and_area(temp_companies, monkeypatc
             "northwind/monthly.csv", "northwind/by_facility_type.csv", "northwind/by_area.csv"} <= set(files)
     single = zipfile.ZipFile(io.BytesIO(M.monthly_zip([t for t in TARGETS if t["name"] == "Northwind"], single=True)))
     assert sorted(single.namelist()) == ["by_area.csv", "by_facility_type.csv", "monthly.csv"]
+
+
+# ---------- Data page: one target's monthly production ----------
+
+def test_data_page_production_series(temp_companies, monkeypatch):
+    from sqlalchemy import insert
+    from fastapi.testclient import TestClient
+    from backend import db, targets
+    from backend.pipeline import company_ids
+    from backend.web import server
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [
+            {"production_month": "2026-08", "operator_ba_id": "10001", "operator_name": "Northwind Resources Ltd",
+             "activity_id": "PROD", "product_id": "OIL", "volume": 310.0, "province": "SK"}])
+    company_ids.build_companies(_review(temp_companies / "data_page.csv", []))
+    from backend.pipeline.gold import operator_summary as S
+    S.build_operator_summary()  # target groups come from the summaries
+    monkeypatch.setattr(targets, "load_target_operators", lambda: TARGETS)
+    client = TestClient(server.app)
+    data = client.get("/data/production", params={"target": "Northwind Resources Ltd."}).json()
+    assert data["provinces"] == ["AB", "SK"] and "10001" in data["ba_codes"], "the group, with its Saskatchewan code"
+    rows = {(r["month"], r["province"]): r for r in data["rows"]}
+    assert rows[("2026-08", "SK")]["oil_m3"] == 310.0 and rows[("2026-08", "All")]["gas_e3m3"] == 5000.0
+    assert rows[("2026-08", "All")]["days"] == 31 and rows[("2026-08", "All")]["boe_per_day"] > 0
+    assert client.get("/data/production", params={"target": "Someone Else"}).status_code == 404

@@ -2,5 +2,6 @@
 export const PAGES = [
   { key: "control-panel", label: "Control panel", path: "" },
   { key: "report", label: "Report", path: "report" },
+  { key: "data", label: "Data", path: "data" },
   { key: "source-info", label: "Data sources", path: "sources" }
 ];

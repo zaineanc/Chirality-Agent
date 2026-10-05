@@ -161,6 +161,8 @@ Every menu option says what it will do and asks `Continue? [y/n]` first.
    first; stop it with Ctrl+C. Pages:
    - **Control panel:** run updates and reports, and download exports.
    - **Report:** the latest report, with print or save as PDF.
+   - **Data:** a target operator's monthly production as a chart (pick the operator, the province and what to plot:
+     production in boe/d by product, oil, gas or water), with a table view.
    - **Data sources:** what each source covers.
 
 ## 6. Daily Usage

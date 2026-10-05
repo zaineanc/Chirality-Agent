@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from "react";
 import TopNav from "./components/layout/TopNav";
+import ErrorBoundary from "./components/common/ErrorBoundary";
 import ControlPanel from "./pages/ControlPanel";
 import ReportPage from "./pages/ReportPage";
+import DataPage from "./pages/DataPage";
 import SourceInfo from "./pages/SourceInfo";
 import usePage from "./hooks/usePage";
 import useStatus from "./hooks/useStatus";
@@ -40,10 +42,15 @@ export default function App() {
       <main>
         {/* Kept mounted while hidden, so a running job's log and the chosen operators survive a visit to another page */}
         <div hidden={page !== "control-panel"}>
-          <ControlPanel statusState={statusState} jobState={jobState} reportReady={!!lastReport} />
+          <ErrorBoundary><ControlPanel statusState={statusState} jobState={jobState} reportReady={!!lastReport} /></ErrorBoundary>
         </div>
-        {page === "report" && <ReportPage report={lastReport} job={job} reportRunning={reportRunning} />}
-        {page === "source-info" && <SourceInfo />}
+        {page !== "control-panel" && (
+          <ErrorBoundary key={page}>
+            {page === "report" && <ReportPage report={lastReport} job={job} reportRunning={reportRunning} />}
+            {page === "data" && <DataPage status={statusState.status} />}
+            {page === "source-info" && <SourceInfo />}
+          </ErrorBoundary>
+        )}
       </main>
     </div>
   );
