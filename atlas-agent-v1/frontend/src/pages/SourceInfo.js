@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import Card from "../components/common/Card";
 import InfoTip from "../components/common/InfoTip";
 import SourceCard from "../components/sources/SourceCard";
+import CoverageNote from "../components/data/CoverageNote";
 import { SOURCES, NOT_COVERED } from "../constants/sources";
 import { C, ui } from "../styles/theme";
 
@@ -26,8 +27,8 @@ export default function SourceInfo() {
             Atlas is Chirality Research's internal tool for researching Alberta oil and gas operators. It downloads
             these public sources into a database and turns them into cited operator reports and a dataset (the
             operator summary). Every number is calculated by Atlas, not by the AI; the AI writes the report around
-            those numbers in one request and cites every fact. Our own notes guide it but are never cited. Alberta
-            only; the data updates when someone runs Update data.
+            those numbers in one request and cites every fact. Our own notes guide it but are never cited. Alberta,
+            plus Saskatchewan where a source says so; the data updates when someone runs Update data.
           </InfoTip>
         </h1>
         <p style={s.lead}>{SOURCES.length} public sources behind every report. Hover <b>ⓘ</b> for details.</p>
@@ -56,6 +57,8 @@ export default function SourceInfo() {
       <div style={s.grid}>
         {shown.map(source => <SourceCard key={source.name} source={source} />)}
       </div>
+
+      <CoverageNote open />
 
       <Card title="Not in the data yet" info="Reports list these under Data gaps. Next to each: the kind of source that could fill it.">
         <ul style={s.gaps}>

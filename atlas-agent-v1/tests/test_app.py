@@ -89,6 +89,29 @@ def test_api_failed_job_reports_error(monkeypatch):
     assert job["status"] == "failed" and job["error"] == "no data" and "Stopped: [E900] report: Unexpected error. no data" in job["log"]
 
 
+def test_job_log_answers_like_a_console(monkeypatch):
+    # transformers calls sys.stdout.isatty() when the embedding model loads: a report in the web panel stopped
+    # with E900 "'_Tee' object has no attribute 'isatty'"
+    import time, sys
+    from fastapi.testclient import TestClient
+    from backend.web import server
+
+    def asks_stdout(email):
+        print("loading model")
+        return {"tty": sys.stdout.isatty(), "encoding": sys.stdout.encoding}
+
+    monkeypatch.setitem(server.ACTIONS, "report", asks_stdout)
+    client = TestClient(server.app)
+    client.post("/jobs", json={"kind": "report", "email": False})
+    for _ in range(50):
+        job = client.get("/jobs/current").json()
+        if job["status"] != "running":
+            break
+        time.sleep(0.1)
+    assert job["status"] == "done" and job["result"]["tty"] is False and job["result"]["encoding"]
+    assert "loading model" in job["log"]
+
+
 # ---------- the update's order of steps ----------
 
 def test_update_rebuilds_operator_summary_last(monkeypatch):

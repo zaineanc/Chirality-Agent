@@ -484,7 +484,9 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   nested displays share it (outer step › inner bar; outer shrinks to `3/11` when the line is too long); while
   active, sys.stdout is a proxy that clears the bar before printed text and redraws it after a complete line, so
   code keeps using print(). Draws only when stdout `isatty()` (silent for the web job log `_Tee`, pipes and tests;
-  `ATLAS_PROGRESS=0` turns it off); a refresh thread redraws every 0.12 s. Used by: `update_all_sources` (steps),
+  `ATLAS_PROGRESS=0` turns it off); a refresh thread redraws every 0.12 s. The web job log `_Tee` answers
+  `isatty()` False and passes other attributes to the console (fixed 2026-10-05: transformers calls
+  `sys.stdout.isatty()` when the embedding model loads, so web reports with in-situ decks stopped with E900). Used by: `update_all_sources` (steps),
   Petrinex volume months (`_download_months`, advance in `finally`), AER datasets, pipeline sources, AER in-situ
   decks (`_read_deck`), embedding (chunks of 512, replaces sentence-transformers' own bar), the report (steps +
   an LLM spinner), menu 5 exports and menu 8. Tests: a fake terminal (`_FakeTerminal` in test_app.py).
@@ -525,7 +527,8 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   "Writing" while a report runs (`TopNav badges`); the job card shows "Open the report". `ReportCard.js` removed.
   Print CSS in `global.css` (`.no-print`, black on white). Checked with screenshots at 1400 and 420 px (a saved
   answer fed in via Playwright routes; no request). `split_answer` now puts a space before each 【ID】 citation.
-- **Data page (2026-10-05, user asked: a tab with a production time series per target):** `#/data`
+- **Data page (2026-10-05, user asked: a tab with a production time series per target; tab renamed "Data overview" the
+  same day):** `#/data`
   (`pages/DataPage.js`, between Report and Data sources), fed by `GET /data/production?target=` (server.py:
   `compute_monthly` for that target, ~0.4 s; rows month × province with days, oil, condensate, gas, water, boe/d,
   liquids share). Operator dropdown (the target list from /status), province chips (only when the group reports
@@ -543,7 +546,52 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   selection while dragging; Reset zoom); month ticks adapt to the width (every 1/2/3/6 months, or years); the y-axis
   fits the data when every value is > 35% of the max (lines may start above 0), tick labels as precise as the step;
   the table follows the range. Fixed: a hover index from before a zoom crashed the chart (blanked the app):
-  `components/common/ErrorBoundary.js` now wraps each page in App.js.
+  `components/common/ErrorBoundary.js` now wraps each page in App.js. Ranges now also include 1 year and 3 months.
+  **Compare vs last month (same day, user asked):** Compare chips = Values / Change vs last month / % change vs last
+  month (`COMPARE`, `vsLastMonth` in DataPage.js). Changes are worked out on the full series, then cut to the range,
+  so the first month shown still compares with the month before (only Jan 2022 has none: "—"). Change views always
+  include 0 (`includeZero`; the zero line `ZERO` #7a7a7a, 1.5 px when negatives show) with signed ticks
+  (`tickFormat`); the tooltip adds a column (`detail`): "+x% vs last month" next to values, "of N" next to changes.
+  A "vs last month" tile compares the latest boe/d with the month before (per day, so short months don't look like
+  drops; monthly totals such as Oil bbl/month do dip in February, which the card's info tip says).
+  **Table export (same day, user asked):** under the open table, **Export table (CSV)** saves exactly what the table
+  shows, in the browser (`saveCsv`, no backend call): month, province and each series for the months in range,
+  oldest first, values unformatted (1 decimal, % to 2), headers name the comparison; file
+  `<target>_<measure>[_change|_pct][_<province>]_<first>_<last>.csv`. Beside it, **All monthly columns (zip)** =
+  `downloadMonthly(target)` (the operator's monthly + by facility type + by area files from `/export/target_monthly`).
+  `DownloadIcon` moved to `components/common/` (shared with ExportsCard).
+  **Rate (same day, user asked):** Rate chips Per day / Per month (`RATES`, default per day) apply to every measure
+  (`chartFor(measure, rows, rate)` returns the title, unit and lines): per day = the month's total ÷ its days, per
+  month = the total (February dips). Measures are Production (boe), Oil (bbl), Gas (10³m³), Water produced (m³);
+  units are spelled "/day" (not "/d") on this page. Petrinex has monthly totals only, so "per day" is labelled as the
+  month's average daily rate ("Per day (average)", titles "…/day, monthly average", the latest-month tile "daily average").
+  **KPI tiles follow the picks and are grouped (same day, user asked):** 8 tiles in 4 titled groups (`TileGroup`, two
+  groups per row, one on phones), all in the chart's unit and rate for the province and range shown: **Latest month**
+  (or "Last month shown" when zoomed) = the main line (Total production, or the measure) + a companion (`companion`:
+  Oil in average bbl/day, or Total production when Oil is the measure); **Change** of the main line = vs last month and
+  vs a year earlier (looked up in every month, so they work at the start of a range); **Range average** = the same two
+  lines (range total ÷ its days per day, ÷ its months per month); **Mix** = the measure's ratio (`ratioFor`: liquids /
+  oil / gas share of boe, or water-oil ratio) for the month and over the range (on the range's totals). Compare modes
+  change the chart only; tiles show values. **Gas tile (same day, user asked):** Latest month also shows Gas (`gasLine`)
+  in average 10³m³/day or 10³m³/month with "≈ N MMcf/day|month" under it (`MCF_PER_E3M3` 35.3147), left out when Gas is
+  the measure; a group of 3+ tiles spans the whole row (`TileGroup`: `groupWide`, tiles wrap on phones). **Range
+  average moved to the top and gained Gas (same day, user asked):** order is Range average, Latest month, Change, Mix;
+  the range's Gas tile is in boe (`gasRangeBoe` = range gas × 35.3147 ÷ 6, "average boe/day" or "boe/month") with
+  10³m³ and MMcf under it (the latest month's Gas tile is still in 10³m³).
+  **Coverage note (same day, user asked after checking Atlas against company reports):** `components/data/CoverageNote.js`
+  on the Data page (summary always shown, "Details and sources" toggle) and open on the Data sources page, from
+  `PRODUCTION_COVERAGE` in `constants/sources.js` (included / not included / how to read; each statement cites a
+  document link or "Atlas"; no company names, the target list is confidential). Verified 2026-10-05 against fetched
+  sources: Petrinex learning aid (units; the file "excludes Waste Plant and Oil Sands volumetric reporting", in-situ
+  facilities still appear), AER ST98 2025 (Alberta crude oil 547.7 + in-situ 1,950.0 = 2,497.7 thousand bbl/d vs
+  Atlas 2,484.7; mined 1,768.1 not in Atlas), Q2 2026 company reports (two companies' thermal/heavy oil within ~1%;
+  their reported gas did not match Atlas's raw gas, reason not established; NGLs and mining not in Atlas).
+  **Province filter always shown (same day, user asked):** All / Alberta / Saskatchewan are always listed; a province
+  the operator's group has no volumes in is greyed out and struck through (`Chips` `disabled` + `disabledTitle`
+  tooltip), and a note under the chips says "Data in Alberta only (none in Saskatchewan)" or "Data in Alberta and
+  Saskatchewan". Switching to an operator without the selected province falls back to All.
+  Every per-day unit reads "average …/day" (`u()` in `chartFor`: titles, legend, tooltip, table and CSV headers, tiles);
+  per-month units read "…/month". Tile headlines put the unit in smaller type (`headline`, `s.tileUnit`). The table CSV's file name includes `per_day` / `per_month`.
 - Pages (2026-09-29): **Control panel** (`#/`) and **Source info** (`#/sources`: "About Atlas", one card per
   data source from `constants/sources.js` with site/file links, and what's not covered yet). Navigation is by
   the address hash (`hooks/usePage.js`, `constants/pages.js`), no router library; Back/Forward work. The control

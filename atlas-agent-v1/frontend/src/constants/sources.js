@@ -1,5 +1,10 @@
 // The data sources Atlas downloads (menu 3), as described on the Source info page. The links must include every
 // URL the backend cites (a backend test checks this), so update both when a source changes.
+// Documents cited on the Data page and the Source info page
+const LEARNING_AID = { label: "Petrinex learning aid", url: "https://www.petrinex.ca/media/4gfhoah5/pd_conventional_volumetrics_report.pdf" };
+const AER_OIL = { label: "AER ST98 crude oil", url: "https://www.aer.ca/data-and-performance-reports/statistical-reports/alberta-energy-outlook-st98/crude-oil" };
+const AER_BITUMEN = { label: "AER ST98 crude bitumen", url: "https://www.aer.ca/data-and-performance-reports/statistical-reports/alberta-energy-outlook-st98/crude-bitumen" };
+
 export const SOURCES = [
   {
     name: "Petrinex public reference lists",
@@ -36,8 +41,8 @@ export const SOURCES = [
     usedFor: "Production (oil, gas, condensate), oil/gas weighting, produced and source water, water and steam injection, flared, vented and fuel gas; the monthly exports' breakdowns by facility type and by area",
     updates: "Published about a month after the production month; each update also re-downloads the last 12 months, because operators amend their volumes",
     citedAs: ["VOLUMES-n", "EMISSIONS-n"],
-    notes: "Experimental and confidential volumes are left out of the public files, so totals may understate. Flared and vented gas are indicators of emissions, not emission measurements.",
-    files: []
+    notes: "The public file excludes oil sands mining and waste plants, and withholds confidential and experimental volumes and some facility types (see What production numbers cover below). Volumes are gross operated; gas is raw facility gas. Flared and vented gas are indicators of emissions, not emission measurements.",
+    files: [{ label: "Learning aid: conventional volumetrics (PDF)", url: LEARNING_AID.url }]
   },
   {
     name: "AER Well Licence List",
@@ -175,11 +180,49 @@ export const SOURCES = [
   }
 ];
 
+// What the production numbers (Data page, reports, exports) cover and how to read them. Every statement names where
+// it comes from: a published document (link) or how Atlas calculates (no link). No company names: the target list is
+// confidential. Checked figures carry the date they were checked.
+export const PRODUCTION_COVERAGE = {
+  summary: [
+    "Volumes the company group's operated facilities report to Petrinex, Alberta and Saskatchewan",
+    "Not included: oil sands mining, natural gas liquids from gas plants, other provinces and countries",
+    "Gas is raw gas as facilities report it: it doesn't match company-reported gas"
+  ],
+  included: [
+    { text: "Oil, condensate, gas and water each facility reports to Petrinex as produced, for the facilities the company group operates. Petrinex's OIL product is \"Crude Oil, Crude Bitumen\", so in-situ bitumen counts as oil.",
+      sources: [LEARNING_AID] },
+    { text: "Alberta and Saskatchewan, January 2022 to the latest month Petrinex has published.", sources: [] },
+    { text: "Checked 2026-10-05: Alberta oil in Atlas for 2025 was 2,484.7 thousand bbl/day; AER reports 547.7 crude oil + 1,950.0 in-situ bitumen = 2,497.7 (0.5% apart).",
+      sources: [AER_OIL, AER_BITUMEN] }
+  ],
+  excluded: [
+    { text: "Oil sands mining. Petrinex: the download \"excludes Waste Plant and Oil Sands volumetric reporting\". In-situ projects still appear in the file; mined bitumen doesn't (AER: 1,768.1 thousand bbl/day in Alberta in 2025). Companies with mines show only their other production.",
+      sources: [LEARNING_AID, AER_BITUMEN] },
+    { text: "Natural gas liquids recovered at gas plants (ethane, propane, butane...): only oil and condensate count as liquids here, so a company's \"crude oil and NGLs\" total is higher.",
+      sources: [] },
+    { text: "Volumes the public file withholds: confidential and experimental volumes, and terminals, meter stations, pipelines, custom treating, refineries and gas plant fractionation.",
+      sources: [LEARNING_AID] },
+    { text: "Production outside Alberta and Saskatchewan (other provinces, offshore, international).", sources: [] }
+  ],
+  reading: [
+    { text: "Gross operated: 100% of what the group's operated facilities report, not the company's own share. Companies usually report their share before royalties, so the two differ where partners own part of a facility.",
+      sources: [] },
+    { text: "Gas is raw gas as each facility reports it. Checked 2026-10-05 against two companies' Q2 2026 reports, it didn't match their reported gas (lower for one, higher for the other) and the reason isn't established: don't quote it as a company's gas production.",
+      sources: [] },
+    { text: "Units: liquids in m³ and gas in 10³m³, as Petrinex reports them. Barrels = m³ × 6.2898; gas boe = 10³m³ × 35.3147 ÷ 6. Per day = the month's total ÷ its days (an average).",
+      sources: [LEARNING_AID] },
+    { text: "Operators amend recent months; each update re-downloads the last 12 months, so the latest months can still change.", sources: [] }
+  ]
+};
+
 // What no current source covers, and where it could come from (the agreed roadmap)
 export const NOT_COVERED = [
+  { variable: "Oil sands mining volumes", from: "Not in Petrinex's public volumetric file; AER statistical reports or company quarterly reports" },
+  { variable: "Natural gas liquids recovered at gas plants", from: "Petrinex's NGL and Marketable Gas Volumes download (not checked yet) or company reports" },
   { variable: "Technology and emissions initiatives without federal funding", from: "Emissions Reduction Alberta projects, the Alberta Emission Offset Registry, company documents (thermal operators: AER in-situ presentations)" },
   { variable: "Formations of commingled wells (most producing wells)", from: "AER zone data (e.g. the ST37 well list)" },
-  { variable: "Saskatchewan wells, facilities and integrity records (volumes are covered)", from: "Petrinex Saskatchewan infrastructure files, Saskatchewan Ministry of Energy and Resources" },
+  { variable: "Saskatchewan facility list and integrity records (volumes, wells and operator history are covered)", from: "Petrinex Saskatchewan infrastructure files, Saskatchewan Ministry of Energy and Resources" },
   { variable: "Operations outside Alberta and Saskatchewan", from: "BC, Manitoba and US regulators' data (not in scope)" },
   { variable: "Deal terms (price, reasons)", from: "Company press releases and announcements (the facilities moved are in the data)" },
   { variable: "Operational priorities", from: "Annual and sustainability reports, investor presentations, job postings on operators' own careers sites (thermal operators: AER in-situ presentations)" }

@@ -34,6 +34,14 @@ class _Tee:
     def flush(self):
         self.original.flush()
 
+    def isatty(self):
+        # Libraries ask before drawing colours or bars (transformers does when the embedding model loads); the job
+        # log is not a terminal
+        return False
+
+    def __getattr__(self, name):  # anything else a library asks of stdout (encoding, fileno...): the console's
+        return getattr(self.original, name)
+
 
 def current():
     """The latest job (running or finished) as a dict, or None if none has run since the server started."""

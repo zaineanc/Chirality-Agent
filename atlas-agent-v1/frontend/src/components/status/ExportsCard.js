@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import Card from "../common/Card";
 import Button from "../common/Button";
+import DownloadIcon from "../common/DownloadIcon";
 import { C, ui } from "../../styles/theme";
 import { downloadSummary, downloadMonthly } from "../../api/client";
 import { shortDateTime } from "../../utils/format";
@@ -47,7 +48,7 @@ export default function ExportsCard({ id, status }) {
           bought companies and Saskatchewan codes, confirmed in reference/company_review.csv), numbers added up.</div>
         <div style={{ marginTop: 4 }}><b>Target list</b>: only the operators on the target list and their groups.</div>
         <div style={{ marginTop: 4 }}><b>Monthly series</b>: each target's company group month by month since
-          2022-01 (production, boe/d, water, flaring, wells spudded, facilities bought and sold, releases), one row
+          2022-01 (production, boe/day, water, flaring, wells spudded, facilities bought and sold, releases), one row
           per month for all provinces plus one per province, and the same volumes by facility type and by area (Petrinex
           field in Alberta, pool in Saskatchewan). Each download is a zip: one target's three CSVs, or a folder per
           target plus all-target files.</div>
@@ -93,17 +94,7 @@ export default function ExportsCard({ id, status }) {
   );
 }
 
-// A small download arrow in the button's colour (a text arrow can render as a coloured emoji)
-function DownloadIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style={s.icon}>
-      <path d="M6 1v7M2.5 5 6 8.5 9.5 5M1.5 11h9" fill="none" stroke="currentColor" strokeWidth="1.6" />
-    </svg>
-  );
-}
-
 const s = {
-  icon: { marginRight: 6, verticalAlign: "-1px" },
   panels: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: 12 },
   panel: {
     background: C.panelAlt, border: `1px solid ${C.border}`, borderRadius: 2, padding: "12px 14px",
