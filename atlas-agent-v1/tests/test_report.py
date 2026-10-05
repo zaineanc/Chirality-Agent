@@ -33,6 +33,8 @@ def test_split_answer_repairs_an_unquoted_value_and_cjk_citations():
     row = table["operators"][0]
     assert row == {"operator": "X Energy", "wells": 12, "areas": ["A", "B"], "sources": "[BA-T001],[VOLUMES-1]"}
     assert report.startswith("### SUMMARY") and "[VOLUMES-1]" in report and "【" not in report
+    assert split_answer("x\nwater【VOLUMES-1】【GHGRP-1】 and 5% 【S-2】.")[1].endswith(
+        "water [VOLUMES-1] [GHGRP-1] and 5% [S-2]."), "a space before each citation, never two"
     assert report.endswith('"note": [not table]'), "the report after the table is never changed"
     assert split_answer('{\n  "operators": [\n    {"operator": oops\n  ]\n}')[0] == {"operators": []}, \
         "still broken after the repair: no table"
@@ -192,7 +194,8 @@ def test_data_status_staleness():
     note, warnings = data_status(today=date(2026, 9, 27))
     assert note.startswith("Data: ") and "2022-01 to 2026-08" in note and not warnings
     _, warnings = data_status(today=date(2027, 6, 1))
-    assert len(warnings) == 9  # reference lists, volumes, the 3 AER datasets, GHGRP, grants, operator history, wells
+    assert len(warnings) == 10  # reference lists, volumes, the 3 AER datasets, GHGRP, grants, operator history,
+    # business associates, wells
 
 
 # ---------- LLM paths with a fake model ----------

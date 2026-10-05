@@ -2,8 +2,8 @@ import React from "react";
 import { C } from "../../styles/theme";
 import { PAGES } from "../../constants/pages";
 
-// The top bar: brand, one link per page (constants/pages.js), company logo
-export default function TopNav({ active }) {
+// The top bar: brand, one link per page (constants/pages.js) with an optional badge (e.g. "New" on Report), logo
+export default function TopNav({ active, badges = {} }) {
   return (
     <header className="topnav" style={s.bar}>
       <div style={s.brand}>
@@ -16,6 +16,7 @@ export default function TopNav({ active }) {
           <a key={page.key} href={`#/${page.path}`} style={{ ...s.link, ...(page.key === active ? s.linkActive : {}) }}
             aria-current={page.key === active ? "page" : undefined}>
             {page.label}
+            {badges[page.key] && <span style={s.navBadge}>{badges[page.key]}</span>}
           </a>
         ))}
       </nav>
@@ -43,6 +44,10 @@ const s = {
     whiteSpace: "nowrap"
   },
   linkActive: { color: C.gold, borderBottom: `3px solid ${C.gold}` },
+  navBadge: {
+    marginLeft: 8, fontSize: 10, color: C.black, background: C.gold, borderRadius: 2, padding: "1px 6px",
+    letterSpacing: "0.04em"
+  },
   right: { display: "flex", alignItems: "center", gap: 16 },
   badge: {
     fontSize: 12, color: C.gold, border: `1px solid ${C.gold}`, borderRadius: 2, padding: "3px 10px",

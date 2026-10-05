@@ -41,7 +41,9 @@ def _decode_table(text):
 def split_answer(answer):
     """Split an LLM answer into (table, report). The prompt asks for JSON first, then Markdown.
     Conversational answers have no JSON and come back as ({"operators": []}, answer)."""
-    answer = _CJK_CITATION.sub(r"[\1]", answer)
+    # A space before each, so "pressure【VOLUMES-2】【GHGRP-1】" doesn't run into the word once linked
+    answer = _CJK_CITATION.sub(lambda m: f"{'' if m.start() == 0 or answer[m.start() - 1].isspace() else ' '}[{m.group(1)}]",
+                               answer)
     text = answer.strip()
     fenced = re.match(r"^```(?:json)?\s*", text)
     if fenced:

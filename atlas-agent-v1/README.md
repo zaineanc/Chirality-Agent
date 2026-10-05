@@ -145,7 +145,12 @@ statements, and the report attributes them as such.
 Petrinex publishes one zipped CSV per province and production month, for **Alberta and Saskatchewan** (Petrinex
 runs both registries; same API and layout; Alberta ~8 MB zipped, Saskatchewan ~3 MB). Each month is totalled per
 operator × activity × product and stored in the `volumes` table with its `province` (the zips are not kept); the
-`loads` table records every stored month (`petrinex_volumetric`, `petrinex_volumetric_sk`). Saskatchewan gives
+`loads` table records every stored month (`petrinex_volumetric`, `petrinex_volumetric_sk`). From the same download,
+each month is also totalled **per reporting facility** × operator × activity × product for production, injection,
+flaring, venting and fuel (zero volumes left out) in `facility_volumes` (4,863,668 rows for 56 months), with each
+facility's type, name and location in `volume_facilities` (37,043 facilities; the latest month's description). They
+add up exactly to the operator totals. Months stored before 2026-10-05 were downloaded once more to fill them
+(`petrinex_facility_volumes` / `_sk` in `loads`); the report still reads `volumes`. Saskatchewan gives
 operators their own 5-digit codes (`12746` is Whitecap Resources; never the same as an Alberta code). Each SK code
 whose cleaned name equals exactly one Alberta code's joins that company's group (relation `same company`), so a
 company's totals cover both provinces; the report adds a "By province" line and the summaries have province
@@ -180,6 +185,7 @@ Newer sources load through `backend/pipeline/` in three layers, automatically on
 |---|---|---|
 | ECCC Greenhouse Gas Reporting Program (two CSVs, ~21 MB, yearly) | `ghgrp_emissions` (Alberta and Saskatchewan facility-years since 2004, with `province`), `ghgrp_sources` (by source, since 2022) | Reported emissions `[GHGRP-n]`: 5 years of totals, methane, sources, largest facilities |
 | Federal grants and contributions (datastore API, one query for every operator name) | `federal_grants` (latest amendment of each agreement) | Funded projects `[GRANTS-n]`: count, total, largest agreements; employment programs left out |
+| Petrinex Business Associates (zip-in-zip CSVs, ~0.8 MB per province, rebuilt nightly) | `business_associates` (every registered company: status, and for an amalgamated one the code it merged into and the date) | Company groups: Saskatchewan's 1,018 official amalgamations become successor links (a confirmed review row wins); Alberta's 3,209 are stored, not applied |
 | Petrinex Facility Operator History (zip-in-zip CSVs, Alberta ~7 MB + Saskatchewan ~1.4 MB, rebuilt nightly by Petrinex) | `facility_operator_history` (every facility's operator periods, by production month, with `province`) | Acquisitions and divestitures `[TRANSFERS-n]`: facilities bought and sold over 36 months, mergers first, then the largest moves |
 | Petrinex Well Infrastructure (zip-in-zip CSVs, Alberta ~67 MB + Saskatchewan ~13 MB, rebuilt nightly by Petrinex) | `well_infrastructure` (every well event: province, status, licensee, field, pool, spud date; ~824k rows, only the columns used) | Wells `[WELLINFRA-n]`: producing (flowing, pumping, gas lift; Saskatchewan: active producers), active thermal (SAGD, cyclic steam), injection, suspended and abandoned wells; producing fields and zones (Saskatchewan: pools, as its file has no fields); wellbores drilled per year, with the Saskatchewan part |
 
@@ -322,10 +328,11 @@ tables with the same rules (facilities by Operator ID, codes of the company grou
 
 ### Monthly series (time-series analysis)
 
-Each target operator also gets a **month-by-month** file: menu 5 writes `data/exports/monthly_<date>/<target>.csv`
-for every target plus `all_targets_monthly.csv` with all of them (long format: filter or pivot on `target_name`,
-`month` and `province`); the panel's Exports card downloads one target's CSV or all of them as a zip
-(`/export/target_monthly?target=<name>`). Computed by `backend/pipeline/gold/monthly.py` from the stored tables in a
+Each target operator also gets **month-by-month** files: menu 5 writes `data/exports/monthly_<date>/` with a folder
+per target (`<target>/monthly.csv`, `by_facility_type.csv`, `by_area.csv`) and `all_targets_monthly.csv`,
+`all_targets_by_facility_type.csv` and `all_targets_by_area.csv` with every target (long format: filter or pivot on
+`target_name`, `month`, `province` and the breakdown column); the panel's Exports card downloads one target's three
+files or all of them, as a zip (`/export/target_monthly?target=<name>`). Computed by `backend/pipeline/gold/monthly.py` from the stored tables in a
 few seconds. Every update also stores it as the gold table `target_monthly` (for the target list at that time), and
 menus 8 and 9 copy that table to an external database (see the menu table); the CSV files are computed afresh when
 exported, so they follow the current target list.
@@ -341,6 +348,11 @@ exported, so they follow the current target list.
   `facilities_divested` (Facility Operator History moves; moves between the group's own codes don't count, except
   mergers, which count as acquired) cover both provinces, each province's row its own; `releases` (AER FIS
   incidents) is Alberta's, blank on `SK` rows.
+- **Breakdowns** (`by_facility_type.csv`, `by_area.csv`, from `facility_volumes`): per month × province × facility
+  type (Petrinex's subtype, e.g. in-situ oil sands, crude oil multiwell proration battery, gas plant) or area (Alberta:
+  the Petrinex field most of the facility's linked wells are in; Saskatchewan: their pool, as its data has no fields;
+  a facility with no linked well: its township and range), with `facilities` (how many reported), the volumes and
+  `boe_per_day`. They add up to the totals for the same group, month and province.
 - The latest month or two can still be revised by Petrinex; the update re-downloads the last 12 months.
 
 ## Tests

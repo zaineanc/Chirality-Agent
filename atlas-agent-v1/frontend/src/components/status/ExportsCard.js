@@ -48,7 +48,9 @@ export default function ExportsCard({ id, status }) {
         <div style={{ marginTop: 4 }}><b>Target list</b>: only the operators on the target list and their groups.</div>
         <div style={{ marginTop: 4 }}><b>Monthly series</b>: each target's company group month by month since
           2022-01 (production, boe/d, water, flaring, wells spudded, facilities bought and sold, releases), one row
-          per month for all provinces plus one per province. "All targets" is a zip with one CSV per target.</div>
+          per month for all provinces plus one per province, and the same volumes by facility type and by area (Petrinex
+          field in Alberta, pool in Saskatchewan). Each download is a zip: one target's three CSVs, or a folder per
+          target plus all-target files.</div>
         <div style={{ marginTop: 4, color: C.muted }}>CSV files that open in Excel, from the last update's data.</div>
       </>}>
       {!summary && <div style={ui.muted}>{status ? "Nothing to export yet: run Update data first." : "…"}</div>}

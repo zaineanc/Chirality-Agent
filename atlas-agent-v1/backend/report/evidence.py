@@ -6,7 +6,7 @@ from sqlalchemy import select, func
 from ..targets import TARGET_LIST_FILES, load_target_operators, search_term  # noqa: F401 (used by run.py, web)
 from ..db import (get_engine, loads, petrinex_ba, petrinex_facilities, company_links, ghgrp_emissions, ghgrp_sources,
                   federal_grants, facility_transfers, companies, company_identifiers, well_infrastructure,
-                  insitu_presentations)
+                  insitu_presentations, volumes)
 from ..pipeline.sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record, operator_rows as aer_rows
 from ..pipeline.sources.petrinex_reference import (REPORTS_BY_TITLE, BA_TITLE, FACILITY_TITLE, TABLES_SOURCE, normalize,
                                           report_url)
@@ -169,6 +169,13 @@ def _company_group(ba_codes):
     if members.empty or members.parent_company_id.isna().all():
         return set(ba_codes), ""  # no confirmed links: each code is its own company
     codes = set(ba_codes) | set(members.main_ba_code.dropna())
+    with get_engine().connect() as conn:
+        reporting = {code for (code,) in conn.execute(select(volumes.c.operator_ba_id).distinct()
+                                                      .where(volumes.c.operator_ba_id.in_(sorted(codes))))}
+    # Companies merged in before the data starts (no volumes since 2022; mostly from Petrinex's amalgamation records)
+    # still count in every total, but are only listed by code, to keep the prompt lean
+    earlier = members[(members.relation == "successor") & ~members.main_ba_code.isin(reporting)]
+    members = members[~members.main_ba_code.isin(earlier.main_ba_code)]
     parents = members.relation.isna()
     described = []
     for m in pd.concat([members[parents], members[~parents].sort_values("name")]).itertuples():
@@ -180,8 +187,12 @@ def _company_group(ba_codes):
                 described.append(f"{m.main_ba_code} {m.name} (its Saskatchewan code, for {m.parent_company_id[3:]})")
             else:
                 described.append(f"{m.main_ba_code} {m.name} ({m.relation} of {m.parent_company_id[3:]}{since})")
-    return codes, (f"Company group (our confirmed company links, not a source): every number below covers these "
-                   f"{len(codes)} BA codes together: " + "; ".join(described) + ".")
+    if len(earlier):
+        described.append(f"and {len(earlier)} companies merged in earlier, with no volumes since 2022: "
+                         + ", ".join(sorted(earlier.main_ba_code)))
+    return codes, (f"Company group (our confirmed company links and Petrinex's official amalgamation records, not a "
+                   f"source): every number below covers these {len(codes)} BA codes together: "
+                   + "; ".join(described) + ".")
 
 
 def _operator_ba_codes(operator, term, operator_names):

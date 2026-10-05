@@ -5,7 +5,8 @@ import zipfile
 from datetime import date, datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert, inspect
-from ...db import get_engine, volumes, well_infrastructure, facility_transfers, incidents, target_monthly, loads
+from ...db import (get_engine, volumes, well_infrastructure, facility_transfers, incidents, target_monthly, loads,
+                   facility_volumes, volume_facilities)
 from ..sources.petrinex_files import code_province
 from .operator_summary import (EXPORT_DIR, VOLUME_METRICS, EMISSION_METRICS, BBL_PER_M3, BOE_PER_10E3M3_GAS,
                                target_summaries, summary_csv)
@@ -18,6 +19,9 @@ from .operator_summary import (EXPORT_DIR, VOLUME_METRICS, EMISSION_METRICS, BBL
 #   Volumes use the same definitions as the summaries and the report (VOLUME_METRICS, EMISSION_METRICS).
 #   Event counts: wells spudded and facilities bought and sold cover both provinces (each province's row has its
 #   own); AER releases are Alberta data, blank on "SK" rows.
+# Breakdowns (2026-10-05): the same volumes from facility_volumes, per month × province × facility type, and per
+# month × province × area (Alberta: the Petrinex field of the wells linked to the facility; Saskatchewan: their pool,
+# as its data has no fields; a facility with no linked well: its township and range). Exported next to the totals.
 # Like operator_summary.py, this module must not import backend.documents (it would load the embedding model).
 
 METRICS = VOLUME_METRICS + EMISSION_METRICS
@@ -128,28 +132,109 @@ def compute_monthly(targets):
     return df
 
 
+BREAKDOWN_METRICS = ["oil_m3", "gas_e3m3", "condensate_m3", "water_produced_m3", "water_injected_m3",
+                     "steam_injected_m3", "flared_e3m3", "vented_e3m3", "fuel_e3m3"]
+BREAKDOWN_COLUMNS = (["target_name", "month", "year", "province", "{kind}", "facilities"] + BREAKDOWN_METRICS
+                     + ["boe_per_day"])
+
+
+def _facility_areas(conn):
+    """{facility ID: area}: the Petrinex field (Alberta) or pool (Saskatchewan) most of its linked wells are in."""
+    w = well_infrastructure.c
+    wells = pd.read_sql(select(w.linked_facility_id, w.province, w.field_name, w.pool_name)
+                        .where(w.linked_facility_id.isnot(None)), conn)
+    wells["area"] = wells.field_name.where(wells.province == "AB", wells.pool_name)
+    wells = wells.dropna(subset=["area"])
+    wells = wells[~wells.area.isin(["UNDEFINED", "***"])]
+    if wells.empty:
+        return {}
+    counts = wells.groupby(["linked_facility_id", "area"]).size().reset_index(name="n")
+    top = counts.sort_values(["linked_facility_id", "n", "area"], ascending=[True, False, True]).drop_duplicates("linked_facility_id")
+    return dict(zip(top.linked_facility_id, top.area.str.title()))
+
+
+def compute_breakdowns(targets):
+    """(by facility type, by area): each target's group's volumes per month × province × facility type or area, from
+    facility_volumes. Facilities = how many reported any of these volumes. Empty before facility volumes are stored."""
+    groups = [(t, codes) for t, _, codes in target_groups(targets) if codes]
+    every_code = sorted({c for _, codes in groups for c in codes})
+    pairs = {(activity, product): name for name, activity, products in METRICS if name in BREAKDOWN_METRICS
+             for product in products}
+    f, d = facility_volumes.c, volume_facilities.c
+    with get_engine().connect() as conn:
+        rows = pd.read_sql(select(f.production_month, f.province, f.facility_id, f.operator_ba_id, f.activity_id,
+                                  f.product_id, f.volume).where(f.operator_ba_id.in_(every_code)), conn) \
+            if every_code else pd.DataFrame()
+        details = pd.read_sql(select(d.facility_id, d.subtype_desc, d.township, d.range_number, d.meridian), conn)
+        areas = _facility_areas(conn) if len(rows) else {}
+    empty = tuple(pd.DataFrame(columns=[c.format(kind=k) for c in BREAKDOWN_COLUMNS])
+                  for k in ("facility_type", "area"))
+    if rows.empty:
+        return empty
+    rows["metric"] = [pairs.get(k) for k in zip(rows.activity_id, rows.product_id)]
+    rows = rows.dropna(subset=["metric"]).merge(details, on="facility_id", how="left")
+    township = ("Twp " + rows.township.fillna("?") + " Rge " + rows.range_number.fillna("?") + " W"
+                + rows.meridian.fillna("?"))
+    rows["facility_type"] = rows.subtype_desc.fillna("Unknown").str.capitalize()
+    rows["area"] = rows.facility_id.map(areas).fillna(township)
+    out = []
+    for kind in ("facility_type", "area"):
+        frames = []
+        for target, codes in groups:
+            mine = rows[rows.operator_ba_id.isin(codes)]
+            if mine.empty:
+                continue
+            keys = ["production_month", "province", kind]
+            table = mine.pivot_table(index=keys, columns="metric", values="volume", aggfunc="sum", fill_value=0.0)
+            table = table.reindex(columns=BREAKDOWN_METRICS, fill_value=0.0)
+            table["facilities"] = mine.groupby(keys).facility_id.nunique()
+            frames.append(table.reset_index().assign(target_name=target))
+        if not frames:
+            out.append(pd.DataFrame(columns=[c.format(kind=kind) for c in BREAKDOWN_COLUMNS]))
+            continue
+        df = pd.concat(frames, ignore_index=True).rename(columns={"production_month": "month"})
+        df["year"] = df.month.str[:4].astype(int)
+        days = [pd.Period(m).days_in_month for m in df.month]
+        boe = (df.oil_m3 + df.condensate_m3) * BBL_PER_M3 + df.gas_e3m3 * BOE_PER_10E3M3_GAS
+        df["boe_per_day"] = (boe / days).round(1)
+        df[BREAKDOWN_METRICS] = df[BREAKDOWN_METRICS].round(1)
+        columns = [c.format(kind=kind) for c in BREAKDOWN_COLUMNS]
+        order = {t: i for i, (t, _) in enumerate(groups)}
+        df = df.sort_values(["target_name", "month", "province", "boe_per_day"], ascending=[True, True, True, False],
+                            key=lambda s: s.map(order) if s.name == "target_name" else s)
+        out.append(df[columns].reset_index(drop=True))
+    return tuple(out)
+
+
 def _slug(name):
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:60] or "target"
 
 
 def monthly_files(targets):
-    """{file name: CSV bytes}: one file per target plus all_targets_monthly.csv with every target."""
-    df = compute_monthly(targets)
-    files, used = {"all_targets_monthly.csv": summary_csv(df)}, set()
-    for target, part in df.groupby("target_name", sort=False):
+    """{path: CSV bytes}: all_targets_monthly.csv, all_targets_by_facility_type.csv and all_targets_by_area.csv with
+    every target, and a folder per target with the same three (monthly.csv, by_facility_type.csv, by_area.csv)."""
+    tables = {"monthly": compute_monthly(targets)}
+    tables["by_facility_type"], tables["by_area"] = compute_breakdowns(targets)
+    files = {f"all_targets_{kind}.csv": summary_csv(df) for kind, df in tables.items()}
+    used = set()
+    for target in dict.fromkeys(tables["monthly"].target_name):
         name = _slug(target)
         while name in used:
             name += "_"
         used.add(name)
-        files[f"{name}.csv"] = summary_csv(part)
+        for kind, df in tables.items():
+            files[f"{name}/{kind}.csv"] = summary_csv(df[df.target_name == target])
     return files
 
 
-def monthly_zip(targets):
-    """The monthly files as one zip (for the web panel)."""
+def monthly_zip(targets, single=False):
+    """The monthly files as one zip (for the web panel). `single`: one target's three files only, at the top."""
+    files = monthly_files(targets)
+    if single:
+        files = {name.split("/", 1)[1]: content for name, content in files.items() if "/" in name}
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
-        for name, content in monthly_files(targets).items():
+        for name, content in files.items():
             z.writestr(name, content)
     return buffer.getvalue()
 
@@ -164,9 +249,13 @@ def export_monthly(targets, folder=None):
     os.makedirs(folder, exist_ok=True)
     files = monthly_files(targets)
     for name, content in files.items():
-        with open(os.path.join(folder, name), "wb") as f:
+        path = os.path.join(folder, *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
             f.write(content)
-    print(f"Exported monthly series for {len(files) - 1} targets to {folder} (one CSV each, plus all_targets_monthly.csv)")
+    targets_written = len({name.split("/")[0] for name in files if "/" in name})
+    print(f"Exported monthly series for {targets_written} targets to {folder}: a folder per target (monthly, by "
+          f"facility type, by area) and all_targets_*.csv with every target")
     return folder
 
 

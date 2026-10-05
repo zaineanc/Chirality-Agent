@@ -185,3 +185,38 @@ def test_saskatchewan_codes_join_the_alberta_company_with_the_same_name():
     provinces = {"T001": "AB", "T002": "AB", "T003": "AB", "10001": "SK", "10002": "SK", "10003": "SK", "10004": "SK"}
     assert same_company_links(reported, provinces) == {"10001": "T001"}, \
         "an exact cleaned name only; two Alberta matches (BLUEFIELD) or none link nothing; a blank name never links"
+
+
+# ---------- Official amalgamations in the company groups ----------
+
+def test_saskatchewan_amalgamations_become_successor_links(temp_companies):
+    """10001 (an SK reporter) was amalgamated into 10002, itself later amalgamated into 10003 (neither reports
+    volumes): both links apply and the missing companies are added. 10004's link is overridden by a confirmed review
+    row. A link that would close a loop (10006 -> 10005 when 10005 already points to 10006) is skipped. Alberta's
+    links are stored but not applied."""
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import company_ids
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": code, "operator_name": name,
+                                           "activity_id": "PROD", "product_id": "OIL", "volume": 1.0, "province": "SK"}
+                                          for code, name in (("10001", "PRAIRIE ONE"), ("10004", "PRAIRIE FOUR"),
+                                                             ("10005", "PRAIRIE FIVE"), ("10006", "PRAIRIE SIX"))])
+        ba = lambda code, into, when, province="SK": {"ba_code": code, "province": province, "legal_name": f"CO {code}",
+                                                      "corporate_status": "AMALGAMATED", "status_date": when,
+                                                      "amalgamated_into": into, "amalgamated_into_name": f"CO {into}"}
+        conn.execute(insert(db.business_associates), [
+            ba("10001", "10002", "2024-01-01"), ba("10002", "10003", "2025-01-01"), ba("10004", "10002", "2024-06-01"),
+            ba("10005", "10006", "2023-01-01"), ba("10006", "10005", "2023-02-01"), ba("T003", "T001", "2020-01-01", "AB")])
+    df, _, checks = company_ids.compute_companies(_review(temp_companies / "amal.csv", [
+        {"kind": "subsidiary", "child_ba_code": "10004", "parent_ba_code": "T001", "status": "confirmed"}]))
+    rows = df.set_index("main_ba_code")
+    assert (rows.loc["10001", "parent_company_id"], rows.loc["10001", "relation"], rows.loc["10001", "since"]) == \
+        ("CO-10002", "successor", "2024-01-01")
+    assert rows.loc["10002", "parent_company_id"] == "CO-10003" and rows.loc["10001", "group_company_id"] == "CO-10003", \
+        "a chain: the companies it was amalgamated into are added"
+    assert rows.loc["10004", "parent_company_id"] == "CO-T001", "a confirmed review row wins"
+    assert sorted(rows.loc[["10005", "10006"], "parent_company_id"].dropna()) == ["CO-10006"], "one side of a loop only"
+    assert pd_isna(rows.loc["T003", "parent_company_id"]) if "T003" in rows.index else True, "Alberta's aren't applied"
+    check = {c.name: c for c in checks}["official amalgamations applied"]
+    assert check.value == "3 (SK)" and check.status == "warn" and "1 kept a confirmed review link" in check.detail

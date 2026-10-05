@@ -396,6 +396,55 @@ facility_operator_history = Table(
     Index("ix_facility_operator_history_operator", "operator_ba"),
 )
 
+# Petrinex monthly volumes per reporting facility (pipeline/sources/petrinex_volumes.py, saved with each month's
+# `volumes` rows from the same download): month × facility × operator × activity × product, for the activities the
+# metrics use (PROD, INJ, FLARE, VENT, FUEL), zero volumes left out. `volumes` (per operator) stays the report's source.
+facility_volumes = Table(
+    "facility_volumes", metadata,
+    Column("production_month", String(7), primary_key=True),
+    Column("facility_id", String(20), primary_key=True),   # e.g. ABBT0051211, SKBT0001288
+    Column("operator_ba_id", String(10), primary_key=True),
+    Column("activity_id", String(10), primary_key=True),
+    Column("product_id", String(10), primary_key=True),
+    Column("province", String(2), nullable=False),
+    Column("volume", Float),
+    # ~5M rows: stored in primary-key order (SQLite "WITHOUT ROWID"; SQL Server clusters on the key anyway), so the key
+    # columns aren't kept twice, and no other index (the exports scan it once): ~1 GB → ~0.6 GB for the database
+    sqlite_with_rowid=False,
+)
+
+# The reporting facilities in facility_volumes, as the latest month that reported them describes them
+volume_facilities = Table(
+    "volume_facilities", metadata,
+    Column("facility_id", String(20), primary_key=True),
+    Column("province", String(2), nullable=False),
+    Column("facility_type", String(4)),                    # BT battery, GP gas plant, IF injection facility...
+    Column("subtype", String(6)),
+    Column("subtype_desc", String(80)),                    # e.g. IN-SITU OIL SANDS, CRUDE OIL MULTIWELL PRORATION BATTERY
+    Column("facility_name", String(150)),
+    Column("location", String(30)),                        # legal subdivision-section-township-range-meridian
+    Column("township", String(4)),
+    Column("range_number", String(4)),
+    Column("meridian", String(4)),
+    Column("last_month", String(7), nullable=False),       # the latest month these details come from
+)
+
+# Silver: Petrinex Business Associate lists, Alberta and Saskatchewan (pipeline/sources/petrinex_business_associates.py):
+# every registered company with its corporate status and, for an amalgamated one, the code it was amalgamated into
+# (official merger records: Saskatchewan's are applied to the company groups automatically, see company_ids.py)
+business_associates = Table(
+    "business_associates", metadata,
+    Column("ba_code", String(10), primary_key=True),       # AB: 4 characters, SK: 5 digits (never the same)
+    Column("province", String(2), nullable=False),
+    Column("legal_name", String(200)),
+    Column("corporate_status", String(40)),                # ACTIVE, AMALGAMATED, DISSOLVED...
+    Column("status_date", String(10)),                     # when that status took effect (an amalgamation's date)
+    Column("amalgamated_into", String(10)),                # the code it was amalgamated into, if any
+    Column("amalgamated_into_name", String(200)),
+    Column("amalgamation_recorded", String(10)),           # Petrinex's BAAmalgamationEstablishedDate (often later)
+    Index("ix_business_associates_into", "amalgamated_into"),
+)
+
 # Gold: facilities moving from one operator to another, per month (pipeline/gold/transfers.py). A deal shows as many
 # facilities moving together from one operator to another in the same month.
 facility_transfers = Table(

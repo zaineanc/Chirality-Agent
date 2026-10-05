@@ -8,7 +8,7 @@ import { elapsed } from "../../utils/format";
 
 // The running or last action: status, elapsed time, failures with their error codes (and the option to email
 // the error report), and its log: shown while it runs, folded away once it has finished
-export default function JobCard({ id, job, alertConfigured }) {
+export default function JobCard({ id, job, alertConfigured, reportReady }) {
   const [now, setNow] = useState(new Date());
   const [showLog, setShowLog] = useState(false);
   const [sending, setSending] = useState(false);
@@ -66,6 +66,7 @@ export default function JobCard({ id, job, alertConfigured }) {
         </div>
       )}
       {!running && job.status === "done" && failures.length === 0 && <div style={ui.ok}>Finished without errors.</div>}
+      {reportReady && <a href="#/report" style={s.openReport}>Open the report</a>}
       {!running && (
         <button type="button" style={{ ...ui.linkBtn, marginTop: 10 }} onClick={() => setShowLog(v => !v)} aria-expanded={showLog}>
           {showLog ? "▾ Hide log" : "▸ Show log"}
@@ -82,6 +83,7 @@ const s = {
     textTransform: "uppercase", letterSpacing: "0.04em"
   },
   pillDone: { background: C.green },
+  openReport: { ...ui.button, display: "inline-block", marginTop: 12, textDecoration: "none" },
   pillFailed: { background: C.red },
   failures: { background: C.header, border: `1px solid ${C.border}`, borderLeft: `3px solid ${C.gold}`, borderRadius: 2, padding: "10px 12px" },
   failTitle: { fontSize: 14, fontWeight: 700, color: C.text },

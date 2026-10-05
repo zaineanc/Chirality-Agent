@@ -5,16 +5,17 @@ from datetime import date, datetime
 import requests
 import pandas as pd
 from sqlalchemy import select, delete, insert
-from ...db import get_engine, volumes, loads
+from ...db import get_engine, volumes, loads, facility_volumes, volume_facilities
 from ... import alerts
 
 # Petrinex volumetric data, Alberta and Saskatchewan (Petrinex runs both registries; same API and file layout):
 # one zipped CSV per province and production month (Alberta ~8 MB zipped, Saskatchewan ~3 MB). Rows carry their
 # province; the provinces' operator codes never collide (Alberta: 4 characters, Saskatchewan: 5 digits).
 # It is not text for the vector DB: each month is totalled per operator × activity × product and stored in
-# the `volumes` table. A month's rows are only ever replaced whole, in one transaction together with its
-# `loads` record, so no month can be stored twice or half-written. The `loads` records tell an update what
-# is missing, and recent months are refreshed because operators amend volumes afterwards.
+# the `volumes` table, and per reporting facility (for the activities the metrics use) in `facility_volumes`, with
+# each facility's type and location in `volume_facilities`. A month's rows are only ever replaced whole, in one
+# transaction together with its `loads` records, so no month can be stored twice or half-written. The `loads`
+# records tell an update what is missing, and recent months are refreshed because operators amend volumes afterwards.
 
 URL = "https://www.petrinex.gov.ab.ca/publicdata/API/Files/{province}/Vol/{month}/CSV"
 CITATION_URL = "https://www.petrinex.ca/PD/Pages/default.aspx"
@@ -23,15 +24,31 @@ REFRESH_MONTHS = 12      # most amendments land within a year
 DOWNLOAD_ATTEMPTS = 2
 
 SOURCE = "petrinex_volumetric"  # this source's key in the `loads` table (Alberta; other provinces add a suffix)
+FACILITY_SOURCE = "petrinex_facility_volumes"  # the same for the facility-level totals (added 2026-10-05)
 PROVINCES = {"AB": "Alberta", "SK": "Saskatchewan"}
 
 
 def source_key(province="AB"):
     """The `loads` key of a province's volumes: petrinex_volumetric (Alberta), petrinex_volumetric_sk..."""
     return SOURCE if province == "AB" else f"{SOURCE}_{province.lower()}"
+
+
+def facility_source_key(province="AB"):
+    """The `loads` key of a province's facility-level volumes: petrinex_facility_volumes, ..._sk."""
+    return FACILITY_SOURCE if province == "AB" else f"{FACILITY_SOURCE}_{province.lower()}"
+
+
 KEY_COLUMNS = ["ProductionMonth", "OperatorBAID", "OperatorName", "ActivityID", "ProductID"]
 DB_COLUMNS = {"ProductionMonth": "production_month", "OperatorBAID": "operator_ba_id", "OperatorName": "operator_name",
               "ActivityID": "activity_id", "ProductID": "product_id", "Volume": "volume"}
+# Facility level: the activities the metrics use (production, injection, flaring, venting, fuel), and each reporting
+# facility's description (as the file gives it)
+FACILITY_ACTIVITIES = ("PROD", "INJ", "FLARE", "VENT", "FUEL")
+FACILITY_COLUMNS = {"ReportingFacilityID": "facility_id", "ReportingFacilityType": "facility_type",
+                    "ReportingFacilitySubType": "subtype", "ReportingFacilitySubTypeDesc": "subtype_desc",
+                    "ReportingFacilityName": "facility_name", "ReportingFacilityLocation": "location",
+                    "FacilityTownship": "township", "FacilityRange": "range_number", "FacilityMeridian": "meridian"}
+IN_CHUNK = 500  # facility IDs per IN (...) list: SQL Server accepts at most 2,100 parameters per statement
 
 
 def _months(first, last):
@@ -44,25 +61,60 @@ def _months(first, last):
     return months
 
 
-def load_manifest(province="AB"):
-    """{month: {"downloaded_at", "rows", "zip_sha256"}} for every stored month of a province."""
-    query = select(loads).where(loads.c.source == source_key(province)).order_by(loads.c.unit)
+def _manifest(source):
+    query = select(loads).where(loads.c.source == source).order_by(loads.c.unit)
     with get_engine().connect() as conn:
         return {row.unit: {"downloaded_at": row.loaded_at, "rows": row.rows, "zip_sha256": row.fingerprint}
                 for row in conn.execute(query)}
 
 
-def save_month(month, summary, sha, loaded_at=None, province="AB"):
-    """Replace a province's month (its rows and `loads` record) in one transaction: all of it is saved, or none."""
-    records = summary.rename(columns=DB_COLUMNS).assign(province=province)
-    records = records.astype(object).where(records.notna(), None).to_dict("records")
-    source = source_key(province)
+def load_manifest(province="AB"):
+    """{month: {"downloaded_at", "rows", "zip_sha256"}} for every stored month of a province."""
+    return _manifest(source_key(province))
+
+
+def load_facility_manifest(province="AB"):
+    """The same for the facility-level volumes (months stored before 2026-10-05 have none until re-downloaded)."""
+    return _manifest(facility_source_key(province))
+
+
+def _records(df):
+    return df.astype(object).where(df.notna(), None).to_dict("records")
+
+
+def _save_facilities(conn, month, province, facilities, details):
+    """Replace a month's facility totals, and update each facility's details unless a later month already did."""
+    conn.execute(delete(facility_volumes).where((facility_volumes.c.production_month == month)
+                                                & (facility_volumes.c.province == province)))
+    if len(facilities):
+        conn.execute(insert(facility_volumes), _records(facilities.assign(production_month=month, province=province)))
+    ids = list(details.facility_id)
+    newer = set()
+    f = volume_facilities.c
+    for start in range(0, len(ids), IN_CHUNK):
+        chunk = ids[start:start + IN_CHUNK]
+        conn.execute(delete(volume_facilities).where(f.facility_id.in_(chunk) & (f.last_month <= month)))
+        newer |= {i for (i,) in conn.execute(select(f.facility_id).where(f.facility_id.in_(chunk)))}
+    fresh = details[~details.facility_id.isin(newer)]
+    if len(fresh):
+        conn.execute(insert(volume_facilities), _records(fresh.assign(province=province, last_month=month)))
+
+
+def save_month(month, summary, sha, loaded_at=None, province="AB", facilities=None, details=None):
+    """Replace a province's month (its rows and `loads` records; with `facilities`, also its facility totals and
+    details) in one transaction: all of it is saved, or none."""
+    records = _records(summary.rename(columns=DB_COLUMNS).assign(province=province))
+    loaded_at = loaded_at or datetime.now().isoformat(timespec="seconds")
     with get_engine().begin() as conn:
         conn.execute(delete(volumes).where((volumes.c.production_month == month) & (volumes.c.province == province)))
         conn.execute(insert(volumes), records)
-        conn.execute(delete(loads).where((loads.c.source == source) & (loads.c.unit == month)))
-        conn.execute(insert(loads).values(source=source, unit=month, rows=len(records), fingerprint=sha,
-                                          loaded_at=loaded_at or datetime.now().isoformat(timespec="seconds")))
+        sources = [(source_key(province), len(records))]
+        if facilities is not None:
+            _save_facilities(conn, month, province, facilities, details)
+            sources.append((facility_source_key(province), len(facilities)))
+        for source, rows in sources:
+            conn.execute(delete(loads).where((loads.c.source == source) & (loads.c.unit == month)))
+            conn.execute(insert(loads).values(source=source, unit=month, rows=rows, fingerprint=sha, loaded_at=loaded_at))
 
 
 def _download(month, province="AB"):
@@ -82,51 +134,82 @@ def _download(month, province="AB"):
     raise RuntimeError(f"download failed: {last_error}")
 
 
-def _summarize(zip_bytes, month):
-    """Total one month's volumes per operator × activity × product, after checking the file is what we expect.
-    The download is a zip holding a zipped CSV."""
+def _read(zip_bytes, month):
+    """One month's rows (the columns Atlas uses), after checking the file is what we expect. The download is a zip
+    holding a zipped CSV."""
     outer = zipfile.ZipFile(io.BytesIO(zip_bytes))
     inner = zipfile.ZipFile(io.BytesIO(outer.read(outer.namelist()[0])))
     with inner.open(inner.namelist()[0]) as f:
-        df = pd.read_csv(f, usecols=KEY_COLUMNS + ["Volume"], dtype=str)
+        df = pd.read_csv(f, usecols=lambda c: c in KEY_COLUMNS + ["Volume"] + list(FACILITY_COLUMNS), dtype=str)
 
     if df.empty:
         raise ValueError("the file has no rows")
     months_in_file = set(df["ProductionMonth"].unique())
     if months_in_file != {month}:
         raise ValueError(f"expected only {month}, the file contains {sorted(months_in_file)}")
-
     df["Volume"] = pd.to_numeric(df["Volume"], errors="coerce")  # masked volumes ("***") count as missing
+    return df
+
+
+def _summarize(zip_bytes, month):
+    """Total one month's volumes per operator × activity × product."""
+    return _operator_totals(_read(zip_bytes, month))
+
+
+def _operator_totals(df):
     return df.groupby(KEY_COLUMNS, as_index=False)["Volume"].sum()
 
 
+def _facility_totals(df):
+    """(totals per facility × operator × activity × product for FACILITY_ACTIVITIES, without zeros; each facility's
+    details). Files without the facility columns give two empty tables."""
+    if "ReportingFacilityID" not in df:
+        return (pd.DataFrame(columns=["facility_id", "operator_ba_id", "activity_id", "product_id", "volume"]),
+                pd.DataFrame(columns=list(FACILITY_COLUMNS.values())))
+    used = df[df.ActivityID.isin(FACILITY_ACTIVITIES) & df.ReportingFacilityID.notna()]
+    totals = (used.groupby(["ReportingFacilityID", "OperatorBAID", "ActivityID", "ProductID"], as_index=False).Volume.sum()
+              .rename(columns={"ReportingFacilityID": "facility_id", "OperatorBAID": "operator_ba_id",
+                               "ActivityID": "activity_id", "ProductID": "product_id", "Volume": "volume"}))
+    totals = totals[totals.volume.fillna(0) != 0]
+    present = [c for c in FACILITY_COLUMNS if c in df]
+    details = (df[df.ReportingFacilityID.isin(totals.facility_id)][present].drop_duplicates("ReportingFacilityID")
+               .rename(columns=FACILITY_COLUMNS))
+    return totals, details
+
+
 def update_volumetric(today=None, province="AB"):
-    """Download every month of a province that isn't stored yet, and re-download the last REFRESH_MONTHS stored
-    months. A month that fails keeps its previous data and is retried on the next update.
-    Returns the months that failed."""
+    """Download every month of a province that isn't stored yet, the stored months that have no facility-level
+    totals yet (a one-time backfill after 2026-10-05), and re-download the last REFRESH_MONTHS stored months.
+    A month that fails keeps its previous data and is retried on the next update. Returns the months that failed."""
     manifest = load_manifest(province)
+    facility_months = set(load_facility_manifest(province))
     this_month = (today or date.today()).strftime("%Y-%m")
     label = "petrinex volumetric" + ("" if province == "AB" else f" {province}")
 
     stored = sorted(manifest)
     missing = [m for m in _months(FIRST_MONTH, this_month) if m not in stored]
-    refresh = stored[-REFRESH_MONTHS:]
+    refresh = stored[-REFRESH_MONTHS:] if REFRESH_MONTHS else []  # ([-0:] would be every month)
+    backfill = [m for m in stored if m not in facility_months and m not in refresh]
     print(f"[{label}] {len(stored)} months stored; downloading {len(missing)} missing, "
-          f"refreshing the last {len(refresh)}...")
+          + (f"{len(backfill)} for their facility-level totals, " if backfill else "")
+          + f"refreshing the last {len(refresh)}...")
 
     new, updated, unchanged, unpublished, failed = [], [], [], [], []
-    for month in missing + refresh:
+    for month in missing + backfill + refresh:
         try:
             zip_bytes = _download(month, province)
             if zip_bytes is None:
                 unpublished.append(month)
                 continue
             sha = hashlib.sha256(zip_bytes).hexdigest()
-            if manifest.get(month, {}).get("zip_sha256") == sha:
+            if manifest.get(month, {}).get("zip_sha256") == sha and month in facility_months:
                 unchanged.append(month)
                 continue
-            summary = _summarize(zip_bytes, month)
-            save_month(month, summary, sha, province=province)  # per month: an interrupted update keeps its work
+            df = _read(zip_bytes, month)
+            summary = _operator_totals(df)
+            facilities, details = _facility_totals(df)
+            # per month: an interrupted update keeps its work
+            save_month(month, summary, sha, province=province, facilities=facilities, details=details)
         except Exception as e:
             print(f"[{label}] {month} failed [{alerts.record(f'{source_key(province)} {month}', e).code}], "
                   f"keeping what was stored before: {e}")
@@ -134,7 +217,7 @@ def update_volumetric(today=None, province="AB"):
             continue
 
         (updated if month in manifest else new).append(month)
-        print(f"[{label}] {month}: {len(summary):,} totals saved")
+        print(f"[{label}] {month}: {len(summary):,} totals, {len(facilities):,} facility totals saved")
 
     stored = sorted(load_manifest(province))
     print(f"[{label}] Done: {len(new)} new, {len(updated)} updated, {len(unchanged)} unchanged, "

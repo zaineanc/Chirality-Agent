@@ -4,7 +4,7 @@ import os
 import json
 from datetime import date
 import pytest
-from helpers import pd_isna, _review
+from helpers import pd_isna, _review, _petrinex_zip
 
 
 # ---------- medallion pipeline: bronze, silver, quality, GHGRP, federal grants (temp database, no network) ----------
@@ -239,22 +239,6 @@ def test_real_pipeline_sources_loaded():
 
 
 # ---------- company IDs and the review file (temp database, made-up companies) ----------
-
-def _petrinex_zip(csv_text):
-    """A Petrinex-style download: a zip holding a zipped CSV."""
-    import zipfile
-    inner = io_bytes()
-    with zipfile.ZipFile(inner, "w") as z:
-        z.writestr("Facility Operator History-AB.CSV", csv_text)
-    outer = io_bytes()
-    with zipfile.ZipFile(outer, "w") as z:
-        z.writestr("Facility Operator History-AB.csv.zip", inner.getvalue())
-    return outer.getvalue()
-
-
-def io_bytes():
-    import io
-    return io.BytesIO()
 
 
 OPERATOR_HISTORY_CSV = (
@@ -524,3 +508,24 @@ def test_name_index_prefers_alberta_names_then_saskatchewan_then_the_ba_list(tem
     assert index[match_key("Northwind Resources Incorporated")] == "T001"
     assert index[match_key("Prairie Oil Ltd")] == "10003"
     assert index[match_key("Greystone Midstream Ltd.")] == "10004", "T003 is only in the BA list, with no volumes"
+
+
+# ---------- Official amalgamations (Petrinex Business Associate lists) ----------
+
+BA_HEADER = ("BAIdentifier,BALegalName,BAAddress,BAPhoneNumber,BACorporateStatus,BACorporateStatusEffectiveDate,"
+             "AmalgamatedIntoBAID,AmalgamatedIntoBALegalName,BAAmalgamationEstablishedDate,BALicenceEligibilityType,"
+             "BALicenceEligibiltyDesc,BAAbbreviatedName\n")
+
+
+def test_business_associates_silver():
+    from backend.db import business_associates
+    from backend.pipeline.sources.petrinex_business_associates import BusinessAssociatesSource, FILES
+    raw = {FILES["AB"]: _petrinex_zip(BA_HEADER + "T001,NORTHWIND RESOURCES LTD.,x,1,ACTIVE,2000-01-01,,,,L,Licensee,NW\n"),
+           FILES["SK"]: _petrinex_zip(BA_HEADER + "10001,NORTHWIND SK LTD.,x,1,AMALGAMATED,2025-05-12 00:00:00,10002,"
+                                                  "PRAIRIE OIL LTD.,2025-08-31,L,Licensee,NW\n")}
+    source = BusinessAssociatesSource()
+    tables, _ = source.to_silver(raw)
+    b = tables[business_associates].set_index("ba_code")
+    assert (b.loc["10001", "province"], b.loc["10001", "amalgamated_into"], b.loc["10001", "status_date"]) == ("SK", "10002", "2025-05-12")
+    statuses = {c.name: c.status for c in source.checks(tables, None)}
+    assert statuses["amalgamated into a listed code"] == "warn", "10002 isn't in this tiny list"

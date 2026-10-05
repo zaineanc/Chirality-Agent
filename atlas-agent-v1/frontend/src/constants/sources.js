@@ -31,9 +31,9 @@ export const SOURCES = [
     contains: [
       "One file per province and production month since January 2022 (Alberta ~8 MB zipped, Saskatchewan ~3 MB)",
       "Saskatchewan gives operators their own 5-digit codes: Atlas links each to the Alberta company with the same name, so a company's totals cover both provinces (split by province in reports and exports)",
-      "Atlas totals each month per operator, activity and product; the files themselves aren't kept"
+      "Atlas totals each month per operator, activity and product, and per reporting facility (with its type and location) for production, injection, flaring, venting and fuel; the files themselves aren't kept"
     ],
-    usedFor: "Production (oil, gas, condensate), oil/gas weighting, produced and source water, water and steam injection, flared, vented and fuel gas",
+    usedFor: "Production (oil, gas, condensate), oil/gas weighting, produced and source water, water and steam injection, flared, vented and fuel gas; the monthly exports' breakdowns by facility type and by area",
     updates: "Published about a month after the production month; each update also re-downloads the last 12 months, because operators amend their volumes",
     citedAs: ["VOLUMES-n", "EMISSIONS-n"],
     notes: "Experimental and confidential volumes are left out of the public files, so totals may understate. Flared and vented gas are indicators of emissions, not emission measurements.",
@@ -91,6 +91,22 @@ export const SOURCES = [
     updates: "About 25 new decks a year; each update downloads only new ones",
     citedAs: ["INSITU-<approval>-<year>-p<page>"],
     notes: "The operator's own statements, not figures Atlas computed. Only thermal (SAGD, cyclic steam) operators present.",
+    files: []
+  },
+  {
+    name: "Petrinex Business Associates",
+    regions: ["Alberta", "Saskatchewan"],
+    provider: "Petrinex",
+    site: "https://www.petrinex.ca/public-data/apd/",
+    summary: "Every company registered with Petrinex: its corporate status and, when it was amalgamated, the company it merged into.",
+    contains: [
+      "About 19,000 Alberta and 26,000 Saskatchewan companies, with their legal name and corporate status",
+      "Official amalgamation records: 3,209 in Alberta and 1,018 in Saskatchewan, each with the code it merged into and the date"
+    ],
+    usedFor: "Company groups: Saskatchewan's amalgamations make the merged company part of its buyer's group (and its facility moves mergers); Alberta's are stored but not applied",
+    updates: "Rebuilt by Petrinex every night; Atlas downloads both provinces' files (~0.8 MB each) on each update and keeps them only when they changed",
+    citedAs: [],
+    notes: "Groups also come from links we confirm by hand (reference/company_review.csv), which win over an amalgamation record.",
     files: []
   },
   {

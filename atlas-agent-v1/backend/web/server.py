@@ -180,11 +180,10 @@ def export_target_company_summary():
 
 @app.get("/export/target_monthly")
 def export_target_monthly(target: str | None = None):
-    """Monthly series for time-series analysis (computed from the stored data, read-only): one target's CSV, or
-    without `target` a zip with one CSV per target plus all_targets_monthly.csv."""
+    """Monthly series for time-series analysis (computed from the stored data, read-only), as a zip: one target's
+    monthly.csv, by_facility_type.csv and by_area.csv, or without `target` a folder per target plus all_targets_*.csv."""
     from datetime import date
-    from ..pipeline.gold.monthly import compute_monthly, monthly_zip, _slug
-    from ..pipeline.gold.operator_summary import summary_csv
+    from ..pipeline.gold.monthly import monthly_zip, _slug
     from ..targets import load_target_operators
     targets = load_target_operators()
     if not targets:
@@ -196,5 +195,5 @@ def export_target_monthly(target: str | None = None):
     chosen = [t for t in targets if t["name"] == target]
     if not chosen:
         raise HTTPException(status_code=404, detail=f"{target!r} isn't on the target list.")
-    return Response(summary_csv(compute_monthly(chosen)), media_type="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="monthly_{_slug(target)}_{stamp}.csv"'})
+    return Response(monthly_zip(chosen, single=True), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="monthly_{_slug(target)}_{stamp}.zip"'})

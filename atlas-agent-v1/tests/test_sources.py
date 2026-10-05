@@ -458,3 +458,68 @@ def test_old_volumes_table_gets_its_province_column(tmp_path):
     con = sqlite3.connect(path)
     assert con.execute("select province from volumes").fetchall() == [("AB",)], "existing rows are Alberta's"
     con.close()
+
+
+# ---------- facility-level volumes (same download, temp database) ----------
+
+VOLUME_HEADER = ("ProductionMonth,OperatorBAID,OperatorName,ReportingFacilityID,ReportingFacilityProvinceState,"
+                 "ReportingFacilityType,ReportingFacilityIdentifier,ReportingFacilityName,ReportingFacilitySubType,"
+                 "ReportingFacilitySubTypeDesc,ReportingFacilityLocation,FacilityLegalSubdivision,FacilitySection,"
+                 "FacilityTownship,FacilityRange,FacilityMeridian,SubmissionDate,ActivityID,ProductID,FromToID,"
+                 "FromToIDProvinceState,FromToIDType,FromToIDIdentifier,Volume,Energy,Hours,CCICode,ProrationProduct,"
+                 "ProrationFactor,Heat\n")
+
+
+def _volume_row(month, operator, facility, activity, product, volume, subtype="CRUDE OIL MULTIWELL PRORATION BATTERY",
+                name="NORTHWIND BATTERY"):
+    return (f"{month},{operator},NORTHWIND RESOURCES LTD.,{facility},AB,BT,0000001,{name},322,{subtype},"
+            f"01-02-050-01W5,01,02,50,1,5,{month}-20,{activity},{product},ABWI100,AB,WI,100,{volume},,,,,,\n")
+
+
+def test_facility_volumes_reconcile_and_backfill(temp_volumetric, monkeypatch):
+    from sqlalchemy import select, func
+    from backend.db import facility_volumes, volume_facilities, volumes
+    from helpers import _petrinex_zip
+    V, engine = temp_volumetric
+    july = (VOLUME_HEADER + _volume_row("2026-07", "T001", "ABBT0000001", "PROD", "OIL", 100)
+            + _volume_row("2026-07", "T001", "ABBT0000001", "PROD", "OIL", 50)        # a second well: summed
+            + _volume_row("2026-07", "T001", "ABBT0000002", "PROD", "GAS", 0)         # zero: left out
+            + _volume_row("2026-07", "T001", "ABBT0000001", "DISP", "WATER", 7)       # not a metric activity
+            + _volume_row("2026-07", "T001", "ABBT0000003", "FLARE", "GAS", 4, subtype="GAS PLANT", name="PLANT"))
+    df = V._read(_petrinex_zip(july), "2026-07")
+    totals, details = V._facility_totals(df)
+    assert sorted(zip(totals.facility_id, totals.activity_id, totals.volume)) == [
+        ("ABBT0000001", "PROD", 150.0), ("ABBT0000003", "FLARE", 4.0)]
+    assert set(details.facility_id) == {"ABBT0000001", "ABBT0000003"} and details.township.iloc[0] == "50"
+    ops = V._operator_totals(df)
+    assert ops[(ops.ActivityID == "PROD") & (ops.ProductID == "OIL")].Volume.sum() == totals[totals.activity_id == "PROD"].volume.sum()
+
+    # A month stored before facility volumes existed (operator totals only) is downloaded again once, then not
+    V.save_month("2026-07", ops, "old-sha")
+    downloads = []
+
+    def fake_download(month, province="AB"):
+        downloads.append(month)
+        return _petrinex_zip(july) if month == "2026-07" else None
+    monkeypatch.setattr(V, "FIRST_MONTH", "2026-07")
+    monkeypatch.setattr(V, "REFRESH_MONTHS", 0)
+    monkeypatch.setattr(V, "_download", fake_download)
+    assert V.update_volumetric(date(2026, 8, 15)) == [] and "2026-07" in downloads
+    with engine.connect() as conn:
+        assert conn.execute(select(func.count()).select_from(facility_volumes)).scalar() == 2
+        assert conn.execute(select(volume_facilities.c.subtype_desc).where(volume_facilities.c.facility_id == "ABBT0000003")).scalar() == "GAS PLANT"
+        assert conn.execute(select(func.sum(volumes.c.volume)).where(volumes.c.activity_id == "PROD")).scalar() == 150.0
+    assert list(V.load_facility_manifest()) == ["2026-07"]
+    downloads.clear()
+    V.update_volumetric(date(2026, 8, 15))
+    assert "2026-07" not in downloads, "backfilled once; afterwards only the refresh window is downloaded again"
+
+    # An older month doesn't overwrite a facility's details from a later one
+    june = july.replace("2026-07", "2026-06").replace("GAS PLANT", "OLD NAME")
+    june_df = V._read(_petrinex_zip(june), "2026-06")
+    V.save_month("2026-06", V._operator_totals(june_df), "x", facilities=V._facility_totals(june_df)[0],
+                 details=V._facility_totals(june_df)[1])
+    with engine.connect() as conn:
+        row = conn.execute(select(volume_facilities.c.subtype_desc, volume_facilities.c.last_month)
+                           .where(volume_facilities.c.facility_id == "ABBT0000003")).one()
+    assert tuple(row) == ("GAS PLANT", "2026-07")

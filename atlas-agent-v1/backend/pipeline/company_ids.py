@@ -3,7 +3,8 @@ from datetime import datetime
 import pandas as pd
 from sqlalchemy import select, func, delete, insert
 from ..config import PROJECT_ROOT
-from ..db import get_engine, loads, volumes, petrinex_ba, company_links, companies, company_identifiers
+from ..db import (get_engine, loads, volumes, petrinex_ba, company_links, companies, company_identifiers,
+                  business_associates, facility_operator_history)
 from . import quality
 from .companies import _ba_row
 from .silver import records, match_key
@@ -22,6 +23,9 @@ REVIEW_COLUMNS = ["kind", "child_ba_code", "child_name", "parent_ba_code", "pare
 KINDS = ("subsidiary", "successor", "alias")
 SOURCE = "companies"  # key in loads and quality_checks
 PLACEHOLDER_BNS = {"123456789", "000000000", "111111111", "999999999"}  # seen in GHGRP: not a real BN
+# Provinces whose official amalgamations (Petrinex Business Associate lists) become successor links automatically:
+# Saskatchewan (user's decision, 2026-10-05). Alberta's are stored in business_associates but not applied.
+AMALGAMATION_PROVINCES = ("SK",)
 
 
 def load_review(path=REVIEW_FILE):
@@ -66,6 +70,63 @@ def same_company_links(reported, provinces):
             if provinces.get(code) == "SK" and match_key(name) in unique}
 
 
+def _amalgamations(conn):
+    """({child code: (parent code, merger date, parent name)} for AMALGAMATION_PROVINCES, {code: legal name},
+    the codes that have operated a facility in those provinces)."""
+    b = business_associates.c
+    rows = pd.read_sql(select(b.ba_code, b.legal_name, b.amalgamated_into, b.amalgamated_into_name, b.status_date)
+                       .where(b.province.in_(AMALGAMATION_PROVINCES)), conn)
+    h = facility_operator_history.c
+    operators = {code for (code,) in conn.execute(select(h.operator_ba).where(h.province.in_(AMALGAMATION_PROVINCES))
+                                                  .distinct())}
+    merged = rows[rows.amalgamated_into.notna() & (rows.amalgamated_into != rows.ba_code)]
+    links = {r.ba_code: (r.amalgamated_into, r.status_date, r.amalgamated_into_name) for r in merged.itertuples()}
+    return links, dict(zip(rows.ba_code, rows.legal_name)), operators
+
+
+def _top(table, company_id):
+    """The top of a company's parent chain as the table stands (stops on a cycle)."""
+    seen = {company_id}
+    while (parent := table[company_id[3:]]["parent_company_id"]) and parent not in seen:
+        seen.add(parent)
+        company_id = parent
+    return company_id
+
+
+def apply_amalgamations(table, ids, links, names, operators):
+    """Make each amalgamated company that matters to our data (it has a company row, or has operated a facility) a
+    successor of the company it was amalgamated into, adding that company (and the next one up, for a chain) when
+    it isn't in the table yet. A child that already has a parent (a confirmed review row) keeps it; a link that
+    would close a loop is skipped. Returns (applied, kept review links, skipped loops)."""
+    applied, kept, loops = 0, 0, []
+    todo = sorted(child for child in links if child in table or child in operators)
+    done = set()
+    while todo:
+        child = todo.pop(0)
+        if child in done:
+            continue
+        done.add(child)
+        parent, since, parent_name = links[child]
+        for code, name in ((child, names.get(child)), (parent, parent_name or names.get(parent))):
+            if code not in table:
+                table[code] = {"company_id": f"CO-{code}", "name": name or code, "main_ba_code": code,
+                               "parent_company_id": None, "relation": None, "since": None}
+                ids.append((f"CO-{code}", "ba_code", code, "petrinex", "self"))
+                if name:
+                    ids.append((f"CO-{code}", "name", name, "petrinex", "self"))
+        if table[child]["parent_company_id"]:
+            kept += 1
+            continue
+        if _top(table, f"CO-{parent}") == f"CO-{child}":
+            loops.append(f"{child} → {parent}")
+            continue
+        table[child].update(parent_company_id=f"CO-{parent}", relation="successor", since=since)
+        applied += 1
+        if parent in links:
+            todo.append(parent)
+    return applied, kept, loops
+
+
 def _groups(parents):
     """{company: top of its parent chain} and the companies caught in a cycle (a → b → a)."""
     groups, cycles = {}, set()
@@ -87,6 +148,7 @@ def compute_companies(review_path=REVIEW_FILE):
         reported, listed = _petrinex_names(conn)
         provinces = _provinces(conn)
         links = pd.read_sql(select(company_links), conn)
+        amalgamations, ba_names, operators = _amalgamations(conn)
     review = load_review(review_path)
     confirmed = review[review.status.str.lower() == "confirmed"]
 
@@ -129,8 +191,11 @@ def compute_companies(review_path=REVIEW_FILE):
         else:
             table[row.child_ba_code].update(parent_company_id=f"CO-{parent}", relation=kind, since=row.since or None)
 
+    # Official amalgamations next (a confirmed review row for the same child, applied above, wins)
+    amal_applied, amal_kept, amal_loops = apply_amalgamations(table, ids, amalgamations, ba_names, operators)
+
     # A Saskatchewan code joins the group of the Alberta company with the same name (exact rule only; a confirmed
-    # review row for it is applied above and wins)
+    # review row or an amalgamation for it is applied above and wins)
     linked_sk = 0
     for code, ab_code in same_company_links(reported, provinces).items():
         if table[code]["parent_company_id"] is None:
@@ -147,7 +212,7 @@ def compute_companies(review_path=REVIEW_FILE):
     bns = identifiers[identifiers.id_type == "business_number"].assign(group=lambda d: d.company_id.map(groups))
     bn_groups = bns.groupby("value").group.nunique()
     checks = [
-        quality.Check("companies", "pass", f"{len(df):,}", f"{(df.parent_company_id.notna()).sum()} with a confirmed parent"),
+        quality.Check("companies", "pass", f"{len(df):,}", f"{(df.parent_company_id.notna()).sum()} with a parent (confirmed, amalgamated or same company)"),
         quality.Check("every Petrinex reporter has a company", "pass" if set(reported) <= set(df.main_ba_code) else "fail",
                       f"{len(set(reported) - set(df.main_ba_code))} missing", ""),
         quality.Check("no cycles in parent links", "fail" if cycles else "pass", f"{len(cycles)} companies",
@@ -156,6 +221,10 @@ def compute_companies(review_path=REVIEW_FILE):
                       f"{len(confirmed) - len(unusable)} of {len(confirmed)} confirmed", "; ".join(unusable)[:300]),
         quality.Check("Saskatchewan codes linked to an Alberta company", "pass", f"{linked_sk} of {sk_codes}",
                       "same cleaned name as exactly one Alberta code"),
+        quality.Check("official amalgamations applied", "warn" if amal_loops else "pass",
+                      f"{amal_applied} ({', '.join(AMALGAMATION_PROVINCES)})",
+                      f"{amal_kept} kept a confirmed review link" + (f"; loops skipped: {', '.join(amal_loops)}"[:250]
+                                                                     if amal_loops else "")),
         quality.Check("business number in one group only", "warn" if (bn_groups > 1).any() else "pass",
                       f"{int((bn_groups > 1).sum())} shared", ", ".join(bn_groups[bn_groups > 1].index)[:300]),
         quality.Check("placeholder business numbers", "warn" if bns.value.isin(PLACEHOLDER_BNS).any() else "pass",
@@ -177,6 +246,6 @@ def build_companies(review_path=REVIEW_FILE):
         conn.execute(delete(loads).where(loads.c.source == SOURCE))
         conn.execute(insert(loads).values(source=SOURCE, unit="table", rows=len(df), fingerprint=None,
                                           loaded_at=datetime.now().isoformat(timespec="seconds")))
-    print(f"[companies] {len(df):,} companies ({(df.parent_company_id.notna()).sum()} with a confirmed parent), "
+    print(f"[companies] {len(df):,} companies ({(df.parent_company_id.notna()).sum()} with a parent), "
           f"{len(identifiers):,} identifiers")
     return len(df)

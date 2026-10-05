@@ -262,18 +262,20 @@ def test_monthly_series_per_target(temp_companies, monkeypatch):
     assert set(df[df.target_name == "Bluefield"].province) == {"All", "AB"}
 
     folder = M.export_monthly(TARGETS, str(temp_companies / "monthly"))
-    assert sorted(os.listdir(folder)) == ["all_targets_monthly.csv", "bluefield.csv", "northwind.csv",
-                                          "northwind_resources_ltd.csv"]
+    assert sorted(os.listdir(folder)) == ["all_targets_by_area.csv", "all_targets_by_facility_type.csv",
+                                          "all_targets_monthly.csv", "bluefield", "northwind", "northwind_resources_ltd"]
+    assert sorted(os.listdir(os.path.join(folder, "northwind"))) == ["by_area.csv", "by_facility_type.csv", "monthly.csv"]
     assert M.export_monthly([]) is None
 
     client = TestClient(server.app)
     monkeypatch.setattr(targets, "load_target_operators", lambda: TARGETS)
     res = client.get("/export/target_monthly", params={"target": "Northwind"})
     assert res.status_code == 200 and 'filename="monthly_northwind_' in res.headers["content-disposition"]
-    assert len(res.content.decode("utf-8-sig").splitlines()) == 1 + len(north)
+    one = zipfile.ZipFile(__import__("io").BytesIO(res.content))
+    assert len(one.read("monthly.csv").decode("utf-8-sig").splitlines()) == 1 + len(north)
     res = client.get("/export/target_monthly")
     assert res.headers["content-type"] == "application/zip"
-    assert "northwind.csv" in zipfile.ZipFile(__import__("io").BytesIO(res.content)).namelist()
+    assert "northwind/monthly.csv" in zipfile.ZipFile(__import__("io").BytesIO(res.content)).namelist()
     assert client.get("/export/target_monthly", params={"target": "Someone Else"}).status_code == 404
     assert list(df.year.unique()) == [2026] and df.columns[4] == "year"
 
@@ -319,3 +321,51 @@ def test_monthly_series_stored_and_copied_to_an_export_database(temp_companies, 
         with _pytest.raises(AtlasError) as e:
             M.check_export_settings(bad)
         assert e.value.code == "E401" and message in str(e.value)
+
+
+# ---------- monthly breakdowns by facility type and area ----------
+
+def test_monthly_breakdowns_by_facility_type_and_area(temp_companies, monkeypatch):
+    import io
+    import zipfile
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import monthly as M
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.facility_volumes), [
+            {"production_month": "2026-08", "facility_id": fac, "operator_ba_id": op, "activity_id": act,
+             "product_id": prod, "province": prov, "volume": vol}
+            for fac, op, act, prod, prov, vol in (
+                ("ABBT0000001", "T001", "PROD", "OIL", "AB", 310.0), ("ABBT0000001", "T001", "PROD", "WATER", "AB", 90.0),
+                ("ABBT0000002", "T001", "PROD", "OIL", "AB", 31.0), ("ABGP0000003", "T004", "PROD", "GAS", "AB", 600.0),
+                ("ABGP0000003", "T004", "FLARE", "GAS", "AB", 6.0), ("ABBT0000009", "T002", "PROD", "OIL", "AB", 99.0))])
+        conn.execute(insert(db.volume_facilities), [
+            {"facility_id": fac, "province": "AB", "subtype_desc": sub, "township": "50", "range_number": "1",
+             "meridian": "5", "last_month": "2026-08"}
+            for fac, sub in (("ABBT0000001", "CRUDE OIL MULTIWELL PRORATION BATTERY"),
+                             ("ABBT0000002", "CRUDE OIL MULTIWELL PRORATION BATTERY"),
+                             ("ABGP0000003", "GAS PLANT SWEET"), ("ABBT0000009", "CRUDE OIL SINGLE-WELL BATTERY"))])
+        conn.execute(insert(db.well_infrastructure), [
+            {"well_id": f"ABWI10001010010{n}W500", "province": "AB", "licensee_ba": "T001", "linked_facility_id": fac,
+             "field_name": field}
+            for n, (fac, field) in enumerate((("ABBT0000001", "PEMBINA"), ("ABBT0000001", "PEMBINA"),
+                                              ("ABBT0000001", "WILLESDEN GREEN"), ("ABGP0000003", "KAYBOB SOUTH")))])
+    company_ids.build_companies(_review(temp_companies / "breakdowns.csv", [
+        {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"}]))
+    by_type, by_area = M.compute_breakdowns(TARGETS)
+    north = by_type[by_type.target_name == "Northwind"].set_index("facility_type")
+    assert north.loc["Crude oil multiwell proration battery", "oil_m3"] == 341.0 and north.loc["Crude oil multiwell proration battery", "facilities"] == 2
+    assert north.loc["Gas plant sweet", "gas_e3m3"] == 600.0 and north.loc["Gas plant sweet", "flared_e3m3"] == 6.0
+    assert abs(north.loc["Gas plant sweet", "boe_per_day"] - 600 * M.BOE_PER_10E3M3_GAS / 31) < 0.1
+    areas = by_area[by_area.target_name == "Northwind"].set_index("area")
+    assert areas.loc["Pembina", "oil_m3"] == 310.0, "the field most of the facility's wells are in"
+    assert areas.loc["Kaybob South", "gas_e3m3"] == 600.0
+    assert areas.loc["Twp 50 Rge 1 W5", "oil_m3"] == 31.0, "no linked well: the township and range"
+    assert set(by_type[by_type.target_name == "Bluefield"].facility_type) == {"Crude oil single-well battery"}
+
+    files = M.monthly_files(TARGETS)
+    assert {"all_targets_monthly.csv", "all_targets_by_facility_type.csv", "all_targets_by_area.csv",
+            "northwind/monthly.csv", "northwind/by_facility_type.csv", "northwind/by_area.csv"} <= set(files)
+    single = zipfile.ZipFile(io.BytesIO(M.monthly_zip([t for t in TARGETS if t["name"] == "Northwind"], single=True)))
+    assert sorted(single.namelist()) == ["by_area.csv", "by_facility_type.csv", "monthly.csv"]

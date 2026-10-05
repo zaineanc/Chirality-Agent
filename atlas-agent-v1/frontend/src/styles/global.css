@@ -71,3 +71,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visibl
   .section-nav { top: 0; }
   .topnav-logo { display: none !important; }
 }
+
+/* Printing the report page (or saving it as PDF): no navigation bars or buttons, dark text on white, the sources
+   list as it is on screen */
+@media print {
+  .topnav, .section-nav, .no-print { display: none !important; }
+  *, *::before, *::after {
+    background: #fff !important; color: #000 !important; box-shadow: none !important; border-color: #bbb !important;
+  }
+}

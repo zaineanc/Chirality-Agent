@@ -14,7 +14,8 @@ oil vs. gas weighting, operated infrastructure, produced-water indicators, acqui
 initiatives, emissions initiatives, integrity events, and operational priorities — from public sources
 (Petrinex, AER, company filings/reports, investor presentations, announcements, job postings, vendor case
 studies). **Scope: Alberta, plus Saskatchewan volumes, wells, facility operator history and GHGRP (added
-2026-10-02, user asked); SK facility list, SK amalgamations and SK regulator data (releases, inactive wells) not yet.
+2026-10-02, user asked) and SK official amalgamations in the company groups (2026-10-05); SK facility list and SK
+regulator data (releases, inactive wells) not yet.
 LinkedIn is out of scope** (removed from the brief 2026-09-28).
 
 Status: production, oil/gas weighting, infrastructure, produced-water indicators and emissions
@@ -334,7 +335,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   `test_report.py`, `test_sources.py`, `test_pipeline.py`, `test_companies.py`, `test_gold.py`, `test_app.py` (each
   with a docstring saying what it covers; the README has the table), fixtures in `conftest.py` (also adds `tests/` to
   sys.path), shared made-up data in `helpers.py` (`from helpers import ...`). New tests go in the file for their area.
-  118 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  122 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
@@ -398,6 +399,32 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   the SCOPE text; the other 20 hold SK codes or SK GHGRP facilities (e.g. Cenovus GHGRP 9.7 → 13.8 Mt with the
   Lloydminster Upgrader, IPC +410 kt Onion Lake Thermal); small Alberta well changes are 2 days of new Petrinex data.
   New companies warning: 2 more shared Business Numbers (119430000, 878704295) from SK GHGRP names: not reviewed.
+- **SK amalgamations applied automatically + facility-level volumes (2026-10-05, user asked):**
+  - New pipeline source `petrinex_business_associates` (`BusinessAssociatesSource`, silver `business_associates`: both
+    provinces' Business Associate CSVs, `infra_url("Business Associate", p)`; 45,338 companies; AB 3,209 and SK 1,018
+    `AmalgamatedIntoBAID` links). `company_ids.AMALGAMATION_PROVINCES = ("SK",)`: `apply_amalgamations` makes each SK
+    amalgamated code that matters (a company row, or ever a facility operator in SK) a `successor` of the code it merged
+    into, `since` = BACorporateStatusEffectiveDate (matches the real dates, e.g. Veren → Whitecap 2025-05-12; the
+    "established" date is months later), adding missing parents and following chains; order: confirmed review rows,
+    then amalgamations, then same-company names; loops skipped with a warn. Result: 134 applied, groups 791 → 781, SK
+    moves labelled merger 262 (16,472 facilities). Alberta's simulated (not applied, user to decide): 0 of 41 targets'
+    groups change, 48 reporters regroup, +1,500 shell companies; 3 review rows name a different parent in the same
+    group. Evidence: the group line now lists merged predecessors with no volumes since 2022 by code only ("and N
+    companies merged in earlier...") and says links come from confirmed links + Petrinex records (kept the 2-operator
+    evidence under the 10k-token test). Evidence baseline: changes = group lines and the volumes/facilities of groups
+    that gained SK predecessors; per-code AER/well 12-month columns moved only with the build date.
+  - Facility-level volumes: `petrinex_volumes` reads each month once (`_read`), saves `volumes` (unchanged) plus
+    `facility_volumes` (month × facility × operator × activity × product, PROD/INJ/FLARE/VENT/FUEL, zeros dropped;
+    4,863,668 rows, 56 months) and `volume_facilities` (37,043; details from the latest month, IN lists chunked at
+    500 for SQL Server) in one transaction; `load_facility_manifest`; stored months without facility totals are
+    re-downloaded once (a one-time backfill of 112 files, 2026-10-05). Stored WITHOUT ROWID with no extra index
+    (`sqlite_with_rowid=False`; first layout made the DB 1.03 GB, now ~649 MB; migrated in place, rows and totals
+    checked equal); the exports scan it (~6 s for one target, ~36 s for all 41). Facility totals equal operator totals exactly
+    (checked per activity × product). DB now ~649 MB. `monthly.compute_breakdowns` → by facility type
+    (subtype) and by area (AB field / SK pool of linked wells, else township-range); exports: a folder per target
+    (`monthly.csv`, `by_facility_type.csv`, `by_area.csv`) + `all_targets_*.csv`; web returns a zip (one target: its
+    three files). Not in the report (prompt budget) or `target_monthly` yet. Fixed on the way: `REFRESH_MONTHS = 0`
+    refreshed every month (`[-0:]`); the tests' data fingerprint skips `atlas.lock*` (locked while an action runs).
 - **Decision (2026-09-28): keep the vector DB and RAG code** (now `backend/documents/`: `vector_store.py`,
   `retrieval.py`, `embeddings.py`; the embed step in `pipeline/update.py`) for company documents (roadmap 4). Today menu 3 still embeds
   the Petrinex PDFs, but the report doesn't search them, so `documents/retrieval.py` has no callers yet. Don't remove
@@ -425,6 +452,16 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   provider, summary, citation IDs, links; details in the tip), gaps as chips with tips. Narrow screens (≤640 px): the
   top bar scrolls away, the section bar sticks at the top, the logo hides (CSS in `global.css`). Checked with
   screenshots at 1400 and 420 px (no horizontal overflow).
+- **Report page (2026-10-02, user asked: the report on its own page, not in the control panel):** `#/report`
+  (`pages/ReportPage.js`, between Control panel and Data sources). `App.js` now holds `useStatus` + `useJob` (passed to
+  `ControlPanel` as `statusState` / `jobState`) and `lastReport` (the last finished report job's result, kept when a
+  later update replaces the job; a page refresh brings it back only while it is the server's latest job). The page:
+  header (operator names, finished time, emailed to, data note, Print or save as PDF), its own `SectionNav`, cards for
+  Summary, Operators (table) and each upper-case report section (`splitSections`: `##`/`###` headings in capitals),
+  Sources; an empty / "being written" / failed state links to the control panel. Top bar badge "New" until opened,
+  "Writing" while a report runs (`TopNav badges`); the job card shows "Open the report". `ReportCard.js` removed.
+  Print CSS in `global.css` (`.no-print`, black on white). Checked with screenshots at 1400 and 420 px (a saved
+  answer fed in via Playwright routes; no request). `split_answer` now puts a space before each 【ID】 citation.
 - Pages (2026-09-29): **Control panel** (`#/`) and **Source info** (`#/sources`: "About Atlas", one card per
   data source from `constants/sources.js` with site/file links, and what's not covered yet). Navigation is by
   the address hash (`hooks/usePage.js`, `constants/pages.js`), no router library; Back/Forward work. The control
