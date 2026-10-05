@@ -26,7 +26,7 @@ This file covers setting Atlas up on your own machine from a fresh clone. For ho
 | Git | To clone the repository. |
 | Disk | About **2.5 GB**: Python packages ~1.2 GB, frontend packages ~0.25 GB, data ~0.6 GB. |
 | Internet | Petrinex, AER, open.canada.ca, ECCC Data Mart and OpenRouter. Also Hugging Face, once, to download the embedding model (~90 MB). |
-| Accounts | An **OpenRouter API key** for reports; the free tier allows 50 requests a day. Optional: a Gmail address and **app password** to email reports. |
+| Accounts | An **OpenRouter API key** for reports; the free tier allows 50 requests a day. Email needs nothing extra: the team's shared sender account (`SENDER_EMAIL`, `GMAIL_APP_PASSWORD`) is already filled in `.env.example`. |
 
 ## 2. What the repository does *not* contain
 
@@ -74,7 +74,7 @@ Edit `.env`:
 |---|---|
 | `OPENROUTER_KEY` | Reports (the one LLM request). Updating data doesn't need it. |
 | `LLM_MODEL` | Set to the model we use: `nvidia/nemotron-3-super-120b-a12b:free` |
-| `SENDER_EMAIL`, `GMAIL_APP_PASSWORD`, `EMAIL_RECIPIENTS` | Only for emailing reports |
+| `SENDER_EMAIL`, `GMAIL_APP_PASSWORD`, `EMAIL_RECIPIENTS` | Only for emailing reports. The first two are the team's shared sender account, already filled in from `.env.example`; set `EMAIL_RECIPIENTS` to your own address(es) |
 | `EMAIL_ALLOWED_DOMAINS=chiralityresearch.com` | Recommended: blocks sending reports outside the company |
 | `ALERT_EMAIL` | Optional: where error reports go when a run has failures (error details only) |
 

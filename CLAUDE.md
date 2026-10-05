@@ -131,7 +131,8 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   (`main.py`) and web jobs (`jobs._run`) start a run, record a stopping error, print `summary_lines()`; the terminal
   then asks `Email this error report to ALERT_EMAIL? [Y/n]` (`finish_run`; not when non-interactive); the panel's job
   card lists codes with an **Email error report** button (`POST /jobs/alert`). The email goes from SENDER_EMAIL to
-  `ALERT_EMAIL` (in `.env`, git-ignored; currently the user's personal Gmail), plain text, error details only, so it
+  `ALERT_EMAIL` (the user's personal Gmail, the developer's; in `.env` and, since 2026-10-05 at the user's request,
+  also in the committed `.env.example`, so every member's error reports reach the developer), plain text, error details only, so it
   is exempt from EMAIL_ALLOWED_DOMAINS (reports still aren't). No real email is sent in tests (FakeSMTP).
 
 ## Principles and constraints
@@ -246,6 +247,10 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     unquoted values quoted (`_UNQUOTED_VALUE`, table part only; valid values never touched) and turns 【ID】
     citations (36 in that answer) into [ID]. The saved answer now parses. Not emailed.
 - `EMAIL_ALLOWED_DOMAINS=chiralityresearch.com` in `.env`.
+- **Shared sender (2026-10-05, user's decision):** `.env.example` (committed) holds the real `SENDER_EMAIL` and
+  `GMAIL_APP_PASSWORD` of the team's report account, so every member's copied `.env` can email. The user accepted that
+  everyone with repo access can read it (and it stays in git history); keep the repo private; if it leaks, revoke the
+  app password and replace it. The OpenRouter key stays only in `.env`.
 - The user is in Calgary (Mountain Time): the OpenRouter reset is 6 PM MDT / 5 PM MST.
 
 ## Current state (2026-09-29)

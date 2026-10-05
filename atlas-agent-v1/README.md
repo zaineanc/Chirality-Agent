@@ -39,7 +39,7 @@ profile, and `target_operators.csv` with the operators to profile.
 |---|---|
 | `OPENROUTER_KEY` | Reports (the one LLM request) |
 | `LLM_MODEL` | Optional: another OpenRouter model |
-| `SENDER_EMAIL`, `GMAIL_APP_PASSWORD`, `EMAIL_RECIPIENTS` | Emailing reports (Gmail app password, not the account password) |
+| `SENDER_EMAIL`, `GMAIL_APP_PASSWORD`, `EMAIL_RECIPIENTS` | Emailing reports. The sender and its Gmail app password are the team's shared account, already filled in `.env.example` (keep the repository private; if the password leaks, revoke it at myaccount.google.com/apppasswords and update `.env.example`) |
 | `EMAIL_ALLOWED_DOMAINS` | Optional: only email reports to these domains, e.g. `chiralityresearch.com` |
 | `ALERT_EMAIL` | Optional: where error reports go after a run with failures (see "Failures and error codes") |
 | `DB_TYPE`, `DB_SERVER`, `DB_NAME`, `DB_AUTH`, `DB_USER`, `DB_PASSWORD` (or `DATABASE_URL`) | Optional: a company database (SQL Server or Azure SQL) instead of the local SQLite file; see "Company database" below |
