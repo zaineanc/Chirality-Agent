@@ -527,3 +527,71 @@ def test_menu_and_web_jobs_wait_for_the_run_lock(monkeypatch, capsys):
         __import__("time").sleep(0.05)
     assert jobs.current()["status"] == "done"
     RunLock("update", "terminal menu").acquire().release()  # the finished job released it
+
+
+# ---------- Terminal progress display ----------
+
+class _FakeTerminal:
+    """A stream that says it is a terminal, keeping everything written to it."""
+    encoding = "utf-8"
+
+    def __init__(self):
+        self.parts = []
+
+    def write(self, text):
+        self.parts.append(text)
+        return len(text)
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return True
+
+    def text(self):
+        return "".join(self.parts)
+
+
+def test_progress_draws_on_a_terminal_and_keeps_printed_lines(monkeypatch):
+    import sys
+    from backend import progress as P
+    term = _FakeTerminal()
+    monkeypatch.setattr(sys, "stdout", term)
+    monkeypatch.delenv("ATLAS_PROGRESS", raising=False)
+    with P.progress("Updating data", total=2) as steps:
+        steps.item("Petrinex volumes")
+        with P.progress("Months", total=4) as bar:
+            bar.item("2026-07")
+            bar.advance(2)
+            print("[petrinex volumetric] 2026-07: saved")
+        steps.advance()
+        with P.progress("Waiting for the LLM"):
+            pass
+        steps.advance()
+    assert sys.stdout is term, "the terminal is given back"
+    out = term.text()
+    assert "[petrinex volumetric] 2026-07: saved\n" in out, "a printed line arrives whole"
+    assert "Updating data 1/2 › Months [" in out and "2/4 50%" in out and "· 2026-07" in out and "left" in out
+    assert "Waiting for the LLM" in out
+    assert out.endswith("\r"), "the line is cleared at the end, leaving no bar behind"
+
+
+def test_progress_is_silent_off_a_terminal(monkeypatch, capsys):
+    import io
+    import sys
+    from backend import progress as P
+    with P.progress("Updating data", total=3) as steps:  # pytest's capture: not a terminal (like the web job log)
+        print("a line")
+        steps.advance()
+    assert capsys.readouterr().out == "a line\n"
+    term = _FakeTerminal()
+    monkeypatch.setattr(sys, "stdout", term)
+    monkeypatch.setenv("ATLAS_PROGRESS", "0")
+    with P.progress("Updating data", total=3):
+        print("b")
+    assert term.text() == "b\n", "ATLAS_PROGRESS=0 turns it off"
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    monkeypatch.delenv("ATLAS_PROGRESS")
+    with P.progress("x"):
+        pass
+    assert not P._frames

@@ -14,6 +14,7 @@ from ..documents.vector_store import save_db, load_db, remove_db
 from .sources.petrinex_volumes import update_volumetric
 from .sources.aer import update_aer
 from .. import alerts
+from ..progress import progress
 
 
 def _embedding_text(chunk):
@@ -81,12 +82,14 @@ def update_source(source):
         if k in cache:
             embeddings[i] = cache[k]
     if missing:
-        embeddings[missing] = get_model().encode(
-            [texts[i] for i in missing],
-            batch_size=64,
-            convert_to_numpy=True,
-            show_progress_bar=True,
-        ).astype("float32")
+        chunk = 512
+        with progress(f"Embedding {source.key}", total=len(missing)) as bar:
+            for start in range(0, len(missing), chunk):
+                part = missing[start:start + chunk]
+                embeddings[part] = get_model().encode(
+                    [texts[i] for i in part], batch_size=64, convert_to_numpy=True, show_progress_bar=False,
+                ).astype("float32")
+                bar.advance(len(part))
 
     index = faiss.IndexFlatL2(embeddings.shape[1])
     index.add(embeddings)
@@ -98,59 +101,88 @@ def update_all_sources(keys=None):
     """Rebuild every registered source, then the volumetric and AER data, then the pipeline sources (GHGRP,
     federal grants), then the gold tables. `keys` limits it to some ("volumetric", "aer" and "pipeline" name
     those groups). One failing source doesn't stop the others."""
+    with progress("Updating data", total=_step_count(keys)) as steps:
+        return _update_all(keys, steps)
+
+
+def _step_count(keys):
+    """How many steps update_all_sources will take (for the progress display)."""
+    count = sum(1 for key in SOURCES if not keys or key in keys)
+    count += sum(1 for key in ("volumetric", "volumetric_sk") if not keys or key in keys or "volumetric" in keys)
+    count += (not keys or "aer" in keys) + (not keys or "pipeline" in keys)
+    return count + 4  # company groups, gold tables, monthly series, link suggestions
+
+
+def _update_all(keys, steps):
     failed = []
     for key, source in SOURCES.items():
         if keys and key not in keys:
             continue
+        steps.item(source.name)
         try:
             update_source(source)
         except Exception as e:
             print(f"[{key}] Update failed [{alerts.record(key, e).code}], keeping the previous DB: {e}")
             failed.append(key)
+        steps.advance()
 
     for province in ("AB", "SK"):  # Petrinex volumes, one province after the other
         key = "volumetric" if province == "AB" else "volumetric_sk"
         if keys and key not in keys and "volumetric" not in keys:
             continue
+        steps.item(f"Petrinex volumes ({'Alberta' if province == 'AB' else 'Saskatchewan'})")
         try:
             if update_volumetric(province=province):
                 failed.append(key)
         except Exception as e:
             print(f"[petrinex volumetric {province}] Update failed [{alerts.record(key, e).code}], keeping the previous data: {e}")
             failed.append(key)
+        steps.advance()
 
     if not keys or "aer" in keys:
+        steps.item("AER datasets")
         failed += update_aer()  # each AER dataset fails on its own
+        steps.advance()
 
     # Medallion pipeline sources (bronze → silver): after Petrinex, whose names they are linked to
     if not keys or "pipeline" in keys:
+        steps.item("GHGRP, grants and Petrinex lists")
         failed += run_pipeline_sources()
+        steps.advance()
 
     # Company IDs from all the names and codes now stored, plus the confirmed rows of reference/company_review.csv
+    steps.item("Company groups")
     try:
         build_companies()
     except Exception as e:
         print(f"[companies] Rebuild failed [{alerts.record('companies', e).code}], keeping the previous tables: {e}")
         failed.append("companies")
+    steps.advance()
 
     # Last, gold from whatever is now stored (a failed source keeps its previous data, so it is still summarized)
+    steps.item("Summary tables")
     try:
         build_gold()
     except Exception as e:
         print(f"[operator summary] Rebuild failed [{alerts.record('operator_summary', e).code}], keeping the previous table: {e}")
         failed.append("operator_summary")
+    steps.advance()
+    steps.item("Monthly series")
     try:
         build_target_monthly()  # each target's monthly series, for the target list at this time (menu 8 copies it)
     except Exception as e:
         print(f"[monthly] Rebuild failed [{alerts.record('target_monthly', e).code}], keeping the previous table: {e}")
         failed.append("target_monthly")
+    steps.advance()
 
     # Company links for a person to check (suggestions only; never applied without "confirmed")
+    steps.item("Company link suggestions")
     try:
         path, count = write_candidates()
         print(f"[companies] {count} company link candidates to review in {path}")
     except Exception as e:
         print(f"[companies] Could not suggest company links [{alerts.record('company_candidates', e).code}]: {e}")
+    steps.advance()
     if failed:
         print(f"Update finished with failures: {', '.join(failed)} (codes and what to do at the end of the run)")
     else:

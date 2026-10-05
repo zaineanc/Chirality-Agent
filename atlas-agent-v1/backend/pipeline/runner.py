@@ -31,14 +31,17 @@ def run_pipeline_sources(keys=None):
     """Bronze → silver for every pipeline source (or just `keys`), one after another. One failing source doesn't
     stop the others. Returns the keys that failed."""
     from .sources import SOURCES
+    from ..progress import progress
     failed = []
-    for source in SOURCES:
-        if keys and source.key not in keys:
-            continue
-        try:
-            result = run_source(source)
-            print(f"[{source.key}] {source.name}: {result}")
-        except Exception as e:
-            print(f"[{source.key}] {source.name} failed [{alerts.record(source.key, e).code}], keeping the previous data: {e}")
-            failed.append(source.key)
+    todo = [source for source in SOURCES if not keys or source.key in keys]
+    with progress("Pipeline sources", total=len(todo)) as bar:
+        for source in todo:
+            bar.item(source.name)
+            try:
+                result = run_source(source)
+                print(f"[{source.key}] {source.name}: {result}")
+            except Exception as e:
+                print(f"[{source.key}] {source.name} failed [{alerts.record(source.key, e).code}], keeping the previous data: {e}")
+                failed.append(source.key)
+            bar.advance()
     return failed

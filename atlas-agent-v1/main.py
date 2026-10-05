@@ -112,9 +112,17 @@ def run(choice):
             from backend.pipeline.gold.operator_summary import export_csv, export_target_csv
             from backend.pipeline.gold.monthly import export_monthly
             from backend.targets import load_target_operators
-            export_csv()
-            export_target_csv(load_target_operators())
-            export_monthly(load_target_operators())
+            from backend.progress import progress
+            with progress("Exporting", total=3) as steps:
+                steps.item("Operator and company summaries")
+                export_csv()
+                steps.advance()
+                steps.item("Target-list summaries")
+                export_target_csv(load_target_operators())
+                steps.advance()
+                steps.item("Monthly series and breakdowns (about 40 s)")
+                export_monthly(load_target_operators())
+                steps.advance()
         case "6":
             from backend.db_connection import check_connection
             check_connection()

@@ -7,6 +7,7 @@ import pandas as pd
 from sqlalchemy import select, delete, insert
 from ...db import get_engine, volumes, loads, facility_volumes, volume_facilities
 from ... import alerts
+from ...progress import progress
 
 # Petrinex volumetric data, Alberta and Saskatchewan (Petrinex runs both registries; same API and file layout):
 # one zipped CSV per province and production month (Alberta ~8 MB zipped, Saskatchewan ~3 MB). Rows carry their
@@ -195,7 +196,26 @@ def update_volumetric(today=None, province="AB"):
           + f"refreshing the last {len(refresh)}...")
 
     new, updated, unchanged, unpublished, failed = [], [], [], [], []
-    for month in missing + backfill + refresh:
+    todo = missing + backfill + refresh
+    with progress(f"Petrinex volumes ({PROVINCES[province]})", total=len(todo)) as bar:
+        _download_months(todo, province, label, manifest, facility_months, bar, new, updated, unchanged, unpublished,
+                         failed)
+    stored = sorted(load_manifest(province))
+    print(f"[{label}] Done: {len(new)} new, {len(updated)} updated, {len(unchanged)} unchanged, "
+          f"{len(failed)} failed{' (' + ', '.join(failed) + ')' if failed else ''}. "
+          f"Stored: {len(stored)} months" + (f", {stored[0]} to {stored[-1]}" if stored else ""))
+    # Only the current month (or last month, early in the month) is normally unpublished; older gaps are worth knowing
+    gaps = [m for m in unpublished if stored and m < stored[-1]]
+    if gaps:
+        print(f"[{label}] Not available on Petrinex: {', '.join(gaps)}")
+    return failed
+
+
+def _download_months(todo, province, label, manifest, facility_months, bar, new, updated, unchanged, unpublished,
+                     failed):
+    """Download and save each month in `todo`, sorting each into the lists it belongs to."""
+    for month in todo:
+        bar.item(month)
         try:
             zip_bytes = _download(month, province)
             if zip_bytes is None:
@@ -210,24 +230,14 @@ def update_volumetric(today=None, province="AB"):
             facilities, details = _facility_totals(df)
             # per month: an interrupted update keeps its work
             save_month(month, summary, sha, province=province, facilities=facilities, details=details)
+            (updated if month in manifest else new).append(month)
+            print(f"[{label}] {month}: {len(summary):,} totals, {len(facilities):,} facility totals saved")
         except Exception as e:
             print(f"[{label}] {month} failed [{alerts.record(f'{source_key(province)} {month}', e).code}], "
                   f"keeping what was stored before: {e}")
             failed.append(month)
-            continue
-
-        (updated if month in manifest else new).append(month)
-        print(f"[{label}] {month}: {len(summary):,} totals, {len(facilities):,} facility totals saved")
-
-    stored = sorted(load_manifest(province))
-    print(f"[{label}] Done: {len(new)} new, {len(updated)} updated, {len(unchanged)} unchanged, "
-          f"{len(failed)} failed{' (' + ', '.join(failed) + ')' if failed else ''}. "
-          f"Stored: {len(stored)} months" + (f", {stored[0]} to {stored[-1]}" if stored else ""))
-    # Only the current month (or last month, early in the month) is normally unpublished; older gaps are worth knowing
-    gaps = [m for m in unpublished if stored and m < stored[-1]]
-    if gaps:
-        print(f"[{label}] Not available on Petrinex: {', '.join(gaps)}")
-    return failed
+        finally:
+            bar.advance()  # every month counts, whatever happened to it
 
 
 def operator_names():

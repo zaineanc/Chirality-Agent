@@ -115,38 +115,49 @@ class AerInsituSource(Source):
             raise ValueError("no presentation links found on the AER page (its layout may have changed)")
         holders = approval_holders(fetch(APPROVALS_URL, timeout=300))
         os.makedirs(CACHE_DIR, exist_ok=True)
+        from ...progress import progress
         today, new, documents, self.presentations = date.today().isoformat(), 0, [], []
-        for url in urls:
-            path = _cache_path(url)
-            if os.path.exists(path):
-                with open(path, encoding="utf-8") as f:
-                    cached = json.load(f)
-            else:
-                cached = {"url": url, "retrieved_at": today, "pages": extract_pages(fetch(url, timeout=300))}
-                with open(path + ".tmp", "w", encoding="utf-8") as f:
-                    json.dump(cached, f)
-                os.replace(path + ".tmp", path)
-                new += 1
-            year, approval, token = parse_name(url)
-            ba, holder, scheme = holders.get(approval, (None, None, None))
-            via = "AER approval list" if ba else None
-            if not ba and token in FILE_NAME_HOLDERS:
-                ba, via = FILE_NAME_HOLDERS[token], "file name"
-            scheme = scheme or scheme_from_name(url, token)
-            self.presentations.append({"file_name": _file_name(url), "url": url, "year": year, "approval": approval,
-                                       "scheme": scheme, "holder_ba": ba, "holder_name": holder, "linked_by": via,
-                                       "pages": len(cached["pages"]), "chars": sum(len(p) for p in cached["pages"]),
-                                       "retrieved_at": cached["retrieved_at"]})
-            title = f"AER in-situ performance presentation: {scheme} (approval {approval}), {year}"
-            for number, text in enumerate(cached["pages"], start=1):
-                if len(text) >= MIN_PAGE_CHARS:
-                    documents.append(Document(page_content=text, metadata={
-                        "title": title, "url": url, "page": number, "retrieved_at": cached["retrieved_at"],
-                        "approval": approval, "year": year, "scheme": scheme, "holder_ba": ba}))
+        with progress("AER in-situ presentations", total=len(urls)) as bar:
+            for url in urls:
+                bar.item(_file_name(url))
+                new += self._read_deck(url, today, holders, documents)
+                bar.advance()
         unlinked = sum(1 for p in self.presentations if not p["holder_ba"])
         print(f"  {len(urls)} presentations ({new} new), {len(documents):,} pages with text; "
               f"{len(urls) - unlinked} linked to an operator")
         return documents
+
+    def _read_deck(self, url, today, holders, documents):
+        """One presentation: its cached text (downloaded and cached first if it is new), its row in
+        self.presentations and its pages in `documents`. Returns 1 if it was downloaded now, else 0."""
+        path = _cache_path(url)
+        new = 0
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                cached = json.load(f)
+        else:
+            cached = {"url": url, "retrieved_at": today, "pages": extract_pages(fetch(url, timeout=300))}
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(cached, f)
+            os.replace(path + ".tmp", path)
+            new = 1
+        year, approval, token = parse_name(url)
+        ba, holder, scheme = holders.get(approval, (None, None, None))
+        via = "AER approval list" if ba else None
+        if not ba and token in FILE_NAME_HOLDERS:
+            ba, via = FILE_NAME_HOLDERS[token], "file name"
+        scheme = scheme or scheme_from_name(url, token)
+        self.presentations.append({"file_name": _file_name(url), "url": url, "year": year, "approval": approval,
+                                   "scheme": scheme, "holder_ba": ba, "holder_name": holder, "linked_by": via,
+                                   "pages": len(cached["pages"]), "chars": sum(len(p) for p in cached["pages"]),
+                                   "retrieved_at": cached["retrieved_at"]})
+        title = f"AER in-situ performance presentation: {scheme} (approval {approval}), {year}"
+        for number, text in enumerate(cached["pages"], start=1):
+            if len(text) >= MIN_PAGE_CHARS:
+                documents.append(Document(page_content=text, metadata={
+                    "title": title, "url": url, "page": number, "retrieved_at": cached["retrieved_at"],
+                    "approval": approval, "year": year, "scheme": scheme, "holder_ba": ba}))
+        return new
 
     def split_documents(self, documents):
         """One chunk per slide; the few dense slides (tables) are split further. Each chunk keeps its page."""

@@ -1,6 +1,7 @@
 import os
 from datetime import date, datetime
 from ..alerts import AtlasError
+from ..progress import progress
 from ..config import DATA_DIR, EMAIL_RECIPIENTS
 from ..pipeline.update import update_all_sources
 from ..pipeline.sources.petrinex_volumes import load_manifest
@@ -121,24 +122,31 @@ def run_email_report(update_data=True, send=True, operator_names=None, recipient
     print(data_note)
     for warning in warnings:
         print(f"Warning: {warning}")
-    print(f"Gathering data on {', '.join(op['name'] for op in operators)}...")
-    evidence, evidence_sources = build_report_evidence(operators)
-    print("Querying LLM for the operator report...")
-    query = EVIDENCE_QUERY.format(names=", ".join(op["name"] for op in operators))
-    # The target list stays out of the system prompt: the report's operators carry their notes in the evidence
-    business_context = load_business_context(skip=TARGET_LIST_FILES)
-    body, sources = answer_from_evidence(query, evidence, evidence_sources, business_context)
-    raw_path = _save_raw_answer(body)
+    with progress("Writing the report", total=3 if send else 2) as steps:
+        print(f"Gathering data on {', '.join(op['name'] for op in operators)}...")
+        steps.item("Gathering evidence")
+        evidence, evidence_sources = build_report_evidence(operators)
+        steps.advance()
+        print("Querying LLM for the operator report...")
+        query = EVIDENCE_QUERY.format(names=", ".join(op["name"] for op in operators))
+        # The target list stays out of the system prompt: the report's operators carry their notes in the evidence
+        business_context = load_business_context(skip=TARGET_LIST_FILES)
+        with progress("Waiting for the LLM (one request; usually 1–5 min)"):
+            body, sources = answer_from_evidence(query, evidence, evidence_sources, business_context)
+        steps.advance()
+        raw_path = _save_raw_answer(body)
 
-    # Free models sometimes return malformed or garbled text — never email a report without its operator table
-    table, _ = split_answer(body)
-    if not table.get("operators"):
-        raise AtlasError("E503", f"The LLM's answer had no operator table, so no email was sent. Raw answer: {raw_path}")
+        # Free models sometimes return malformed or garbled text — never email a report without its operator table
+        table, _ = split_answer(body)
+        if not table.get("operators"):
+            raise AtlasError("E503", f"The LLM's answer had no operator table, so no email was sent. Raw answer: {raw_path}")
 
-    if send:
-        print(f"Sending email to {len(recipients)} recipient(s)...")
-        send_email(body=body, sources=sources, receiver_email_list=recipients, data_note=data_note)
-    else:
-        print("Report ready (not emailed).")
+        if send:
+            steps.item("Sending the email")
+            print(f"Sending email to {len(recipients)} recipient(s)...")
+            send_email(body=body, sources=sources, receiver_email_list=recipients, data_note=data_note)
+            steps.advance()
+        else:
+            print("Report ready (not emailed).")
     return {"body": body, "sources": sources, "data_note": data_note, "emailed": send, "raw_path": raw_path,
             "recipients": recipients if send else []}

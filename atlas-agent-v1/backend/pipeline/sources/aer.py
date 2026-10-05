@@ -131,15 +131,20 @@ def update_dataset(key):
 def update_aer(keys=None):
     """Update every AER dataset (or just `keys`). One failing dataset doesn't stop the others.
     Returns the keys that failed."""
+    from ...progress import progress
     failed = []
-    for key in keys or DATASETS:
-        try:
-            result = update_dataset(key)
-            rows = load_record(key).get("rows", 0)
-            print(f"[aer] {DATASETS[key][0]}: {result} ({rows:,} rows)")
-        except Exception as e:
-            print(f"[aer] {DATASETS[key][0]} failed [{alerts.record(key, e).code}], keeping the previous data: {e}")
-            failed.append(key)
+    todo = list(keys or DATASETS)
+    with progress("AER datasets", total=len(todo)) as bar:
+        for key in todo:
+            bar.item(DATASETS[key][0])
+            try:
+                result = update_dataset(key)
+                rows = load_record(key).get("rows", 0)
+                print(f"[aer] {DATASETS[key][0]}: {result} ({rows:,} rows)")
+            except Exception as e:
+                print(f"[aer] {DATASETS[key][0]} failed [{alerts.record(key, e).code}], keeping the previous data: {e}")
+                failed.append(key)
+            bar.advance()
     return failed
 
 

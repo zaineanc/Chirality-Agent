@@ -389,7 +389,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   `test_report.py`, `test_sources.py`, `test_pipeline.py`, `test_companies.py`, `test_gold.py`, `test_app.py` (each
   with a docstring saying what it covers; the README has the table), fixtures in `conftest.py` (also adds `tests/` to
   sys.path), shared made-up data in `helpers.py` (`from helpers import ...`). New tests go in the file for their area.
-  122 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
+  124 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
   bronze folder (`temp_pipeline` fixture) with made-up companies and tiny files with the real bilingual headers. A new table in `db.py` must be
   created in the real DB (e.g. by building it) before running the tests: `get_engine()` creates missing tables,
   which changes `data/metafor.db` and fails the fingerprint check. They never email, call the
@@ -479,6 +479,15 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     (`monthly.csv`, `by_facility_type.csv`, `by_area.csv`) + `all_targets_*.csv`; web returns a zip (one target: its
     three files). Not in the report (prompt budget) or `target_monthly` yet. Fixed on the way: `REFRESH_MONTHS = 0`
     refreshed every month (`[-0:]`); the tests' data fingerprint skips `atlas.lock*` (locked while an action runs).
+- **Terminal progress display (2026-10-05, user asked):** `backend/progress.py` `progress(label, total=None)`, a
+  context manager: `.item(text)`, `.advance(n)`; no total = a spinner with elapsed time. One redrawn bottom line;
+  nested displays share it (outer step › inner bar; outer shrinks to `3/11` when the line is too long); while
+  active, sys.stdout is a proxy that clears the bar before printed text and redraws it after a complete line, so
+  code keeps using print(). Draws only when stdout `isatty()` (silent for the web job log `_Tee`, pipes and tests;
+  `ATLAS_PROGRESS=0` turns it off); a refresh thread redraws every 0.12 s. Used by: `update_all_sources` (steps),
+  Petrinex volume months (`_download_months`, advance in `finally`), AER datasets, pipeline sources, AER in-situ
+  decks (`_read_deck`), embedding (chunks of 512, replaces sentence-transformers' own bar), the report (steps +
+  an LLM spinner), menu 5 exports and menu 8. Tests: a fake terminal (`_FakeTerminal` in test_app.py).
 - **Decision (2026-09-28): keep the vector DB and RAG code** (now `backend/documents/`: `vector_store.py`,
   `retrieval.py`, `embeddings.py`; the embed step in `pipeline/update.py`) for company documents (roadmap 4). Today menu 3 still embeds
   the Petrinex PDFs, but the report doesn't search them, so `documents/retrieval.py` has no callers yet. Don't remove

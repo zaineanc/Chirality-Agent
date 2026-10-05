@@ -61,6 +61,11 @@ Only one action that changes the data or uses an LLM request (options 1, 3, 4, 8
 runs at a time, across the terminal and the web panel: starting a second one says which action is running
 and does nothing (a lock on `data/atlas.lock`, released when the action ends, even after a crash).
 
+While something takes time (an update and each of its steps, downloads, embedding, the report's LLM request,
+exports), the terminal shows a progress line at the bottom: the step, a bar with the count and percentage, what it's
+working on, the time so far and an estimate of the time left. Messages still appear above it. It only shows on a
+real terminal (not in the web panel's log or when output is redirected); set `ATLAS_PROGRESS=0` to turn it off.
+
 | Option | What it does |
 |---|---|
 | `1` | **Update + email.** Updates the data, then builds the report and emails it to `EMAIL_RECIPIENTS`. |

@@ -346,15 +346,21 @@ def export_monthly_to_db(settings=None, rebuild=True):
     recompute it for the current target list first (and store it in Atlas's own database too). Returns the rows
     written."""
     from ...db_connection import make_engine, describe
+    from ...progress import progress
     s, url = check_export_settings(settings)
-    if rebuild:
-        build_target_monthly()
-    df = stored_monthly()
-    if df.empty:
-        print("No monthly series to export (no target list, or no update has run yet).")
-        return 0
-    print(f"Writing {len(df):,} monthly rows ({df.target_name.nunique()} targets, through {df.month.max()}) to "
-          f"{describe(s).replace('DATABASE_URL', 'EXPORT_DATABASE_URL', 1)} ...")
-    count = write_monthly(make_engine(url, s), df.drop(columns="built_at"), df.built_at.iloc[0])
+    with progress("Monthly series to the export database", total=2) as steps:
+        steps.item("Rebuilding the monthly series" if rebuild else "Reading the monthly series")
+        if rebuild:
+            build_target_monthly()
+        df = stored_monthly()
+        steps.advance()
+        if df.empty:
+            print("No monthly series to export (no target list, or no update has run yet).")
+            return 0
+        print(f"Writing {len(df):,} monthly rows ({df.target_name.nunique()} targets, through {df.month.max()}) to "
+              f"{describe(s).replace('DATABASE_URL', 'EXPORT_DATABASE_URL', 1)} ...")
+        steps.item("Writing to the export database")
+        count = write_monthly(make_engine(url, s), df.drop(columns="built_at"), df.built_at.iloc[0])
+        steps.advance()
     print(f"Done: table target_monthly replaced with {count:,} rows.")
     return count
