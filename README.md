@@ -1,9 +1,10 @@
 # Atlas by Chirality — setup and handover
 
-Atlas is Chirality Research's internal tool for profiling Alberta oil & gas operators. It downloads public
-regulatory data (Petrinex, AER, ECCC GHGRP, federal grants) into a local SQLite database, computes each operator's
-metrics in Python, and has an LLM write a source-cited prospect report in **one request**. You use it from a
-terminal menu or a local web control panel.
+Atlas is Chirality Research's internal tool for profiling Alberta (and Saskatchewan) oil & gas operators. It
+downloads public regulatory data (Petrinex, AER, ECCC GHGRP, federal grants) into a local SQLite database, computes
+each operator's metrics in Python, and has an LLM write a source-cited prospect report in **one request**. It also
+exports the dataset: one row per operator or company, and each target's monthly series. You use it from a terminal
+menu or a local web control panel.
 
 This file covers setting Atlas up on your own machine from a fresh clone. For how it works, see:
 
@@ -12,7 +13,22 @@ This file covers setting Atlas up on your own machine from a fresh clone. For ho
 | [`atlas-agent-v1/README.md`](atlas-agent-v1/README.md) | Menu options, data sources, tables, summary columns, company database option |
 | [`atlas-agent-v1/business_context/README.md`](atlas-agent-v1/business_context/README.md) | The company profile and the target operator list |
 | [`atlas-agent-v1/reference/README.md`](atlas-agent-v1/reference/README.md) | The company-links review file (parents, subsidiaries, mergers) |
-| [`CLAUDE.md`](CLAUDE.md) | Full project history: design decisions, measurements, roadmap |
+| [`CLAUDE.md`](CLAUDE.md) | Full project history: design decisions, measurements, roadmap; and the setup tasks an AI coding agent does for you |
+
+### Using an AI coding agent (recommended)
+
+If you use an AI coding agent, such as **Claude Code** in VS Code or a terminal, open this repository in it and ask
+it to **read `CLAUDE.md` first** ("Read CLAUDE.md, then help me set up Atlas"). Claude Code reads it automatically.
+`CLAUDE.md` holds the project's rules and history, and a list of setup tasks the agent does for you on a first build:
+- checking the prerequisites;
+- installing the packages;
+- creating your `.env`;
+- running the first data build;
+- checking that everything works.
+
+The agent asks you before anything that needs your input (your OpenRouter key) or takes a long time. During setup it
+never runs a report, sends email or commits anything. The steps below are the same tasks, if you'd rather do them
+by hand.
 
 ---
 
@@ -24,7 +40,7 @@ This file covers setting Atlas up on your own machine from a fresh clone. For ho
 | Python | **3.11–3.13** (tested on 3.13). The pinned pandas and NumPy need 3.11 or newer. |
 | Node.js + npm | Node 18 or newer (tested on Node 26, npm 11). Only needed for the web control panel. |
 | Git | To clone the repository. |
-| Disk | About **2.5 GB**: Python packages ~1.2 GB, frontend packages ~0.25 GB, data ~0.6 GB. |
+| Disk | About **2.5 GB**: Python packages ~1.2 GB, frontend packages ~0.25 GB, data ~0.75 GB (the database ~620 MB). The first build also downloads ~1.5 GB it doesn't keep (the AER presentations). |
 | Internet | Petrinex, AER, open.canada.ca, ECCC Data Mart and OpenRouter. Also Hugging Face, once, to download the embedding model (~90 MB). |
 | Accounts | An **OpenRouter API key** for reports; the free tier allows 50 requests a day. Email needs nothing extra: the team's shared sender account (`SENDER_EMAIL`, `GMAIL_APP_PASSWORD`) is already filled in `.env.example`. |
 
@@ -112,42 +128,50 @@ already stored is skipped.
 |---|---|---|
 | Petrinex reference PDFs (~10,000 pages) → database | ~2 min | ~2 min |
 | AER in-situ presentations (~130 PDFs, ~1.4 GB) → text cache → vector database | **~12 min** (download + embedding on CPU) | <1 min (new decks only) |
-| Petrinex monthly volumes since 2022-01, Alberta (~8 MB a month) and Saskatchewan (~3 MB) | ~7 min | ~1–2 min (only new months plus the last 12) |
+| Petrinex monthly volumes since 2022-01, Alberta (~8 MB a month) and Saskatchewan (~3 MB): per operator and per facility | ~10 min | ~1–2 min (only new months plus the last 12) |
 | AER licences, releases, inactive wells | ~3 min | ~2 min |
-| GHGRP, federal grants, Petrinex operator history and well infrastructure | ~3 min | ~1 min (skipped when unchanged) |
+| GHGRP, federal grants, Petrinex operator history, business associates and well infrastructure (Alberta and Saskatchewan) | ~3 min | ~1 min (skipped when unchanged) |
 | Company groups and summary tables | <1 min | <1 min |
-| **Total** | **about 25–30 min** | **about 4–5 min** |
+| **Total** | **about 30 min** | **about 5 min** |
 
 When it finishes it prints `FAILED SOURCES: []`. If a source fails (e.g. a site is down), the others still load;
 run option 3 again later.
 
-The result is `data/metafor.db` (~330 MB, SQLite), `data/vector_db/` (~13 MB), `data/documents/` (~3 MB of extracted text), `data/bronze/` (~90 MB of raw
-downloads) and `data/company_candidates.csv`.
+The result is `data/metafor.db` (~620 MB, SQLite), `data/vector_db/` (~12 MB), `data/documents/` (~3 MB of
+extracted text), `data/bronze/` (~110 MB of raw downloads) and `data/company_candidates.csv`.
 
 ## 5. Check that it works
 
+Every menu option says what it will do and asks `Continue? [y/n]` first.
+
 1. **`python main.py` → 6**: shows the database in use and that all its tables exist. Changes nothing.
+   **→ 7** lists every table with its rows and last update.
 2. **`python main.py` → 5**: exports the operator and company summaries (and the target-list cut) to
    `data/exports/`. Open one in Excel.
 3. **Tests**: `python -m pytest tests` (about a minute). They never send email or call the LLM, and they check
    that `data/` is left untouched, so don't run them during an update.
    Expected results (measured on a fresh clone):
    - **Before step 4:** about 20 tests fail, because they check the real database. That's expected.
-   - **After step 4 with the real target list:** all pass (101 as of 2026-10-01), 2 are skipped (they need a sample Petrinex file).
-   - **After step 4 with only the example target list:** 7 fail, because they assume the real list's size
-     (30+ operators, at least two marked `high`).
+   - **After step 4 with the real target list:** all pass (122 as of 2026-10-05), 2 are skipped (they need a sample Petrinex file).
+   - **After step 4 with only the example target list:** a few fail (7 when measured on 2026-10-01), because they
+     assume the real list's size (30+ operators, at least two marked `high`).
 4. **A report** (uses 1 of the day's 50 LLM requests): `python main.py` → **4** for the first two `high`-priority
    operators, or use the web panel with email turned off.
 5. **Web panel**: `python main.py` → **2**, then open `http://localhost:3000`. The backend starts on port 8000
-   first; stop it with Ctrl+C.
+   first; stop it with Ctrl+C. Pages:
+   - **Control panel:** run updates and reports, and download exports.
+   - **Report:** the latest report, with print or save as PDF.
+   - **Data sources:** what each source covers.
 
 ## 6. Daily Usage
 
 | Task | How |
 |---|---|
 | Refresh the data | Menu **3** (or **Update** in the web panel). Updates are manual. Weekly is plenty; Petrinex volumes are monthly. |
-| A report on chosen operators | Web panel: pick up to 2 operators, choose recipients, run. Or menu 4 for the default two. |
-| Export the dataset | Menu **5**, or the panel's **Exports** card |
+| A report on chosen operators | Web panel: pick up to 2 operators, choose recipients, run; read it on the **Report** page. Or menu 4 for the default two. |
+| Export the dataset | Menu **5**, or the panel's **Exports** card: operator and company summaries (all, or the target list) |
+| Each target month by month | Menu 5 or the Exports card's **Monthly series**: per target, the monthly totals plus breakdowns by facility type and by area |
+| Copy the monthly series to a company database | Menu **8** (or **9** to update first), with `EXPORT_DB_*` set in `.env` (see `.env.example`) |
 | Change the prospect list | Edit `business_context/target_operators.csv` (see that folder's README; keep BA codes as text in Excel, e.g. `0045`) |
 | Link a subsidiary or merged company | Mark its row `confirmed` in `reference/company_review.csv`, then run menu 3 |
 
@@ -207,7 +231,8 @@ Good to know:
 | "You are sending unauthenticated requests to the HF Hub" | Harmless: the embedding model downloads without a Hugging Face account. |
 | Menu 2 says port 8000 is in use | Another copy of the backend is running; close it (or its terminal) first. |
 | A source fails in an update | The previous data is kept and the other sources still load. The end-of-run summary lists each failure with an error code (`E101`, `E201`…) and what to do, and offers to email the report to `ALERT_EMAIL`. The codes are listed in [`atlas-agent-v1/README.md`](atlas-agent-v1/README.md) ("Failures and error codes"). |
-| "database is locked" | Two updates ran at once, e.g. a terminal and the web panel. Run one at a time. |
+| "Another Atlas action is running" | Atlas runs one update or report at a time, across the terminal and the web panel. Wait for it to finish. |
+| "database is locked" (`E301`) | Another program had the database open while Atlas wrote to it (e.g. a database viewer). Close it and try again. |
 | A report says "rate limit" or shows no requests left | The free tier's 50 requests a day are used up. It resets at 00:00 UTC (6 PM Mountain in summer). |
 | An operator shows no data in a report | Check its BA code in `target_operators.csv` (leading zeros lost in Excel are the usual cause). |
 
@@ -216,7 +241,8 @@ Good to know:
 - **Rules that keep the numbers right:**
   - Python computes every number; the LLM only writes the report from the evidence it's given.
   - Every fact in a report is cited to its source.
-  - Reports cover Alberta operations only.
+  - Reports cover Alberta, plus Saskatchewan volumes, wells, acquisitions and GHGRP emissions. AER data (licences,
+    releases, inactive wells) is Alberta's only.
 - **Data terms: internal, non-commercial research only.** Petrinex is Crown copyright (non-commercial use); AER
   allows research use with attribution. Sharing reports or the dataset outside Chirality, or any commercial use,
   needs permission from the data owners first.
@@ -226,3 +252,14 @@ Good to know:
   open roadmap and every past decision are in [`CLAUDE.md`](CLAUDE.md).
 - **Hosting it for the team** (sign-in, scheduled updates, backups) is planned but not built: Atlas runs on one
   machine as described here.
+- **Shared email account:** reports are sent from the team's account in `.env.example`; error reports go to the
+  developer (`ALERT_EMAIL`). Keep the repository private (the account's app password is in it).
+
+## 11. Contacts
+
+- Zaine
+- Laura
+
+## Contributors
+
+- **Zaine Ancheta**, current contributor

@@ -8,6 +8,55 @@ pipeline (PDF → chunks → `all-MiniLM-L6-v2` → FAISS) is **kept on purpose 
 See `atlas-agent-v1/README.md` for setup and menu options, and `business_context/README.md` for how the
 company profile and target list work.
 
+## First build: setup tasks to do for a new team member (added 2026-10-05, user asked)
+When someone works in a fresh clone, do these for them, in order, without waiting to be asked. A fresh clone has no
+`atlas-agent-v1/.env`, no `atlas-agent-v1/.venv` or no `atlas-agent-v1/data/metafor.db`. The root `README.md`
+(sections 1–5) is the same procedure for people doing it by hand, with troubleshooting in its section 9. Say in one
+line what each step does as you go; these tasks only make setup easier.
+1. **Check prerequisites:**
+   - Python 3.11–3.13, Node 18+ with npm, and git;
+   - about 3 GB of free disk (the first build also downloads ~1.5 GB it doesn't keep);
+   - the clone isn't under a temp folder (`python -m venv` fails there on Windows).
+   Say what's missing and where to get it. Don't install system software without asking.
+2. **Python environment:** create `atlas-agent-v1/.venv` and run
+   `pip install -r requirements.txt -r requirements-dev.txt` (~13 min, mostly PyTorch). Add
+   `requirements-sqlserver.txt` only if they'll use a company database.
+3. **Settings:**
+   - If `atlas-agent-v1/.env` doesn't exist, copy `.env.example` to `.env`. **Never overwrite an existing `.env`.**
+   - Keep what the example fills in: the shared sender account and `ALERT_EMAIL`.
+   - Set `LLM_MODEL` to the model in "Current settings" and uncomment
+     `EMAIL_ALLOWED_DOMAINS=chiralityresearch.com`.
+   - **Ask** for their `OPENROUTER_KEY` and their own `EMAIL_RECIPIENTS`; never invent them. The key goes only in
+     `.env`: never in a committed file, and never echo it back.
+   - Leave the database settings commented out (local SQLite).
+4. **Business context:** if `business_context/company_profile.md` or `target_operators.csv` is missing, tell them
+   to get the current files from the project lead by a secure channel. They're confidential: never commit them or
+   copy them elsewhere. Meanwhile, offer to copy the `_example_*` files so they can try Atlas.
+5. **Frontend:** `cd atlas-agent-v1/frontend && npm install` (under a minute).
+6. **Check the database setting:** run menu 6 (`printf '6\ny\n' | python main.py` from `atlas-agent-v1/`). It
+   changes nothing and should report the local SQLite file.
+7. **First data build:** menu 3 (`printf '3\ny\n' | python main.py`).
+   - It takes ~30 min, downloads ~1.5 GB and uses **no LLM requests**. Tell them that, then run it in the background.
+   - It's safe to stop and rerun: stored data is skipped.
+   - When it ends, report any failures by their error code (the README lists the codes); a failed source keeps
+     going on the next run.
+8. **Verify:**
+   - `python -m pytest tests` from `atlas-agent-v1/`, not during an update. With the real target list all pass and 2
+     skip; with only the example list a few fail by design.
+   - Menu 7 lists the tables.
+9. **Show them around:**
+   - `python main.py` → 2 starts the web panel at http://localhost:3000;
+   - menu 4 (or the panel) writes a report and uses 1 of the day's 50 free requests;
+   - menu 5 exports the dataset.
+
+During setup, never:
+- run a report or send email;
+- commit or push;
+- change code, data sources or `reference/company_review.csv`;
+- share the contents of `.env`.
+
+If a step fails, explain it using the README's troubleshooting table and ask before working around it.
+
 ## The brief it is working toward
 A dataset of the 30–50 target operators covering: production, well count, producing areas/formations,
 oil vs. gas weighting, operated infrastructure, produced-water indicators, acquisition activity, technology
@@ -695,9 +744,7 @@ the report (one line; verify with 1 request); skip embedding the Petrinex chunks
 - Run commands from `atlas-agent-v1/` (`python main.py`); scripts importing `backend` need `PYTHONPATH=.`.
 - The terminal menu (`main.py`) asks `Continue? [y/n]` after every choice (2026-10-02, user asked): `OPTIONS` =
   {option: (menu line, what it does)}, the menu is built from it; `confirm` re-asks until y/n, end of input = no.
-  Scripts that pipe menu input must answer it (e.g. `printf '7
-y
-' | python main.py`).
+  Scripts that pipe menu input must answer it (e.g. `printf '7\ny\n' | python main.py`).
 - Windows machine: the Bash tool is Git Bash; PowerShell is also available. Heredoc Python scripts in Git
   Bash mangle backslash escapes (`\b`, `\n`, `\d`): write such code with the Write/Edit tools instead.
 - Embedding model load prints noisy progress bars; filter them when reading output.
