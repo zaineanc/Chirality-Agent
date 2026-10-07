@@ -80,6 +80,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visibl
   .data-filters .filter-label, .data-filters .filter-note { display: none !important; }
   .data-filters .filter-chips { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; }
   .data-filters select { min-width: 0 !important; width: 100%; }
+  /* Data sources: the coverage matrix's pinned variable column is narrower and drops its notes on a phone */
+  .matrix-var { width: 140px !important; min-width: 140px; }
+  .matrix-note { display: none !important; }
 }
 
 /* Printing the report page (or saving it as PDF): no navigation bars or buttons, dark text on white, the sources

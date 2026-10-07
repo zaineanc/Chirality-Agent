@@ -48,7 +48,7 @@ export default function App() {
           <ErrorBoundary key={page}>
             {page === "report" && <ReportPage report={lastReport} job={job} reportRunning={reportRunning} />}
             {page === "data" && <DataPage status={statusState.status} />}
-            {page === "source-info" && <SourceInfo />}
+            {page === "source-info" && <SourceInfo status={statusState.status} />}
           </ErrorBoundary>
         )}
       </main>

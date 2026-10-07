@@ -546,8 +546,8 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   `-text-splitters` remain, plus `openai` (imported directly).
 - Frontend layout (split out of the single `App.js`, 2026-09-29): **top navigation bar** (no sidebar),
   `frontend/src/`: `App.js` (TopNav over the page), `pages/ControlPanel.js` (the page's state), `components/`
-  by feature (`layout/TopNav` + `layout/SectionNav`, `status/` (`StatusTiles` + `Tile`, `ExportsCard`), `operators/OperatorPicker`,
-  `run/RunPanel` + `JobCard`, `report/ReportCard` + `OperatorTable` + `SourcesList`, `common/Card` + `Button`),
+  by feature (`layout/TopNav` + `layout/SectionNav`, `status/` (`StatusBand`, `ExportsCard`), `run/ReportComposer` +
+  `JobCard`, `report/OperatorTable` + `SourcesList`, `data/` (the Data overview's charts and panels), `common/Card` + `Button`),
   `hooks/` (`useStatus`, `useJob` polling), `api/client.js` (all backend calls, `API` URL), `constants/`
   (`operatorFields.js`, which a backend test compares with `prompt.py`; `actions.js`), `utils/format.js`,
   `styles/theme.js` (palette `C`, font, shared styles `ui`) and `styles/global.css`. Inline style objects: shared
@@ -557,7 +557,17 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   120 ms fade, none with reduced motion) used by `Card` (`info` prop) and tiles; long explanations moved into tips.
   Control panel: a sticky `SectionNav` under the top bar (buttons, not `#` links, since the hash picks the page;
   marks the section in view; Activity shows a Running / N failed badge), four status `Tile`s, operators and Run side
-  by side, the job log folded once finished, `ExportsCard` (all / target list × operators / companies). Sources page
+  by side, the job log folded once finished, `ExportsCard` (all / target list × operators / companies). (**Control panel
+  redesigned 2026-10-07, user asked: "interesting but concise":** `status/StatusBand` = one card in three parts with
+  hairline dividers: Data (green/gold dot, "Through <latest volume month>", warnings, built time, and the **Update data**
+  button right there), Free requests (remaining of 50 + a meter bar, red when ≤ 10%, reset time), Dataset (operators,
+  company groups, targets); `run/ReportComposer` = "New report": one slot card per operator (numbered, ×
+  to remove, dashed when empty), the target list as compact toggle chips with search / Default / Clear, delivery (Email it
+  + recipients), then **Write report** (primary) and **Update first, then write**, each with its cost. The composer sits
+  beside the Activity `JobCard` when a job exists, else full width. No section bar on the control panel (removed the
+  same day, user asked; the Report page keeps its own `SectionNav`). Starting an action still scrolls to Activity.
+  `OperatorPicker`, `RunPanel`, `StatusTiles` and `Tile` removed (unused). Checked at 1400/420 px, and with a mocked
+  finished job (Playwright route, nothing run).) Sources page
   ("Data sources" in the nav): one-line intro with About in a tip, provider filter chips, compact cards (name,
   provider, summary, citation IDs, links; details in the tip), gaps as chips with tips. Narrow screens (≤640 px): the
   top bar scrolls away, the section bar sticks at the top, the logo hides (CSS in `global.css`). Checked with
@@ -671,6 +681,18 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   Saskatchewan". Switching to an operator without the selected province falls back to All.
   Every per-day unit reads "average …/day" (`u()` in `chartFor`: titles, legend, tooltip, table and CSV headers, tiles);
   per-month units read "…/month". Tile headlines put the unit in smaller type (`headline`, `s.tileUnit`). The table CSV's file name includes `per_day` / `per_month`.
+- **Data sources page redesigned (2026-10-07, user asked: "a much more interesting design"):** `pages/SourceInfo.js`
+  (gets `status` from App for freshness). Header band (title "Where every number comes from", 11 sources, 4 providers,
+  a segmented bar of the brief's 11 variables: covered / partial / limited); **Coverage of the brief** =
+  `components/sources/CoverageMatrix.js` (brief variables × sources grouped by provider, a gold dot where a source feeds
+  a variable, status chip ●/◐/○ and a note per variable, row/column hover highlight; the variable column is sticky
+  and on phones 140px without notes, `.matrix-var` / `.matrix-note` in global.css); **The sources** = provider and
+  province filter chips, then per provider a heading with its count and `components/sources/SourceRow.js` rows (name,
+  province badges, freshness with a green dot matched from /status's data note via each source's `fresh` prefix (none for
+  in-situ decks), summary, "Feeds: …", citation IDs, links, Details expands contains/used for/updates/notes in place);
+  then the coverage note (open) and "Not in the data yet" as cards with where each could come from. `constants/sources.js`
+  gained per source `short`, `feeds` (brief keys) and `fresh`, plus `BRIEF` (11 variables, status, note: keep in step
+  with the status line above and NOT_IN_DATA). `SourceCard.js` removed. Checked at 1400/420 px; the sources URL test passes.
 - Pages (2026-09-29): **Control panel** (`#/`) and **Source info** (`#/sources`: "About Atlas", one card per
   data source from `constants/sources.js` with site/file links, and what's not covered yet). Navigation is by
   the address hash (`hooks/usePage.js`, `constants/pages.js`), no router library; Back/Forward work. The control

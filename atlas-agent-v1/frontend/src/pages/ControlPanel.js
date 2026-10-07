@@ -1,16 +1,15 @@
 import React, { useState, useEffect } from "react";
 import { API, startJob } from "../api/client";
 import { ui } from "../styles/theme";
-import SectionNav from "../components/layout/SectionNav";
-import StatusTiles from "../components/status/StatusTiles";
+import StatusBand from "../components/status/StatusBand";
 import ExportsCard from "../components/status/ExportsCard";
-import OperatorPicker from "../components/operators/OperatorPicker";
-import RunPanel from "../components/run/RunPanel";
+import ReportComposer from "../components/run/ReportComposer";
 import JobCard from "../components/run/JobCard";
 
 // Control panel for the menu in main.py: the same actions, run by the backend one at a time.
-// Sections, top to bottom: Overview, Run, Activity (the running or last job), Exports. A finished report opens on
-// its own page (pages/ReportPage.js); the status and job state come from App, which shares them with that page.
+// Top to bottom: the status band (data freshness with Update data, free requests, the dataset), the next report
+// (operators, delivery, write) beside the running or last action, then the exports. A finished report opens on its own
+// page (pages/ReportPage.js); the status and job state come from App, which shares them with that page.
 export default function ControlPanel({ statusState, jobState, reportReady }) {
   const { status, error: statusError } = statusState;
   const { job, setJob, running } = jobState;
@@ -42,16 +41,8 @@ export default function ControlPanel({ statusState, jobState, reportReady }) {
     }
   };
 
-  const sections = [
-    { id: "overview", label: "Overview" },
-    { id: "run", label: "Run" },
-    job && { id: "activity", label: "Activity", badge: running ? "Running" : job.failures?.length ? `${job.failures.length} failed` : null },
-    { id: "exports", label: "Exports" }
-  ].filter(Boolean);
-
   return (
     <>
-      <SectionNav sections={sections} />
       <div style={ui.page}>
         {statusError && (
           <div style={ui.alert}>
@@ -59,20 +50,24 @@ export default function ControlPanel({ statusState, jobState, reportReady }) {
           </div>
         )}
 
-        <section id="overview"><StatusTiles status={status} selected={selected} /></section>
+        <section id="overview">
+          <StatusBand status={status} running={running} job={job} onUpdate={() => start("update")} />
+        </section>
+        {startError && !selected && <div style={ui.alert}>{startError}</div>}
 
-        <div id="run" style={s.runRow}>
+        <div style={job ? s.mainWithJob : undefined}>
           {status?.target_operators?.length > 0 && selected ? (
-            <OperatorPicker operators={status.target_operators} defaults={status.report_operators}
-              selected={selected} onChange={setSelected} max={maxOperators} disabled={running} />
-          ) : <div />}
-          <RunPanel status={status} job={job} running={running} emailOn={emailOn} onEmailChange={setEmail}
-            recipientsText={recipientsText} onRecipientsChange={setRecipientsText} recipients={recipients}
-            canReport={selected?.length > 0} onStart={start} error={startError} />
+            <ReportComposer id="report" operators={status.target_operators} defaults={status.report_operators}
+              selected={selected} onChange={setSelected} max={maxOperators} running={running} job={job} status={status}
+              emailOn={emailOn} onEmailChange={setEmail} recipientsText={recipientsText} onRecipientsChange={setRecipientsText}
+              recipients={recipients} onStart={start} error={startError} />
+          ) : status && (
+            <div id="report" style={ui.card}><div style={ui.muted}>No target list yet: add business_context/target_operators.csv
+              (see its README) to pick operators for a report.</div></div>
+          )}
+          {job && <JobCard id="activity" job={job} alertConfigured={!!status?.alert_configured}
+            reportReady={reportReady && job.status === "done" && job.result?.report !== undefined} />}
         </div>
-
-        {job && <JobCard id="activity" job={job} alertConfigured={!!status?.alert_configured}
-          reportReady={reportReady && job.status === "done" && job.result?.report !== undefined} />}
 
         <ExportsCard id="exports" status={status} />
       </div>
@@ -81,5 +76,6 @@ export default function ControlPanel({ statusState, jobState, reportReady }) {
 }
 
 const s = {
-  runRow: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(380px, 100%), 1fr))", gap: 16, alignItems: "start" }
+  // The report beside the running or last action on a wide screen; stacked on a phone
+  mainWithJob: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(460px, 100%), 1fr))", gap: 16, alignItems: "start" }
 };

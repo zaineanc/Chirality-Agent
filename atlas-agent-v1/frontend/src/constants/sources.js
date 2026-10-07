@@ -8,6 +8,9 @@ const AER_BITUMEN = { label: "AER ST98 crude bitumen", url: "https://www.aer.ca/
 export const SOURCES = [
   {
     name: "Petrinex public reference lists",
+    short: "Reference lists",
+    feeds: ["infrastructure", "water"],
+    fresh: "Petrinex public reference",
     regions: ["Alberta"],
     provider: "Petrinex",
     site: "https://www.petrinex.ca/PD/Pages/default.aspx",
@@ -29,6 +32,9 @@ export const SOURCES = [
   },
   {
     name: "Petrinex volumetric data",
+    short: "Volumes",
+    feeds: ["production", "weighting", "water", "emissions", "areas"],
+    fresh: "Petrinex volumetric",
     regions: ["Alberta", "Saskatchewan"],
     provider: "Petrinex",
     site: "https://www.petrinex.ca/PD/Pages/default.aspx",
@@ -46,6 +52,9 @@ export const SOURCES = [
   },
   {
     name: "AER Well Licence List",
+    short: "Well licences",
+    feeds: ["wells"],
+    fresh: "AER data",
     regions: ["Alberta"],
     provider: "Alberta Energy Regulator",
     site: "https://www.aer.ca/data-and-performance-reports/activity-and-data/licence-reports",
@@ -59,6 +68,9 @@ export const SOURCES = [
   },
   {
     name: "AER FIS Incident Release Report",
+    short: "Releases",
+    feeds: ["integrity"],
+    fresh: "AER data",
     regions: ["Alberta"],
     provider: "Alberta Energy Regulator",
     site: "https://www.aer.ca/data-and-performance-reports/activity-and-data/lists-and-activities/field-surveillance-incident-inspection-list",
@@ -72,6 +84,9 @@ export const SOURCES = [
   },
   {
     name: "AER Inactive Well Licence List (Directive 013)",
+    short: "Inactive wells",
+    feeds: ["wells", "integrity"],
+    fresh: "AER data",
     regions: ["Alberta"],
     provider: "Alberta Energy Regulator",
     site: "https://www.aer.ca/regulating-development/rules-and-directives/directives/directive-013",
@@ -84,6 +99,9 @@ export const SOURCES = [
   },
   {
     name: "AER in-situ performance presentations",
+    short: "In-situ decks",
+    feeds: ["technology", "emissions", "water", "priorities"],
+    fresh: null,
     regions: ["Alberta"],
     provider: "Alberta Energy Regulator",
     site: "https://www.aer.ca/data-and-performance-reports/activity-and-data/in-situ-performance-presentations",
@@ -100,6 +118,9 @@ export const SOURCES = [
   },
   {
     name: "Petrinex Business Associates",
+    short: "Business associates",
+    feeds: ["acquisitions"],
+    fresh: "Petrinex Business Associates",
     regions: ["Alberta", "Saskatchewan"],
     provider: "Petrinex",
     site: "https://www.petrinex.ca/public-data/apd/",
@@ -116,6 +137,9 @@ export const SOURCES = [
   },
   {
     name: "Petrinex Facility Operator History",
+    short: "Operator history",
+    feeds: ["acquisitions"],
+    fresh: "Petrinex Facility Operator History",
     regions: ["Alberta", "Saskatchewan"],
     provider: "Petrinex",
     site: "https://www.petrinex.ca/public-data/apd/",
@@ -132,6 +156,9 @@ export const SOURCES = [
   },
   {
     name: "Petrinex Well Infrastructure",
+    short: "Well infrastructure",
+    feeds: ["wells", "areas"],
+    fresh: "Petrinex Well Infrastructure",
     regions: ["Alberta", "Saskatchewan"],
     provider: "Petrinex",
     site: "https://www.petrinex.ca/public-data/apd/",
@@ -148,6 +175,9 @@ export const SOURCES = [
   },
   {
     name: "ECCC Greenhouse Gas Reporting Program (GHGRP)",
+    short: "GHGRP",
+    feeds: ["emissions"],
+    fresh: "ECCC Greenhouse Gas",
     regions: ["Alberta", "Saskatchewan"],
     provider: "Environment and Climate Change Canada",
     site: "https://open.canada.ca/data/en/dataset/a8ba14b7-7f23-462a-bdbb-83b0ef629823",
@@ -164,6 +194,9 @@ export const SOURCES = [
   },
   {
     name: "Federal grants and contributions",
+    short: "Federal grants",
+    feeds: ["technology", "emissions"],
+    fresh: "Federal grants",
     regions: ["Canada-wide"],
     provider: "Government of Canada",
     site: "https://open.canada.ca/data/en/dataset/432527ab-7aac-45b5-81d6-7597107a7013",
@@ -178,6 +211,23 @@ export const SOURCES = [
     notes: "Employment programs such as Canada Summer Jobs are left out. Values are committed agreement totals, not amounts paid.",
     files: [{ label: "Search grants and contributions", url: "https://search.open.canada.ca/grants/" }]
   }
+];
+
+// The brief's variables (CLAUDE.md "The brief it is working toward") and how far the data covers each, for the
+// Data sources page's coverage matrix. A source's `feeds` lists the variables it supplies. status: covered | partial |
+// limited. Keep in step with CLAUDE.md's status line and NOT_IN_DATA in backend/report/prompt.py.
+export const BRIEF = [
+  { key: "production", label: "Production", status: "covered", note: "Monthly oil, condensate, gas and water, Alberta and Saskatchewan, from 2022 (not oil sands mining)" },
+  { key: "wells", label: "Well count", status: "covered", note: "Wells by status (producing, thermal, injection, suspended, abandoned), licences and inactive wells" },
+  { key: "areas", label: "Producing areas and formations", status: "partial", note: "Areas by Petrinex field and pool; formations only for single-zone wells (most producing wells are commingled)" },
+  { key: "weighting", label: "Oil vs. gas weighting", status: "covered", note: "Liquids share of production in boe" },
+  { key: "infrastructure", label: "Operated infrastructure", status: "partial", note: "Facilities by type and status; pipelines not yet" },
+  { key: "water", label: "Produced-water indicators", status: "covered", note: "Water produced, injected and from source wells; water handling facilities" },
+  { key: "acquisitions", label: "Acquisition activity", status: "partial", note: "Facilities bought and sold, mergers and amalgamations; deal terms aren't in the data" },
+  { key: "technology", label: "Technology initiatives", status: "partial", note: "Federally funded projects, and thermal operators' AER presentations" },
+  { key: "emissions", label: "Emissions initiatives", status: "partial", note: "Reported GHG emissions, flaring and venting, federally funded projects; unfunded initiatives not yet" },
+  { key: "integrity", label: "Integrity events", status: "covered", note: "AER releases and inactive wells (Alberta only)" },
+  { key: "priorities", label: "Operational priorities", status: "limited", note: "Only thermal operators' AER presentations state plans; company documents would fill it" }
 ];
 
 // What the production numbers (Data page, reports, exports) cover and how to read them. Every statement names where
