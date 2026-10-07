@@ -4,6 +4,8 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 from sqlalchemy import select, func, delete, insert, inspect, Integer, Float
 from ...config import DATA_DIR
+from ...metrics import (VOLUMES, EMISSIONS, BBL_PER_M3, BOE_PER_10E3M3_GAS, MIN_VOLUME_FOR_CHANGE, WATER_TYPES,  # noqa: F401
+                       by_column)
 from ...targets import normalize, search_term
 from ...db import (get_engine, loads, operator_summary, volumes, petrinex_ba, petrinex_facilities, well_licences,
                  incidents, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants,
@@ -23,26 +25,10 @@ SOURCE = "operator_summary"  # this table's key in the `loads` table
 EXPORT_DIR = os.path.join(DATA_DIR, "exports")
 PERIOD_MONTHS = 12
 
-# Same definitions as the report's evidence (report/evidence.py; a test checks they match)
-VOLUME_METRICS = [
-    ("oil_m3", "PROD", ["OIL"]),
-    ("gas_e3m3", "PROD", ["GAS"]),
-    ("condensate_m3", "PROD", ["COND"]),
-    ("water_produced_m3", "PROD", ["WATER"]),
-    ("source_water_m3", "PROD", ["FSHWTR", "BRKWTR"]),
-    ("water_injected_m3", "INJ", ["WATER"]),
-    ("steam_injected_m3", "INJ", ["STEAM"]),
-]
-EMISSION_METRICS = [
-    ("flared_e3m3", "FLARE", ["GAS"]),
-    ("vented_e3m3", "VENT", ["GAS"]),
-    ("fuel_e3m3", "FUEL", ["GAS"]),
-]
-MIN_VOLUME_FOR_CHANGE = 10_000  # below this, % changes are noise
-BBL_PER_M3 = 6.2898
-BOE_PER_10E3M3_GAS = 35.3147 / 6  # 6 Mcf of gas = 1 barrel of oil equivalent
+# The metric definitions and factors shared with the report's evidence (backend/metrics.py)
+VOLUME_METRICS = by_column(VOLUMES)
+EMISSION_METRICS = by_column(EMISSIONS)
 
-WATER_TYPES = ("IF", "WS")
 ACTIVE_FACILITY_TYPES = {"BT": "active_batteries", "GP": "active_gas_plants", "GS": "active_gathering_systems",
                          "CS": "active_compressor_stations", "IF": "active_injection_disposal",
                          "WS": "active_water_source"}

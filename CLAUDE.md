@@ -83,9 +83,19 @@ with every source incl. `petrinex_reference.py`, `petrinex_volumes.py`, `aer.py`
 `petrinex_operator_history.py`, `petrinex_files.py` (Petrinex public-data API URL + zip-in-zip CSV reader), and
 `gold/transfers.py`, `gold/operator_summary.py`); `documents/` = the vector DB kept for company documents (`base.py`, `registry.py`,
 `loaders.py`, `chunking.py`, `embeddings.py`, `vector_store.py`, `retrieval.py`); `report/` = data out (menus 4/1:
-`run.py`, `evidence.py`, `prompt.py`, `llm.py`, `output.py`, `mail.py`, `business_context.py`, `quota.py`); `web/` =
+`run.py`, `evidence.py`, `sections/`, `prompt.py`, `llm.py`, `output.py`, `mail.py`, `business_context.py`, `quota.py`); `web/` =
 the control panel (`server.py` = uvicorn `backend.web.server:app`, `jobs.py`, `launcher.py`). `config.py` and
 `db.py` stay at the top. The email writer is `mail.py`, not `email.py` (that would shadow Python's `email`).
+**Code-health split (2026-10-07, user asked; no logic changed):** `backend/metrics.py` (no heavy imports) is the one
+home of the volume and emissions metrics (`VOLUMES`, `EMISSIONS`: summary column, report label, activity, products),
+`BBL_PER_M3`, `MCF_PER_10E3M3`, `BOE_PER_10E3M3_GAS`, `MIN_VOLUME_FOR_CHANGE`, `WATER_TYPES`; `by_column` / `by_label`
+give the summaries' and the evidence's views. `report/evidence.py` (~200 lines) keeps picking operators, company
+groups, the preamble and `build_report_evidence`; the sections moved unchanged into `report/sections/`: `common.py`
+(citations, formatting, month windows, `_loads_record`, `_silver_loaded`, `_published_names`), `petrinex.py` (BA,
+facilities, volumes, flaring, transfers, wells), `aer.py` (licences/releases/inactive, in-situ passages), `federal.py`
+(GHGRP, grants). Tests patch `get_engine` and constants on the section module that uses them (conftest's
+`temp_pipeline` patches all four). Proven: evidence and citations for all 39 targets, operator summary, company
+summary and monthly series identical before and after; 127 pass, 2 skip.
 Proven with a baseline: evidence for all 38 target operators, the system prompt, the data line and the operator
 summary identical before and after. **Since 2026-10-02 no import loads the embedding model**: `documents/embeddings.
 get_model()` loads it on first use (embedding new chunks; `retrieval._encode` for in-situ passages), and the slow
@@ -129,8 +139,8 @@ went from ~9 s to ~1 s; a report loads the model only for an operator with in-si
      then `operator_summary` (`pipeline/gold/operator_summary.py`, ~3 s): one row per BA code in the
      volumetric data (612), each table **totalled per BA code first, then joined on the code** (never a
      row-to-row join: different grains multiply rows). Menu 5 exports it to `data/exports/operator_summary_<date>.csv`.
-     The module must not import `backend.documents` or `pipeline.update` (they load the embedding model); it copies the report's
-     metric definitions, and a test checks they match `evidence.py`. Since 2026-09-30 it also has GHGRP columns
+     The module must not import `backend.documents` or `pipeline.update` (they load the embedding model); it takes the metric
+     definitions from `backend/metrics.py`, as the report's evidence does (a test checks both). Since 2026-09-30 it also has GHGRP columns
      (`ghgrp_year`, facilities, CO2e, change, methane, flaring/venting/fugitive; blank, not 0, when not reported)
      and grant columns (`grants`, `grants_value`, `grants_latest_start`; relevant agreements only). When db.py's
      columns change, the table is dropped and recreated on the next build (`_schema_current`); until then
@@ -634,8 +644,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   the range's Gas tile is in boe (`gasRangeBoe` = range gas × 35.3147 ÷ 6, "average boe/day" or "boe/month") with
   10³m³ and MMcf under it (the latest month's Gas tile is still in 10³m³). **boe verified (same day, user asked):** every
   boe in Atlas = (oil + condensate) m³ × 6.2898 + gas 10³m³ × 35.3147 ÷ 6 (6 Mcf : 1 bbl, the convention in company
-  reports): `DataPage.js`, `gold/monthly.py`, `gold/operator_summary.py`, `report/evidence.py` (a test keeps the last two
-  equal). Recomputed from raw `volumes` for all 41 targets × 5,600 month-province rows: backend and page match within
+  reports): `DataPage.js`, `gold/monthly.py`, `gold/operator_summary.py`, `report/sections/` (the last two from `backend/metrics.py`). Recomputed from raw `volumes` for all 41 targets × 5,600 month-province rows: backend and page match within
   0.0002% (beyond the 0.1 rounding). Every Total production tip and the coverage note say boe is an energy
   equivalence, not a value equivalence (`BOE_NOTE`). **Gas is never shown as barrels (same day, user asked):** both
   Gas tiles (`GasTile`) headline the volume in 10³m³ with "≈ N MMcf · N boe as oil equivalent" under it; the production
@@ -938,8 +947,7 @@ collected documents).
 **Console:** control panel DONE; next screener and operator pages (read `operator_summary`, 0 requests) and
 cheap follow-up questions on a saved report (1 request each). Later: company database, hosting (see above).
 
-**Reviewed 2026-09-28, not needed yet:** splitting `evidence.py` (~385 lines) — do it when the report reads from
-`operator_summary` or with the console (`App.js` was split into components 2026-09-29); replacing the deprecated `langchain-community` PDF loader — only with a baseline
+**Reviewed 2026-09-28, not needed yet:** replacing the deprecated `langchain-community` PDF loader — only with a baseline
 comparison, since it feeds the reference tables; hosting prep. **Offered, not decided:** low reasoning effort for
 the report (one line; verify with 1 request); skip embedding the Petrinex chunks (saves ~2 min per update).
 

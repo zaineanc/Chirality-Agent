@@ -113,12 +113,13 @@ def temp_pipeline(tmp_path, monkeypatch):
     from backend import db
     from backend.pipeline.gold import operator_summary
     from backend.report import evidence
+    from backend.report.sections import common as ev_common, petrinex as ev_petrinex, aer as ev_aer, federal as ev_federal
     from backend.pipeline import bronze, silver, quality, companies, company_ids, company_candidates
     from backend.pipeline.gold import transfers, monthly
     from backend.pipeline.sources import grants
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'pipeline.db').as_posix()}")
-    for module in (bronze, silver, quality, companies, company_ids, company_candidates, grants, evidence, operator_summary,
-                   transfers, monthly):
+    for module in (bronze, silver, quality, companies, company_ids, company_candidates, grants, evidence, ev_common, ev_petrinex,
+                   ev_aer, ev_federal, operator_summary, transfers, monthly):
         monkeypatch.setattr(module, "get_engine", lambda: engine)
     monkeypatch.setattr(bronze, "BRONZE_DIR", str(tmp_path / "bronze"))
     with engine.begin() as conn:

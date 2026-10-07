@@ -194,7 +194,8 @@ def test_ghgrp_and_grants_reach_gold_and_evidence(temp_pipeline, monkeypatch):
     assert evidence._ghgrp_evidence({}, {"T001"}, 1) == ("", {}), "not loaded: no section"
     # An oil sands mine or upgrader among the facilities: its production isn't in Petrinex, so no intensity per boe
     # (here the made-up gas plant's industry code stands in for GHGRP's 211142)
-    monkeypatch.setattr(evidence, "MINED_OIL_SANDS_NAICS", "211110")
+    from backend.report.sections import federal
+    monkeypatch.setattr(federal, "MINED_OIL_SANDS_NAICS", "211110")
     text = evidence._ghgrp_evidence(evidence._silver_loaded("ghgrp"), {"T001"}, 2)[0]
     assert "Indicative intensity" not in text and "No intensity per boe: 1 of these facilities is an oil sands mine" in text
 

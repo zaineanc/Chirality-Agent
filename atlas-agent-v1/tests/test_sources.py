@@ -236,10 +236,11 @@ def test_facility_operator_code_in_every_layout():
 def test_reference_tables_save_and_evidence(tmp_path, monkeypatch):
     from backend import db
     from backend.pipeline.sources import petrinex_reference as petrinex
-    from backend.report import evidence
+    from backend.report import evidence, sections
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'ref.db').as_posix()}")
     monkeypatch.setattr(petrinex, "get_engine", lambda: engine)
-    monkeypatch.setattr(evidence, "get_engine", lambda: engine)
+    for module in (evidence, sections.common, sections.petrinex):
+        monkeypatch.setattr(module, "get_engine", lambda: engine)
     petrinex.save_reference_tables([BA_CHUNK] + FACILITY_CHUNKS)
     assert evidence.petrinex_retrieved() == "2026-09-26"
     text, sources = evidence._ba_evidence({"A5D4"}, "CENOVUS ENERGY", "2026-09-26")
@@ -262,9 +263,10 @@ def test_ba_evidence_with_a_code_is_an_exact_lookup(tmp_path, monkeypatch):
     (e.g. in a phone number), and a row repeated at a page break only once. Made-up companies."""
     from sqlalchemy import insert
     from backend import db
-    from backend.report import evidence
+    from backend.report import evidence, sections
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'ba.db').as_posix()}")
-    monkeypatch.setattr(evidence, "get_engine", lambda: engine)
+    for module in (evidence, sections.common, sections.petrinex):
+        monkeypatch.setattr(module, "get_engine", lambda: engine)
     with engine.begin() as conn:
         conn.execute(insert(db.petrinex_ba), [
             {"position": 0, "ba_code": "0026", "row_text": "0026 NORTHWIND CANADA ULC ACTIVE 1984-12-01 (403) 555-1234", "page": 1},

@@ -58,12 +58,16 @@ def test_operator_summary_export_builds_it_when_missing(temp_summary, tmp_path):
 
 
 def test_operator_summary_uses_the_report_definitions():
+    """Both read backend/metrics.py: same activities and products, named by summary column or report label."""
+    from backend import metrics
     from backend.pipeline.gold import operator_summary as S
-    from backend.report import evidence as E
-    assert [m[1:] for m in S.VOLUME_METRICS] == [m[1:] for m in E.VOLUME_METRICS]
-    assert [m[1:] for m in S.EMISSION_METRICS] == [m[1:] for m in E.EMISSION_METRICS]
-    assert (S.MIN_VOLUME_FOR_CHANGE, S.BBL_PER_M3, S.BOE_PER_10E3M3_GAS, S.WATER_TYPES) == \
-        (E.MIN_VOLUME_FOR_CHANGE, E.BBL_PER_M3, E.BOE_PER_10E3M3_GAS, E.WATER_TYPES)
+    from backend.report.sections import common as E
+    for defined, summary, report in ((metrics.VOLUMES, S.VOLUME_METRICS, E.VOLUME_METRICS),
+                                     (metrics.EMISSIONS, S.EMISSION_METRICS, E.EMISSION_METRICS)):
+        assert summary == [(c, a, p) for c, _, a, p in defined] and report == [(l, a, p) for _, l, a, p in defined]
+    for name in ("MIN_VOLUME_FOR_CHANGE", "BBL_PER_M3", "BOE_PER_10E3M3_GAS", "WATER_TYPES"):
+        assert getattr(S, name) == getattr(E, name) == getattr(metrics, name)
+    assert metrics.BOE_PER_10E3M3_GAS == metrics.MCF_PER_10E3M3 / 6, "6 Mcf of gas = 1 boe"
 
 
 def test_api_exports_the_stored_summary(temp_summary):
