@@ -394,3 +394,10 @@ def test_data_page_production_series(temp_companies, monkeypatch):
     assert rows[("2026-08", "SK")]["oil_m3"] == 310.0 and rows[("2026-08", "All")]["gas_e3m3"] == 5000.0
     assert rows[("2026-08", "All")]["days"] == 31 and rows[("2026-08", "All")]["boe_per_day"] > 0
     assert client.get("/data/production", params={"target": "Someone Else"}).status_code == 404
+    # The Data overview's panels: water, flaring and the monthly event counts come with each row
+    assert {"water_injected_m3", "steam_injected_m3", "flared_e3m3", "vented_e3m3", "fuel_e3m3", "wells_spudded",
+            "facilities_acquired", "facilities_divested", "releases"} <= set(rows[("2026-08", "All")])
+    areas = client.get("/data/areas", params={"target": "Northwind Resources Ltd."})
+    assert areas.status_code == 200 and set(areas.json()) == {"target", "areas", "rows"}
+    assert all(0 <= r[2] < len(areas.json()["areas"]) for r in areas.json()["rows"]), "rows point at an area name"
+    assert client.get("/data/areas", params={"target": "Someone Else"}).status_code == 404

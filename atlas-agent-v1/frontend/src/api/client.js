@@ -17,6 +17,9 @@ export const sendErrorReport = () => request("/jobs/alert", { method: "POST" });
 // A target operator's monthly production for the Data page (its company group, per month and province)
 export const getProduction = target => request(`/data/production?target=${encodeURIComponent(target)}`);
 
+// The same target's production by area (field, pool or township-range) per month, compact: { areas, rows }
+export const getAreas = target => request(`/data/areas?target=${encodeURIComponent(target)}`);
+
 // The running or last job (null if none since the backend started)
 export const getCurrentJob = () => request("/jobs/current");
 

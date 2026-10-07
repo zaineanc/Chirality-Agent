@@ -1,22 +1,21 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Card from "../components/common/Card";
-import Tile from "../components/status/Tile";
 import Button from "../components/common/Button";
 import DownloadIcon from "../components/common/DownloadIcon";
 import TimeSeriesChart, { monthLabel, tickLabel } from "../components/data/TimeSeriesChart";
-import { getProduction, downloadMonthly } from "../api/client";
+import OverviewHeader from "../components/data/OverviewHeader";
+import KeyFigures, { MixBars } from "../components/data/KeyFigures";
+import { AreaPanel, WaterPanel, FlaringPanel, ActivityPanel } from "../components/data/OverviewPanels";
+import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, BLUE, AQUA, ORANGE, TOTAL, whole, signed, signedPct, pctChange, boeOf,
+         perRate, rangeRate, unitFor } from "../components/data/units";
+import { getProduction, getAreas, downloadMonthly } from "../api/client";
 import { C, ui } from "../styles/theme";
 
-// Data: a target operator's monthly production from the Petrinex volumetric data, for its whole company group
-// (as in the reports and the monthly export). Pick the operator, the province, what to plot and the range; drag
-// across the chart to zoom into a few months.
-const BBL_PER_M3 = 6.2898;
-const MCF_PER_E3M3 = 35.3147;       // 1 10³m³ of gas = 35.3147 thousand cubic feet
-const BOE_PER_E3M3 = MCF_PER_E3M3 / 6;  // gas: 6 Mcf = 1 boe, as in the summaries and reports
-// Series colours: the validated categorical order (blue, aqua, orange), all >= 3:1 on the chart's surface; the total
-// is a neutral line, so it never looks like a fourth product
-const BLUE = "#3987e5", AQUA = "#199e70", ORANGE = "#d95926", TOTAL = "#d9d9d9";
-
+// Data overview: a target operator's monthly production from the Petrinex volumetric data, for its whole company
+// group (as in the reports and the monthly export). Pick the operator, the province, what to plot and the range; drag
+// across the chart to zoom into a few months. Top to bottom: who it is and its headline figure, the key figures as a
+// table with trend lines and the production mix, the production chart, then where it produces, water, activity and
+// flaring. Everything follows the picks.
 const MEASURES = [
   { key: "production", label: "Production (boe)" },
   { key: "oil", label: "Oil (bbl)" },
@@ -32,13 +31,20 @@ const RANGES = [["all", "All", null], ["36", "3 years", 36], ["24", "2 years", 2
 // What the chart plots: the values, or each month compared with the month before
 const COMPARE = [["value", "Values"], ["change", "Change vs last month"], ["pct", "% change vs last month"]];
 const PROVINCES = { All: "All", AB: "Alberta", SK: "Saskatchewan" };
-const whole = v => Math.round(v).toLocaleString();
-// The sign follows the rounded value, so a tiny drop shows as 0.0%, not −0.0%
-const sign = r => (r > 0 ? "+" : r < 0 ? "−" : "");
-const signed = v => { const r = Math.round(v); return `${sign(r)}${Math.abs(r).toLocaleString()}`; };
 // Said wherever Total production (boe) is shown
 const BOE_NOTE = " Total production = oil and condensate in barrels plus gas at 6 Mcf per barrel (boe): an energy equivalence, not a value equivalence.";
-const signedPct = v => { const r = Number(v.toFixed(1)); return `${sign(r)}${Math.abs(r).toFixed(1)}%`; };
+const GAS_NOTE = "Gas as Petrinex reports it, in thousand cubic metres (10³m³); under it the same gas in million cubic feet (1 10³m³ = 35.3147 Mcf) and in barrels of oil equivalent (6 Mcf = 1 boe): an energy equivalence, not barrels of oil. Raw gas as each facility reports it: it can differ widely from the gas companies report, so don't quote it as a company's gas production.";
+
+// The key figures' rows: each product's monthly total from a row
+const PRODUCTS = [
+  { key: "total", label: "Total production", unit: "boe", of: boeOf, info: `Oil and condensate plus gas, all in barrels of oil equivalent.${BOE_NOTE}` },
+  { key: "oil", label: "Oil", unit: "bbl", of: r => r.oil_m3 * BBL_PER_M3, info: "Crude oil and in-situ bitumen (Petrinex's OIL), in barrels: m³ × 6.2898." },
+  { key: "cond", label: "Condensate", unit: "bbl", of: r => r.condensate_m3 * BBL_PER_M3, info: "Condensate, in barrels: m³ × 6.2898." },
+  { key: "gas", label: "Gas", unit: "10³m³", of: r => r.gas_e3m3, info: GAS_NOTE,
+    sub: (v, rate) => `≈ ${whole(v * MCF_PER_E3M3 / 1000)} MMcf/${rate} · ${whole(v * BOE_PER_E3M3)} boe/${rate}` },
+  { key: "water", label: "Water produced", unit: "m³", of: r => r.water_produced_m3, upIsGood: false,
+    info: "Water the group's facilities report as produced. More water is more to handle, treat and dispose of, so an increase shows red." }
+];
 
 // Each month against the month before (the first month of the data has none)
 const vsLastMonth = (values, mode) => values.map((v, i) => {
@@ -62,9 +68,9 @@ function saveCsv(name, rows) {
 // The chart's title, unit and lines for a measure, per day or per month
 function chartFor(measure, rows, rate) {
   const per = rate === "month" ? "month" : "day";
-  const scale = (v, r) => (per === "day" ? v / r.days : v);
+  const scale = (v, r) => perRate(v, r.days, per);
   // Per day is always an average (Petrinex reports monthly totals), so every per-day unit says so: "average bbl/day"
-  const u = unit => (per === "day" ? `average ${unit}/day` : `${unit}/month`);
+  const u = unit => unitFor(unit, per);
   const one = (title, unit, label, value) => ({
     title: `${title} (${u(unit)})`, unit: u(unit), short: u(unit), name: title,
     series: [{ key: measure, label, color: BLUE, values: rows.map(r => scale(value(r), r)) }]
@@ -88,28 +94,6 @@ function chartFor(measure, rows, rate) {
   }
 }
 
-// The last tile: a ratio that goes with the measure, for one month (shares on a boe basis; water per barrel of oil)
-function ratioFor(measure, r) {
-  const oil = r.oil_m3 * BBL_PER_M3, cond = r.condensate_m3 * BBL_PER_M3, gas = r.gas_e3m3 * BOE_PER_E3M3;
-  const boe = oil + cond + gas;
-  const share = v => (boe > 0 ? `${((v / boe) * 100).toFixed(0)}%` : "—");
-  switch (measure) {
-    case "oil":
-      return { label: "Oil share", value: share(oil), sub: "of production (boe)",
-               info: "Oil as a share of all production in boe (oil and condensate in barrels, gas at 6 Mcf per barrel)." };
-    case "gas":
-      return { label: "Gas share", value: share(gas), sub: "of production (boe)",
-               info: "Gas (at 6 Mcf per barrel) as a share of all production in boe: the gas weighting." };
-    case "water":
-      return { label: "Water-oil ratio", value: r.oil_m3 > 0 ? `${(r.water_produced_m3 / r.oil_m3).toFixed(1)} : 1` : "—",
-               sub: "water produced per unit of oil",
-               info: "Produced water ÷ oil (same unit, so also barrels per barrel). A higher ratio means more water to handle, treat or dispose of per barrel." };
-    default:
-      return { label: "Liquids share", value: share(oil + cond), sub: "of production (boe)",
-               info: "Oil and condensate as a share of all production in boe: the oil vs. gas weighting." };
-  }
-}
-
 export default function DataPage({ status }) {
   const targets = useMemo(() => status?.target_operators || [], [status]);
   const [target, setTarget] = useState("");
@@ -119,6 +103,8 @@ export default function DataPage({ status }) {
   const [range, setRange] = useState({ preset: "all" });  // a preset, or {first, last} months picked by dragging
   const [compare, setCompare] = useState("value");
   const [data, setData] = useState(null);
+  const [areas, setAreas] = useState(null);
+  const [areasLoading, setAreasLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [showTable, setShowTable] = useState(false);
@@ -138,6 +124,13 @@ export default function DataPage({ status }) {
       .then(d => { if (current) { setData(d); if (!d.provinces.includes(province) && province !== "All") setProvince("All"); } })
       .catch(err => { if (current) setError(err.message); })
       .finally(() => { if (current) setLoading(false); });
+    // Areas take a few seconds the first time (facility-level volumes): loaded on their own, so the page doesn't wait
+    setAreas(null);
+    setAreasLoading(true);
+    getAreas(target)
+      .then(a => { if (current) setAreas(a); })
+      .catch(() => { if (current) setAreas({ areas: [], rows: [] }); })
+      .finally(() => { if (current) setAreasLoading(false); });
     return () => { current = false; };
   }, [target]);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -171,35 +164,41 @@ export default function DataPage({ status }) {
   };
   const months = shown.map(r => r.month);
 
-  // The tiles follow the picks (operator, province, measure, rate, range), in four groups: the last month shown (the
-  // main line, Total for production, and a companion: oil in bbl, or total boe when oil is the measure), its change
-  // (vs the month before and the same month a year earlier, looked up in every month so it works at the start of a
-  // range), the range's average (the same two lines) and the mix (the measure's ratio, for the month and the range)
-  const companion = chartFor(measure === "oil" ? "production" : "oil", rows, rate);
-  const gasLine = chartFor("gas", rows, rate);  // the latest month's gas tile (left out when gas is the measure)
+  // The figures follow the picks (operator, province, rate, range): the last month shown, against the month before and
+  // the same month a year earlier (looked up in every month, so they work at the start of a range), and the range's
+  // average (its total ÷ its days per day, ÷ its months per month)
   const end = shown.length ? startAt + shown.length - 1 : -1;  // the last month shown, as an index into rows
-  const valueAt = (line, i) => (i >= 0 && line.series[0].values[i] != null ? line.series[0].values[i] : null);
-  const at = i => valueAt(full, i);
-  const vs = (a, b) => (a != null && b ? (a / b - 1) * 100 : null);
   const endRow = rows[end], prevRow = rows[end - 1], yearRow = rows[end - 12];
-  // The range's average: its total ÷ its days (per day) or ÷ its months (per month)
-  const days = shown.reduce((sum, r) => sum + r.days, 0);
-  const rangeAverage = key => {
-    if (!shown.length) return null;
-    const total = chartFor(key, shown, "month").series[0].values.reduce((sum, v) => sum + v, 0);
-    return rate === "day" ? total / days : total / shown.length;
-  };
-  const companionKey = measure === "oil" ? "production" : "oil";
-  const amount = v => (v == null ? "—" : `${whole(v)} ${chart.short}`);
-  // A tile's headline: the number, then its unit in smaller type
-  const headline = (v, unit = chart.short) => (v == null ? "—" : <>{whole(v)} <span style={s.tileUnit}>{unit}</span></>);
-  const rangeSums = ["oil_m3", "condensate_m3", "gas_e3m3", "water_produced_m3"]
-    .reduce((sum, k) => ({ ...sum, [k]: shown.reduce((t, r) => t + (r[k] || 0), 0) }), {});
-  const ratioMonth = endRow && ratioFor(measure, endRow);
-  const ratioRange = shown.length ? ratioFor(measure, rangeSums) : null;
-  const rangeText = shown.length ? `${monthLabel(shown[0].month)} – ${monthLabel(endRow.month)} · ${shown.length} months` : "";
-  const monthText = rate === "day" ? "averaged over the month's days" : "the month's total";
-  const rangeAvgText = rate === "day" ? "averaged over the range's days" : "average monthly total";
+  const isLatest = end === rows.length - 1;
+  const figures = PRODUCTS.map(p => {
+    const series = rows.map(r => perRate(p.of(r), r.days, rate));
+    const at = i => (i >= 0 && i < series.length ? series[i] : null);
+    const range = rangeRate(shown.reduce((t, r) => t + p.of(r), 0), shown, rate);
+    return {
+      key: p.key, label: p.label, unit: unitFor(p.unit, rate), info: p.info,
+      latest: at(end), latestSub: p.sub && at(end) != null ? p.sub(at(end), rate) : null,
+      vsMonth: pctChange(at(end), at(end - 1)), vsYear: pctChange(at(end), at(end - 12)),
+      range, rangeSub: p.sub && range != null ? p.sub(range, rate) : null, trend: cut(series), upIsGood: p.upIsGood !== false
+    };
+  }).filter(f => f.key !== "cond" || shown.some(r => r.condensate_m3 > 0));
+  const total = figures[0];
+  const mixOf = (label, oil, cond, gas) => ({ label, parts: [
+    { key: "oil", label: "Oil", value: oil, color: BLUE }, { key: "cond", label: "Condensate", value: cond, color: AQUA },
+    { key: "gas", label: "Gas (boe)", value: gas, color: ORANGE }] });
+  const sumOf = f => shown.reduce((t, r) => t + f(r), 0);
+  const mix = endRow ? [
+    mixOf(monthLabel(endRow.month), endRow.oil_m3 * BBL_PER_M3, endRow.condensate_m3 * BBL_PER_M3, endRow.gas_e3m3 * BOE_PER_E3M3),
+    mixOf("Over the range", sumOf(r => r.oil_m3) * BBL_PER_M3, sumOf(r => r.condensate_m3) * BBL_PER_M3, sumOf(r => r.gas_e3m3) * BOE_PER_E3M3)
+  ] : [];
+  const rangeText = shown.length ? `${monthLabel(shown[0].month)} – ${monthLabel(endRow.month)}` : "";
+  const hero = endRow ? {
+    caption: `Total production${province === "All" ? "" : ` · ${PROVINCES[province]}`} · ${isLatest ? "latest month" : "last month shown"}, ${monthLabel(endRow.month)}`,
+    value: total.latest, unit: unitFor("boe", rate),
+    changes: [{ label: prevRow ? `vs ${monthLabel(prevRow.month)}` : "vs last month", value: total.vsMonth },
+              { label: yearRow ? `vs ${monthLabel(yearRow.month)}` : "vs a year earlier", value: total.vsYear }],
+    trend: rows.slice(Math.max(0, end - 11), end + 1).map(r => perRate(boeOf(r), r.days, rate)),
+    info: `${rate === "day" ? "The month's total ÷ its days: Petrinex reports monthly totals, so this is the month's average daily rate." : "The month's total."} Changes compare the same rate.${BOE_NOTE}`
+  } : null;
   const hasData = shown.some(r => r.boe_per_day || r.water_produced_m3);
   const zoom = (first, lastIndex) => setRange({ first: months[first], last: months[lastIndex] });
 
@@ -232,10 +231,13 @@ export default function DataPage({ status }) {
   }
 
   return (
-    <div style={ui.page}>
+    <>
+      {/* The page's filters as a sticky bar under the top bar (like the control panel's section bar): they stay in
+          reach while scrolling the panels. On phones each filter is one scrolling row with no label (global.css). */}
+      <div className="section-nav data-filters" style={s.filterBar} role="region" aria-label="Filters">
       <div style={s.controls}>
         <label style={s.control}>
-          <span style={ui.label}>Operator</span>
+          <span className="filter-label" style={ui.label}>Operator</span>
           <select style={s.select} value={target} onChange={e => setTarget(e.target.value)} aria-label="Target operator">
             {targets.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
           </select>
@@ -244,11 +246,11 @@ export default function DataPage({ status }) {
           // Every province Atlas covers is always listed; one the operator has no data in is greyed out, and the line
           // under the chips says which provinces it does have
           <div style={s.control}>
-            <span style={ui.label}>Province</span>
+            <span className="filter-label" style={ui.label}>Province</span>
             <Chips options={["All", "AB", "SK"].map(p => [p, PROVINCES[p]])} value={province} onChange={setProvince}
               disabled={["AB", "SK"].filter(p => !data.provinces.includes(p))}
               disabledTitle={key => `No ${PROVINCES[key]} production data for this operator`} />
-            <span style={s.controlNote}>
+            <span className="filter-note" style={s.controlNote}>
               {data.provinces.length
                 ? `Data in ${data.provinces.map(p => PROVINCES[p]).join(" and ")}${data.provinces.length < 2
                   ? ` only (none in ${["AB", "SK"].filter(p => !data.provinces.includes(p)).map(p => PROVINCES[p]).join(", ")})` : ""}`
@@ -257,68 +259,38 @@ export default function DataPage({ status }) {
           </div>
         )}
         <div style={s.control}>
-          <span style={ui.label}>Show</span>
-          <Chips options={MEASURES.map(m => [m.key, m.label])} value={measure} onChange={setMeasure} />
-        </div>
-        <div style={s.control}>
-          <span style={ui.label}>Rate</span>
+          <span className="filter-label" style={ui.label}>Rate</span>
           <Chips options={RATES} value={rate} onChange={setRate} />
         </div>
         <div style={s.control}>
-          <span style={ui.label}>Compare</span>
-          <Chips options={COMPARE} value={compare} onChange={setCompare} />
-        </div>
-        <div style={s.control}>
-          <span style={ui.label}>Range</span>
+          <span className="filter-label" style={ui.label}>Range</span>
           <Chips options={RANGES.map(([key, label]) => [key, label])} value={range.first ? null : range.preset}
             onChange={preset => setRange({ preset })} />
         </div>
       </div>
+      </div>
 
+      <div style={ui.page}>
       {error && <div style={ui.alert}>{error}</div>}
 
       {data && (
         <div style={{ ...s.body, opacity: loading ? 0.5 : 1 }}>
+          <OverviewHeader name={target} groupName={data.group_name} codes={data.ba_codes || []} provinces={data.provinces}
+            firstMonth={rows.length ? monthLabel(rows[0].month) : null} lastMonth={rows.length ? monthLabel(rows[rows.length - 1].month) : null}
+            hero={hero} />
+
           {endRow && (
-            <div style={s.groups}>
-              <TileGroup title={`Range average · ${rangeText}`}>
-                <Tile label={chart.name} value={headline(rangeAverage(measure))} sub={rangeAvgText}
-                  info={(rate === "day" ? "The range's total ÷ its days: the average daily rate over the months shown."
-                    : "The range's total ÷ its months: the average monthly total over the months shown.") + (measure === "production" ? BOE_NOTE : "")} />
-                <Tile label={companion.name} value={headline(rangeAverage(companionKey), companion.short)} sub={rangeAvgText}
-                  info={(rate === "day" ? "The range's total ÷ its days, for the same months." : "The range's total ÷ its months, for the same months.")
-                    + (companionKey === "production" ? BOE_NOTE : "")} />
-                {measure !== "gas" && (
-                  <GasTile volume={rangeAverage("gas")} unit={gasLine.short} rate={rate} when="over the months shown" />
-                )}
-              </TileGroup>
-              <TileGroup title={`${end === rows.length - 1 ? "Latest month" : "Last month shown"} · ${monthLabel(endRow.month)}`}>
-                <Tile label={chart.name} value={headline(at(end))} sub={monthText}
-                  info={<>{chart.name} in {monthLabel(endRow.month)}{rate === "day"
-                    ? ", averaged over the month's days (Petrinex reports monthly totals)." : ", the month's total."}
-                    {measure === "production" && BOE_NOTE}</>} />
-                <Tile label={companion.name} value={headline(valueAt(companion, end), companion.short)} sub={monthText}
-                  info={companionKey === "oil" ? "Oil alone, in barrels (m³ × 6.2898), for the same month."
-                    : "All production for the same month." + BOE_NOTE} />
-                {measure !== "gas" && (
-                  <GasTile volume={valueAt(gasLine, end)} unit={gasLine.short} rate={rate} when={`in ${monthLabel(endRow.month)}`} />
-                )}
-              </TileGroup>
-              <TileGroup title={`Change · ${chart.name}`}>
-                <Tile label="vs last month" value={vs(at(end), at(end - 1)) == null ? "—" : signedPct(vs(at(end), at(end - 1)))}
-                  sub={prevRow ? `${monthLabel(prevRow.month)}: ${amount(at(end - 1))}` : null}
-                  info={rate === "day" ? "Against the month before. Average daily rates, so a short month doesn't look like a drop."
-                    : "Against the month before. Monthly totals also change with the month's length (February dips): switch to per day to compare evenly."} />
-                <Tile label="vs a year earlier" value={vs(at(end), at(end - 12)) == null ? "—" : signedPct(vs(at(end), at(end - 12)))}
-                  sub={yearRow ? `${monthLabel(yearRow.month)}: ${amount(at(end - 12))}` : null}
-                  info="Against the same month a year before. Includes companies merged into the group (pro forma)." />
-              </TileGroup>
-              <TileGroup title={`Mix · ${ratioMonth.label.toLowerCase()}`}>
-                <Tile label={monthLabel(endRow.month)} value={ratioMonth.value} sub={ratioMonth.sub} info={ratioMonth.info} />
-                <Tile label="Over the range" value={ratioRange.value} sub={ratioRange.sub}
-                  info={`${ratioRange.info} Worked out on the range's totals.`} />
-              </TileGroup>
-            </div>
+            <Card title="Key figures" aside={<span style={ui.muted}>{rangeText} · {shown.length} months · {PROVINCES[province] === "All" ? "Alberta + Saskatchewan" : PROVINCES[province]}</span>}
+              info={<>{rate === "day" ? "Average per day: each month's total ÷ its days (Petrinex reports monthly totals); the range average is the range's total ÷ its days."
+                : "Monthly totals; the range average is the range's total ÷ its months. Short months (February) dip: switch to per day to compare evenly."}
+                {" "}Changes compare the last month shown with the month before and the same month a year earlier: green when in
+                the operator's favour (more production, less water), red when against, grey when about unchanged. Gross operated
+                volumes (100% of the facilities the group operates), companies merged into the group counted for the whole
+                period (pro forma). The bars below split production into oil, condensate and gas, all in boe.</>}>
+              <KeyFigures columns={{ latest: `${isLatest ? "Latest month" : "Last month shown"} · ${monthLabel(endRow.month)}`, range: "Range average" }}
+                rows={figures} />
+              <MixBars bars={mix} />
+            </Card>
           )}
 
           <Card title={chart.title + (compare === "value" ? "" : ` · ${COMPARE.find(c => c[0] === compare)[1].toLowerCase()}`)}
@@ -337,6 +309,16 @@ export default function DataPage({ status }) {
               can still be revised by Petrinex. Drag across the chart to zoom into those months. Petrinex reports monthly
               totals only: per day is the month's average daily rate (its total ÷ its days, so months compare evenly), not
               a daily reading; per month is the total, which also changes with the month's length (February dips).</>}>
+            <div style={s.chartControls}>
+              <div style={s.control}>
+                <span style={ui.label}>Show</span>
+                <Chips options={MEASURES.map(m => [m.key, m.label])} value={measure} onChange={setMeasure} />
+              </div>
+              <div style={s.control}>
+                <span style={ui.label}>Compare</span>
+                <Chips options={COMPARE} value={compare} onChange={setCompare} />
+              </div>
+            </div>
             {chart.series.length > 1 && (
               <div style={s.legend}>
                 {chart.series.map(x => (
@@ -394,37 +376,25 @@ export default function DataPage({ status }) {
             )}
             {exportError && <div style={{ ...ui.alert, marginTop: 10 }}>{exportError}</div>}
           </Card>
+
+          {shown.length > 0 && (
+            // Two columns of about equal height on a wide screen (areas + activity, water + flaring), one on a phone
+            <div style={s.panels}>
+              <div style={s.panelColumn}>
+                <AreaPanel areas={areas} loading={areasLoading} shown={shown} province={province} rate={rate} />
+                <ActivityPanel shown={shown} province={province} />
+              </div>
+              <div style={s.panelColumn}>
+                <WaterPanel shown={shown} rate={rate} />
+                <FlaringPanel shown={shown} rate={rate} />
+              </div>
+            </div>
+          )}
         </div>
       )}
       {!data && loading && <div style={ui.muted}>Loading…</div>}
-    </div>
-  );
-}
-
-// Gas: the volume as Petrinex reports it (10³m³) is the headline; under it the same gas in million cubic feet and as
-// barrels of oil equivalent (6 Mcf = 1 boe). Gas is never counted as barrels of oil.
-function GasTile({ volume, unit, rate, when }) {
-  const sub = volume == null ? null
-    : `≈ ${whole(volume * MCF_PER_E3M3 / 1000)} MMcf/${rate} · ${whole(volume * BOE_PER_E3M3)} boe/${rate} as oil equivalent`;
-  return (
-    <Tile label="Gas" value={volume == null ? "—" : <>{whole(volume)} <span style={s.tileUnit}>{unit}</span></>} sub={sub}
-      info={<>Gas produced {when}{rate === "day" ? ", averaged per day" : ""}, in thousand cubic metres (10³m³) as Petrinex
-        reports it. Under it: the same gas in million cubic feet (1 10³m³ = 35.3147 Mcf) and in barrels of oil equivalent
-        (6 Mcf = 1 boe, the conversion used to add gas to Total production): an energy equivalence, not barrels of oil and
-        not a value equivalence. Raw gas as each facility reports it: it can differ widely from the gas companies report,
-        so don't quote it as a company's gas production.</>} />
-  );
-}
-
-// A titled group of related tiles, side by side
-// A group of more than two tiles takes a whole row (its tiles wrap on a phone)
-function TileGroup({ title, children }) {
-  const wide = React.Children.toArray(children).length > 2;
-  return (
-    <div style={{ ...s.group, ...(wide ? s.groupWide : {}) }}>
-      <div style={s.groupTitle}>{title}</div>
-      <div style={wide ? s.groupTilesWide : s.groupTiles}>{children}</div>
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -432,7 +402,7 @@ function TileGroup({ title, children }) {
 // disabled: keys shown but not selectable (greyed out, with disabledTitle(key) as their tooltip)
 function Chips({ options, value, onChange, disabled = [], disabledTitle }) {
   return (
-    <div style={s.chips} role="group">
+    <div className="filter-chips" style={s.chips} role="group">
       {options.map(([key, label]) => {
         const off = disabled.includes(key);
         return (
@@ -446,26 +416,23 @@ function Chips({ options, value, onChange, disabled = [], disabledTitle }) {
 }
 
 const s = {
-  controls: { display: "flex", flexWrap: "wrap", gap: "12px 24px", alignItems: "flex-start" },
-  control: { display: "flex", flexDirection: "column", gap: 6 },
-  select: { ...ui.input, minWidth: 260, maxWidth: "100%" },
+  filterBar: { zIndex: 9, background: C.nav, borderBottom: `1px solid ${C.border}`, boxShadow: "0 2px 6px rgba(0,0,0,0.25)" },
+  controls: { maxWidth: 1320, margin: "0 auto", padding: "8px 24px 10px", display: "flex", flexWrap: "wrap",
+              gap: "8px 24px", alignItems: "flex-start" },
+  control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
+  chartControls: { display: "flex", flexWrap: "wrap", gap: "10px 24px", marginBottom: 12 },
+  select: { ...ui.input, minWidth: 260, maxWidth: "100%", padding: "5px 8px" },
   chips: { display: "flex", flexWrap: "wrap", gap: 6 },
   chip: {
-    background: "transparent", color: C.textSoft, border: `1px solid ${C.border}`, borderRadius: 2, padding: "6px 12px",
-    fontFamily: "inherit", fontSize: 13, cursor: "pointer"
+    background: "transparent", color: C.textSoft, border: `1px solid ${C.border}`, borderRadius: 2, padding: "5px 10px",
+    fontFamily: "inherit", fontSize: 13, cursor: "pointer", whiteSpace: "nowrap", flex: "none"
   },
   chipOn: { color: C.black, background: C.gold, border: `1px solid ${C.gold}`, fontWeight: 700 },
   chipOff: { color: C.muted, border: `1px dashed ${C.border}`, textDecoration: "line-through", cursor: "not-allowed", opacity: 0.7 },
   controlNote: { ...ui.muted, fontSize: 12 },
   body: { display: "flex", flexDirection: "column", gap: 16, transition: "opacity 120ms" },
-  tileUnit: { fontSize: 14, fontWeight: 400, color: C.textSoft, whiteSpace: "nowrap" },
-  // Two groups per row on a wide screen, one on a phone; each group's two tiles side by side
-  groups: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(440px, 100%), 1fr))", gap: "14px 20px" },
-  group: { display: "flex", flexDirection: "column", gap: 6, minWidth: 0 },
-  groupTitle: { ...ui.label, color: C.gold },
-  groupTiles: { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 },
-  groupWide: { gridColumn: "1 / -1" },
-  groupTilesWide: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(190px, 100%), 1fr))", gap: 12 },
+  panels: { display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" },
+  panelColumn: { flex: "1 1 520px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 },
   aside: { display: "inline-flex", alignItems: "center", gap: 14 },
   legend: { display: "flex", flexWrap: "wrap", gap: "6px 18px", marginBottom: 10 },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: C.textSoft },

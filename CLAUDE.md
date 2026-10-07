@@ -638,6 +638,33 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   facilities still appear), AER ST98 2025 (Alberta crude oil 547.7 + in-situ 1,950.0 = 2,497.7 thousand bbl/d vs
   Atlas 2,484.7; mined 1,768.1 not in Atlas), Q2 2026 company reports (two companies' thermal/heavy oil within ~1%;
   their reported gas did not match Atlas's raw gas, reason not established; NGLs and mining not in Atlas).
+  **Redesign (2026-10-07, user asked: "a more interesting design"):** top filter row = Operator, Province, Rate, Range
+  (Show and Compare moved into the production chart's card, the only thing they affect). Then: `OverviewHeader`
+  (operator, company group, BA codes, provinces, months; ONE hero figure = Total production in the last month shown,
+  52px, province named in its caption, changes vs last month / a year earlier with ▲▼ in neutral ink, 12-month
+  `Sparkline`); `KeyFigures` table (rows Total production, Oil, Condensate (hidden when none), Gas (with ≈ MMcf · boe
+  sub-line), Water produced; columns last month shown, vs last month, vs a year earlier, range average, trend over the
+  range) replacing the 8 tiles, plus `MixBars` (oil / condensate / gas share in boe, latest month and range, 2px gaps);
+  the production chart; then panels in two flex columns (areas + activity | water + flaring) from
+  `components/data/OverviewPanels.js`: `AreaPanel` (top 10 areas + "Other" without a bar, `BarList`, from the new
+  `GET /data/areas?target=` = `compute_breakdowns` by area, compact rows [month, province, area index, boe in the month,
+  facilities], ~5 s first time for the largest target, cached in `_area_cache` keyed on the operator summary's
+  built_at; areas sum exactly to the total, checked for CNRL Aug 2026), `WaterPanel` (produced / injected / source water,
+  water per boe, steam-oil ratio when steam > 0), `ActivityPanel` (`ColumnChart`: wellbores spudded, facilities bought
+  above / sold below the zero line, AER releases (Alberta only; SK says so)), `FlaringPanel` (flared / vented / fuel +
+  (flared + vented) ÷ gas %). `/data/production` rows gained water_injected/steam/source water, flared/vented/fuel and
+  the event counts. Shared factors and formats in `components/data/units.js`; `TimeSeriesChart` takes `height` and
+  exports `monthTicks`. Checked at 1400 and 420 px (CNRL all provinces; Cenovus Saskatchewan 1 year per month: 3,968,128
+  boe/month in Aug 2026), no console errors, no page overflow (the key-figures table scrolls inside its card on phones);
+  tests 127 pass (the data-page test covers the new columns and /data/areas). GasTile/TileGroup/ratioFor removed.
+  **Sticky filter bar (same day, user asked):** the Operator / Province / Rate / Range row is a full-width bar
+  (`className="section-nav data-filters"`, so it sticks at 60px under the top bar, at 0 on phones, like the control
+  panel's section bar), its content at the page width, compact chips; on phones (global.css `.data-filters`) no labels
+  or notes, one sideways-scrolling row per filter (bar 145px; 81px on desktop). Show/Compare stay in the chart card.
+  **Changes coloured by meaning (same day, user asked):** `changeColor(value, upIsGood)` in `units.js`: green `#9BE39B`
+  when the change is in the operator's favour, red `#FFA097` when against (lightened from the theme's #FF8A80, 4.2:1, to
+  pass 4.5:1 on the panel and the highlighted row), grey when |change| < 0.05%; always with the ▲/▼ glyph. Production
+  rows (and the hero) are `upIsGood`; Water produced is not (more water to handle = red). Key figures' info tip says so.
   **Province filter always shown (same day, user asked):** All / Alberta / Saskatchewan are always listed; a province
   the operator's group has no volumes in is greyed out and struck through (`Chips` `disabled` + `disabledTitle`
   tooltip), and a note under the chips says "Data in Alberta only (none in Saskatchewan)" or "Data in Alberta and

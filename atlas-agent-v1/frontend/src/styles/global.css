@@ -73,6 +73,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visibl
   /* four page tabs don't fit a phone: they scroll sideways inside the bar instead of widening the page */
   .topnav-links { overflow-x: auto; scrollbar-width: none; min-width: 0; }
   .topnav-links a { padding: 0 10px !important; }
+  /* The Data overview's sticky filter bar stays short on a phone: one row per filter, no labels or notes (the chips
+     say what they are), and each row of chips scrolls sideways instead of wrapping */
+  .data-filters > div { flex-direction: column; flex-wrap: nowrap !important; gap: 6px !important; padding: 6px 12px 8px !important; }
+  .data-filters > div > * { width: 100%; }
+  .data-filters .filter-label, .data-filters .filter-note { display: none !important; }
+  .data-filters .filter-chips { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; }
+  .data-filters select { min-width: 0 !important; width: 100%; }
 }
 
 /* Printing the report page (or saving it as PDF): no navigation bars or buttons, dark text on white, the sources
