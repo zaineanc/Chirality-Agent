@@ -667,6 +667,13 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   exports `monthTicks`. Checked at 1400 and 420 px (CNRL all provinces; Cenovus Saskatchewan 1 year per month: 3,968,128
   boe/month in Aug 2026), no console errors, no page overflow (the key-figures table scrolls inside its card on phones);
   tests 127 pass (the data-page test covers the new columns and /data/areas). GasTile/TileGroup/ratioFor removed.
+  **Export CSV in the header (same day, user asked):** `OverviewHeader` takes an `action`; the Data overview passes an
+  **Export CSV** button (`exportMonthly` in DataPage.js, in the browser from the loaded `/data/production` rows, no backend
+  call): the operator's whole series, oldest month first, a row per month for All + each province, 24 columns (volumes
+  in m³/10³m³ as reported, plus bbl, MMcf, gas boe, total boe, average boe/day, liquids share, water, steam, flared,
+  vented, fuel, wellbores spudded, facilities bought/sold, AER releases); file
+  `<operator>_monthly_production_<first>_<last>.csv`. Checked: CNRL 168 rows, Aug 2026 All 903,284.6 boe/day, oil
+  16,178,890.2 bbl (521,900/day), AB 882,194.5, SK 21,090.1 (match the earlier checks).
   **Sticky filter bar (same day, user asked):** the Operator / Province / Rate / Range row is a full-width bar
   (`className="section-nav data-filters"`, so it sticks at 60px under the top bar, at 0 on phones, like the control
   panel's section bar), its content at the page width, compact chips; on phones (global.css `.data-filters`) no labels

@@ -212,6 +212,29 @@ export default function DataPage({ status }) {
     const parts = [slug, measure, `per_${rate}`, compare === "value" ? null : compare, province === "All" ? null : province, months[0], months[months.length - 1]];
     saveCsv(`${parts.filter(Boolean).join("_")}.csv`, [header, ...body]);
   };
+  // The selected operator's whole monthly series as a CSV, from the rows already loaded (no backend call): every month
+  // since 2022-01, one row for all provinces together plus one per province, volumes as Petrinex reports them and the
+  // same in barrels / MMcf / boe, oldest month first
+  const exportMonthly = () => {
+    const all = data?.rows || [];
+    if (!all.length) return;
+    const round = (v, d = 1) => (v == null ? null : Number(v.toFixed(d)));
+    const header = ["month", "province", "days", "oil_m3", "oil_bbl", "condensate_m3", "condensate_bbl", "gas_e3m3",
+      "gas_mmcf", "gas_boe", "total_boe", "average_boe_per_day", "liquids_share", "water_produced_m3", "water_injected_m3",
+      "source_water_m3", "steam_injected_m3", "flared_e3m3", "vented_e3m3", "fuel_e3m3", "wellbores_spudded",
+      "facilities_bought", "facilities_sold", "aer_releases"];
+    const order = { All: 0, AB: 1, SK: 2 };
+    const body = [...all].sort((a, b) => a.month.localeCompare(b.month) || order[a.province] - order[b.province]).map(r => [
+      r.month, PROVINCES[r.province] || r.province, r.days, round(r.oil_m3), round(r.oil_m3 * BBL_PER_M3),
+      round(r.condensate_m3), round(r.condensate_m3 * BBL_PER_M3), round(r.gas_e3m3), round(r.gas_e3m3 * MCF_PER_E3M3 / 1000, 3),
+      round(r.gas_e3m3 * BOE_PER_E3M3), round(boeOf(r)), round(boeOf(r) / r.days), round(r.liquids_share, 4),
+      round(r.water_produced_m3), round(r.water_injected_m3), round(r.source_water_m3), round(r.steam_injected_m3),
+      round(r.flared_e3m3), round(r.vented_e3m3), round(r.fuel_e3m3), r.wells_spudded, r.facilities_acquired,
+      r.facilities_divested, r.releases]);
+    const slug = target.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+    const months = all.map(r => r.month).sort();
+    saveCsv(`${slug}_monthly_production_${months[0]}_${months[months.length - 1]}.csv`, [header, ...body]);
+  };
   const exportAll = async () => {
     setExportError(null);
     setExporting(true);
@@ -277,7 +300,11 @@ export default function DataPage({ status }) {
         <div style={{ ...s.body, opacity: loading ? 0.5 : 1 }}>
           <OverviewHeader name={target} groupName={data.group_name} codes={data.ba_codes || []} provinces={data.provinces}
             firstMonth={rows.length ? monthLabel(rows[0].month) : null} lastMonth={rows.length ? monthLabel(rows[rows.length - 1].month) : null}
-            hero={hero} />
+            hero={hero}
+            action={<Button variant="secondary" style={s.exportButton} onClick={exportMonthly} disabled={!data.rows?.length}
+              title="Every month since 2022-01 for this operator's company group: all provinces together plus each province">
+              <DownloadIcon />Export CSV
+            </Button>} />
 
           {endRow && (
             <Card title="Key figures" aside={<span style={ui.muted}>{rangeText} · {shown.length} months · {PROVINCES[province] === "All" ? "Alberta + Saskatchewan" : PROVINCES[province]}</span>}
