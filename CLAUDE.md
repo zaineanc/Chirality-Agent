@@ -681,7 +681,11 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   moved into info boxes (same day, user asked):** the per-day / preliminary / 3-month caption and what "favourable"
   means are in the Key figures ⓘ (the visible legend is just "▲▼ favourable · ▲▼ unfavourable"); the energy-not-value
   note is a ⓘ beside the mix title (`MixBars` `info`); Activity's "Alberta releases only" line removed (its ⓘ says it),
-  Saskatchewan's empty-chart line kept.
+  Saskatchewan's empty-chart line kept. **Then removed altogether (same day, user: "no need to overexplain the features
+  in the frontend, explain them in our conversation"):** the Data overview has no ⓘ boxes or explanatory hints (hero,
+  Key figures, product rows, mix, chart, panels, button titles, "drag to zoom" all gone); labels, units, legend,
+  preliminary badge and the province note stay. Converted gas is labelled "BOE": chart line "Gas (BOE, average
+  boe/day)", mix "Gas (BOE)", mix title "Production mix (BOE)"; the gas row/tiles with MMcf are unchanged.
   **Export CSV in the header (same day, user asked):** `OverviewHeader` takes an `action`; the Data overview passes an
   **Export CSV** button (`exportMonthly` in DataPage.js, in the browser from the loaded `/data/production` rows, no backend
   call): the operator's whole series, oldest month first, a row per month for All + each province, 24 columns (volumes

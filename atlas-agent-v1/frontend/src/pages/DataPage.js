@@ -31,11 +31,7 @@ const RANGES = [["all", "All", null], ["36", "3 years", 36], ["24", "2 years", 2
 // What the chart plots: the values, or each month compared with the month before
 const COMPARE = [["value", "Values"], ["change", "Change vs last month"], ["pct", "% change vs last month"]];
 const PROVINCES = { All: "All", AB: "Alberta", SK: "Saskatchewan" };
-// Said wherever Total production (boe) is shown
-const BOE_NOTE = " Total production = oil and condensate in barrels plus gas at 6 Mcf per barrel (boe): an energy equivalence, not a value equivalence.";
-const GAS_NOTE = "Gas as Petrinex reports it, in thousand cubic metres (10³m³); under it the same gas in million cubic feet (1 10³m³ = 35.3147 Mcf) and in barrels of oil equivalent (6 Mcf = 1 boe): an energy equivalence, not barrels of oil. Raw gas as each facility reports it: it can differ widely from the gas companies report, so don't quote it as a company's gas production.";
 
-// The key figures' rows: each product's monthly total from a row
 const waterCut = rows => {  // water ÷ (water + oil + condensate), by volume, over the given months
   const w = rows.reduce((s, r) => s + r.water_produced_m3, 0), l = rows.reduce((s, r) => s + r.oil_m3 + r.condensate_m3, 0);
   return w + l > 0 ? `water cut ${((w / (w + l)) * 100).toFixed(0)}%` : null;
@@ -43,16 +39,14 @@ const waterCut = rows => {  // water ÷ (water + oil + condensate), by volume, o
 // The key figures' rows: each product's monthly total from a row. Liquids sit next to the boe total so a liquids decline
 // can't hide inside a gas-led boe figure; water is in barrels like oil, with its water cut, so the two compare directly.
 const PRODUCTS = [
-  { key: "total", label: "Total production", unit: "boe", of: boeOf, info: `Oil and condensate plus gas, all in barrels of oil equivalent.${BOE_NOTE}` },
-  { key: "liquids", label: "Liquids (oil + condensate)", unit: "bbl", of: r => (r.oil_m3 + r.condensate_m3) * BBL_PER_M3, cond: true,
-    info: "Oil and condensate together, in barrels: the part of production a boe total can hide when gas grows." },
-  { key: "oil", label: "Oil", unit: "bbl", of: r => r.oil_m3 * BBL_PER_M3, info: "Crude oil and in-situ bitumen (Petrinex's OIL), in barrels: m³ × 6.2898." },
-  { key: "cond", label: "Condensate", unit: "bbl", of: r => r.condensate_m3 * BBL_PER_M3, cond: true, info: "Condensate, in barrels: m³ × 6.2898." },
-  { key: "gas", label: "Gas", unit: "10³m³", of: r => r.gas_e3m3, info: GAS_NOTE,
+  { key: "total", label: "Total production", unit: "boe", of: boeOf },
+  { key: "liquids", label: "Liquids (oil + condensate)", unit: "bbl", of: r => (r.oil_m3 + r.condensate_m3) * BBL_PER_M3, cond: true },
+  { key: "oil", label: "Oil", unit: "bbl", of: r => r.oil_m3 * BBL_PER_M3 },
+  { key: "cond", label: "Condensate", unit: "bbl", of: r => r.condensate_m3 * BBL_PER_M3, cond: true },
+  { key: "gas", label: "Gas", unit: "10³m³", of: r => r.gas_e3m3,
     sub: (v, rate) => `≈ ${whole(v * MCF_PER_E3M3 / 1000)} MMcf/${rate} · ${whole(v * BOE_PER_E3M3)} boe/${rate}` },
   { key: "water", label: "Water produced", unit: "bbl", of: r => r.water_produced_m3 * BBL_PER_M3, upIsGood: false,
-    sub: (v, rate, months) => waterCut(months),
-    info: "Water the group's facilities report as produced, in barrels (m³ × 6.2898) so it compares with oil; water cut = water ÷ (water + oil + condensate). More water is more to handle, treat and dispose of, so an increase shows red." }
+    sub: (v, rate, months) => waterCut(months) }
 ];
 
 // Each month against the month before (the first month of the data has none)
@@ -97,7 +91,7 @@ function chartFor(measure, rows, rate) {
         { key: "total", label: `Total (${u("boe")})`, color: TOTAL, values: rows.map(r => scale(oil(r) + cond(r) + gas(r), r)) },
         { key: "oil", label: `Oil (${u("bbl")})`, color: BLUE, values: rows.map(r => scale(oil(r), r)) },
         { key: "cond", label: `Condensate (${u("bbl")})`, color: AQUA, values: rows.map(r => scale(cond(r), r)) },
-        { key: "gas", label: `Gas as oil equivalent (${u("boe")})`, color: ORANGE, values: rows.map(r => scale(gas(r), r)) }
+        { key: "gas", label: `Gas (BOE, ${u("boe")})`, color: ORANGE, values: rows.map(r => scale(gas(r), r)) }
       ] };
     }
   }
@@ -192,7 +186,7 @@ export default function DataPage({ status }) {
     const last3 = over(last3Rows), year3 = over(year3Rows), range = over(shown);
     const sub = (v, win) => (p.sub && v != null ? p.sub(v, rate, win) : null);
     return {
-      key: p.key, label: p.label, unit: unitFor(p.unit, rate), short: `${p.unit}/${rate}`, info: p.info,
+      key: p.key, label: p.label, unit: unitFor(p.unit, rate), short: `${p.unit}/${rate}`,
       latest: at(end), latestSub: sub(at(end), endRow ? [endRow] : []), vsMonth: change(at(end), at(end - 1)),
       last3, last3Sub: sub(last3, last3Rows), vsYear: change(last3, year3),
       range, rangeSub: sub(range, shown), trend: cut(series), trendMonths: months, upIsGood: p.upIsGood !== false
@@ -201,7 +195,7 @@ export default function DataPage({ status }) {
   const total = figures[0];
   const mixOf = (label, oil, cond, gas) => ({ label, parts: [
     { key: "oil", label: "Oil", value: oil, color: BLUE }, { key: "cond", label: "Condensate", value: cond, color: AQUA },
-    { key: "gas", label: "Gas (as boe)", value: gas, color: ORANGE }] });
+    { key: "gas", label: "Gas (BOE)", value: gas, color: ORANGE }] });
   const sumOf = f => shown.reduce((t, r) => t + f(r), 0);
   const mix = endRow ? [
     mixOf(monthLabel(endRow.month), endRow.oil_m3 * BBL_PER_M3, endRow.condensate_m3 * BBL_PER_M3, endRow.gas_e3m3 * BOE_PER_E3M3),
@@ -214,8 +208,7 @@ export default function DataPage({ status }) {
     value: total.latest, unit: unitFor("boe", rate),
     changes: [{ label: `vs ${prevRow ? monthLabel(prevRow.month) : "last month"}${absText(total.vsMonth)}`, value: total.vsMonth?.pct },
               { label: `last 3 months vs a year earlier${absText(total.vsYear)}`, value: total.vsYear?.pct }],
-    trend: rows.slice(Math.max(0, end - 11), end + 1).map(r => perRate(boeOf(r), r.days, rate)),
-    info: `${rate === "day" ? "The month's total ÷ its days: Petrinex reports monthly totals, so this is the month's average daily rate." : "The month's total."} ${preliminary ? "Preliminary: operators amend recent months, so it can still change. " : ""}The second change compares the last 3 months with the same 3 months a year earlier (steadier than one month).${BOE_NOTE}`
+    trend: rows.slice(Math.max(0, end - 11), end + 1).map(r => perRate(boeOf(r), r.days, rate))
   } : null;
   const hasData = shown.some(r => r.boe_per_day || r.water_produced_m3);
   const zoom = (first, lastIndex) => setRange({ first: months[first], last: months[lastIndex] });
@@ -319,29 +312,16 @@ export default function DataPage({ status }) {
           <OverviewHeader name={target} groupName={data.group_name} codes={data.ba_codes || []} provinces={data.provinces}
             firstMonth={rows.length ? monthLabel(rows[0].month) : null} lastMonth={rows.length ? monthLabel(rows[rows.length - 1].month) : null}
             hero={hero}
-            action={<Button variant="secondary" style={s.exportButton} onClick={exportMonthly} disabled={!data.rows?.length}
-              title="Every month since 2022-01 for this operator's company group: all provinces together plus each province">
+            action={<Button variant="secondary" style={s.exportButton} onClick={exportMonthly} disabled={!data.rows?.length}>
               <DownloadIcon />Export CSV
             </Button>} />
 
           {endRow && (
-            <Card title="Key figures" aside={<span style={ui.muted}>{rangeText} · {shown.length} months · {province === "All" ? data.provinces.map(p => PROVINCES[p]).join(" + ") : PROVINCES[province]}</span>}
-              info={<>
-                <div>{rate === "day" ? "Average per day = each month's total ÷ its days (Petrinex reports monthly totals); averages over several months = their total ÷ their days."
-                  : "Monthly totals: short months (February) dip; switch to per day to compare months evenly. Averages over several months = their total ÷ their months."}</div>
-                <div style={{ marginTop: 4 }}>The latest month or two are preliminary: operators amend recent months, so every update
-                  re-downloads the last 12. "vs a year earlier" compares the last 3 months with the same 3 months a year before.</div>
-                <div style={{ marginTop: 4 }}>Green is a change in the operator's favour, red against it: more production is
-                  favourable, more water isn't. Grey: about unchanged.</div>
-                <div style={{ marginTop: 4 }}>Trend lines start at zero, so their heights compare across rows; the faint line is the
-                  range average. Gross operated volumes (100% of the facilities the group operates); companies merged into the
-                  group are counted for the whole period (pro forma).</div>
-              </>}>
+            <Card title="Key figures" aside={<span style={ui.muted}>{rangeText} · {shown.length} months · {province === "All" ? data.provinces.map(p => PROVINCES[p]).join(" + ") : PROVINCES[province]}</span>}>
               <KeyFigures rows={figures} columns={{
                 latest: `${isLatest ? "Latest month" : "Last month shown"} · ${monthLabel(endRow.month)}`, preliminary,
                 last3: "Last 3 months", range: "Range average" }} />
-              <MixBars title="Production mix by energy content (boe)" bars={mix}
-                info="Shares of energy, not value: 6 Mcf of gas counts as 1 barrel, an energy equivalence that says nothing about price. Atlas has no prices, so there's no value split; the Liquids row above shows the oil and condensate trend." />
+              <MixBars title="Production mix (BOE)" bars={mix} />
             </Card>
           )}
 
@@ -353,14 +333,7 @@ export default function DataPage({ status }) {
                   <button type="button" style={ui.linkBtn} onClick={() => setRange({ preset: "all" })}>Reset zoom</button>
                 )}
               </span>
-            }
-            info={<>Monthly volumes from Petrinex for the operator's whole company group ({(data.ba_codes || []).join(", ")}),
-              including companies merged into it (pro forma). {PROVINCES[province] === "All" ? "Alberta and Saskatchewan together." : `${PROVINCES[province]} only.`}
-              {" "}Petrinex reports liquids in m³: barrels are m³ × 6.2898, and gas counts as 6 Mcf per boe. Gross operated
-              volumes (100% of the facilities the group operates), not its working-interest share. The latest month or two
-              can still be revised by Petrinex. Drag across the chart to zoom into those months. Petrinex reports monthly
-              totals only: per day is the month's average daily rate (its total ÷ its days, so months compare evenly), not
-              a daily reading; per month is the total, which also changes with the month's length (February dips).</>}>
+            }>
             <div style={s.chartControls}>
               <div style={s.control}>
                 <span style={ui.label}>Show</span>
@@ -386,7 +359,7 @@ export default function DataPage({ status }) {
               <div style={ui.statusLine}>No production reported {province === "All" ? "" : `in ${PROVINCES[province]} `}in these months.</div>
             )}
             <div style={s.footer}>
-              <span style={ui.muted}>{data.group_name} · Petrinex volumetric data · drag across the chart to zoom in</span>
+              <span style={ui.muted}>{data.group_name} · Petrinex volumetric data</span>
               <button type="button" style={ui.linkBtn} onClick={() => setShowTable(v => !v)} aria-expanded={showTable}>
                 {showTable ? "▾ Hide table" : "▸ Show as table"}
               </button>
@@ -416,8 +389,7 @@ export default function DataPage({ status }) {
               <div style={s.exportBar}>
                 <span style={ui.muted}>CSV: the {shown.length} months shown, oldest first</span>
                 <span style={s.exportActions}>
-                  <button type="button" style={ui.linkBtn} disabled={exporting} onClick={exportAll}
-                    title="Every monthly column for this operator, plus production by facility type and by area (a zip)">
+                  <button type="button" style={ui.linkBtn} disabled={exporting} onClick={exportAll}>
                     {exporting ? "Exporting…" : "All monthly columns (zip)"}
                   </button>
                   <Button variant="secondary" style={s.exportButton} disabled={!shown.length} onClick={exportTable}>
