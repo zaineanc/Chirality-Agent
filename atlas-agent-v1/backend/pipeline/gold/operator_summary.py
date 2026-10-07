@@ -329,6 +329,22 @@ PARTS = [
 ]
 
 
+def _add_parts(df, conn, today):
+    """Each dataset's per-code columns, left-joined onto `df` (indexed by BA code): exactly df's codes, one row each.
+    Counts are 0 for a code with no rows in a dataset; a dataset not downloaded yet adds no columns."""
+    loaded = {source for (source,) in conn.execute(select(loads.c.source).distinct())}
+    for source, part_columns in PARTS:
+        if source not in loaded:
+            continue
+        part = part_columns(conn, today)
+        if not part.index.is_unique:
+            raise ValueError(f"{part_columns.__name__} returned more than one row for a BA code")
+        df = df.join(part)
+        counts = [c for c in part.columns if c in ZERO_WHEN_NONE]
+        df[counts] = df[counts].fillna(0)
+    return df
+
+
 def compute_summary(today=None):
     """The operator summary as a DataFrame (one row per BA code, columns as in the table), without saving it.
     Counts are 0 for an operator with no rows in a dataset, and empty where the dataset isn't downloaded yet."""
@@ -337,16 +353,7 @@ def compute_summary(today=None):
         df = _volume_columns(conn, today)
         if df.empty:
             return pd.DataFrame(columns=COLUMNS)
-        loaded = {source for (source,) in conn.execute(select(loads.c.source).distinct())}
-        for source, part_columns in PARTS:
-            if source not in loaded:
-                continue
-            part = part_columns(conn, today)
-            if not part.index.is_unique:
-                raise ValueError(f"{part_columns.__name__} returned more than one row for a BA code")
-            df = df.join(part)  # left join: keeps exactly the volumetric operators, one row each
-            counts = [c for c in part.columns if c in ZERO_WHEN_NONE]
-            df[counts] = df[counts].fillna(0)
+        df = _add_parts(df, conn, today)
 
     df.index.name = "ba_code"
     df = df.reset_index()
@@ -424,11 +431,33 @@ def _group_top_values(conn, codes_to_group, today):
     return out
 
 
+def _member_rows(df, today):
+    """Per-code rows for the members of df's groups that report no volumes (e.g. a predecessor that holds AER
+    licences and releases, or a subsidiary that reports to GHGRP): the same dataset columns as compute_summary, no
+    volumes. The report's evidence covers every code of a group, so the group's totals do too."""
+    groups = set(df.group_ba_code.fillna(df.ba_code))
+    with get_engine().connect() as conn:
+        c = pd.read_sql(select(companies.c.company_id, companies.c.main_ba_code, companies.c.name,
+                               companies.c.group_company_id), conn)
+        top = c.set_index("company_id").main_ba_code
+        c["group_ba_code"] = c.group_company_id.map(top)
+        extra = c[c.group_ba_code.isin(groups) & ~c.main_ba_code.isin(set(df.ba_code))]
+        if extra.empty:
+            return pd.DataFrame(columns=df.columns)
+        rows = _add_parts(pd.DataFrame(index=pd.Index(extra.main_ba_code, name="ba_code")), conn, today)
+    rows = rows.reset_index()
+    rows["operator_name"] = rows.ba_code.map(dict(zip(extra.main_ba_code, extra.name)))
+    rows["group_ba_code"] = rows.ba_code.map(dict(zip(extra.main_ba_code, extra.group_ba_code)))
+    return rows.reindex(columns=df.columns)
+
+
 def compute_company_summary(df, today=None):
-    """One row per company group from the per-code summary `df`: counts and volumes summed, shares, ratios and
-    changes recalculated from the sums (never averaged). A code with no company yet is its own group."""
+    """One row per company group from the per-code summary `df` plus the group members that report no volumes
+    (`_member_rows`): counts and volumes summed, shares, ratios and changes recalculated from the sums (never
+    averaged). A code with no company yet is its own group."""
     today = today or date.today()
-    d = df.copy()
+    members = _member_rows(df, today)
+    d = pd.concat([df, members], ignore_index=True) if len(members) else df.copy()
     d["group"] = d.group_ba_code.fillna(d.ba_code)
     with get_engine().connect() as conn:
         names = dict(conn.execute(select(companies.c.main_ba_code, companies.c.name)).all())

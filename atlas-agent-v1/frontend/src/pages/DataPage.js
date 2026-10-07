@@ -3,7 +3,6 @@ import Card from "../components/common/Card";
 import Tile from "../components/status/Tile";
 import Button from "../components/common/Button";
 import DownloadIcon from "../components/common/DownloadIcon";
-import CoverageNote from "../components/data/CoverageNote";
 import TimeSeriesChart, { monthLabel, tickLabel } from "../components/data/TimeSeriesChart";
 import { getProduction, downloadMonthly } from "../api/client";
 import { C, ui } from "../styles/theme";
@@ -37,6 +36,8 @@ const whole = v => Math.round(v).toLocaleString();
 // The sign follows the rounded value, so a tiny drop shows as 0.0%, not −0.0%
 const sign = r => (r > 0 ? "+" : r < 0 ? "−" : "");
 const signed = v => { const r = Math.round(v); return `${sign(r)}${Math.abs(r).toLocaleString()}`; };
+// Said wherever Total production (boe) is shown
+const BOE_NOTE = " Total production = oil and condensate in barrels plus gas at 6 Mcf per barrel (boe): an energy equivalence, not a value equivalence.";
 const signedPct = v => { const r = Number(v.toFixed(1)); return `${sign(r)}${Math.abs(r).toFixed(1)}%`; };
 
 // Each month against the month before (the first month of the data has none)
@@ -81,7 +82,7 @@ function chartFor(measure, rows, rate) {
         { key: "total", label: `Total (${u("boe")})`, color: TOTAL, values: rows.map(r => scale(oil(r) + cond(r) + gas(r), r)) },
         { key: "oil", label: `Oil (${u("bbl")})`, color: BLUE, values: rows.map(r => scale(oil(r), r)) },
         { key: "cond", label: `Condensate (${u("bbl")})`, color: AQUA, values: rows.map(r => scale(cond(r), r)) },
-        { key: "gas", label: `Gas (${u("boe")})`, color: ORANGE, values: rows.map(r => scale(gas(r), r)) }
+        { key: "gas", label: `Gas as oil equivalent (${u("boe")})`, color: ORANGE, values: rows.map(r => scale(gas(r), r)) }
       ] };
     }
   }
@@ -189,7 +190,6 @@ export default function DataPage({ status }) {
     return rate === "day" ? total / days : total / shown.length;
   };
   const companionKey = measure === "oil" ? "production" : "oil";
-  const gasRangeBoe = rangeAverage("gas") == null ? null : rangeAverage("gas") * BOE_PER_E3M3;  // gas in boe
   const amount = v => (v == null ? "—" : `${whole(v)} ${chart.short}`);
   // A tile's headline: the number, then its unit in smaller type
   const headline = (v, unit = chart.short) => (v == null ? "—" : <>{whole(v)} <span style={s.tileUnit}>{unit}</span></>);
@@ -277,43 +277,31 @@ export default function DataPage({ status }) {
 
       {error && <div style={ui.alert}>{error}</div>}
 
-      <CoverageNote />
-
       {data && (
         <div style={{ ...s.body, opacity: loading ? 0.5 : 1 }}>
           {endRow && (
             <div style={s.groups}>
               <TileGroup title={`Range average · ${rangeText}`}>
                 <Tile label={chart.name} value={headline(rangeAverage(measure))} sub={rangeAvgText}
-                  info={rate === "day" ? "The range's total ÷ its days: the average daily rate over the months shown."
-                    : "The range's total ÷ its months: the average monthly total over the months shown."} />
+                  info={(rate === "day" ? "The range's total ÷ its days: the average daily rate over the months shown."
+                    : "The range's total ÷ its months: the average monthly total over the months shown.") + (measure === "production" ? BOE_NOTE : "")} />
                 <Tile label={companion.name} value={headline(rangeAverage(companionKey), companion.short)} sub={rangeAvgText}
-                  info={rate === "day" ? "The range's total ÷ its days, for the same months." : "The range's total ÷ its months, for the same months."} />
+                  info={(rate === "day" ? "The range's total ÷ its days, for the same months." : "The range's total ÷ its months, for the same months.")
+                    + (companionKey === "production" ? BOE_NOTE : "")} />
                 {measure !== "gas" && (
-                  <Tile label="Gas" value={headline(gasRangeBoe, rate === "day" ? "average boe/day" : "boe/month")}
-                    sub={gasRangeBoe == null ? rangeAvgText
-                      : `${whole(rangeAverage("gas"))} ${gasLine.short} ≈ ${whole(rangeAverage("gas") * MCF_PER_E3M3 / 1000)} MMcf/${rate}`}
-                    info={<>Gas over the months shown, in barrels of oil equivalent (6 Mcf of gas = 1 boe, the same conversion as
-                      Total production): gas isn't measured in barrels. The line under it is the same gas in thousand cubic metres
-                      (as Petrinex reports it) and million cubic feet. Raw gas as each facility reports it: it can differ widely
-                      from the gas companies report, so don't quote it as a company's gas production.</>} />
+                  <GasTile volume={rangeAverage("gas")} unit={gasLine.short} rate={rate} when="over the months shown" />
                 )}
               </TileGroup>
               <TileGroup title={`${end === rows.length - 1 ? "Latest month" : "Last month shown"} · ${monthLabel(endRow.month)}`}>
                 <Tile label={chart.name} value={headline(at(end))} sub={monthText}
                   info={<>{chart.name} in {monthLabel(endRow.month)}{rate === "day"
                     ? ", averaged over the month's days (Petrinex reports monthly totals)." : ", the month's total."}
-                    {measure === "production" && " Oil and condensate in barrels plus gas at 6 Mcf per barrel."}</>} />
+                    {measure === "production" && BOE_NOTE}</>} />
                 <Tile label={companion.name} value={headline(valueAt(companion, end), companion.short)} sub={monthText}
                   info={companionKey === "oil" ? "Oil alone, in barrels (m³ × 6.2898), for the same month."
-                    : "All production for the same month: oil and condensate in barrels plus gas at 6 Mcf per barrel."} />
+                    : "All production for the same month." + BOE_NOTE} />
                 {measure !== "gas" && (
-                  <Tile label="Gas" value={headline(valueAt(gasLine, end), gasLine.short)}
-                    sub={valueAt(gasLine, end) == null ? monthText : `≈ ${whole(valueAt(gasLine, end) * MCF_PER_E3M3 / 1000)} MMcf/${rate}`}
-                    info={<>Gas produced in {monthLabel(endRow.month)}{rate === "day" ? ", averaged over the month's days" : ", the month's total"},
-                      in thousand cubic metres (10³m³) as Petrinex reports it; the line under it is the same in million cubic
-                      feet (1 10³m³ = 35.3147 Mcf). Raw gas as each facility reports it: it can differ widely from the gas companies
-                      report (see What these numbers cover), so don't quote it as a company's gas production.</>} />
+                  <GasTile volume={valueAt(gasLine, end)} unit={gasLine.short} rate={rate} when={`in ${monthLabel(endRow.month)}`} />
                 )}
               </TileGroup>
               <TileGroup title={`Change · ${chart.name}`}>
@@ -410,6 +398,21 @@ export default function DataPage({ status }) {
       )}
       {!data && loading && <div style={ui.muted}>Loading…</div>}
     </div>
+  );
+}
+
+// Gas: the volume as Petrinex reports it (10³m³) is the headline; under it the same gas in million cubic feet and as
+// barrels of oil equivalent (6 Mcf = 1 boe). Gas is never counted as barrels of oil.
+function GasTile({ volume, unit, rate, when }) {
+  const sub = volume == null ? null
+    : `≈ ${whole(volume * MCF_PER_E3M3 / 1000)} MMcf/${rate} · ${whole(volume * BOE_PER_E3M3)} boe/${rate} as oil equivalent`;
+  return (
+    <Tile label="Gas" value={volume == null ? "—" : <>{whole(volume)} <span style={s.tileUnit}>{unit}</span></>} sub={sub}
+      info={<>Gas produced {when}{rate === "day" ? ", averaged per day" : ""}, in thousand cubic metres (10³m³) as Petrinex
+        reports it. Under it: the same gas in million cubic feet (1 10³m³ = 35.3147 Mcf) and in barrels of oil equivalent
+        (6 Mcf = 1 boe, the conversion used to add gas to Total production): an energy equivalence, not barrels of oil and
+        not a value equivalence. Raw gas as each facility reports it: it can differ widely from the gas companies report,
+        so don't quote it as a company's gas production.</>} />
   );
 }
 

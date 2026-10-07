@@ -83,6 +83,27 @@ def test_company_candidates_and_review_file(temp_companies):
     assert write_candidates(review, candidates)[1] == 1
 
 
+def test_group_members_without_volumes_count_in_the_company_summary(temp_companies):
+    # T003 reports no volumes but a GHGRP facility; once it's a confirmed subsidiary of T002, the company summary
+    # counts it (as the report's evidence does), while the operator summary stays one row per code with volumes
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import operator_summary as S
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.company_links).values(source="ghgrp", published_name="Greystone Midstream LP",
+                                                     ba_code="T003", method="name"))
+        conn.execute(insert(db.ghgrp_emissions).values(ghgrp_id="G7", year=2024, province="AB", total_co2e_t=7_000.0,
+                                                       company_legal_name="Greystone Midstream LP", ch4_co2e_t=0.0))
+        conn.execute(insert(db.loads).values(source="ghgrp", unit="silver", rows=1, loaded_at="2026-09-30T00:00:00"))
+    company_ids.build_companies(_review(temp_companies / "groups.csv", [
+        {"kind": "subsidiary", "child_ba_code": "T003", "parent_ba_code": "T002", "status": "confirmed"}]))
+    per_code = S.compute_summary()
+    assert "T003" not in set(per_code.ba_code), "no volumes: not in the operator summary"
+    group = S.compute_company_summary(per_code).set_index("main_ba_code").loc["T002"]
+    assert group.member_ba_codes == "T002; T003" and group.ghgrp_co2e_t == 7_000.0 and group.ghgrp_facilities == 1
+
+
 def test_company_groups_in_the_summaries(temp_companies):
     from sqlalchemy import insert
     from backend import db

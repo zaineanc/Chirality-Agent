@@ -441,6 +441,7 @@ GHGRP_SITE = "https://open.canada.ca/data/en/dataset/a8ba14b7-7f23-462a-bdbb-83b
 GRANTS_SITE = "https://open.canada.ca/data/en/dataset/432527ab-7aac-45b5-81d6-7597107a7013"
 GHGRP_YEARS = 5         # years of totals shown
 GHGRP_FACILITIES = 3    # largest facilities named
+MINED_OIL_SANDS_NAICS = "211142"  # GHGRP's "Mined oil sands extraction": mines and upgraders, absent from Petrinex volumes
 GRANT_ROWS = 8          # agreements listed (largest first); the count and total cover all of them
 
 
@@ -483,8 +484,8 @@ def _ghgrp_evidence(loaded, ba_codes, number):
                 "facilities over the reporting threshold report, and names are linked by exact rules only)."), {}
     e = ghgrp_emissions.c
     with get_engine().connect() as conn:
-        rows = pd.read_sql(select(e.ghgrp_id, e.year, e.province, e.facility_name, e.city, e.total_co2e_t, e.ch4_co2e_t)
-                           .where(e.company_legal_name.in_(names)), conn)
+        rows = pd.read_sql(select(e.ghgrp_id, e.year, e.province, e.facility_name, e.city, e.naics_code, e.total_co2e_t,
+                                  e.ch4_co2e_t).where(e.company_legal_name.in_(names)), conn)
         latest_overall = conn.execute(select(func.max(e.year))).scalar()
     source_id = f"GHGRP-{number}"
     where = "Alberta and Saskatchewan" if (rows.province == "SK").any() else "Alberta"
@@ -507,8 +508,14 @@ def _ghgrp_evidence(loaded, ba_codes, number):
                  f"({sk_now.ghgrp_id.nunique()} facilities).")
     text += f" Methane in {latest}: {_fmt(now.ch4_co2e_t.sum())} t CO2e"
     text += f" ({now.ch4_co2e_t.sum() / total:.1%} of the total)." if total else "."
-    # Indicative intensity: the reported facilities' CO2e over all of the codes' Petrinex production that year
-    prod = operator_volumes(ba_codes, {"PROD"})
+    # Indicative intensity: the reported facilities' CO2e over all of the codes' Petrinex production that year. Left out
+    # when the facilities include oil sands mines or upgraders: their production isn't in Petrinex's public volumes
+    mines = now[now.naics_code == MINED_OIL_SANDS_NAICS].ghgrp_id.nunique()
+    prod = operator_volumes(ba_codes, {"PROD"}) if not mines else pd.DataFrame()
+    if mines:
+        which = "is an oil sands mine or upgrader" if mines == 1 else "are oil sands mines or upgraders"
+        text += (f" No intensity per boe: {mines} of these facilities {which} (GHGRP industry {MINED_OIL_SANDS_NAICS}, "
+                 f"mined oil sands extraction), whose production isn't in Petrinex's public volumes.")
     if not prod.empty:
         prod = prod[(prod["production_month"].str[:4] == str(latest)) & prod["product_id"].isin(["OIL", "COND", "GAS"])]
     if not prod.empty and prod["production_month"].nunique() == 12:

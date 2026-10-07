@@ -366,7 +366,52 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   the formatting. 2-operator prompt 26.1k → 28.2k chars (reasoning budget 12.5k → 11.7k).
   Known leftovers: the transfers "merger" rule (seller amalgamated within 6 months) also labels a soon-to-merge
   seller's small sales to third parties as mergers (e.g. Veren 5 facilities to Ayik 2025-02); another code named
-  WHITECAP ENERGY CANADA ULC (`A6GB`) isn't in the group yet.
+  WHITECAP ENERGY CANADA ULC (`A6GB`) isn't in the group yet (**fixed 2026-10-07**, user approved: confirmed review row
+  `A6GB` subsidiary of `A5BE` since 2024-01-01, from Petrinex's Business Associate record "AMALGAMATED 2024-01-01 into
+  A5BE"; it has no volumes, facilities or wells, but 58 AER releases 2011-12 to 2023-04. Subsidiary, not successor: as
+  a successor its 2013–2024 moves to A6HJ/A5BE became "merger" (transfers.py labels every same-group move by a
+  successor a merger). Whitecap evidence: releases since 2010 433 → 491, 5-year 179 → 184; acquisitions since 2023-10
+  2,130 → 2,115 facilities (the 2024-04 13-facility move is internal now); summaries changed only in deals_bought_36m
+  and last_deal_month; tests 126 pass. Not changed: the SK twin `34440` (automatic SK amalgamation, successor), whose
+  2024-05 move of 2 facilities still shows as a merger; and `company_summary` release columns, which sum only codes with
+  volumes, so they don't include A6GB's releases while the report evidence does).
+  **Suncor group (2026-10-07, user confirmed Suncor operates both):** confirmed review rows `A8NL` SUNCOR ENERGY
+  (SYNCRUDE) OPERATING INC. (subsidiary of `0054` since 2021-09-30) and `0XP9` FORT HILLS ENERGY CORPORATION
+  (subsidiary, no date); Suncor 2024 annual report (SEC 40-F ex. 99.1): operator of Syncrude "since September 30, 2021",
+  "58.74% interest", "sole owner of Fort Hills". Suncor evidence: 2 → 4 codes, GHGRP 2024 14.2 → 30.5 Mt, well licences
+  15,779 → 17,116, inactive wells 983 → 1,170, releases 867 → 868; production unchanged (neither code reports volumes);
+  summaries and transfers unchanged; tests 126 pass. **Syncrude counted under Suncor (same day, user asked):** confirmed
+  row `0362` SYNCRUDE CANADA LTD. subsidiary of `0054` since 2021-09-30 (note: operated by Suncor, not legally a
+  subsidiary; counted at 100%, earlier years included). It reported Syncrude to GHGRP until 2022 (A8NL from 2023) and is
+  still the licensee (3 facilities, 3,669 wells, 3,865 licences, 64 releases, 77 inactive wells). Suncor GHGRP 2020–24
+  now 27.8, 28.5, 29.2, 29.8, 30.5 Mt (no false 2023 jump); licences 17,116 → 20,981, releases 868 → 932, inactive
+  1,170 → 1,247; transfers and summaries unchanged; tests 126 pass. **Both follow-ups DONE (same day, user approved):**
+  (1) `_ghgrp_evidence` drops the indicative intensity when the latest year's facilities include GHGRP industry
+  `MINED_OIL_SANDS_NAICS` = 211142 "Mined oil sands extraction" (mines and upgraders, e.g. Mildred Lake/Aurora, Suncor
+  Oil Sands Base, Horizon, Kearl, Scotford Upgrader; in-situ is 211141) and says why instead. 4 targets changed, only
+  that line: CNRL (was 62 kg/boe), Suncor (312), Imperial (153), Shell Canada (34,740: Scotford Upgrader over 344 boe/d).
+  (2) `compute_company_summary` adds `_member_rows`: group members with no volumes get the same per-code columns
+  (`_add_parts`, the PARTS loop moved out of `compute_summary`) and are summed into their group, so company totals match
+  the report evidence (which always covered every group code). `operator_summary` unchanged (904 codes); 33 groups
+  changed: 31 only `members`/`member_ba_codes`, Suncor (GHGRP 14.18 → 30.49 Mt, licences 15,779 → 20,981, releases
+  867 → 932, inactive 983 → 1,247), Whitecap (releases 433 → 491), Saturn (+2 divested), Blue Sky (+16 abandoned
+  wells). `member_ba_codes` feeds `monthly.target_groups`, so the monthly series' events now include those members too.
+  Tests 127 pass (new: test_group_members_without_volumes_count_in_the_company_summary; the GHGRP evidence test checks
+  the mines rule). **Previously open (now resolved):** the evidence's "indicative intensity" (GHGRP ÷ Petrinex production) went 145 → 312 kg CO2e/boe, meaningless when the
+  GHGRP facilities include mines; `company_summary` sums only codes with volumes, so it still shows 14.18 Mt.
+  **Target list 41 → 39 (2026-10-07, user chose):** NuVista (`A0A7`, merged into Ovintiv 2026-02) and Bonavista
+  (`A5RX`, stopped 2023-12, in Tourmaline's group) rows removed from `business_context/target_operators.csv` (the two
+  lines only; backup in the session scratchpad, not in business_context/); their acquirers stay. `target_monthly`
+  rebuilt (5,320 rows, 39 targets). **Shell Canada linked (same day):** confirmed row `A2F0` SHELL CANADA ENERGY
+  subsidiary of `0T03` SHELL CANADA LIMITED since 2007-01-01; Shell Canada Limited 2006 Annual Information Form (SEC
+  40-F ex. 99.1): assets transferred "to Shell Canada Energy, an Alberta partnership" effective 2007-01-01, "Shell Canada
+  Limited is the principal holder of the partnership units and is the managing partner"; both share GHGRP BNs
+  104829000/104829254. Evidence numbers unchanged (the no-code Shell target already matched both codes by name; only a
+  group line added); company groups 781 → 780; moves between the two codes now internal (deals 2,702 → 2,701).
+  **Ovintiv/NuVista checked 2026-10-07: correct.** Review row line 6 (confirmed 2026-09-30) plus Petrinex records
+  (A0A7 "CONTINUED OUT/AMALGAMATED" 2026-02-05 into 0026; SK 09924 into 00026 2026-02-19); Ovintiv's 8-K exhibit 99.1
+  "Ovintiv Announces Closing of NuVista Energy Acquisition" (2026-02-03, $2.7 billion). Both targets showing the same
+  numbers is expected.
 - `data/metafor.db` (~333 MB since Well Infrastructure, 2026-09-30; counts below are older): `volumes` 696,514 rows (56 months, 2022-01 → 2026-08), `well_licences`
   540,892, `incidents` 79,035, `inactive_wells` 77,391, `petrinex_ba` 19,370, `petrinex_facilities`
   125,721, `operator_summary` 612, plus `loads`. FAISS (`data/vector_db/`, ~93 MB) holds 42,906 Petrinex chunks.
@@ -577,7 +622,14 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   the measure; a group of 3+ tiles spans the whole row (`TileGroup`: `groupWide`, tiles wrap on phones). **Range
   average moved to the top and gained Gas (same day, user asked):** order is Range average, Latest month, Change, Mix;
   the range's Gas tile is in boe (`gasRangeBoe` = range gas × 35.3147 ÷ 6, "average boe/day" or "boe/month") with
-  10³m³ and MMcf under it (the latest month's Gas tile is still in 10³m³).
+  10³m³ and MMcf under it (the latest month's Gas tile is still in 10³m³). **boe verified (same day, user asked):** every
+  boe in Atlas = (oil + condensate) m³ × 6.2898 + gas 10³m³ × 35.3147 ÷ 6 (6 Mcf : 1 bbl, the convention in company
+  reports): `DataPage.js`, `gold/monthly.py`, `gold/operator_summary.py`, `report/evidence.py` (a test keeps the last two
+  equal). Recomputed from raw `volumes` for all 41 targets × 5,600 month-province rows: backend and page match within
+  0.0002% (beyond the 0.1 rounding). Every Total production tip and the coverage note say boe is an energy
+  equivalence, not a value equivalence (`BOE_NOTE`). **Gas is never shown as barrels (same day, user asked):** both
+  Gas tiles (`GasTile`) headline the volume in 10³m³ with "≈ N MMcf · N boe as oil equivalent" under it; the production
+  chart's gas line is "Gas as oil equivalent (average boe/day)".
   **Coverage note (same day, user asked after checking Atlas against company reports):** `components/data/CoverageNote.js`
   on the Data page (summary always shown, "Details and sources" toggle) and open on the Data sources page, from
   `PRODUCTION_COVERAGE` in `constants/sources.js` (included / not included / how to read; each statement cites a

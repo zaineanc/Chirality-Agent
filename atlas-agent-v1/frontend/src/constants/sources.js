@@ -212,6 +212,8 @@ export const PRODUCTION_COVERAGE = {
       sources: [] },
     { text: "Units: liquids in m³ and gas in 10³m³, as Petrinex reports them. Barrels = m³ × 6.2898; gas boe = 10³m³ × 35.3147 ÷ 6. Per day = the month's total ÷ its days (an average).",
       sources: [LEARNING_AID] },
+    { text: "Total production is in barrels of oil equivalent (boe): oil and condensate in barrels plus gas converted at 6 Mcf to 1 barrel, the convention companies use in their reports. It's an energy equivalence, not a value equivalence: the same boe/day can be worth very different amounts depending on the oil and gas mix.",
+      sources: [] },
     { text: "Operators amend recent months; each update re-downloads the last 12 months, so the latest months can still change.", sources: [] }
   ]
 };
