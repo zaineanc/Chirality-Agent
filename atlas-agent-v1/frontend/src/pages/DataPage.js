@@ -36,14 +36,23 @@ const BOE_NOTE = " Total production = oil and condensate in barrels plus gas at 
 const GAS_NOTE = "Gas as Petrinex reports it, in thousand cubic metres (10³m³); under it the same gas in million cubic feet (1 10³m³ = 35.3147 Mcf) and in barrels of oil equivalent (6 Mcf = 1 boe): an energy equivalence, not barrels of oil. Raw gas as each facility reports it: it can differ widely from the gas companies report, so don't quote it as a company's gas production.";
 
 // The key figures' rows: each product's monthly total from a row
+const waterCut = rows => {  // water ÷ (water + oil + condensate), by volume, over the given months
+  const w = rows.reduce((s, r) => s + r.water_produced_m3, 0), l = rows.reduce((s, r) => s + r.oil_m3 + r.condensate_m3, 0);
+  return w + l > 0 ? `water cut ${((w / (w + l)) * 100).toFixed(0)}%` : null;
+};
+// The key figures' rows: each product's monthly total from a row. Liquids sit next to the boe total so a liquids decline
+// can't hide inside a gas-led boe figure; water is in barrels like oil, with its water cut, so the two compare directly.
 const PRODUCTS = [
   { key: "total", label: "Total production", unit: "boe", of: boeOf, info: `Oil and condensate plus gas, all in barrels of oil equivalent.${BOE_NOTE}` },
+  { key: "liquids", label: "Liquids (oil + condensate)", unit: "bbl", of: r => (r.oil_m3 + r.condensate_m3) * BBL_PER_M3, cond: true,
+    info: "Oil and condensate together, in barrels: the part of production a boe total can hide when gas grows." },
   { key: "oil", label: "Oil", unit: "bbl", of: r => r.oil_m3 * BBL_PER_M3, info: "Crude oil and in-situ bitumen (Petrinex's OIL), in barrels: m³ × 6.2898." },
-  { key: "cond", label: "Condensate", unit: "bbl", of: r => r.condensate_m3 * BBL_PER_M3, info: "Condensate, in barrels: m³ × 6.2898." },
+  { key: "cond", label: "Condensate", unit: "bbl", of: r => r.condensate_m3 * BBL_PER_M3, cond: true, info: "Condensate, in barrels: m³ × 6.2898." },
   { key: "gas", label: "Gas", unit: "10³m³", of: r => r.gas_e3m3, info: GAS_NOTE,
     sub: (v, rate) => `≈ ${whole(v * MCF_PER_E3M3 / 1000)} MMcf/${rate} · ${whole(v * BOE_PER_E3M3)} boe/${rate}` },
-  { key: "water", label: "Water produced", unit: "m³", of: r => r.water_produced_m3, upIsGood: false,
-    info: "Water the group's facilities report as produced. More water is more to handle, treat and dispose of, so an increase shows red." }
+  { key: "water", label: "Water produced", unit: "bbl", of: r => r.water_produced_m3 * BBL_PER_M3, upIsGood: false,
+    sub: (v, rate, months) => waterCut(months),
+    info: "Water the group's facilities report as produced, in barrels (m³ × 6.2898) so it compares with oil; water cut = water ÷ (water + oil + condensate). More water is more to handle, treat and dispose of, so an increase shows red." }
 ];
 
 // Each month against the month before (the first month of the data has none)
@@ -168,36 +177,45 @@ export default function DataPage({ status }) {
   // the same month a year earlier (looked up in every month, so they work at the start of a range), and the range's
   // average (its total ÷ its days per day, ÷ its months per month)
   const end = shown.length ? startAt + shown.length - 1 : -1;  // the last month shown, as an index into rows
-  const endRow = rows[end], prevRow = rows[end - 1], yearRow = rows[end - 12];
+  const endRow = rows[end], prevRow = rows[end - 1];
   const isLatest = end === rows.length - 1;
-  const figures = PRODUCTS.map(p => {
+  // A window of months (indexes into rows) at the chosen rate: its total ÷ its days (per day) or ÷ its months
+  const windowRows = (from, to) => (from >= 0 && to < rows.length ? rows.slice(from, to + 1) : []);
+  const preliminary = end >= rows.length - 2;  // the latest month or two: operators still amend them
+  const hasCond = shown.some(r => r.condensate_m3 > 0);
+  const figures = PRODUCTS.filter(p => !p.cond || hasCond).map(p => {
     const series = rows.map(r => perRate(p.of(r), r.days, rate));
     const at = i => (i >= 0 && i < series.length ? series[i] : null);
-    const range = rangeRate(shown.reduce((t, r) => t + p.of(r), 0), shown, rate);
+    const over = win => (win.length ? rangeRate(win.reduce((t, r) => t + p.of(r), 0), win, rate) : null);
+    const change = (a, b) => (a != null && b != null ? { pct: pctChange(a, b), abs: a - b } : null);
+    const last3Rows = windowRows(end - 2, end), year3Rows = windowRows(end - 14, end - 12);
+    const last3 = over(last3Rows), year3 = over(year3Rows), range = over(shown);
+    const sub = (v, win) => (p.sub && v != null ? p.sub(v, rate, win) : null);
     return {
-      key: p.key, label: p.label, unit: unitFor(p.unit, rate), info: p.info,
-      latest: at(end), latestSub: p.sub && at(end) != null ? p.sub(at(end), rate) : null,
-      vsMonth: pctChange(at(end), at(end - 1)), vsYear: pctChange(at(end), at(end - 12)),
-      range, rangeSub: p.sub && range != null ? p.sub(range, rate) : null, trend: cut(series), upIsGood: p.upIsGood !== false
+      key: p.key, label: p.label, unit: unitFor(p.unit, rate), short: `${p.unit}/${rate}`, info: p.info,
+      latest: at(end), latestSub: sub(at(end), endRow ? [endRow] : []), vsMonth: change(at(end), at(end - 1)),
+      last3, last3Sub: sub(last3, last3Rows), vsYear: change(last3, year3),
+      range, rangeSub: sub(range, shown), trend: cut(series), trendMonths: months, upIsGood: p.upIsGood !== false
     };
-  }).filter(f => f.key !== "cond" || shown.some(r => r.condensate_m3 > 0));
+  });
   const total = figures[0];
   const mixOf = (label, oil, cond, gas) => ({ label, parts: [
     { key: "oil", label: "Oil", value: oil, color: BLUE }, { key: "cond", label: "Condensate", value: cond, color: AQUA },
-    { key: "gas", label: "Gas (boe)", value: gas, color: ORANGE }] });
+    { key: "gas", label: "Gas (as boe)", value: gas, color: ORANGE }] });
   const sumOf = f => shown.reduce((t, r) => t + f(r), 0);
   const mix = endRow ? [
     mixOf(monthLabel(endRow.month), endRow.oil_m3 * BBL_PER_M3, endRow.condensate_m3 * BBL_PER_M3, endRow.gas_e3m3 * BOE_PER_E3M3),
     mixOf("Over the range", sumOf(r => r.oil_m3) * BBL_PER_M3, sumOf(r => r.condensate_m3) * BBL_PER_M3, sumOf(r => r.gas_e3m3) * BOE_PER_E3M3)
   ] : [];
   const rangeText = shown.length ? `${monthLabel(shown[0].month)} – ${monthLabel(endRow.month)}` : "";
+  const absText = c => (c ? ` (${signed(c.abs)} ${total.short})` : "");
   const hero = endRow ? {
-    caption: `Total production${province === "All" ? "" : ` · ${PROVINCES[province]}`} · ${isLatest ? "latest month" : "last month shown"}, ${monthLabel(endRow.month)}`,
+    caption: `Total production${province === "All" ? "" : ` · ${PROVINCES[province]}`} · ${isLatest ? "latest month" : "last month shown"}, ${monthLabel(endRow.month)}${preliminary ? " · preliminary" : ""}`,
     value: total.latest, unit: unitFor("boe", rate),
-    changes: [{ label: prevRow ? `vs ${monthLabel(prevRow.month)}` : "vs last month", value: total.vsMonth },
-              { label: yearRow ? `vs ${monthLabel(yearRow.month)}` : "vs a year earlier", value: total.vsYear }],
+    changes: [{ label: `vs ${prevRow ? monthLabel(prevRow.month) : "last month"}${absText(total.vsMonth)}`, value: total.vsMonth?.pct },
+              { label: `last 3 months vs a year earlier${absText(total.vsYear)}`, value: total.vsYear?.pct }],
     trend: rows.slice(Math.max(0, end - 11), end + 1).map(r => perRate(boeOf(r), r.days, rate)),
-    info: `${rate === "day" ? "The month's total ÷ its days: Petrinex reports monthly totals, so this is the month's average daily rate." : "The month's total."} Changes compare the same rate.${BOE_NOTE}`
+    info: `${rate === "day" ? "The month's total ÷ its days: Petrinex reports monthly totals, so this is the month's average daily rate." : "The month's total."} ${preliminary ? "Preliminary: operators amend recent months, so it can still change. " : ""}The second change compares the last 3 months with the same 3 months a year earlier (steadier than one month).${BOE_NOTE}`
   } : null;
   const hasData = shown.some(r => r.boe_per_day || r.water_produced_m3);
   const zoom = (first, lastIndex) => setRange({ first: months[first], last: months[lastIndex] });
@@ -307,16 +325,23 @@ export default function DataPage({ status }) {
             </Button>} />
 
           {endRow && (
-            <Card title="Key figures" aside={<span style={ui.muted}>{rangeText} · {shown.length} months · {PROVINCES[province] === "All" ? "Alberta + Saskatchewan" : PROVINCES[province]}</span>}
-              info={<>{rate === "day" ? "Average per day: each month's total ÷ its days (Petrinex reports monthly totals); the range average is the range's total ÷ its days."
-                : "Monthly totals; the range average is the range's total ÷ its months. Short months (February) dip: switch to per day to compare evenly."}
-                {" "}Changes compare the last month shown with the month before and the same month a year earlier: green when in
-                the operator's favour (more production, less water), red when against, grey when about unchanged. Gross operated
-                volumes (100% of the facilities the group operates), companies merged into the group counted for the whole
-                period (pro forma). The bars below split production into oil, condensate and gas, all in boe.</>}>
-              <KeyFigures columns={{ latest: `${isLatest ? "Latest month" : "Last month shown"} · ${monthLabel(endRow.month)}`, range: "Range average" }}
-                rows={figures} />
-              <MixBars bars={mix} />
+            <Card title="Key figures" aside={<span style={ui.muted}>{rangeText} · {shown.length} months · {province === "All" ? data.provinces.map(p => PROVINCES[p]).join(" + ") : PROVINCES[province]}</span>}
+              info={<>
+                <div>{rate === "day" ? "Average per day = each month's total ÷ its days (Petrinex reports monthly totals); averages over several months = their total ÷ their days."
+                  : "Monthly totals: short months (February) dip; switch to per day to compare months evenly. Averages over several months = their total ÷ their months."}</div>
+                <div style={{ marginTop: 4 }}>The latest month or two are preliminary: operators amend recent months, so every update
+                  re-downloads the last 12. "vs a year earlier" compares the last 3 months with the same 3 months a year before.</div>
+                <div style={{ marginTop: 4 }}>Green is a change in the operator's favour, red against it: more production is
+                  favourable, more water isn't. Grey: about unchanged.</div>
+                <div style={{ marginTop: 4 }}>Trend lines start at zero, so their heights compare across rows; the faint line is the
+                  range average. Gross operated volumes (100% of the facilities the group operates); companies merged into the
+                  group are counted for the whole period (pro forma).</div>
+              </>}>
+              <KeyFigures rows={figures} columns={{
+                latest: `${isLatest ? "Latest month" : "Last month shown"} · ${monthLabel(endRow.month)}`, preliminary,
+                last3: "Last 3 months", range: "Range average" }} />
+              <MixBars title="Production mix by energy content (boe)" bars={mix}
+                info="Shares of energy, not value: 6 Mcf of gas counts as 1 barrel, an energy equivalence that says nothing about price. Atlas has no prices, so there's no value split; the Liquids row above shows the oil and condensate trend." />
             </Card>
           )}
 

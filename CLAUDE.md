@@ -667,6 +667,21 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   exports `monthTicks`. Checked at 1400 and 420 px (CNRL all provinces; Cenovus Saskatchewan 1 year per month: 3,968,128
   boe/month in Aug 2026), no console errors, no page overflow (the key-figures table scrolls inside its card on phones);
   tests 127 pass (the data-page test covers the new columns and /data/areas). GasTile/TileGroup/ratioFor removed.
+  **Key figures revised after a design critique (same day, user pasted it):** `Sparkline` is zero-based by default (heights
+  compare across rows), draws a faint range-average line, labels the first/last month and shows "Mon YY: value" on hover
+  in its own date row; `KeyFigures` columns = latest month (gold "preliminary" badge when it's one of the 2 latest data
+  months) · vs last month · last 3 months · vs a year earlier (last 3 months vs the same 3 a year before) · range
+  average · trend; every change = % (coloured, ▲▼ 12px) over the absolute change (e.g. "−135 bbl/day"); visible colour
+  legend and caption (per day definition, preliminary, the 3-month comparison); rows: Total (no longer highlighted),
+  **Liquids (oil + condensate)** (shown when condensate exists), Oil, Condensate, Gas (≈ MMcf · boe sub-line, brighter
+  text), **Water produced in bbl** with its water cut (water ÷ (water + oil + condensate)); `MixBars` titled "by energy
+  content (boe)" with a visible note that 6:1 is energy, not value (Atlas has no prices: no value split), shares under 1%
+  listed in text "(too small to draw)" with no swatch. Hero: "· preliminary" in its caption, changes with absolute values
+  (vs last month; last 3 months vs a year earlier). Card aside names the operator's actual provinces. **Explanations
+  moved into info boxes (same day, user asked):** the per-day / preliminary / 3-month caption and what "favourable"
+  means are in the Key figures ⓘ (the visible legend is just "▲▼ favourable · ▲▼ unfavourable"); the energy-not-value
+  note is a ⓘ beside the mix title (`MixBars` `info`); Activity's "Alberta releases only" line removed (its ⓘ says it),
+  Saskatchewan's empty-chart line kept.
   **Export CSV in the header (same day, user asked):** `OverviewHeader` takes an `action`; the Data overview passes an
   **Export CSV** button (`exportMonthly` in DataPage.js, in the browser from the loaded `/data/production` rows, no backend
   call): the operator's whole series, oldest month first, a row per month for All + each province, 24 columns (volumes
