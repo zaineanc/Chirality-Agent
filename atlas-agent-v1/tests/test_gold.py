@@ -121,10 +121,10 @@ def test_real_operator_summary_matches_source_tables():
 # ---------- company IDs and the review file (temp database, made-up companies) ----------
 
 TARGETS = [
-    {"name": "Northwind Resources Ltd.", "ba_code": "", "priority": "high"},  # name search: T001 only
-    {"name": "Northwind", "ba_code": "", "priority": "high"},                 # name search: T001 and T004
-    {"name": "Bluefield", "ba_code": "t002", "priority": "low"},              # the list's code, any case
-    {"name": "Nobody Energy Inc.", "ba_code": "", "priority": "low"},         # no match: kept, blank
+    {"name": "Northwind Resources Ltd.", "ba_code": ""},  # name search: T001 only
+    {"name": "Northwind", "ba_code": ""},                 # name search: T001 and T004
+    {"name": "Bluefield", "ba_code": "t002"},             # the list's code, any case
+    {"name": "Nobody Energy Inc.", "ba_code": ""},        # no match: kept, blank
 ]
 
 
@@ -140,7 +140,7 @@ def test_target_summaries_cut_both_tables_to_the_list(temp_companies, monkeypatc
         {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"}]))
     S.build_operator_summary()
     ops, groups = S.target_summaries(TARGETS)
-    assert list(ops.columns[:4]) == ["target_name", "target_priority", "ba_code", "operator_id"]
+    assert list(ops.columns[:3]) == ["target_name", "ba_code", "operator_id"]
     assert [(r.target_name, r.ba_code) for r in ops.iloc[:-1].itertuples()] == [
         ("Northwind Resources Ltd.", "T001"), ("Northwind", "T001"), ("Northwind", "T004"), ("Bluefield", "T002")], \
         "the list's order; the same codes the report would search"

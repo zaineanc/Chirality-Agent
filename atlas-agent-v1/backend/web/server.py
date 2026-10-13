@@ -54,7 +54,7 @@ _email = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$")
 class JobRequest(BaseModel):
     kind: str
     email: bool = True
-    operators: list[str] | None = None   # target-list names; None = the first high-priority ones
+    operators: list[str] | None = None   # target-list names; None = the first rows of the list
     recipients: list[str] | None = None  # this run only; None = EMAIL_RECIPIENTS from .env
 
 
@@ -70,7 +70,7 @@ def status():
         "data_note": data_note,
         "warnings": warnings,
         "requests": free_requests_left(),
-        "target_operators": [{"name": op["name"], "priority": op["priority"]} for op in load_target_operators()],
+        "target_operators": [{"name": op["name"]} for op in load_target_operators()],
         "report_operators": [op["name"] for op in load_report_operators(REPORT_OPERATORS)],  # the default choice
         "max_operators": REPORT_OPERATORS,
         "email_configured": bool(SENDER_EMAIL and GMAIL_APP_PASSWORD),

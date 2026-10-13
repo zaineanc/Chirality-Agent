@@ -145,7 +145,8 @@ went from ~9 s to ~1 s; a report loads the model only for an operator with in-si
      and grant columns (`grants`, `grants_value`, `grants_latest_start`; relevant agreements only). When db.py's
      columns change, the table is dropped and recreated on the next build (`_schema_current`); until then
      `summary_record` returns None, so the panel says "not built yet".
-2. Menu 4/1 (`backend/report/run.py`): takes the **first 2 `high`-priority rows, in file order** (was 5 until 2026-09-30), of
+2. Menu 4/1 (`backend/report/run.py`): takes the **first 2 rows, in file order** (was the first 2 `high`-priority rows
+   until 2026-10-12, when the user removed the priority column and its badges; 5 until 2026-09-30), of
    `business_context/target_operators.csv` (or the operators picked in the web panel);
    `backend/report/evidence.py` gathers each operator's evidence in Python, **all from SQLite** (BA rows,
    facility counts and samples, volumes, AER data, and from silver: GHGRP (`_ghgrp_evidence`: 5 years of
@@ -172,7 +173,7 @@ live log. **Shared run lock (2026-10-02):** `backend/run_lock.py` `RunLock(actio
 `data/atlas.lock` (msvcrt / fcntl, freed when the process ends, even on a crash; holder info in `atlas.lock.json`),
 held by every web job and by menu options 1, 3, 4, 8, 9 (`main.LOCKED`), so the terminal and the panel never run two
 of them at once (the panel answers 409 with who holds it; the menu prints it). Keep a reference to the acquired lock
-(a dropped object closes the file and frees it). Tests point `LOCK_PATH` at tmp (autouse fixture). The panel lets the user **pick up to 2 target-list operators** (default: first 2 `high`) and **edit
+(a dropped object closes the file and frees it). Tests point `LOCK_PATH` at tmp (autouse fixture). The panel lets the user **pick up to 2 target-list operators** (default: the first 2 rows) and **edit
 the recipients for that run** (prefilled from `.env`, which is never changed); the server validates both
 before starting (`pick_operators` in `evidence.py`, email regex in `web/server.py`). Optional
 `EMAIL_ALLOWED_DOMAINS` in `.env` (set to `chiralityresearch.com`) limits recipients; `check_recipients` in
@@ -573,11 +574,20 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   button right there), Free requests (remaining of 50 + a meter bar, red when ≤ 10%, reset time), Dataset (operators,
   company groups, targets); `run/ReportComposer` = "New report": one slot card per operator (numbered, ×
   to remove, dashed when empty), the target list as compact toggle chips with search / Default / Clear, delivery (Email it
-  + recipients), then **Write report** (primary) and **Update first, then write**, each with its cost. The composer sits
+  + recipients), then **Write report** (primary) and **Update + Report** (renamed 2026-10-12), each with its request cost (time
+  estimates removed 2026-10-12, user asked). The composer sits
   beside the Activity `JobCard` when a job exists, else full width. No section bar on the control panel (removed the
   same day, user asked; the Report page keeps its own `SectionNav`). Starting an action still scrolls to Activity.
   `OperatorPicker`, `RunPanel`, `StatusTiles` and `Tile` removed (unused). Checked at 1400/420 px, and with a mocked
-  finished job (Playwright route, nothing run).) Sources page
+  finished job (Playwright route, nothing run).) **Simplified 2026-10-12 (user asked: no unnecessary text, an even layout,
+  a footer on every page):** no info tips or explanatory lines on the control panel; `StatusBand` parts share one layout
+  (`Part`: label, figure, one line, a bottom row pinned to the bottom: Update data / the meter / target count; data
+  warnings show as "Needs an update" with the full text in its title); New report and Activity are always two equal
+  columns of the same height (`JobCard` with no job = an empty "Activity" card; its log is always shown and fills the
+  card); Exports' three panels show counts only. `layout/Footer.js` (in `App.js` under every page; the shell is a
+  full-height column): "Atlas by Chirality Research" and "Data: Petrinex © Government of Alberta · AER · Government of
+  Canada" linking to Data sources (Petrinex's terms ask for the Crown copyright acknowledgement). Checked at 1400/420 px
+  with and without a mocked job: both cards 451 px, status parts 140 px with aligned bottom rows, no overflow. Sources page
   ("Data sources" in the nav): one-line intro with About in a tip, provider filter chips, compact cards (name,
   provider, summary, citation IDs, links; details in the tip), gaps as chips with tips. Narrow screens (≤640 px): the
   top bar scrolls away, the section bar sticks at the top, the logo hides (CSS in `global.css`). Checked with
@@ -695,6 +705,15 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   Key figures, product rows, mix, chart, panels, button titles, "drag to zoom" all gone); labels, units, legend,
   preliminary badge and the province note stay. Converted gas is labelled "BOE": chart line "Gas (BOE, average
   boe/day)", mix "Gas (BOE)", mix title "Production mix (BOE)"; the gas row/tiles with MMcf are unchanged.
+  **Simplified 2026-10-12 (user asked: concise KPIs, no clutter):** header = operator name, one muted line (company
+  group when its name differs · N BA codes), Export CSV, and the hero (Total production · <month>, value, ▲▼ % vs the
+  previous month and vs the same month a year earlier, 12-month sparkline); no "Data overview" label, province/month
+  chips or "last 12 months" label. Key figures = 5 columns: <month> (preliminary badge) · vs last month · vs a year
+  earlier (**now the same month a year earlier**, was last 3 months vs the same 3 a year before; the Last 3 months column
+  is gone) · range average · trend; changes show % only (absolute change in the tooltip); rows Total, Oil, Condensate
+  (when any), Gas (≈ MMcf under the month's value), Water produced (water cut under it); the Liquids row, the colour
+  legend and the card's range caption are gone. Mix rows "<month>" and "Range", shares under 1% as "<1%". Removed: the
+  note under the province chips, the chart's source line and range aside (Reset zoom stays), the CSV caption.
   **Export CSV in the header (same day, user asked):** `OverviewHeader` takes an `action`; the Data overview passes an
   **Export CSV** button (`exportMonthly` in DataPage.js, in the browser from the loaded `/data/production` rows, no backend
   call): the operator's whole series, oldest month first, a row per month for All + each province, 24 columns (volumes
@@ -728,6 +747,10 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   then the coverage note (open) and "Not in the data yet" as cards with where each could come from. `constants/sources.js`
   gained per source `short`, `feeds` (brief keys) and `fresh`, plus `BRIEF` (11 variables, status, note: keep in step
   with the status line above and NOT_IN_DATA). `SourceCard.js` removed. Checked at 1400/420 px; the sources URL test passes.
+  **Simplified 2026-10-12 (user asked: less text):** header = "Data sources" + the figures (no tagline, lead or ⓘ); the
+  matrix has no aside or ⓘ and each variable's note is its row's tooltip (column 260px); "Sources" rows drop the
+  "Feeds:" line (the matrix shows it) and the card's ⓘ/count; the coverage note starts folded (its 3-line summary
+  shows); "Not in the data yet" = chips, each one's possible source in its tooltip. Page 3,320 → 2,317 px at 1400.
 - Pages (2026-09-29): **Control panel** (`#/`) and **Source info** (`#/sources`: "About Atlas", one card per
   data source from `constants/sources.js` with site/file links, and what's not covered yet). Navigation is by
   the address hash (`hooks/usePage.js`, `constants/pages.js`), no router library; Back/Forward work. The control
@@ -847,8 +870,8 @@ Suggested order: A → B (after asking) → 2 → 3 → 4 → 6 → 7 → 8 → 
   the GHGRP columns of the 7 alias parents changed; group sums equal per-code sums for all 46 summed columns.
   Menu 5 and the panel (`/export/company_summary`, "Export companies") export both.
 - **Target-list exports (2026-09-30, user asked):** `target_summaries(targets)` in `gold/operator_summary.py` cuts the
-  stored tables to the target list: operators = one row per target × BA code in the list's order (`target_name`,
-  `target_priority` first; the list's code, else the report's name search; no match = a blank row kept),
+  stored tables to the target list: operators = one row per target × BA code in the list's order (`target_name`
+  first; `target_priority` removed 2026-10-12; the list's code, else the report's name search; no match = a blank row kept),
   companies = the groups holding those codes (`target_names` first). Menu 5 writes `target_operators_<date>.csv`
   and `target_companies_<date>.csv` (`export_target_csv`); the panel has `/export/target_operator_summary` and
   `/export/target_company_summary` ("Target list: operators / companies"). Real data: 38 targets → 39 operator

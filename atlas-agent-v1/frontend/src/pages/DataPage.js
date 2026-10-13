@@ -32,21 +32,18 @@ const RANGES = [["all", "All", null], ["36", "3 years", 36], ["24", "2 years", 2
 const COMPARE = [["value", "Values"], ["change", "Change vs last month"], ["pct", "% change vs last month"]];
 const PROVINCES = { All: "All", AB: "Alberta", SK: "Saskatchewan" };
 
-const waterCut = rows => {  // water ÷ (water + oil + condensate), by volume, over the given months
-  const w = rows.reduce((s, r) => s + r.water_produced_m3, 0), l = rows.reduce((s, r) => s + r.oil_m3 + r.condensate_m3, 0);
+const waterCut = r => {  // water ÷ (water + oil + condensate), by volume, in one month
+  const w = r.water_produced_m3, l = r.oil_m3 + r.condensate_m3;
   return w + l > 0 ? `water cut ${((w / (w + l)) * 100).toFixed(0)}%` : null;
 };
-// The key figures' rows: each product's monthly total from a row. Liquids sit next to the boe total so a liquids decline
-// can't hide inside a gas-led boe figure; water is in barrels like oil, with its water cut, so the two compare directly.
+// The key figures' rows: each product's monthly total from a row (water in barrels like oil, so the two compare)
 const PRODUCTS = [
   { key: "total", label: "Total production", unit: "boe", of: boeOf },
-  { key: "liquids", label: "Liquids (oil + condensate)", unit: "bbl", of: r => (r.oil_m3 + r.condensate_m3) * BBL_PER_M3, cond: true },
   { key: "oil", label: "Oil", unit: "bbl", of: r => r.oil_m3 * BBL_PER_M3 },
   { key: "cond", label: "Condensate", unit: "bbl", of: r => r.condensate_m3 * BBL_PER_M3, cond: true },
-  { key: "gas", label: "Gas", unit: "10³m³", of: r => r.gas_e3m3,
-    sub: (v, rate) => `≈ ${whole(v * MCF_PER_E3M3 / 1000)} MMcf/${rate} · ${whole(v * BOE_PER_E3M3)} boe/${rate}` },
+  { key: "gas", label: "Gas", unit: "10³m³", of: r => r.gas_e3m3, sub: (v, rate) => `≈ ${whole(v * MCF_PER_E3M3 / 1000)} MMcf/${rate}` },
   { key: "water", label: "Water produced", unit: "bbl", of: r => r.water_produced_m3 * BBL_PER_M3, upIsGood: false,
-    sub: (v, rate, months) => waterCut(months) }
+    sub: (v, rate, row) => waterCut(row) }
 ];
 
 // Each month against the month before (the first month of the data has none)
@@ -171,25 +168,19 @@ export default function DataPage({ status }) {
   // the same month a year earlier (looked up in every month, so they work at the start of a range), and the range's
   // average (its total ÷ its days per day, ÷ its months per month)
   const end = shown.length ? startAt + shown.length - 1 : -1;  // the last month shown, as an index into rows
-  const endRow = rows[end], prevRow = rows[end - 1];
-  const isLatest = end === rows.length - 1;
-  // A window of months (indexes into rows) at the chosen rate: its total ÷ its days (per day) or ÷ its months
-  const windowRows = (from, to) => (from >= 0 && to < rows.length ? rows.slice(from, to + 1) : []);
+  const endRow = rows[end], prevRow = rows[end - 1], yearRow = rows[end - 12];
   const preliminary = end >= rows.length - 2;  // the latest month or two: operators still amend them
   const hasCond = shown.some(r => r.condensate_m3 > 0);
   const figures = PRODUCTS.filter(p => !p.cond || hasCond).map(p => {
     const series = rows.map(r => perRate(p.of(r), r.days, rate));
     const at = i => (i >= 0 && i < series.length ? series[i] : null);
-    const over = win => (win.length ? rangeRate(win.reduce((t, r) => t + p.of(r), 0), win, rate) : null);
     const change = (a, b) => (a != null && b != null ? { pct: pctChange(a, b), abs: a - b } : null);
-    const last3Rows = windowRows(end - 2, end), year3Rows = windowRows(end - 14, end - 12);
-    const last3 = over(last3Rows), year3 = over(year3Rows), range = over(shown);
-    const sub = (v, win) => (p.sub && v != null ? p.sub(v, rate, win) : null);
+    const range = shown.length ? rangeRate(shown.reduce((t, r) => t + p.of(r), 0), shown, rate) : null;
     return {
-      key: p.key, label: p.label, unit: unitFor(p.unit, rate), short: `${p.unit}/${rate}`,
-      latest: at(end), latestSub: sub(at(end), endRow ? [endRow] : []), vsMonth: change(at(end), at(end - 1)),
-      last3, last3Sub: sub(last3, last3Rows), vsYear: change(last3, year3),
-      range, rangeSub: sub(range, shown), trend: cut(series), trendMonths: months, upIsGood: p.upIsGood !== false
+      key: p.key, label: p.label, unit: unitFor(p.unit, rate),
+      latest: at(end), latestSub: p.sub && endRow ? p.sub(at(end), rate, endRow) : null,
+      vsMonth: change(at(end), at(end - 1)), vsYear: change(at(end), at(end - 12)),
+      range, trend: cut(series), trendMonths: months, upIsGood: p.upIsGood !== false
     };
   });
   const total = figures[0];
@@ -199,15 +190,13 @@ export default function DataPage({ status }) {
   const sumOf = f => shown.reduce((t, r) => t + f(r), 0);
   const mix = endRow ? [
     mixOf(monthLabel(endRow.month), endRow.oil_m3 * BBL_PER_M3, endRow.condensate_m3 * BBL_PER_M3, endRow.gas_e3m3 * BOE_PER_E3M3),
-    mixOf("Over the range", sumOf(r => r.oil_m3) * BBL_PER_M3, sumOf(r => r.condensate_m3) * BBL_PER_M3, sumOf(r => r.gas_e3m3) * BOE_PER_E3M3)
+    mixOf("Range", sumOf(r => r.oil_m3) * BBL_PER_M3, sumOf(r => r.condensate_m3) * BBL_PER_M3, sumOf(r => r.gas_e3m3) * BOE_PER_E3M3)
   ] : [];
-  const rangeText = shown.length ? `${monthLabel(shown[0].month)} – ${monthLabel(endRow.month)}` : "";
-  const absText = c => (c ? ` (${signed(c.abs)} ${total.short})` : "");
   const hero = endRow ? {
-    caption: `Total production${province === "All" ? "" : ` · ${PROVINCES[province]}`} · ${isLatest ? "latest month" : "last month shown"}, ${monthLabel(endRow.month)}${preliminary ? " · preliminary" : ""}`,
+    caption: `Total production${province === "All" ? "" : ` · ${PROVINCES[province]}`} · ${monthLabel(endRow.month)}`,
     value: total.latest, unit: unitFor("boe", rate),
-    changes: [{ label: `vs ${prevRow ? monthLabel(prevRow.month) : "last month"}${absText(total.vsMonth)}`, value: total.vsMonth?.pct },
-              { label: `last 3 months vs a year earlier${absText(total.vsYear)}`, value: total.vsYear?.pct }],
+    changes: [{ label: `vs ${prevRow ? monthLabel(prevRow.month) : "last month"}`, value: total.vsMonth?.pct },
+              { label: `vs ${yearRow ? monthLabel(yearRow.month) : "a year earlier"}`, value: total.vsYear?.pct }],
     trend: rows.slice(Math.max(0, end - 11), end + 1).map(r => perRate(boeOf(r), r.days, rate))
   } : null;
   const hasData = shown.some(r => r.boe_per_day || r.water_produced_m3);
@@ -277,19 +266,12 @@ export default function DataPage({ status }) {
           </select>
         </label>
         {data && (
-          // Every province Atlas covers is always listed; one the operator has no data in is greyed out, and the line
-          // under the chips says which provinces it does have
+          // Every province Atlas covers is always listed; one the operator has no data in is greyed out
           <div style={s.control}>
             <span className="filter-label" style={ui.label}>Province</span>
             <Chips options={["All", "AB", "SK"].map(p => [p, PROVINCES[p]])} value={province} onChange={setProvince}
               disabled={["AB", "SK"].filter(p => !data.provinces.includes(p))}
               disabledTitle={key => `No ${PROVINCES[key]} production data for this operator`} />
-            <span className="filter-note" style={s.controlNote}>
-              {data.provinces.length
-                ? `Data in ${data.provinces.map(p => PROVINCES[p]).join(" and ")}${data.provinces.length < 2
-                  ? ` only (none in ${["AB", "SK"].filter(p => !data.provinces.includes(p)).map(p => PROVINCES[p]).join(", ")})` : ""}`
-                : "No production data in Alberta or Saskatchewan"}
-            </span>
           </div>
         )}
         <div style={s.control}>
@@ -309,30 +291,23 @@ export default function DataPage({ status }) {
 
       {data && (
         <div style={{ ...s.body, opacity: loading ? 0.5 : 1 }}>
-          <OverviewHeader name={target} groupName={data.group_name} codes={data.ba_codes || []} provinces={data.provinces}
-            firstMonth={rows.length ? monthLabel(rows[0].month) : null} lastMonth={rows.length ? monthLabel(rows[rows.length - 1].month) : null}
-            hero={hero}
+          <OverviewHeader name={target} groupName={data.group_name} codes={data.ba_codes || []} hero={hero}
             action={<Button variant="secondary" style={s.exportButton} onClick={exportMonthly} disabled={!data.rows?.length}>
               <DownloadIcon />Export CSV
             </Button>} />
 
           {endRow && (
-            <Card title="Key figures" aside={<span style={ui.muted}>{rangeText} · {shown.length} months · {province === "All" ? data.provinces.map(p => PROVINCES[p]).join(" + ") : PROVINCES[province]}</span>}>
-              <KeyFigures rows={figures} columns={{
-                latest: `${isLatest ? "Latest month" : "Last month shown"} · ${monthLabel(endRow.month)}`, preliminary,
-                last3: "Last 3 months", range: "Range average" }} />
+            <Card title="Key figures">
+              <KeyFigures rows={figures} columns={{ latest: monthLabel(endRow.month), preliminary }} />
               <MixBars title="Production mix (BOE)" bars={mix} />
             </Card>
           )}
 
           <Card title={chart.title + (compare === "value" ? "" : ` · ${COMPARE.find(c => c[0] === compare)[1].toLowerCase()}`)}
             aside={
-              <span style={s.aside}>
-                {months.length > 0 && <span style={ui.muted}>{monthLabel(months[0])} – {monthLabel(months[months.length - 1])}</span>}
-                {range.first && (
-                  <button type="button" style={ui.linkBtn} onClick={() => setRange({ preset: "all" })}>Reset zoom</button>
-                )}
-              </span>
+              range.first && (
+                <button type="button" style={ui.linkBtn} onClick={() => setRange({ preset: "all" })}>Reset zoom</button>
+              )
             }>
             <div style={s.chartControls}>
               <div style={s.control}>
@@ -359,7 +334,6 @@ export default function DataPage({ status }) {
               <div style={ui.statusLine}>No production reported {province === "All" ? "" : `in ${PROVINCES[province]} `}in these months.</div>
             )}
             <div style={s.footer}>
-              <span style={ui.muted}>{data.group_name} · Petrinex volumetric data</span>
               <button type="button" style={ui.linkBtn} onClick={() => setShowTable(v => !v)} aria-expanded={showTable}>
                 {showTable ? "▾ Hide table" : "▸ Show as table"}
               </button>
@@ -387,7 +361,6 @@ export default function DataPage({ status }) {
             )}
             {showTable && (
               <div style={s.exportBar}>
-                <span style={ui.muted}>CSV: the {shown.length} months shown, oldest first</span>
                 <span style={s.exportActions}>
                   <button type="button" style={ui.linkBtn} disabled={exporting} onClick={exportAll}>
                     {exporting ? "Exporting…" : "All monthly columns (zip)"}
@@ -453,17 +426,15 @@ const s = {
   },
   chipOn: { color: C.black, background: C.gold, border: `1px solid ${C.gold}`, fontWeight: 700 },
   chipOff: { color: C.muted, border: `1px dashed ${C.border}`, textDecoration: "line-through", cursor: "not-allowed", opacity: 0.7 },
-  controlNote: { ...ui.muted, fontSize: 12 },
   body: { display: "flex", flexDirection: "column", gap: 16, transition: "opacity 120ms" },
   panels: { display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" },
   panelColumn: { flex: "1 1 520px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 },
-  aside: { display: "inline-flex", alignItems: "center", gap: 14 },
   legend: { display: "flex", flexWrap: "wrap", gap: "6px 18px", marginBottom: 10 },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: C.textSoft },
   lineKey: { width: 16, height: 3, borderRadius: 2, flex: "none" },
-  footer: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 10 },
+  footer: { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 10 },
   tableWrap: { maxHeight: 360, overflow: "auto", marginTop: 10, border: `1px solid ${C.border}` },
-  exportBar: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 10 },
+  exportBar: { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 10 },
   exportActions: { display: "inline-flex", alignItems: "center", gap: 16, flexWrap: "wrap" },
   exportButton: { padding: "7px 12px" },
   table: { width: "100%", borderCollapse: "collapse", fontSize: 13 },

@@ -1,5 +1,4 @@
 import React from "react";
-import InfoTip from "../common/InfoTip";
 import Button from "../common/Button";
 import { C, ui } from "../../styles/theme";
 import { resetTime, shortDateTime } from "../../utils/format";
@@ -7,8 +6,8 @@ import { resetTime, shortDateTime } from "../../utils/format";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monthName = ym => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 
-// The panel's lead, in three parts side by side: how fresh the data is (with the Update data action right there),
-// today's free LLM requests as a gauge, and the dataset the last update built. Every detail sits in an info tip.
+// The panel's lead: three equal parts with the same layout (label, figure, one line, and a bottom row): the data's
+// latest month with Update data, today's free LLM requests, and the dataset the last update built
 export default function StatusBand({ status, running, job, onUpdate }) {
   const loading = !status;
   const parts = status ? status.data_note.replace(/^Data: /, "").split("; ") : [];
@@ -21,55 +20,40 @@ export default function StatusBand({ status, running, job, onUpdate }) {
 
   return (
     <section style={s.band} aria-label="Status">
-      <div style={s.part}>
-        <div style={s.head}>
-          <span style={{ ...s.dot, background: loading ? C.muted : warnings.length ? C.gold : C.green }} aria-hidden="true" />
-          <span style={ui.label}>Data</span>
-          {status && (
-            <InfoTip label="About the data">
-              {parts.map(p => <div key={p}>{p}</div>)}
-              {warnings.map(w => <div key={w} style={{ color: C.gold, marginTop: 4 }}>⚠ {w}</div>)}
-              <div style={{ marginTop: 6, color: C.muted }}>Updates are manual: Update data downloads every source again
-                (no LLM requests, about 6 minutes) and rebuilds the summaries.</div>
-            </InfoTip>
-          )}
-        </div>
-        <div style={s.value}>{loading ? "…" : through ? <>Through {monthName(through)}</> : "No data yet"}</div>
-        <div style={s.sub}>
-          {loading ? "" : warnings.length ? `${warnings.length} warning${warnings.length > 1 ? "s" : ""}: see ⓘ` : "Up to date"}
-          {summary && ` · built ${shortDateTime(summary.built_at)}`}
-        </div>
+      <Part label="Data" dot={loading ? C.muted : warnings.length ? C.gold : C.green}
+        value={loading ? "…" : through ? `Through ${monthName(through)}` : "No data yet"}
+        sub={warnings.length
+          ? <span style={{ color: C.gold }} title={warnings.join("\n")}>Needs an update</span>
+          : summary ? `Built ${shortDateTime(summary.built_at)}` : ""}>
         <Button variant="secondary" style={s.action} disabled={running || !status} onClick={onUpdate}>
           {updating ? "Updating…" : "Update data"}
         </Button>
-      </div>
+      </Part>
 
-      <div style={s.part}>
-        <div style={s.head}>
-          <span style={ui.label}>Free requests today</span>
-          <InfoTip label="About free requests">Each report uses 1 LLM request. Free OpenRouter models allow 50 a day for the
-            whole account, reset at 00:00 UTC. Checking this number uses none.</InfoTip>
-        </div>
-        {requests ? (
-          <>
-            <div style={s.value}>{requests.remaining}<span style={s.of}> of {requests.limit} left</span></div>
-            <Meter value={requests.remaining} max={requests.limit} />
-            <div style={s.sub}>Resets {resetTime()} · a report uses 1</div>
-          </>
-        ) : <div style={s.value}>{loading ? "…" : "Unknown"}</div>}
-      </div>
+      <Part label="Free requests" value={requests ? <>{requests.remaining}<span style={s.of}> / {requests.limit}</span></> : loading ? "…" : "Unknown"}
+        sub={requests ? `Resets ${resetTime()}` : ""}>
+        {requests && <Meter value={requests.remaining} max={requests.limit} />}
+      </Part>
 
-      <div style={s.part}>
-        <div style={s.head}>
-          <span style={ui.label}>Dataset</span>
-          <InfoTip label="About the dataset">One row per operator (BA code), plus one row per company group (a parent with
-            its subsidiaries and bought companies), rebuilt by every update. Download it under Exports.</InfoTip>
-        </div>
-        <div style={s.value}>{summary ? summary.rows.toLocaleString() : loading ? "…" : "—"}<span style={s.of}> operators</span></div>
-        <div style={s.sub}>{groups ? `${groups.rows.toLocaleString()} company groups · ${status.target_operators.length} on the target list`
-          : !loading && "Run Update data to build it"}</div>
-      </div>
+      <Part label="Dataset" value={summary ? <>{summary.rows.toLocaleString()}<span style={s.of}> operators</span></> : loading ? "…" : "—"}
+        sub={groups ? `${groups.rows.toLocaleString()} company groups` : ""}>
+        {status && <span style={s.foot}>{status.target_operators.length} targets</span>}
+      </Part>
     </section>
+  );
+}
+
+function Part({ label, dot, value, sub, children }) {
+  return (
+    <div style={s.part}>
+      <div style={s.head}>
+        {dot && <span style={{ ...s.dot, background: dot }} aria-hidden="true" />}
+        <span style={ui.label}>{label}</span>
+      </div>
+      <div style={s.value}>{value}</div>
+      <div style={s.sub}>{sub || " "}</div>
+      <div style={s.bottom}>{children}</div>
+    </div>
   );
 }
 
@@ -96,7 +80,10 @@ const s = {
   value: { fontSize: 26, fontWeight: 700, color: C.text, lineHeight: 1.15 },
   of: { fontSize: 14, fontWeight: 400, color: C.muted },
   sub: { fontSize: 13, color: C.muted },
-  action: { alignSelf: "flex-start", marginTop: 4, padding: "6px 14px" },
-  meter: { height: 8, background: C.header, borderRadius: 4, overflow: "hidden" },
+  // The bottom row lines up across the three parts: same height, pinned to the bottom
+  bottom: { marginTop: "auto", minHeight: 32, display: "flex", alignItems: "center" },
+  action: { padding: "6px 14px" },
+  foot: { fontSize: 13, color: C.textSoft },
+  meter: { flex: 1, height: 8, background: C.header, borderRadius: 4, overflow: "hidden" },
   fill: { height: "100%", borderRadius: 4, transition: "width 300ms" }
 };

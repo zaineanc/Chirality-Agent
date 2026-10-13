@@ -154,11 +154,11 @@ def test_rounding(value, text):
     assert _fmt(value) == text
 
 
-def test_report_operators_are_first_five_high():
+def test_report_operators_are_the_first_rows():
     import pandas as pd
     from backend.report.evidence import load_report_operators
     df = pd.read_csv(os.path.join(PROJECT, "business_context", "target_operators.csv"), dtype=str).fillna("")
-    expected = df[df.priority.str.lower() == "high"].operator_name.head(5).tolist()
+    expected = df.operator_name.head(5).tolist()
     operators = load_report_operators(5)
     assert [o["name"] for o in operators] == expected and all("notes" in o for o in operators)
 

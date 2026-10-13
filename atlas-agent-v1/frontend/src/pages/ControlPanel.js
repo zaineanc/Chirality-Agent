@@ -8,7 +8,8 @@ import JobCard from "../components/run/JobCard";
 
 // Control panel for the menu in main.py: the same actions, run by the backend one at a time.
 // Top to bottom: the status band (data freshness with Update data, free requests, the dataset), the next report
-// (operators, delivery, write) beside the running or last action, then the exports. A finished report opens on its own
+// (operators, delivery, write) beside the running or last action (always shown, so the row keeps its shape), then the
+// exports. A finished report opens on its own
 // page (pages/ReportPage.js); the status and job state come from App, which shares them with that page.
 export default function ControlPanel({ statusState, jobState, reportReady }) {
   const { status, error: statusError } = statusState;
@@ -42,40 +43,37 @@ export default function ControlPanel({ statusState, jobState, reportReady }) {
   };
 
   return (
-    <>
-      <div style={ui.page}>
-        {statusError && (
-          <div style={ui.alert}>
-            Can't reach the backend at {API} ({statusError}). Start it with menu option 2, then refresh.
-          </div>
-        )}
-
-        <section id="overview">
-          <StatusBand status={status} running={running} job={job} onUpdate={() => start("update")} />
-        </section>
-        {startError && !selected && <div style={ui.alert}>{startError}</div>}
-
-        <div style={job ? s.mainWithJob : undefined}>
-          {status?.target_operators?.length > 0 && selected ? (
-            <ReportComposer id="report" operators={status.target_operators} defaults={status.report_operators}
-              selected={selected} onChange={setSelected} max={maxOperators} running={running} job={job} status={status}
-              emailOn={emailOn} onEmailChange={setEmail} recipientsText={recipientsText} onRecipientsChange={setRecipientsText}
-              recipients={recipients} onStart={start} error={startError} />
-          ) : status && (
-            <div id="report" style={ui.card}><div style={ui.muted}>No target list yet: add business_context/target_operators.csv
-              (see its README) to pick operators for a report.</div></div>
-          )}
-          {job && <JobCard id="activity" job={job} alertConfigured={!!status?.alert_configured}
-            reportReady={reportReady && job.status === "done" && job.result?.report !== undefined} />}
+    <div style={ui.page}>
+      {statusError && (
+        <div style={ui.alert}>
+          Can't reach the backend at {API} ({statusError}). Start it with menu option 2, then refresh.
         </div>
+      )}
 
-        <ExportsCard id="exports" status={status} />
+      <section id="overview">
+        <StatusBand status={status} running={running} job={job} onUpdate={() => start("update")} />
+      </section>
+      {startError && !selected && <div style={ui.alert}>{startError}</div>}
+
+      <div style={s.row}>
+        {status?.target_operators?.length > 0 && selected ? (
+          <ReportComposer id="report" operators={status.target_operators} defaults={status.report_operators}
+            selected={selected} onChange={setSelected} max={maxOperators} running={running} job={job} status={status}
+            emailOn={emailOn} onEmailChange={setEmail} recipientsText={recipientsText} onRecipientsChange={setRecipientsText}
+            onStart={start} error={startError} />
+        ) : (
+          <div id="report" style={ui.card}><div style={ui.muted}>{status ? "No target list" : "…"}</div></div>
+        )}
+        <JobCard id="activity" job={job} alertConfigured={!!status?.alert_configured}
+          reportReady={reportReady && job?.status === "done" && job?.result?.report !== undefined} />
       </div>
-    </>
+
+      <ExportsCard id="exports" status={status} />
+    </div>
   );
 }
 
 const s = {
-  // The report beside the running or last action on a wide screen; stacked on a phone
-  mainWithJob: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(460px, 100%), 1fr))", gap: 16, alignItems: "start" }
+  // The report and the running or last action: two equal columns of the same height on a wide screen, stacked on a phone
+  row: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(460px, 100%), 1fr))", gap: 16, alignItems: "stretch" }
 };

@@ -154,9 +154,9 @@ Every menu option says what it will do and asks `Continue? [y/n]` first.
    - **Before step 4:** about 20 tests fail, because they check the real database. That's expected.
    - **After step 4 with the real target list:** all pass (122 as of 2026-10-05), 2 are skipped (they need a sample Petrinex file).
    - **After step 4 with only the example target list:** a few fail (7 when measured on 2026-10-01), because they
-     assume the real list's size (30+ operators, at least two marked `high`).
-4. **A report** (uses 1 of the day's 50 LLM requests): `python main.py` → **4** for the first two `high`-priority
-   operators, or use the web panel with email turned off.
+     assume the real list's size (30+ operators).
+4. **A report** (uses 1 of the day's 50 LLM requests): `python main.py` → **4** for the first two operators on the
+   list, or use the web panel with email turned off.
 5. **Web panel**: `python main.py` → **2**, then open `http://localhost:3000`. The backend starts on port 8000
    first; stop it with Ctrl+C. Pages:
    - **Control panel:** run updates and reports, and download exports.

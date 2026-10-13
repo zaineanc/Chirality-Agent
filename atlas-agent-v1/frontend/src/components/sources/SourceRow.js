@@ -2,8 +2,9 @@ import React, { useState } from "react";
 import { C, ui } from "../../styles/theme";
 
 // One data source as a row: name, provinces, how fresh it is, what it is and how reports cite it, with its links.
+// (Which brief variables it feeds is in the coverage matrix above.)
 // "Details" opens what it contains, what Atlas uses it for, how it updates and its caveats, in place.
-export default function SourceRow({ source, freshness, briefLabels }) {
+export default function SourceRow({ source, freshness }) {
   const [open, setOpen] = useState(false);
   return (
     <article style={s.row}>
@@ -14,12 +15,9 @@ export default function SourceRow({ source, freshness, briefLabels }) {
           {freshness && <span style={s.fresh}><span style={s.freshDot} aria-hidden="true" />{freshness}</span>}
         </div>
         <p style={s.summary}>{source.summary}</p>
-        <div style={s.meta}>
-          {briefLabels.length > 0 && <span style={s.feeds}>Feeds: {briefLabels.join(" · ")}</span>}
-          {source.citedAs.length > 0 && (
-            <span style={s.ids}>{source.citedAs.map(id => <code key={id} style={s.id}>{id}</code>)}</span>
-          )}
-        </div>
+        {source.citedAs.length > 0 && (
+          <span style={s.ids}>{source.citedAs.map(id => <code key={id} style={s.id}>{id}</code>)}</span>
+        )}
         {open && (
           <div style={s.details}>
             <ul style={s.list}>{source.contains.map(item => <li key={item}>{item}</li>)}</ul>
@@ -43,16 +41,14 @@ export default function SourceRow({ source, freshness, briefLabels }) {
 }
 
 const s = {
-  row: { display: "flex", flexWrap: "wrap", gap: "10px 24px", padding: "14px 0", borderTop: `1px solid ${C.panelAlt}` },
-  main: { flex: "1 1 420px", minWidth: 0, display: "flex", flexDirection: "column", gap: 6 },
+  row: { display: "flex", flexWrap: "wrap", gap: "8px 24px", padding: "12px 0", borderTop: `1px solid ${C.panelAlt}` },
+  main: { flex: "1 1 420px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 },
   top: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px" },
   name: { margin: 0, fontSize: 16, fontWeight: 700, color: C.text, marginRight: 4 },
   region: { fontSize: 11, color: C.textSoft, border: `1px solid ${C.border}`, borderRadius: 10, padding: "1px 8px" },
   fresh: { display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: C.muted },
   freshDot: { width: 7, height: 7, borderRadius: "50%", background: C.green },
   summary: { margin: 0, fontSize: 14, color: C.textSoft, lineHeight: 1.5 },
-  meta: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 16px" },
-  feeds: { fontSize: 12, color: C.muted },
   ids: { display: "inline-flex", flexWrap: "wrap", gap: 6 },
   id: { background: C.header, border: `1px solid ${C.border}`, borderRadius: 2, color: C.gold, fontSize: 12, padding: "1px 6px",
         whiteSpace: "nowrap" },

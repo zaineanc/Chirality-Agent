@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import TopNav from "./components/layout/TopNav";
+import Footer from "./components/layout/Footer";
 import ErrorBoundary from "./components/common/ErrorBoundary";
 import ControlPanel from "./pages/ControlPanel";
 import ReportPage from "./pages/ReportPage";
@@ -12,7 +13,7 @@ import { C, FONT } from "./styles/theme";
 
 const REPORT_KINDS = ["report", "update_report"];
 
-// Page layout: the top navigation bar over the current page. The backend status and the running or last job live
+// Page layout: the top navigation bar, the current page and the footer. The backend status and the running or last job live
 // here, so the control panel (which starts jobs) and the report page (which shows their result) share them.
 export default function App() {
   const page = usePage();
@@ -39,7 +40,7 @@ export default function App() {
   return (
     <div style={s.shell}>
       <TopNav active={page} badges={badges} />
-      <main>
+      <main style={s.main}>
         {/* Kept mounted while hidden, so a running job's log and the chosen operators survive a visit to another page */}
         <div hidden={page !== "control-panel"}>
           <ErrorBoundary><ControlPanel statusState={statusState} jobState={jobState} reportReady={!!lastReport} /></ErrorBoundary>
@@ -52,10 +53,13 @@ export default function App() {
           </ErrorBoundary>
         )}
       </main>
+      <Footer />
     </div>
   );
 }
 
 const s = {
-  shell: { minHeight: "100vh", background: C.bg, fontFamily: FONT, color: C.textSoft }
+  // A column as tall as the window at least, so the footer sits at the bottom of a short page
+  shell: { minHeight: "100vh", display: "flex", flexDirection: "column", background: C.bg, fontFamily: FONT, color: C.textSoft },
+  main: { flex: 1 }
 };

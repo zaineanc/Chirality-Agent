@@ -11,7 +11,8 @@ _legal_suffix = re.compile(r"\s+(INC|LTD|CORP|CORPORATION|LIMITED|ULC|LP)\.?$")
 
 
 def load_target_operators():
-    """Every row of the target list, in file order: [{"name", "ba_code", "priority", "notes"}]; [] without one."""
+    """Every row of the target list, in file order: [{"name", "ba_code", "notes"}]; [] without one. Other columns
+    (e.g. an old `priority`) are ignored."""
     for file in TARGET_LIST_FILES:
         path = os.path.join(BUSINESS_CONTEXT_DIR, file)
         if os.path.isfile(path):
@@ -21,8 +22,8 @@ def load_target_operators():
         return []
 
     df = df.fillna("")
-    return [{"name": row["operator_name"].strip(), "ba_code": row["ba_code"].strip(),
-             "priority": row["priority"].strip().lower(), "notes": row.get("notes", "").strip()}
+    return [{"name": row["operator_name"].strip(), "ba_code": row.get("ba_code", "").strip(),
+             "notes": row.get("notes", "").strip()}
             for _, row in df.iterrows()]
 
 

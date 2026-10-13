@@ -26,8 +26,8 @@ from .sections.federal import GHGRP_SITE, GRANTS_SITE  # noqa: F401
 
 
 def load_report_operators(count):
-    """The first `count` high-priority operators of the target list (the report's default choice)."""
-    return [op for op in load_target_operators() if op["priority"] == "high"][:count]
+    """The first `count` operators of the target list, in file order (the report's default choice)."""
+    return load_target_operators()[:count]
 
 
 def pick_operators(names, limit):

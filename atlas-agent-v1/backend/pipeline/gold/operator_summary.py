@@ -557,9 +557,8 @@ def target_summaries(targets):
     for target in targets:
         code = normalize(target["ba_code"])
         codes = [code] if code else list(names.index[names.str.contains(search_term(target["name"]), regex=False)])
-        rows += [{"target_name": target["name"], "target_priority": target["priority"], "ba_code": c}
-                 for c in codes or [None]]
-    operators = pd.DataFrame(rows, columns=["target_name", "target_priority", "ba_code"]).merge(ops, on="ba_code", how="left")
+        rows += [{"target_name": target["name"], "ba_code": c} for c in codes or [None]]
+    operators = pd.DataFrame(rows, columns=["target_name", "ba_code"]).merge(ops, on="ba_code", how="left")
     matched = operators.dropna(subset=["group_id"])
     order = list(dict.fromkeys(matched.group_id))  # groups in the order their first target appears
     targets_by_group = matched.groupby("group_id").target_name.agg(lambda n: "; ".join(dict.fromkeys(n)))

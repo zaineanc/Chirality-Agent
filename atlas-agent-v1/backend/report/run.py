@@ -99,7 +99,7 @@ def data_status(today=None):
 
 def run_email_report(update_data=True, send=True, operator_names=None, recipients=None):
     """Build the operator report (optionally updating the data first) and email it unless `send` is False.
-    `operator_names` picks up to REPORT_OPERATORS target-list operators (default: the first high-priority ones);
+    `operator_names` picks up to REPORT_OPERATORS target-list operators (default: the first rows of the list);
     `recipients` replaces EMAIL_RECIPIENTS for this run only.
     Returns {"body", "sources", "data_note", "emailed", "raw_path"} so the web app can show the report."""
     # Checked before any update, so a bad name doesn't cost an update or a request

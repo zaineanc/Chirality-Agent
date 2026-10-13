@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import Card from "../components/common/Card";
-import InfoTip from "../components/common/InfoTip";
 import SourceRow from "../components/sources/SourceRow";
 import CoverageMatrix, { STATUS } from "../components/sources/CoverageMatrix";
 import CoverageNote from "../components/data/CoverageNote";
@@ -11,11 +10,11 @@ const PROVIDERS = [...new Set(SOURCES.map(source => source.provider))];
 const REGIONS = ["All", ...new Set(SOURCES.flatMap(source => source.regions))];
 // Sources grouped by provider (in first-seen order), so the matrix's columns and the lists keep providers together
 const ORDERED = [...SOURCES].sort((a, b) => PROVIDERS.indexOf(a.provider) - PROVIDERS.indexOf(b.provider));
-const BRIEF_LABELS = Object.fromEntries(BRIEF.map(v => [v.key, v.label]));
 
 // The public data sources Atlas is built on. Top to bottom: what they add up to (sources, providers, how much of the
 // brief they cover), the coverage matrix (brief variables × sources), the sources by provider (filterable, each with
-// how fresh it is from /status), what the production numbers cover, and what isn't in the data yet.
+// how fresh it is from /status), what the production numbers cover (folded) and what isn't in the data yet. Longer
+// explanations sit in tooltips and behind Details, not on the page.
 export default function SourceInfo({ status }) {
   const [provider, setProvider] = useState("All");
   const [region, setRegion] = useState("All");
@@ -31,20 +30,7 @@ export default function SourceInfo({ status }) {
   return (
     <div style={ui.page}>
       <section style={s.band} aria-label="Data sources">
-        <div style={s.intro}>
-          <span style={ui.label}>Data sources</span>
-          <h1 style={s.h1}>
-            Where every number comes from
-            <InfoTip label="About Atlas">
-              Atlas is Chirality Research's internal tool for researching Alberta oil and gas operators. It downloads
-              these public sources into a database and turns them into cited operator reports and a dataset (the
-              operator summary). Every number is calculated by Atlas, not by the AI; the AI writes the report around
-              those numbers in one request and cites every fact. Our own notes guide it but are never cited. Alberta,
-              plus Saskatchewan where a source says so; the data updates when someone runs Update data.
-            </InfoTip>
-          </h1>
-          <p style={s.lead}>Public regulatory and government data, downloaded into Atlas's database and cited in every report.</p>
-        </div>
+        <h1 style={s.h1}>Data sources</h1>
         <div style={s.stats}>
           <div style={s.stat}><span style={s.statValue}>{SOURCES.length}</span><span style={s.statLabel}>sources</span></div>
           <div style={s.stat}><span style={s.statValue}>{PROVIDERS.length}</span><span style={s.statLabel}>providers</span></div>
@@ -66,13 +52,11 @@ export default function SourceInfo({ status }) {
         </div>
       </section>
 
-      <Card title="Coverage of the brief" aside={<span style={ui.muted}>a dot = the source feeds that variable</span>}
-        info="The brief's variables (rows) against Atlas's sources (columns). Covered: answered from the data for every target. Partial: answered in part (the note says what's missing). Limited: only for some operators. What could fill the gaps is listed at the bottom of the page.">
+      <Card title="Coverage of the brief">
         <CoverageMatrix brief={BRIEF} sources={ORDERED} />
       </Card>
 
-      <Card title="The sources" aside={<span style={ui.muted}>{shown.length} of {SOURCES.length}</span>}
-        info="Each source: what it is, how reports cite it, its links and when it was last downloaded (green dot). Details opens what it contains, what Atlas uses it for, how it updates and its caveats.">
+      <Card title="Sources">
         <div style={s.filters}>
           <div style={s.chips} role="group" aria-label="Filter by provider">
             {["All", ...PROVIDERS].map(p => (
@@ -95,24 +79,18 @@ export default function SourceInfo({ status }) {
           <section key={p} style={s.group} aria-label={p}>
             <h2 style={s.groupTitle}>{p}<span style={s.groupCount}>{shown.filter(src => src.provider === p).length}</span></h2>
             {shown.filter(src => src.provider === p).map(src => (
-              <SourceRow key={src.name} source={src} freshness={freshness(src)}
-                briefLabels={src.feeds.map(k => BRIEF_LABELS[k]).filter(Boolean)} />
+              <SourceRow key={src.name} source={src} freshness={freshness(src)} />
             ))}
           </section>
         ))}
         {shown.length === 0 && <div style={ui.muted}>No source matches these filters.</div>}
       </Card>
 
-      <CoverageNote open />
+      <CoverageNote />
 
-      <Card title="Not in the data yet" info="Reports list these under Data gaps. Next to each: the kind of source that could fill it.">
+      <Card title="Not in the data yet">
         <ul style={s.gaps}>
-          {NOT_COVERED.map(gap => (
-            <li key={gap.variable} style={s.gap}>
-              <span style={s.gapTerm}>{gap.variable}</span>
-              <span style={s.gapFrom}>{gap.from}</span>
-            </li>
-          ))}
+          {NOT_COVERED.map(gap => <li key={gap.variable} style={s.gap} title={`Could come from: ${gap.from}`}>{gap.variable}</li>)}
         </ul>
       </Card>
     </div>
@@ -124,9 +102,7 @@ const s = {
     ...ui.card, display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "18px 32px",
     padding: "20px 24px", borderLeft: `4px solid ${C.gold}`
   },
-  intro: { display: "flex", flexDirection: "column", gap: 6, flex: "1 1 360px", minWidth: 0 },
-  h1: { display: "inline-flex", alignItems: "center", gap: 6, margin: 0, fontSize: 28, fontWeight: 700, color: C.text, lineHeight: 1.15 },
-  lead: { margin: 0, fontSize: 14, color: C.textSoft },
+  h1: { margin: 0, fontSize: 28, fontWeight: 700, color: C.text, lineHeight: 1.15 },
   stats: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "14px 28px" },
   stat: { display: "flex", flexDirection: "column" },
   statValue: { fontSize: 40, fontWeight: 700, color: C.text, lineHeight: 1 },
@@ -150,9 +126,7 @@ const s = {
   groupTitle: { display: "flex", alignItems: "center", gap: 8, margin: "0 0 2px", fontSize: 12, fontWeight: 700, color: C.gold,
                 textTransform: "uppercase", letterSpacing: "0.08em" },
   groupCount: { fontSize: 11, color: C.black, background: C.gold, borderRadius: 10, padding: "0 7px", letterSpacing: 0 },
-  gaps: { listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(300px, 100%), 1fr))", gap: 10 },
-  gap: { display: "flex", flexDirection: "column", gap: 4, background: C.header, border: `1px dashed ${C.border}`, borderRadius: 2,
-         padding: "10px 12px" },
-  gapTerm: { fontSize: 14, fontWeight: 700, color: C.text },
-  gapFrom: { fontSize: 12, color: C.muted, lineHeight: 1.4 }
+  gaps: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: 8 },
+  gap: { background: C.header, border: `1px dashed ${C.border}`, borderRadius: 2, padding: "6px 10px", fontSize: 13,
+         color: C.text, cursor: "default" }
 };

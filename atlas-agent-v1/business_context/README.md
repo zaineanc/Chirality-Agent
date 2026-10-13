@@ -28,14 +28,14 @@ data says. Every fact in a report must still cite a source, and anything drawn f
 about relevance is labelled "Inference".
 
 **2. `target_operators.csv` also decides who the emailed report covers.** Before the LLM is
-called, the code takes the **first 2 rows with priority `high`, in file order** (or the operators picked in the
+called, the code takes the **first 2 rows, in file order** (or the operators picked in the
 web panel, up to 2), and gathers their
 Petrinex data: BA identifier, facility counts and sample facilities, and production and water
 volumes since 2022. Only those operators are reported on, and their `notes` are sent next to
 their data. The rest of the list isn't sent with the report, which saves tokens.
 
 ```
-target_operators.csv ──(first 2 "high" rows + their notes)──▶ Python gathers their Petrinex data ──┐
+target_operators.csv ──(first 2 rows + their notes)─────────▶ Python gathers their Petrinex data ──┐
                                                                                                    ├─▶ LLM (1 request) ─▶ report
 every other file in this folder ──────────────────────▶ system prompt ────────────────────────────┘
 ```
@@ -78,7 +78,6 @@ the data" in the profile so the LLM makes these connections consistently.
 |---|---|---|
 | `operator_name` | Code and LLM | Searched in Petrinex with legal suffixes (Inc., Ltd., Corp.) and anything in brackets removed: "Ovintiv Inc. (Canadian operations)" is searched as `OVINTIV`. |
 | `ba_code` | Code | Optional. When set, BA rows and volumes are looked up by this code instead of the name. Facilities are still searched by name. |
-| `priority` | Code | `high`, `medium` or `low`. The report takes the first 5 `high` rows, in file order. |
 | `notes` | LLM only | Sent with that operator's data in the report. Not used for searching. |
 
 **Rules of thumb:**
@@ -89,8 +88,8 @@ the data" in the profile so the LLM makes these connections consistently.
   (A868), and *Gran Tierra Energy Inc.* as `GRAN TIERRA CANADA LTD.` (A8HW). If a report says
   "none contain" or "no Petrinex volumetric rows" for an operator, look up its Petrinex name in the BA list
   and use that.
-- **Row order and priority decide the report.** To profile different operators, move them to the
-  top of the `high` rows or change priorities, or pick them in the web panel. Two per report leaves the
+- **Row order decides the report.** To profile different operators, move them to the top of the
+  list, or pick them in the web panel. Two per report leaves the
   model more room to reason (`REPORT_OPERATORS` in `backend/report/run.py`).
 - **Keep notes short and factual, and mark anything unconfirmed.** The LLM may repeat notes as
   facts, so write "unverified: acquired MEG Energy in 2025" rather than stating it outright. Dated
@@ -115,7 +114,7 @@ the data" in the profile so the LLM makes these connections consistently.
 
 ## Checklist before emailing a report
 
-1. The 2 operators you want are the first 2 `high` rows in `target_operators.csv` (or pick them in the web panel).
+1. The 2 operators you want are the first 2 rows in `target_operators.csv` (or pick them in the web panel).
 2. Their names match Petrinex (see the rules of thumb above).
 3. Notes on those operators are current, and unconfirmed items are marked "unverified".
 4. The data is current: the report prints the Petrinex retrieval date and Petrinex volumetric months before
