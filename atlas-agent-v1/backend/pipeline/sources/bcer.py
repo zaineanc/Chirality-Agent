@@ -171,13 +171,19 @@ def _facility_history(drill, facindex):
     fallback = fallback.set_index(fallback["Fac Id Code"].str.strip().str.zfill(8))["Fac Name"]
     code = periods["Fac Id Code"].str.strip().str.zfill(8)
     operator = periods["Oper Id"].map(bc_code)
+    # clients.csv lacks some operators (18% of periods): facindex.csv also names a facility's operator, used when its
+    # code is this period's operator
+    index_operator = code.map(index["Operator Code"]).map(lambda c: bc_code(c) if isinstance(c, str) and c.strip() else None)
+    operator_name = operator.map(names).astype("string")
+    operator_name = operator_name.where(
+        operator_name.notna(), code.map(index["Operator Name"]).where(index_operator == operator).astype("string"))
     name = code.map(index["Facility Name"]).astype("string")
     name = name.where(name.fillna("").str.strip() != "", code.map(fallback).astype("string"))
     return pd.DataFrame({
         "facility_id": "BC" + code, "province": "BC", "facility_type": None, "facility_subtype": None,
         "facility_subtype_desc": text(code.map(index["Facility Type"]).astype("string")).str[:60],
         "facility_name": text(name.astype("string")).str[:60],
-        "operator_ba": operator, "operator_name": text(operator.map(names).astype("string")),
+        "operator_ba": operator, "operator_name": text(operator_name),
         "start_month": _period(periods["Fac Oper Eff Period"]), "end_month": _period(periods["Fac Oper Term Period"]),
     })
 
@@ -186,7 +192,7 @@ class BCERSource(PipelineSource):
     key = "bcer"
     name = "BC Energy Regulator"
     provinces = ("BC",)
-    rules_version = 4  # 2: wells added; 3: production; 4: facility history
+    rules_version = 5  # 2: wells added; 3: production; 4: facility history; 5: operator names from facindex
 
     def fetch(self, previous):
         return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=600))
@@ -236,7 +242,10 @@ class BCERSource(PipelineSource):
         h = tables[facility_operator_history]
         current = h[h.end_month.isna()].groupby("facility_id").size()
         extra = int((current > 1).sum())
+        unnamed = int(h.operator_name.isna().sum())
         return [
+            quality.Check("BC facility periods without an operator name", "pass" if not unnamed else "warn", f"{unnamed:,} periods",
+                          "operator in neither clients.csv nor facindex.csv"),
             quality.min_rows(h, MIN_FACILITY_PERIODS, "BC facility operator periods"),
             quality.Check("BC facility one current operator", "pass" if not extra else "fail", f"{extra:,} facilities",
                           "a facility has at most one period with no end"),
@@ -253,4 +262,5 @@ class BCERSource(PipelineSource):
             quality.share_filled(w, "licensee_ba", 1.0, fail=True),
             quality.Check("only BC rows in shared tables", "pass" if not other else "fail", f"{other} not BC",
                           "a scoped source must never write another province's rows"),
-        ] + (self.production_checks(tables) if bc_well_production in tables else [])             + (self.facility_history_checks(tables) if facility_operator_history in tables else [])
+        ] + (self.production_checks(tables) if bc_well_production in tables else []) \
+            + (self.facility_history_checks(tables) if facility_operator_history in tables else [])

@@ -194,8 +194,9 @@ def test_data_status_staleness():
     note, warnings = data_status(today=date(2026, 9, 27))
     assert note.startswith("Data: ") and "2022-01 to 2026-08" in note and not warnings
     _, warnings = data_status(today=date(2027, 6, 1))
-    assert len(warnings) in (10, 11)  # reference lists, volumes, the 3 AER datasets, GHGRP, grants, operator history,
-    # business associates, wells, BC Energy Regulator (only after a BC load)
+    from backend.report.run import AER_DATASETS, PIPELINE_SOURCES
+    # reference lists, volumes, each AER dataset and each medallion pipeline source (one not yet loaded warns too)
+    assert len(warnings) == 2 + len(AER_DATASETS) + len(PIPELINE_SOURCES)
 
 
 # ---------- LLM paths with a fake model ----------

@@ -287,12 +287,38 @@ def test_bc_facility_moves_reach_transfers(temp_pipeline, monkeypatch):
     assert moves.query("from_ba == 'BC00010' and to_ba == 'BC00011'").facilities.iloc[0] == 1
 
 
+def test_bc_facility_operator_name_falls_back_to_facindex(temp_pipeline, monkeypatch):
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    from backend.pipeline.sources import bcer
+    from helpers import _bcer_drill_zip, _bcer_csv
+    drill = _bcer_drill_zip(f_operator=[("00000001", "00099", "201001", "201501"), ("00000001", "00098", "201501", ""),
+                                        ("00000002", "00097", "201001", "")])
+    # facindex names facility 1's current operator 00098 (in neither clients.csv nor the earlier 00099); facility 2's 00097 is unnamed
+    header = ["Facility Code", "Facility Name", "Facility Type", "Operator Code", "Operator Name", "Location", "Class Code",
+              "Compressor Power", "Date Status", "Operations Termination Date", "Operations Effective Date"]
+    rows = [("00000001", "A", "Battery Site", "00098", "Fallback Energy Ltd.", "", "B", "0", "Active", "", ""),
+            ("00000002", "B", "Battery Site", "", "", "", "B", "0", "Active", "", "")]
+    _fake_bcer(monkeypatch, drill, facindex=_bcer_csv('"Print Date": 2026-OCT-18 02:10', header, rows))
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    h = pd.read_sql(db.facility_operator_history.select(), temp_pipeline)
+    h = h[h.province == "BC"]
+    names = h.set_index(["facility_id", "operator_ba"]).operator_name
+    assert names[("BC00000001", "BC00098")] == "Fallback Energy Ltd."
+    assert pd.isna(names[("BC00000001", "BC00099")]), "facindex names only the operator it lists"
+    assert pd.isna(names[("BC00000002", "BC00097")])
+    check = {c.name: c for c in bcer.BCERSource().facility_history_checks({db.facility_operator_history: h})}
+    assert check["BC facility periods without an operator name"].status == "warn"
+    assert check["BC facility periods without an operator name"].value == "2 periods"
+
+
 def test_bc_facility_history_check(monkeypatch):
     import pandas as pd
     from backend import db
     from backend.pipeline.sources import bcer
     monkeypatch.setattr(bcer, "MIN_FACILITY_PERIODS", 2)
-    row = dict(facility_id="BC00000001", province="BC", operator_ba="BC00010", start_month="2000-01", end_month=None)
+    row = dict(facility_id="BC00000001", province="BC", operator_ba="BC00010", operator_name="X", start_month="2000-01", end_month=None)
     good = pd.DataFrame([row, dict(row, facility_id="BC00000002")])
     status = lambda df: {c.name: c.status for c in bcer.BCERSource().facility_history_checks({db.facility_operator_history: df})}
     assert set(status(good).values()) == {"pass"}
