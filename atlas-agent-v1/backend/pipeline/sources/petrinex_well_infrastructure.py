@@ -31,6 +31,7 @@ _date = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 class WellInfrastructureSource(PipelineSource):
     key = "petrinex_well_infrastructure"
     name = "Petrinex Well Infrastructure"
+    provinces = ("AB", "SK")  # BCER's source writes the same table for BC
     rules_version = 2  # 2: Saskatchewan added (province column)
 
     def fetch(self, previous):

@@ -32,17 +32,25 @@ def _columns_changed(conn, table):
     return {c["name"] for c in inspect(conn).get_columns(table.name)} != {c.name for c in table.columns}
 
 
-def replace(source, tables, links, fingerprint):
+def replace(source, tables, links, fingerprint, provinces=None):
     """Replace each {Table: DataFrame} and the source's company links in one transaction, with its loads
     record: all of it is saved, or none. A table whose columns changed in db.py is recreated in the same
-    transaction (a database can't change an existing table's columns; silver is rebuilt whole anyway)."""
+    transaction (a database can't change an existing table's columns; silver is rebuilt whole anyway).
+
+    `provinces` (e.g. ("BC",)) is for tables several sources share, one per province group: in a table with a
+    `province` column only those provinces' rows are replaced, so another source's rows stay. Tables without
+    a province column are replaced whole. A scoped table whose columns changed can't be recreated without
+    dropping the other provinces' rows, so that raises: rebuild every source that writes it."""
     rows = 0
     with get_engine().begin() as conn:
         for table, df in tables.items():
             # The DELETE comes first: SQLite's driver only opens the transaction at a data change, so a DROP issued
             # first would take effect at once instead of being undone when the load fails
-            conn.execute(delete(table))
+            scoped = provinces and "province" in table.c
+            conn.execute(delete(table).where(table.c.province.in_(provinces)) if scoped else delete(table))
             if _columns_changed(conn, table):
+                if scoped:
+                    raise ValueError(f"{table.name} columns changed: rebuild every source that writes it")
                 print(f"[{source}] {table.name}: columns changed in db.py, recreating the table")
                 table.drop(conn)
                 table.create(conn)

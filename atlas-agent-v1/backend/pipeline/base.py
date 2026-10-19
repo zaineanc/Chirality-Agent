@@ -9,6 +9,7 @@ class PipelineSource:
 
     key = ""            # names the source in loads, bronze_files, quality_checks and company_links
     name = ""           # shown in logs and the report's data line
+    provinces = None    # None = the source owns its silver tables whole; ("AB", "SK") = it shares them, replacing only these provinces' rows
     rules_version = 1   # bump when to_silver's cleaning changes: silver is then rebuilt from bronze, no download
 
     def fetch(self, previous):

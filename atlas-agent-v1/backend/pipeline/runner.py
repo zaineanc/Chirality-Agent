@@ -22,7 +22,7 @@ def run_source(source):
 
     tables, links = source.to_silver({name: bronze.read(source.key, name) for name in fetched})
     quality.record(source.key, source.checks(tables, links))
-    rows = silver.replace(source.key, tables, links, fingerprint)
+    rows = silver.replace(source.key, tables, links, fingerprint, source.provinces)
     print(f"[{source.key}] silver: {rows:,} rows saved in {time.time() - started:.0f} s")
     return "updated" if previous else "new"
 

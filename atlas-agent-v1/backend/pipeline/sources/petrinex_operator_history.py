@@ -22,6 +22,7 @@ _month = re.compile(r"^\d{4}-\d{2}$")
 class FacilityOperatorHistorySource(PipelineSource):
     key = "petrinex_operator_history"
     name = "Petrinex Facility Operator History"
+    provinces = ("AB", "SK")  # BCER's source writes the same table for BC
     rules_version = 2  # 2: Saskatchewan added (province column)
 
     def fetch(self, previous):

@@ -24,6 +24,7 @@ _date = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 class BusinessAssociatesSource(PipelineSource):
     key = "petrinex_business_associates"
     name = "Petrinex Business Associates"
+    provinces = ("AB", "SK")  # BCER's source writes the same table for BC
     rules_version = 1
 
     def fetch(self, previous):
