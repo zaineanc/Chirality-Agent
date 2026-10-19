@@ -266,24 +266,30 @@ def _transfer_columns(conn, today):
 
 # Well statuses (Petrinex Well Infrastructure; same definitions as report/evidence.py)
 PRODUCING_MODES = ("FLOW", "PUMP", "GASLFT")
-ABANDONED_MODES = ("ABAN", "ABZONE", "ABRENT", "ABDWHP")
+ABANDONED_MODES = ("ABAN", "ABZONE", "ABRENT", "ABDWHP", "ABNZ")
 # Active wells with no mode, only a type: thermal (producers and steam injectors, not told apart) and injection
 THERMAL_TYPES = ("SAGD", "CYCL")
 INJECTION_TYPES = ("INJ", "DISP", "SOURCE", "STOR")
 # Saskatchewan has no flowing/pumping modes: an operating well is ACTIVE, with its type (Alberta never uses ACTIVE)
 SK_ACTIVE = "ACTIVE"
 SK_PRODUCING_TYPES = ("PROD", "PROD/INJ")
+# British Columbia: ACT (active) with a type; SUSP and ABAN are as in Alberta, ABNZ = abandoned zone
+BC_ACTIVE = "ACT"
+BC_PRODUCING_TYPES = ("PROD",)
+BC_INJECTION_TYPES = ("INJ",)
 
 
 def producing_wells(df):
-    """Producing well events: Alberta's flowing, pumping and gas-lift modes, or Saskatchewan's active producers."""
-    return df.status_mode.isin(PRODUCING_MODES) | ((df.status_mode == SK_ACTIVE) & df.status_type.isin(SK_PRODUCING_TYPES))
+    """Producing well events: Alberta's flowing, pumping and gas-lift modes, or Saskatchewan's and BC's active producers."""
+    return (df.status_mode.isin(PRODUCING_MODES) | ((df.status_mode == SK_ACTIVE) & df.status_type.isin(SK_PRODUCING_TYPES))
+            | ((df.status_mode == BC_ACTIVE) & df.status_type.isin(BC_PRODUCING_TYPES)))
 
 
 def injection_wells(df):
     """Active injection, disposal, water source and storage wells: Alberta's have a type and no mode,
-    Saskatchewan's are ACTIVE with that type."""
-    return (df.status_mode.isna() | (df.status_mode == SK_ACTIVE)) & df.status_type.isin(INJECTION_TYPES)
+    Saskatchewan's are ACTIVE with that type, BC's ACT (type INJ)."""
+    return ((df.status_mode.isna() | (df.status_mode == SK_ACTIVE)) & df.status_type.isin(INJECTION_TYPES)
+            | ((df.status_mode == BC_ACTIVE) & df.status_type.isin(BC_INJECTION_TYPES)))
 
 
 def _well_columns(conn, today):

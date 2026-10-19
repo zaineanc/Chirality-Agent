@@ -77,6 +77,7 @@ def _fake_bcer(monkeypatch, drill):
     from helpers import _bcer_prod_zip, _bcer_facindex
     from backend.pipeline.sources import bcer
     monkeypatch.setattr(bcer, "MIN_OPERATORS", 1)
+    monkeypatch.setattr(bcer, "MIN_WELLS", 0)
     files = {"prod_csv.zip": _bcer_prod_zip(), "drill_csv.zip": drill, "facindex.csv": _bcer_facindex()}
     monkeypatch.setattr(bcer.BCERSource, "fetch", lambda self, previous: {n: (bcer.FILES[n], c) for n, c in files.items()})
 
@@ -113,6 +114,49 @@ def test_bcer_codes_and_scoped_check():
     from backend import db
     from backend.pipeline.sources.bcer import BCERSource, bc_code
     assert [bc_code(c) for c in ("00010", "10", " 123 ")] == ["BC00010", "BC00010", "BC00123"]
-    tables = {db.business_associates: pd.DataFrame([_ba("BC00001", "BC"), _ba("A001", "AB")])}
+    wells = pd.DataFrame({"well_id": ["BCWI00001000"], "province": "BC", "licensee_ba": "BC00001"})
+    tables = {db.business_associates: pd.DataFrame([_ba("BC00001", "BC"), _ba("A001", "AB")]), db.well_infrastructure: wells}
     statuses = {c.name: c.status for c in BCERSource().checks(tables, None)}
     assert statuses["only BC rows in shared tables"] == "fail"
+
+
+def _bc_wells_zip():
+    """Three BC wells for Northwind (BC00010): 1 an active HZ gas producer drilled twice (the 2nd event spudded
+    2025-03-04), 2 a suspended producer, 3 abandoned with no drilling event."""
+    from helpers import _bcer_drill_zip
+    status = lambda wa, mode, fluid, ops, eff, term=" ": (wa, mode, fluid, ops, eff, term)
+    return _bcer_drill_zip(
+        wells=[("", "NORTHWIND HZ 1-2", "00001", "", "", "N", "00010", "X"), ("", "NORTHWIND 3-4", "00002", "", "", "N", "00010", "X"),
+               ("", "NORTHWIND 5-6", "00003", "", "", "N", "00010", "X")],
+        w_status=[status("00001", "DRIL", "UND", "UND", "20240101", "20240601"), status("00001", "ACT", "GAS", "PROD", "20240601"),
+                  status("00002", "SUSP", "GAS", "PROD", "20200101"), status("00003", "ABAN", "UND", "UND", "20150101")],
+        drill_ev=[("u1", "00001", "00", "20190101"), ("u2", "00001", "01", "20250304"), ("u3", "00002", "00", "20100101")],
+        compl_ev=[("u2", "0050", "4100", "A", "00001", "01", "00")],
+        area=[("0050", "ADSETT")])
+
+
+def test_bc_wells_counted_like_alberta(temp_pipeline, monkeypatch):
+    import pandas as pd
+    from datetime import date
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import runner
+    from backend.pipeline.gold import operator_summary as S
+    from backend.pipeline.sources import bcer
+    _fake_bcer(monkeypatch, _bc_wells_zip())
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    w = pd.read_sql(db.well_infrastructure.select(), temp_pipeline).set_index("well_id")
+    assert set(w.index) == {"BCWI00001000", "BCWI00001010", "BCWI00002000", "BCWI00003000"}, "one row per well x drilling event"
+    assert w.loc["BCWI00001010", ["licence_number", "licensee_ba", "field_name", "status_mode", "status_fluid", "status_type",
+                                  "status_date", "spud_date", "drill_direction"]].tolist() == [
+        "00001", "BC00010", "ADSETT", "ACT", "GAS", "PROD", "2024-06-01", "2025-03-04", "HORIZONTAL"]
+    assert pd.isna(w.loc["BCWI00001000"].status_mode) and w.loc["BCWI00001000"].spud_date == "2019-01-01", "status on the latest event only"
+    assert pd.isna(w.loc["BCWI00003000"].spud_date) and pd.isna(w.loc["BCWI00003000"].drill_direction)
+    with temp_pipeline.begin() as conn:  # a BC reporter (so it gets a summary row) and the load the well columns wait for
+        conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": "BC00010", "operator_name": "NORTHWIND",
+                                           "activity_id": "PROD", "product_id": "GAS", "volume": 1.0, "province": "BC"}])
+        conn.execute(insert(db.loads), [{"source": "petrinex_well_infrastructure", "unit": "silver", "loaded_at": "2026-10-19T00:00:00",
+                                         "rows": 1, "fingerprint": "x"}])
+    s = S.compute_summary(date(2025, 12, 1)).set_index("ba_code").loc["BC00010"]
+    assert (s.wells_producing, s.wells_suspended, s.wells_abandoned) == (1, 1, 1)
+    assert s.wells_spudded_12m == 1 and s.wells_horizontal_spudded_12m == 1

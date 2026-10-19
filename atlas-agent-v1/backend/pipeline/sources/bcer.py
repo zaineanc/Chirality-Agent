@@ -1,7 +1,7 @@
 import io
 import zipfile
 import pandas as pd
-from ...db import business_associates
+from ...db import business_associates, well_infrastructure
 from .. import quality
 from ..base import PipelineSource
 from ..bronze import fetch
@@ -12,12 +12,15 @@ from ..silver import text
 # is cp1252 (UTF-8 fails on byte 0x96), and has stray spaces in some column names ("Prod_days "). BC has no operator in
 # its production file: volumes are credited to each well's current operator (wells.csv), pro forma. Licence: the user
 # decided (2026-10-19) to use it as an internal tool; sharing BC data outside the company needs BCER's permission.
-# This task loads the BC operators (clients.csv) into business_associates; wells, production and facility history
-# are added to this source next.
+# Loaded so far: BC operators (clients.csv) into business_associates and wells into well_infrastructure; production
+# and facility history are added to this source next.
+# Wells: one row per well x drilling event (a well with no event gets event 00). A well's CURRENT status (the w_status row
+# with no termination date) sits on its LATEST event's row only, so counts are per well, like Alberta's wellbores.
 
 BASE = "https://iris.bcogc.ca/download/"
 FILES = {name: BASE + name for name in ("prod_csv.zip", "drill_csv.zip", "facindex.csv")}
 MIN_OPERATORS = 500  # clients.csv has 749
+MIN_WELLS = 30_000   # wells.csv has 39,907
 
 PROD_COLUMNS = ["Wa_num", "Compltn_event_seq", "Prod_period", "UWI", "Area_code", "Formtn_code", "Pool_seq",
                 "Gas_prod_vol (e3m3)", "Oil_prod_vol (m3)", "Water_prod_vol (m3)", "Cond_prod_vol (m3)", "Prod_days",
@@ -34,6 +37,7 @@ MEMBERS = {
     ("drill_csv.zip", "f_operator.csv"): ["Fac Id Code", "Oper Id", "Fac Oper Eff Period", "Fac Oper Term Period"],
     ("drill_csv.zip", "facilities.csv"): ["Fac Id Code", "Fac Name", "Fac Class Code"],
     ("drill_csv.zip", "area.csv"): ["Area Code", "Area Desc"],
+    ("drill_csv.zip", "compl_ev.csv"): ["Area_code", "Wa_num", "Drillng_event_seq", "Compltn_event_seq"],
     ("facindex.csv", None): ["Facility Code", "Facility Name", "Facility Type", "Operator Code", "Operator Name", "Location",
                              "Date Status", "Operations Termination Date", "Operations Effective Date"],
 }
@@ -57,11 +61,53 @@ def read_member(content, name=None, nrows=None):
     return df
 
 
+def _iso(dates):
+    """BCER's YYYYMMDD as YYYY-MM-DD (None where empty or not a date)."""
+    return pd.to_datetime(dates.str.strip(), format="%Y%m%d", errors="coerce").dt.strftime("%Y-%m-%d").replace({float("nan"): None})
+
+
+def _wells(drill):
+    """well_infrastructure rows for BC (see the note at the top); `drill` is drill_csv.zip's bytes."""
+    wells = read_member(drill, "wells.csv")[["WA Num", "Well Name", "Oper Id"]].drop_duplicates("WA Num")
+    status = read_member(drill, "w_status.csv")
+    status = status[status["Status Term Date"].str.strip() == ""].drop_duplicates("Wa Num", keep="last")
+    events = read_member(drill, "drill_ev.csv")[["WA NUM", "Drilling Event", "Spud Date"]]
+    events = events.drop_duplicates(["WA NUM", "Drilling Event"])
+    compl = read_member(drill, "compl_ev.csv")[["Wa_num", "Drillng_event_seq", "Compltn_event_seq", "Area_code"]]
+    # the area of an event = the area of its first completion event
+    compl = compl.sort_values("Compltn_event_seq").drop_duplicates(["Wa_num", "Drillng_event_seq"])
+    area = read_member(drill, "area.csv").drop_duplicates("Area Code", keep="last").set_index("Area Code")["Area Desc"]
+    compl["area"] = compl.Area_code.map(area)
+
+    df = wells.merge(events, how="left", left_on="WA Num", right_on="WA NUM")
+    df["event"] = df["Drilling Event"].fillna("00").str.strip().str.zfill(2)
+    df = df.merge(compl[["Wa_num", "Drillng_event_seq", "area"]], how="left", left_on=["WA Num", "Drilling Event"],
+                  right_on=["Wa_num", "Drillng_event_seq"])
+    latest = df.groupby("WA Num").event.transform("max") == df.event
+    df = df.merge(status[["Wa Num", "Mode Code", "Fluid Type", "Ops Type", "Status Eff Date"]], how="left",
+                  left_on="WA Num", right_on="Wa Num")
+    df["wa"] = df["WA Num"].str.strip().str.zfill(5)
+    out = pd.DataFrame({
+        "well_id": "BCWI" + df.wa + df.event + "0", "province": "BC", "licence_number": df.wa,
+        "licensee_ba": df["Oper Id"].map(bc_code), "field_name": text(df.area),
+        "status_fluid": text(df["Fluid Type"].where(latest)), "status_mode": text(df["Mode Code"].where(latest)),
+        "status_type": text(df["Ops Type"].where(latest)), "status_date": _iso(df["Status Eff Date"].where(latest, "")),
+        "spud_date": _iso(df["Spud Date"].fillna("")),
+        # BC has no horizontal flag: a well named with the token HZ is horizontal
+        "drill_direction": pd.Series("HORIZONTAL", index=df.index).where(
+            df["Well Name"].str.upper().str.contains(r"(?:^|[^A-Z0-9])HZ(?:[^A-Z0-9]|$)"), None),
+    })
+    for column in ("field_code", "linked_facility_id", "facility_operator_ba", "area_name", "pool_code", "pool_name",
+                   "status_structure", "licence_status", "orphan"):
+        out[column] = None
+    return out
+
+
 class BCERSource(PipelineSource):
     key = "bcer"
     name = "BC Energy Regulator"
     provinces = ("BC",)
-    rules_version = 1
+    rules_version = 2  # 2: wells added
 
     def fetch(self, previous):
         return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=600))
@@ -82,14 +128,17 @@ class BCERSource(PipelineSource):
         for column in ("corporate_status", "status_date", "amalgamated_into", "amalgamated_into_name", "amalgamation_recorded"):
             ba[column] = None
         no_links = pd.DataFrame(columns=["published_name", "business_number", "ba_code", "method"])
-        return {business_associates: ba}, no_links
+        return {business_associates: ba, well_infrastructure: _wells(raw["drill_csv.zip"])}, no_links
 
     def checks(self, tables, links):
-        b = tables[business_associates]
+        b, w = tables[business_associates], tables[well_infrastructure]
         other = sum(int((df.province != "BC").sum()) for df in tables.values() if "province" in df.columns)
         return [
             quality.min_rows(b, MIN_OPERATORS, "BC operators"),
             quality.unique(b, ["ba_code"]),
+            quality.min_rows(w, MIN_WELLS, "BC well events"),
+            quality.unique(w, ["well_id"]),
+            quality.share_filled(w, "licensee_ba", 1.0, fail=True),
             quality.Check("only BC rows in shared tables", "pass" if not other else "fail", f"{other} not BC",
                           "a scoped source must never write another province's rows"),
         ]

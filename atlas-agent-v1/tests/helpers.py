@@ -64,20 +64,23 @@ BCER_CLIENTS = [("00000", "No Operator or Non-Active Operator", "NO-OPERATOR", "
                 ("00011", "Prairie – Peace Energy Inc.", "", "")]  # the en dash is byte 0x96 in cp1252
 
 
-def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"'):
-    """BCER's drill_csv.zip with the members Atlas reads: real titles and headers, rows only for clients."""
+def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=(), w_status=(), drill_ev=(), compl_ev=(),
+                    area=()):
+    """BCER's drill_csv.zip with the members Atlas reads: real titles and headers, rows only where given."""
     import zipfile
     members = {
         "clients.csv": _bcer_csv(clients_title, ["Client Id", "Client Name", "Client Abbrev", "Client Eff Period"], clients),
         "wells.csv": _bcer_csv('"WELLS FILE"', ["Well Surf Loc", "Well Name", "WA Num", "Surf Nad83 Lat", "Surf Nad83 Long",
-                                                "Directional Flag", "Oper Id", "Well Area Name"], []),
+                                                "Directional Flag", "Oper Id", "Well Area Name"], wells),
         "w_status.csv": _bcer_csv('"W_STATUS FILE"', ["Wa Num", "Mode Code", "Fluid Type", "Ops Type", "Status Eff Date",
-                                                      "Status Term Date"], []),
-        "drill_ev.csv": _bcer_csv('"DRILL_EV FILE"', ["UWI", "WA NUM", "Drilling Event", "Spud Date"], []),
+                                                      "Status Term Date"], w_status),
+        "drill_ev.csv": _bcer_csv('"DRILL_EV FILE"', ["UWI", "WA NUM", "Drilling Event", "Spud Date"], drill_ev),
+        "compl_ev.csv": _bcer_csv('"COMPL_EV FILE"', ["UWI", "Area_code", "Formtn_code", "Pool_seq", "Wa_num",
+                                                      "Drillng_event_seq", "Compltn_event_seq"], compl_ev),
         "f_operator.csv": _bcer_csv('"F_OPERATOR FILE"', ["Fac Id Code", "Oper Id", "Fac Oper Eff Period",
                                                           "Fac Oper Term Period"], []),
         "facilities.csv": _bcer_csv('"FACILITIES FILE"', ["Fac Id Code", "Fac Name", "Fac Class Code"], []),
-        "area.csv": _bcer_csv('"AREA FILE"', ["Area Code", "Area Desc"], []),
+        "area.csv": _bcer_csv('"AREA FILE"', ["Area Code", "Area Desc"], area),
     }
     out = io_bytes()
     with zipfile.ZipFile(out, "w") as z:
