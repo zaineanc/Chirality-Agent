@@ -325,3 +325,55 @@ def test_bc_facility_history_check(monkeypatch):
     two_current = pd.DataFrame([row, dict(row, start_month="2005-01")])
     assert status(two_current)["BC facility one current operator"] == "fail"
     assert status(good.head(1))["BC facility operator periods"] == "fail"
+
+
+def test_bc_code_joins_the_alberta_group_by_name(temp_companies):
+    """BC00237 reports under the same cleaned name as Alberta's 0HE9 (and a same-named SK code 00237 joins it too);
+    BC09999 has no Alberta twin and BC00300 matches two Alberta codes: both stay their own groups."""
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import company_ids
+    from helpers import _review
+    rows = [("0HE9", "AB", "CANADIAN NATURAL RESOURCES LIMITED"), ("BC00237", "BC", "Canadian Natural Resources Limited"),
+            ("00237", "SK", "Canadian Natural Resources Limited"), ("BC09999", "BC", "Lonely Gas Ltd."),
+            ("0AAA", "AB", "TWINNED ENERGY LTD."), ("0AAB", "AB", "TWINNED ENERGY INC."),
+            ("BC00300", "BC", "Twinned Energy"), ("BC00400", "BC", "")]
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": code, "operator_name": name,
+                                           "activity_id": "PROD", "product_id": "GAS", "volume": 1.0, "province": prov}
+                                          for code, prov, name in rows])
+    # PETRONAS reports volumes in BC only; its Alberta code is in the BA list (one ACTIVE, one AMALGAMATED twin)
+    rows_extra = [("BC00691", "BC", "Petronas Energy Canada Ltd.")]
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": code, "operator_name": name,
+                                           "activity_id": "PROD", "product_id": "GAS", "volume": 1.0, "province": prov}
+                                          for code, prov, name in rows_extra])
+        conn.execute(insert(db.petrinex_ba), [
+            {"position": 20, "ba_code": "A0YZ", "row_text": "A0YZ PETRONAS ENERGY CANADA LTD. ACTIVE 2010-01-01"},
+            {"position": 21, "ba_code": "A0YY", "row_text": "A0YY PETRONAS ENERGY CANADA ULC AMALGAMATED 2012-01-01"}])
+    df, _, checks = company_ids.compute_companies(_review(temp_companies / "bc.csv", []))
+    group = dict(zip(df.main_ba_code, df.group_company_id))
+    assert group["BC00691"] == group["A0YZ"] == "CO-A0YZ", "no Alberta reporter: the one ACTIVE Alberta BA-list code"
+    assert group["BC00237"] == group["0HE9"] == group["00237"] == "CO-0HE9"
+    assert group["BC09999"] == "CO-BC09999", "no Alberta twin: its own group"
+    assert group["BC00300"] == "CO-BC00300", "two Alberta matches link nothing"
+    assert group["BC00400"] == "CO-BC00400", "a blank name never links"
+    assert dict(zip(df.main_ba_code, df.relation))["BC00237"] == "same company"
+    check = {c.name: c for c in checks}["British Columbia codes linked to an Alberta company"]
+    assert check.value == "2 of 5"
+
+
+def test_name_index_prefers_alberta_then_saskatchewan_then_bc_names(temp_pipeline):
+    """A name both an Alberta and a BC code report maps to the Alberta code; a BC-only name maps to the BC code."""
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import companies
+    rows = [("0HE9", "AB", "Shared Energy Ltd."), ("BC00237", "BC", "Shared Energy Ltd."),
+            ("BC00500", "BC", "Coastal Gas Corp.")]
+    with companies.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": code, "operator_name": name,
+                                           "activity_id": "PROD", "product_id": "GAS", "volume": 1.0, "province": prov}
+                                          for code, prov, name in rows])
+    index = companies.ba_code_index()
+    assert index[companies.match_key("Shared Energy Ltd.")] == "0HE9"
+    assert index[companies.match_key("Coastal Gas Corp.")] == "BC00500"

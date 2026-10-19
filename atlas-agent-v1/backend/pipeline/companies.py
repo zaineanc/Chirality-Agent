@@ -20,7 +20,9 @@ def ba_code_index():
        Saskatchewan code joins the Alberta code's company group, so the Alberta code stands for both (before
        2026-10-02 both provinces' names were mixed in one step, and a name both codes reported in the latest month
        was dropped: GHGRP would have lost e.g. CNRL's links);
-    3. ACTIVE companies in the (Alberta) BA list.
+    3. the names operators report British Columbia volumes under (BC codes join the Alberta code's group the same way;
+       after Alberta's so a name both report still maps to the Alberta code);
+    4. ACTIVE companies in the (Alberta) BA list.
     A name still shared by two codes is left out rather than guessed."""
     index = {}
     with get_engine().connect() as conn:
@@ -40,6 +42,7 @@ def ba_code_index():
 
     add_reporters("AB")
     add_reporters("SK")
+    add_reporters("BC")
     active = {}
     for row in ba_rows:
         m = _ba_row.match(row)

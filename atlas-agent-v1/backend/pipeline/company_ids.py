@@ -58,16 +58,31 @@ def _provinces(conn):
     return dict(conn.execute(select(volumes.c.operator_ba_id, volumes.c.province).distinct()).all())
 
 
-def same_company_links(reported, provinces):
-    """{Saskatchewan code: Alberta code} where the SK code's name, cleaned (match_key), equals exactly one Alberta
-    code's: the same company registered in both provinces (Petrinex gives each province its own codes)."""
+def same_company_links(reported, provinces, listed=None):
+    """{Saskatchewan or BC code: Alberta code} where the code's name, cleaned (match_key), equals exactly one Alberta
+    code's: the same company registered in several provinces (each regulator gives a province its own codes). A BC
+    code with no Alberta reporter of that name falls back to the one ACTIVE code of that name in the Alberta BA list
+    (`listed`, {code: (name, status)}), as `companies.ba_code_index` does: PETRONAS and Pacific Canbriam report
+    volumes in BC only. Saskatchewan's links use Alberta reporters only (unchanged)."""
     ab = {}
     for code, name in reported.items():
         if provinces.get(code, "AB") == "AB":
             ab.setdefault(match_key(name), []).append(code)
     unique = {key: codes[0] for key, codes in ab.items() if key and len(codes) == 1}
-    return {code: unique[match_key(name)] for code, name in reported.items()
-            if provinces.get(code) == "SK" and match_key(name) in unique}
+    active = {}
+    for code, (name, status) in (listed or {}).items():
+        if status == "ACTIVE":
+            active.setdefault(match_key(name), []).append(code)
+    bc_twin = {key: codes[0] for key, codes in active.items() if key and len(codes) == 1 and key not in ab}
+    bc_twin.update(unique)
+    links = {}
+    for code, name in reported.items():
+        key = match_key(name)
+        if provinces.get(code) == "SK" and key in unique:
+            links[code] = unique[key]
+        elif provinces.get(code) == "BC" and key in bc_twin:
+            links[code] = bc_twin[key]
+    return links
 
 
 def _amalgamations(conn):
@@ -154,6 +169,8 @@ def compute_companies(review_path=REVIEW_FILE):
 
     codes = set(reported) | set(links.ba_code.dropna())
     codes |= {c for c in pd.concat([confirmed.child_ba_code, confirmed.parent_ba_code]) if c in listed}
+    same_company = same_company_links(reported, provinces, listed)
+    codes |= set(same_company.values())  # a BC company's Alberta twin may report no volumes of its own
     table = {code: {"company_id": f"CO-{code}", "name": reported.get(code) or listed.get(code, (code,))[0],
                     "main_ba_code": code, "parent_company_id": None, "relation": None, "since": None}
              for code in sorted(codes)}
@@ -194,14 +211,14 @@ def compute_companies(review_path=REVIEW_FILE):
     # Official amalgamations next (a confirmed review row for the same child, applied above, wins)
     amal_applied, amal_kept, amal_loops = apply_amalgamations(table, ids, amalgamations, ba_names, operators)
 
-    # A Saskatchewan code joins the group of the Alberta company with the same name (exact rule only; a confirmed
-    # review row or an amalgamation for it is applied above and wins)
-    linked_sk = 0
-    for code, ab_code in same_company_links(reported, provinces).items():
+    # A Saskatchewan or BC code joins the group of the Alberta company with the same name (exact rule only; a
+    # confirmed review row or an amalgamation for it is applied above and wins)
+    linked = {"SK": 0, "BC": 0}
+    for code, ab_code in same_company.items():
         if table[code]["parent_company_id"] is None:
             table[code].update(parent_company_id=f"CO-{ab_code}", relation="same company")
-            linked_sk += 1
-    sk_codes = sum(1 for p in provinces.values() if p == "SK")
+            linked[provinces[code]] += 1
+    reporters = {province: sum(1 for p in provinces.values() if p == province) for province in linked}
 
     parents = {c["company_id"]: c["parent_company_id"] for c in table.values()}
     groups, cycles = _groups(parents)
@@ -219,7 +236,9 @@ def compute_companies(review_path=REVIEW_FILE):
                       ", ".join(sorted(cycles))[:300]),
         quality.Check("review rows applied", "warn" if unusable else "pass",
                       f"{len(confirmed) - len(unusable)} of {len(confirmed)} confirmed", "; ".join(unusable)[:300]),
-        quality.Check("Saskatchewan codes linked to an Alberta company", "pass", f"{linked_sk} of {sk_codes}",
+        quality.Check("Saskatchewan codes linked to an Alberta company", "pass", f"{linked['SK']} of {reporters['SK']}",
+                      "same cleaned name as exactly one Alberta code"),
+        quality.Check("British Columbia codes linked to an Alberta company", "pass", f"{linked['BC']} of {reporters['BC']}",
                       "same cleaned name as exactly one Alberta code"),
         quality.Check("official amalgamations applied", "warn" if amal_loops else "pass",
                       f"{amal_applied} ({', '.join(AMALGAMATION_PROVINCES)})",
