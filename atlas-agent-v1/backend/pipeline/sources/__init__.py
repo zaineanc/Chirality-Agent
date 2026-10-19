@@ -1,3 +1,4 @@
+from .bcer import BCERSource
 from .ghgrp import GHGRPSource
 from .grants import FederalGrantsSource
 from .petrinex_operator_history import FacilityOperatorHistorySource
@@ -12,4 +13,5 @@ SOURCES = [
     FacilityOperatorHistorySource(),
     BusinessAssociatesSource(),
     WellInfrastructureSource(),
+    BCERSource(),
 ]

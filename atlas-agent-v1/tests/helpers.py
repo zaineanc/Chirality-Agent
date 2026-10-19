@@ -51,3 +51,55 @@ def _petrinex_zip(csv_text):
 def io_bytes():
     import io
     return io.BytesIO()
+
+
+def _bcer_csv(title, header, rows):
+    """A BCER member: a title line, the header and rows, as cp1252 bytes (the real files are not UTF-8)."""
+    lines = ([title] if title else []) + [",".join(f'"{v}"' for v in row) for row in [header] + list(rows)]
+    return ("\n".join(lines) + "\n").encode("cp1252")
+
+
+BCER_CLIENTS = [("00000", "No Operator or Non-Active Operator", "NO-OPERATOR", "199304"),
+                ("00010", "Northwind Resources Ltd.", "NORTHWIND", "200101"),
+                ("00011", "Prairie – Peace Energy Inc.", "", "")]  # the en dash is byte 0x96 in cp1252
+
+
+def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"'):
+    """BCER's drill_csv.zip with the members Atlas reads: real titles and headers, rows only for clients."""
+    import zipfile
+    members = {
+        "clients.csv": _bcer_csv(clients_title, ["Client Id", "Client Name", "Client Abbrev", "Client Eff Period"], clients),
+        "wells.csv": _bcer_csv('"WELLS FILE"', ["Well Surf Loc", "Well Name", "WA Num", "Surf Nad83 Lat", "Surf Nad83 Long",
+                                                "Directional Flag", "Oper Id", "Well Area Name"], []),
+        "w_status.csv": _bcer_csv('"W_STATUS FILE"', ["Wa Num", "Mode Code", "Fluid Type", "Ops Type", "Status Eff Date",
+                                                      "Status Term Date"], []),
+        "drill_ev.csv": _bcer_csv('"DRILL_EV FILE"', ["UWI", "WA NUM", "Drilling Event", "Spud Date"], []),
+        "f_operator.csv": _bcer_csv('"F_OPERATOR FILE"', ["Fac Id Code", "Oper Id", "Fac Oper Eff Period",
+                                                          "Fac Oper Term Period"], []),
+        "facilities.csv": _bcer_csv('"FACILITIES FILE"', ["Fac Id Code", "Fac Name", "Fac Class Code"], []),
+        "area.csv": _bcer_csv('"AREA FILE"', ["Area Code", "Area Desc"], []),
+    }
+    out = io_bytes()
+    with zipfile.ZipFile(out, "w") as z:
+        for name, data in members.items():
+            z.writestr(name, data)
+    return out.getvalue()
+
+
+def _bcer_prod_zip():
+    """BCER's prod_csv.zip with the two production members Atlas reads (real header with the stray space, no rows)."""
+    import zipfile
+    from backend.pipeline.sources.bcer import PROD_COLUMNS
+    header = [c + " " if c == "Prod_days" else c for c in PROD_COLUMNS]
+    out = io_bytes()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("zone_prd_2016_to_2024.csv", _bcer_csv('"ZONE_PRD_2016_TO_2024 FILE"', header, []))
+        z.writestr("zone_prd_2025_to_present.csv", _bcer_csv('"ZONE_PRD_2025_TO_present FILE"', header, []))
+    return out.getvalue()
+
+
+def _bcer_facindex():
+    """BCER's facindex.csv: a "Print Date" line, the real header, no rows."""
+    header = ["Facility Code", "Facility Name", "Facility Type", "Operator Code", "Operator Name", "Location", "Class Code",
+              "Compressor Power", "Date Status", "Operations Termination Date", "Operations Effective Date"]
+    return _bcer_csv('"Print Date": 2026-OCT-18 02:10', header, [])
