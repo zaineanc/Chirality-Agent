@@ -11,7 +11,7 @@ from ..silver import text, number, business_number, column
 
 # ECCC Greenhouse Gas Reporting Program (GHGRP): emissions reported by every Canadian facility over the reporting
 # threshold, from 2004, in two CSVs on ECCC's Data Mart (UTF-8 with a BOM, bilingual headers; the by-source file
-# only starts in 2022). Open Government Licence – Canada. Silver keeps Alberta and Saskatchewan facilities
+# only starts in 2022). Open Government Licence – Canada. Silver keeps Alberta, Saskatchewan and British Columbia facilities
 # (Saskatchewan since 2026-10-02, as Atlas covers its production too).
 
 FOLDER = "/substances/monitor/greenhouse-gas-reporting-program-ghgrp-facility-greenhouse-gas-ghg-data/"
@@ -32,7 +32,7 @@ SOURCE_LABELS = {
     "EC_WastewaterEmissions": "Wastewater",
     "EC_CO2BiomassCombustion": "CO2 from biomass",
 }
-PROVINCES = {"Alberta": "AB", "Saskatchewan": "SK"}  # as the file names them: our province codes
+PROVINCES = {"Alberta": "AB", "Saskatchewan": "SK", "British Columbia": "BC"}  # as the file names them: our province codes
 OIL_AND_GAS_NAICS = ("211", "486")  # oil and gas extraction, pipelines: the share the link check measures
 
 
@@ -52,7 +52,7 @@ def _facility_columns(df):
 class GHGRPSource(PipelineSource):
     key = "ghgrp"
     name = "ECCC Greenhouse Gas Reporting Program"
-    rules_version = 2  # 2: Saskatchewan facilities kept too (province column)
+    rules_version = 3  # 2: Saskatchewan facilities kept too (province column); 3: British Columbia too
 
     def fetch(self, previous):
         out = {}
@@ -111,6 +111,7 @@ class GHGRPSource(PipelineSource):
         return [
             quality.min_rows(emissions[emissions.province == "AB"], 5_000, "Alberta facility-years"),
             quality.min_rows(emissions[emissions.province == "SK"], 500, "Saskatchewan facility-years"),
+            quality.min_rows(emissions[emissions.province == "BC"], 200, "British Columbia facility-years"),
             quality.min_rows(sources, 1_500, "source rows"),
             quality.unique(emissions, ["ghgrp_id", "year"]),
             quality.unique(sources, ["ghgrp_id", "year", "source"]),

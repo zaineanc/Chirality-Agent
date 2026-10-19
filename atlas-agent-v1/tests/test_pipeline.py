@@ -493,6 +493,20 @@ def test_ghgrp_keeps_saskatchewan_facilities(temp_pipeline):
         "Alberta and Saskatchewan facilities, with their province; Ontario's left out"
 
 
+def test_ghgrp_keeps_british_columbia_facilities_and_links_them_by_name(temp_pipeline):
+    from backend.db import ghgrp_emissions
+    from backend.pipeline.sources.ghgrp import GHGRPSource, BY_GAS
+    raw = _ghgrp_csvs()
+    raw[BY_GAS] = (raw[BY_GAS].decode("utf-8-sig") +
+                   'G5,2024,Montney Plant,Fort St. John,British Columbia,56,-120,5,211110,Oil and gas,'
+                   'Northwind Resources Incorporated,,123456789RC0001,"8,000",10,250,0,"8,250"\r\n').encode("utf-8-sig")
+    tables, links = GHGRPSource().to_silver(raw)
+    e = tables[ghgrp_emissions]
+    assert ("G5", "BC") in set(zip(e.ghgrp_id, e.province)), "the British Columbia facility is kept, as BC"
+    assert "Northwind Resources Incorporated" in set(links[links.ba_code == "T001"].published_name), \
+        "its company links to the operator's code by name"
+
+
 def test_name_index_prefers_alberta_names_then_saskatchewan_then_the_ba_list(temp_pipeline):
     """A company in both provinces reports the same name under an Alberta and a Saskatchewan code in the same month:
     the name goes to the Alberta code (before 2026-10-02 such a name was dropped, which would have unlinked e.g.
