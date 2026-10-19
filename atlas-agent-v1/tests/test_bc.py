@@ -72,15 +72,16 @@ def test_only_the_shared_table_writers_declare_provinces():
                         "petrinex_business_associates": ("AB", "SK"), "bcer": ("BC",)}
 
 
-def _fake_bcer(monkeypatch, drill, prod=None):
+def _fake_bcer(monkeypatch, drill, prod=None, facindex=None):
     """BCERSource serving tiny files instead of downloading; the operator minimum is lowered for them."""
     from helpers import _bcer_prod_zip, _bcer_facindex
     from backend.pipeline.sources import bcer
     monkeypatch.setattr(bcer, "MIN_OPERATORS", 1)
     monkeypatch.setattr(bcer, "MIN_WELLS", 0)
     monkeypatch.setattr(bcer, "MIN_PROD_ROWS", 0)
+    monkeypatch.setattr(bcer, "MIN_FACILITY_PERIODS", 0)
     prod = prod or _bcer_prod_zip(new=[("00001", "00", _recent_month(), "1", "1", "1", "1", "30")])  # one current row
-    files = {"prod_csv.zip": prod, "drill_csv.zip": drill, "facindex.csv": _bcer_facindex()}
+    files = {"prod_csv.zip": prod, "drill_csv.zip": drill, "facindex.csv": facindex or _bcer_facindex()}
     monkeypatch.setattr(bcer.BCERSource, "fetch", lambda self, previous: {n: (bcer.FILES[n], c) for n, c in files.items()})
 
 
@@ -250,3 +251,51 @@ def test_bc_production_checks(monkeypatch):
     assert status(date(2026, 11, 15))["BC production current"] == "fail"
     tables[db.volumes] = vol.assign(volume=[1.0, 2.5])
     assert status(date(2026, 8, 15))["BC production gas equals volumes"] == "fail"
+
+
+def _bc_facilities():
+    """Facility 1: BC00010 until 2011-01, then BC00011 (current); facility 2 has no facindex row (name from
+    facilities.csv); facility 3 stays with BC00010."""
+    from helpers import _bcer_drill_zip, _bcer_facindex
+    drill = _bcer_drill_zip(
+        f_operator=[("00000001", "00011", "201101", ""), ("00000001", "00010", "200004", "201101"),
+                    ("00000002", "00010", "201201", ""), ("00000003", "00010", "201301", "")],
+        facilities=[("00000002", "FALLBACK NAME", "B")])
+    return drill, _bcer_facindex([("00000001", "NORTH BATTERY", "Battery Site"), ("00000003", "X" * 80, "Gas Plant")])
+
+
+def test_bc_facility_moves_reach_transfers(temp_pipeline, monkeypatch):
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    from backend.pipeline.gold import transfers
+    drill, facindex = _bc_facilities()
+    _fake_bcer(monkeypatch, drill, facindex=facindex)
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    h = pd.read_sql(db.facility_operator_history.select(), temp_pipeline)
+    h = h[h.province == "BC"].set_index(["facility_id", "start_month"])
+    assert len(h) == 4
+    one = h.loc[("BC00000001", "2011-01")]
+    assert (one.operator_ba, one.operator_name) == ("BC00011", "Prairie – Peace Energy Inc.") and pd.isna(one.end_month)
+    assert h.loc[("BC00000001", "2000-04")].end_month == "2011-01"
+    assert (one.facility_name, one.facility_subtype_desc) == ("NORTH BATTERY", "Battery Site")
+    assert pd.isna(one.facility_type) and pd.isna(one.facility_subtype)
+    assert h.loc[("BC00000002", "2012-01")].facility_name == "FALLBACK NAME"
+    assert len(h.loc[("BC00000003", "2013-01")].facility_name) == 60 and h.loc[("BC00000003", "2013-01")].facility_subtype_desc == "Gas Plant"
+    monkeypatch.setattr(transfers, "get_engine", lambda: temp_pipeline)
+    moves = transfers.compute_transfers()
+    assert moves.query("from_ba == 'BC00010' and to_ba == 'BC00011'").facilities.iloc[0] == 1
+
+
+def test_bc_facility_history_check(monkeypatch):
+    import pandas as pd
+    from backend import db
+    from backend.pipeline.sources import bcer
+    monkeypatch.setattr(bcer, "MIN_FACILITY_PERIODS", 2)
+    row = dict(facility_id="BC00000001", province="BC", operator_ba="BC00010", start_month="2000-01", end_month=None)
+    good = pd.DataFrame([row, dict(row, facility_id="BC00000002")])
+    status = lambda df: {c.name: c.status for c in bcer.BCERSource().facility_history_checks({db.facility_operator_history: df})}
+    assert set(status(good).values()) == {"pass"}
+    two_current = pd.DataFrame([row, dict(row, start_month="2005-01")])
+    assert status(two_current)["BC facility one current operator"] == "fail"
+    assert status(good.head(1))["BC facility operator periods"] == "fail"

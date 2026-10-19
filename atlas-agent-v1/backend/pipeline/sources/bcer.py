@@ -2,7 +2,7 @@ import io
 import zipfile
 from datetime import date
 import pandas as pd
-from ...db import business_associates, well_infrastructure, bc_well_production, volumes
+from ...db import business_associates, well_infrastructure, bc_well_production, volumes, facility_operator_history
 from .. import quality
 from ..base import PipelineSource
 from ..bronze import fetch
@@ -14,8 +14,8 @@ from ..silver import text, number
 # its production file: volumes are credited to each well's current operator (wells.csv), pro forma. Licence: the user
 # decided (2026-10-19) to use it as an internal tool; sharing BC data outside the company needs BCER's permission.
 # Loaded so far: BC operators (clients.csv) into business_associates, wells into well_infrastructure and production
-# (from 2022-01) into bc_well_production and, summed per month x operator x product, into volumes; facility history is
-# added to this source next.
+# (from 2022-01) into bc_well_production and, summed per month x operator x product, into volumes, and facility operator
+# periods (f_operator.csv) into facility_operator_history, where gold/transfers.py finds BC operator changes.
 # Wells: one row per well x drilling event (a well with no event gets event 00). A well's CURRENT status (the w_status row
 # with no termination date) sits on its LATEST event's row only, so counts are per well, like Alberta's wellbores.
 
@@ -23,6 +23,7 @@ BASE = "https://iris.bcogc.ca/download/"
 FILES = {name: BASE + name for name in ("prod_csv.zip", "drill_csv.zip", "facindex.csv")}
 MIN_OPERATORS = 500  # clients.csv has 749
 MIN_WELLS = 30_000   # wells.csv has 39,907
+MIN_FACILITY_PERIODS = 40_000  # f_operator.csv has 46,367
 MIN_PROD_ROWS = 400_000  # 505,579 completion-event months from 2022-01 (2026-10)
 FIRST_PERIOD = "202201"  # Atlas holds volumes from 2022-01
 NO_OPERATOR = "BC00000"  # BCER's own "No Operator or Non-Active Operator" client
@@ -150,11 +151,42 @@ def _production_volumes(production, operators):
         "activity_id": "PROD", "product_id": v.product_id, "volume": v.volume, "province": "BC"})
 
 
+def _period(periods):
+    """BCER's YYYYMM as YYYY-MM (None where empty: still the operator)."""
+    p = periods.str.strip()
+    return (p.str[:4] + "-" + p.str[4:6]).where(p != "", None)
+
+
+def _facility_history(drill, facindex):
+    """facility_operator_history rows for BC: one per facility x operator period. Name and type text come from
+    facindex.csv (Petrinex's two-letter facility_type stays empty: BC's text is not mapped to it), else the name from
+    facilities.csv."""
+    periods = read_member(drill, "f_operator.csv")
+    clients = read_member(drill, "clients.csv").drop_duplicates("Client Id", keep="last")
+    names = pd.Series(clients["Client Name"].values, index=clients["Client Id"].map(bc_code))
+    index = read_member(facindex).drop_duplicates("Facility Code", keep="last")
+    index["code"] = index["Facility Code"].str.strip().str.zfill(8)
+    index = index.set_index("code")
+    fallback = read_member(drill, "facilities.csv", usecols=["Fac Id Code", "Fac Name"]).drop_duplicates("Fac Id Code", keep="last")
+    fallback = fallback.set_index(fallback["Fac Id Code"].str.strip().str.zfill(8))["Fac Name"]
+    code = periods["Fac Id Code"].str.strip().str.zfill(8)
+    operator = periods["Oper Id"].map(bc_code)
+    name = code.map(index["Facility Name"]).astype("string")
+    name = name.where(name.fillna("").str.strip() != "", code.map(fallback).astype("string"))
+    return pd.DataFrame({
+        "facility_id": "BC" + code, "province": "BC", "facility_type": None, "facility_subtype": None,
+        "facility_subtype_desc": text(code.map(index["Facility Type"]).astype("string")).str[:60],
+        "facility_name": text(name.astype("string")).str[:60],
+        "operator_ba": operator, "operator_name": text(operator.map(names).astype("string")),
+        "start_month": _period(periods["Fac Oper Eff Period"]), "end_month": _period(periods["Fac Oper Term Period"]),
+    })
+
+
 class BCERSource(PipelineSource):
     key = "bcer"
     name = "BC Energy Regulator"
     provinces = ("BC",)
-    rules_version = 3  # 2: wells added; 3: production
+    rules_version = 4  # 2: wells added; 3: production; 4: facility history
 
     def fetch(self, previous):
         return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=600))
@@ -177,7 +209,8 @@ class BCERSource(PipelineSource):
         no_links = pd.DataFrame(columns=["published_name", "business_number", "ba_code", "method"])
         production = _production(raw["prod_csv.zip"], raw["drill_csv.zip"])
         return {business_associates: ba, well_infrastructure: _wells(raw["drill_csv.zip"]),
-                bc_well_production: production, volumes: _production_volumes(production, ba)}, no_links
+                bc_well_production: production, volumes: _production_volumes(production, ba),
+                facility_operator_history: _facility_history(raw["drill_csv.zip"], raw["facindex.csv"])}, no_links
 
     def production_checks(self, tables, today=None):
         """Checks on the production tables; `today` is injectable so tests don't depend on the date."""
@@ -199,6 +232,16 @@ class BCERSource(PipelineSource):
                           "wells missing from wells.csv are credited to BC00000"),
         ]
 
+    def facility_history_checks(self, tables):
+        h = tables[facility_operator_history]
+        current = h[h.end_month.isna()].groupby("facility_id").size()
+        extra = int((current > 1).sum())
+        return [
+            quality.min_rows(h, MIN_FACILITY_PERIODS, "BC facility operator periods"),
+            quality.Check("BC facility one current operator", "pass" if not extra else "fail", f"{extra:,} facilities",
+                          "a facility has at most one period with no end"),
+        ]
+
     def checks(self, tables, links):
         b, w = tables[business_associates], tables[well_infrastructure]
         other = sum(int((df.province != "BC").sum()) for df in tables.values() if "province" in df.columns)
@@ -210,4 +253,4 @@ class BCERSource(PipelineSource):
             quality.share_filled(w, "licensee_ba", 1.0, fail=True),
             quality.Check("only BC rows in shared tables", "pass" if not other else "fail", f"{other} not BC",
                           "a scoped source must never write another province's rows"),
-        ] + (self.production_checks(tables) if bc_well_production in tables else [])
+        ] + (self.production_checks(tables) if bc_well_production in tables else [])             + (self.facility_history_checks(tables) if facility_operator_history in tables else [])

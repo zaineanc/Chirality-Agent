@@ -65,7 +65,7 @@ BCER_CLIENTS = [("00000", "No Operator or Non-Active Operator", "NO-OPERATOR", "
 
 
 def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=(), w_status=(), drill_ev=(), compl_ev=(),
-                    area=()):
+                    area=(), f_operator=(), facilities=()):
     """BCER's drill_csv.zip with the members Atlas reads: real titles and headers, rows only where given."""
     import zipfile
     members = {
@@ -78,8 +78,8 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
         "compl_ev.csv": _bcer_csv('"COMPL_EV FILE"', ["UWI", "Area_code", "Formtn_code", "Pool_seq", "Wa_num",
                                                       "Drillng_event_seq", "Compltn_event_seq"], compl_ev),
         "f_operator.csv": _bcer_csv('"F_OPERATOR FILE"', ["Fac Id Code", "Oper Id", "Fac Oper Eff Period",
-                                                          "Fac Oper Term Period"], []),
-        "facilities.csv": _bcer_csv('"FACILITIES FILE"', ["Fac Id Code", "Fac Name", "Fac Class Code"], []),
+                                                          "Fac Oper Term Period"], f_operator),
+        "facilities.csv": _bcer_csv('"FACILITIES FILE"', ["Fac Id Code", "Fac Name", "Fac Class Code"], facilities),
         "area.csv": _bcer_csv('"AREA FILE"', ["Area Code", "Area Desc"], area),
     }
     out = io_bytes()
@@ -108,8 +108,9 @@ def _prod_rows(rows):
             for wa, event, period, gas, oil, water, cond, days in rows]
 
 
-def _bcer_facindex():
-    """BCER's facindex.csv: a "Print Date" line, the real header, no rows."""
+def _bcer_facindex(rows=()):
+    """BCER's facindex.csv: a "Print Date" line, the real header; `rows` = (code, name, type) of each facility."""
     header = ["Facility Code", "Facility Name", "Facility Type", "Operator Code", "Operator Name", "Location", "Class Code",
               "Compressor Power", "Date Status", "Operations Termination Date", "Operations Effective Date"]
-    return _bcer_csv('"Print Date": 2026-OCT-18 02:10', header, [])
+    return _bcer_csv('"Print Date": 2026-OCT-18 02:10', header,
+                     [(code, name, kind, "", "", "", "B", "0", "Active", "", "01-APR-89") for code, name, kind in rows])
