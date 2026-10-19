@@ -377,3 +377,42 @@ def test_name_index_prefers_alberta_then_saskatchewan_then_bc_names(temp_pipelin
     index = companies.ba_code_index()
     assert index[companies.match_key("Shared Energy Ltd.")] == "0HE9"
     assert index[companies.match_key("Coastal Gas Corp.")] == "BC00500"
+
+
+def test_group_with_three_provinces(temp_companies):
+    """A group with Alberta, Saskatchewan and BC codes: the company summary splits production three ways and the
+    monthly series has a BC row per month (wells, facility moves; no AER releases) that adds up to "All"."""
+    from datetime import date
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import monthly as M
+    from backend.pipeline.gold import operator_summary as S
+    from helpers import pd_isna, _review
+    from test_gold import TARGETS
+    base = {"activity_id": "PROD", "operator_name": "Northwind Resources Ltd", "production_month": "2026-08"}
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [
+            dict(base, operator_ba_id="T001", product_id="GAS", volume=3100.0, province="AB"),
+            dict(base, operator_ba_id="10001", product_id="GAS", volume=500.0, province="SK"),
+            dict(base, operator_ba_id="BCT01", product_id="GAS", volume=1700.0, province="BC")])
+        conn.execute(insert(db.well_infrastructure), [
+            {"well_id": "BCWI100010106603W400", "province": "BC", "licensee_ba": "BCT01", "spud_date": "2026-08-10"}])
+        conn.execute(insert(db.facility_transfers), [
+            {"month": "2026-08", "from_ba": "BC09999", "to_ba": "BCT01", "facilities": 5, "kind": "asset transfer"}])
+        conn.execute(insert(db.incidents), [{"incident_number": "X1", "incident_date": "2026-08-05", "ba_code": "T001"}])
+    company_ids.build_companies(_review(temp_companies / "bc3.csv", []))
+    S.build_operator_summary()
+    rows = S.compute_summary(date(2026, 9, 30))
+    groups = S.compute_company_summary(rows, date(2026, 9, 30)).set_index("main_ba_code")
+    company = groups.loc["T001"]
+    assert company.provinces == "AB; SK; BC"
+    assert company.boe_per_day_bc > 0
+    assert abs(company.boe_per_day - company.boe_per_day_ab - company.boe_per_day_sk - company.boe_per_day_bc) < 0.3
+
+    df = M.compute_monthly(TARGETS)
+    north = df[df.target_name == "Northwind"].set_index(["province", "month"])
+    ab, sk, bc, all_row = (north.loc[(p, "2026-08")] for p in ("AB", "SK", "BC", "All"))
+    assert abs(all_row.gas_e3m3 - (ab.gas_e3m3 + sk.gas_e3m3 + bc.gas_e3m3)) < 1e-6
+    assert bc.gas_e3m3 == 1700 and bc.wells_spudded == 1 and bc.facilities_acquired == 5
+    assert pd_isna(bc.releases) and pd_isna(sk.releases) and all_row.releases == 1

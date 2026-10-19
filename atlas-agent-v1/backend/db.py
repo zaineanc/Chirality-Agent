@@ -226,16 +226,17 @@ company_summary = Table(
     Column("ba_status", String(40)),              # of the group's own BA code
     Column("members", Integer),                   # BA codes in the group (from the Petrinex volumetric data)
     Column("member_ba_codes", String(2000)),      # "0054; 0Y8H"
-    Column("provinces", String(10)),              # "AB", "SK" or "AB; SK": where the group produced in the period
+    Column("provinces", String(10)),              # "AB", "SK", "BC" or "AB; SK; BC": where the group produced in the period
     Column("boe_per_day_ab", Float),              # the group's production by province (boe_per_day = both)
     Column("boe_per_day_sk", Float),
+    Column("boe_per_day_bc", Float),
     *[Column(c.name, c.type) for c in operator_summary.columns if c.name not in _COMPANY_IDENTITY],
     Column("built_at", String(19), nullable=False),
 )
 
 # Each target's monthly series (gold, backend/pipeline/gold/monthly.py), rebuilt at the end of every update for the
 # target list at that time; menu 8/9 copy this table to an external database. One row per target × month ×
-# province ("All", "AB", "SK"). Volumes as in VOLUME_METRICS / EMISSION_METRICS; events are Alberta only (NULL on SK).
+# province ("All", "AB", "SK", "BC"). Volumes as in VOLUME_METRICS / EMISSION_METRICS; releases are Alberta only (NULL on SK, BC).
 target_monthly = Table(
     "target_monthly", metadata,
     Column("target_name", String(200), primary_key=True),

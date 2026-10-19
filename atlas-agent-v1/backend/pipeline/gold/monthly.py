@@ -15,10 +15,10 @@ from .operator_summary import (EXPORT_DIR, VOLUME_METRICS, EMISSION_METRICS, BBL
 # stored data. Stored as the gold table target_monthly at the end of every update (for the target list at that
 # time) and copied to an external database by menu 8/9; the CSV exports (menu 5, web panel) compute it afresh, so
 # they follow the current target list. A target covers its whole company group (as in the report and the company summary), merged companies pro forma.
-#   province "All" = the group's total; "AB" / "SK" = each province the group reports volumes in.
+#   province "All" = the group's total; "AB" / "SK" / "BC" = each province the group reports volumes in.
 #   Volumes use the same definitions as the summaries and the report (VOLUME_METRICS, EMISSION_METRICS).
 #   Event counts: wells spudded and facilities bought and sold cover both provinces (each province's row has its
-#   own); AER releases are Alberta data, blank on "SK" rows.
+#   own); AER releases are Alberta data, blank on "SK" and "BC" rows.
 # Breakdowns (2026-10-05): the same volumes from facility_volumes, per month × province × facility type, and per
 # month × province × area (Alberta: the Petrinex field of the wells linked to the facility; Saskatchewan: their pool,
 # as its data has no fields; a facility with no linked well: its township and range). Exported next to the totals.
@@ -47,7 +47,7 @@ def target_groups(targets):
 
 def _events(conn, codes, months):
     """Event counts per month for these codes, {"All" / a province code: {column: Series indexed by month}}. Wells and
-    facility moves cover both provinces; releases are AER's (Alberta), so Saskatchewan has none."""
+    facility moves cover both provinces; releases are AER's (Alberta), so Saskatchewan and BC have none."""
     first = months[0]
     w = well_infrastructure.c
     wells = pd.read_sql(select(w.well_id, w.province, w.spud_date)
