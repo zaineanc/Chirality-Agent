@@ -10,7 +10,7 @@ __pycache__/
 venv/
 
 # Generated data (rebuilt with menu option 3), including exports
-data/
+/data/
 
 # Business context may be confidential — only the README and templates are committed
 business_context/*

@@ -5,6 +5,7 @@ import DownloadIcon from "../components/common/DownloadIcon";
 import TimeSeriesChart, { monthLabel, tickLabel } from "../components/data/TimeSeriesChart";
 import OverviewHeader from "../components/data/OverviewHeader";
 import KeyFigures, { MixBars } from "../components/data/KeyFigures";
+import DataTable, { saveCsv, fileName } from "../components/data/DataTable";
 import { AreaPanel, WaterPanel, FlaringPanel, ActivityPanel } from "../components/data/OverviewPanels";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, BLUE, AQUA, ORANGE, TOTAL, whole, signed, signedPct, pctChange, boeOf,
          perRate, rangeRate, unitFor } from "../components/data/units";
@@ -53,18 +54,6 @@ const vsLastMonth = (values, mode) => values.map((v, i) => {
   return values[i - 1] ? ((v - values[i - 1]) / values[i - 1]) * 100 : null;
 });
 
-// Saves rows (header first) as a CSV file; text with a comma, quote or line break is quoted
-function saveCsv(name, rows) {
-  const cell = v => (v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : String(v));
-  const blob = new Blob([rows.map(r => r.map(cell).join(",")).join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
 // The chart's title, unit and lines for a measure, per day or per month
 function chartFor(measure, rows, rate) {
   const per = rate === "month" ? "month" : "day";
@@ -107,7 +96,6 @@ export default function DataPage({ status }) {
   const [areasLoading, setAreasLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [showTable, setShowTable] = useState(false);
   const [exporting, setExporting] = useState(false);  // the operator's full monthly files are downloading
   const [exportError, setExportError] = useState(null);
 
@@ -202,16 +190,33 @@ export default function DataPage({ status }) {
   const hasData = shown.some(r => r.boe_per_day || r.water_produced_m3);
   const zoom = (first, lastIndex) => setRange({ first: months[first], last: months[lastIndex] });
 
-  // The table as shown (the months in range, the measure and comparison picked), oldest month first, unformatted
-  const exportTable = () => {
-    const suffix = compare === "value" ? "" : compare === "change" ? " change vs last month" : " % change vs last month";
-    const header = ["month", "province", ...chart.series.map(x => `${x.label}${chart.series.length === 1 ? ` (${chart.unit})` : ""}${suffix}`)];
-    const round = v => (v == null ? null : Number(v.toFixed(compare === "pct" ? 2 : 1)));
-    const body = shown.map((r, i) => [r.month, PROVINCES[province], ...chart.series.map(x => round(x.values[i]))]);
-    const slug = target.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-    const parts = [slug, measure, `per_${rate}`, compare === "value" ? null : compare, province === "All" ? null : province, months[0], months[months.length - 1]];
-    saveCsv(`${parts.filter(Boolean).join("_")}.csv`, [header, ...body]);
-  };
+  // Every chart and panel has a table of what it draws, with its own CSV named operator, what, rate, province, months
+  const fileFor = (what, perDayOrMonth = true) => fileName(target, what, perDayOrMonth && `per_${rate}`,
+    province === "All" ? null : province, months[0], months[months.length - 1]);
+  // The production chart's table: the months in range, the measure and comparison picked (newest month first on screen)
+  const suffix = compare === "value" ? "" : compare === "change" ? " change vs last month" : " % change vs last month";
+  const chartColumns = [
+    { key: "month", label: "Month", value: ({ r }) => r.month, format: monthLabel },
+    { key: "province", label: "Province", value: () => PROVINCES[province], csvOnly: true },
+    ...chart.series.map(x => ({
+      key: x.key, label: `${x.label}${chart.series.length === 1 ? ` (${chart.unit})` : ""}${suffix}`,
+      value: ({ i }) => x.values[i], format, digits: compare === "pct" ? 2 : 1
+    }))
+  ];
+  // The production mix as numbers: each product's boe in the last month shown and over the range, and its share
+  const mixRows = mix.length ? [
+    ...mix[0].parts.map((part, k) => ({ label: part.label, values: mix.map(bar => bar.parts[k].value) })),
+    { label: "Total", values: mix.map(bar => bar.parts.reduce((t, p) => t + p.value, 0)) }
+  ].filter(row => row.values.some(v => v > 0)).map((row, _, all) => ({
+    ...row, shares: row.values.map((v, b) => { const sum = all[all.length - 1].values[b]; return sum > 0 ? (v / sum) * 100 : null; })
+  })) : [];
+  const mixColumns = [
+    { key: "product", label: "Product", value: row => row.label },
+    ...mix.flatMap((bar, b) => [
+      { key: `boe${b}`, label: `${bar.label} (boe)`, value: row => row.values[b], format: whole },
+      { key: `share${b}`, label: `${bar.label} share`, value: row => row.shares[b], format: v => `${v.toFixed(1)}%`, digits: 2 }
+    ])
+  ];
   // The selected operator's whole monthly series as a CSV, from the rows already loaded (no backend call): every month
   // since 2022-01, one row for all provinces together plus one per province, volumes as Petrinex reports them and the
   // same in barrels / MMcf / boe, oldest month first
@@ -300,6 +305,7 @@ export default function DataPage({ status }) {
             <Card title="Key figures">
               <KeyFigures rows={figures} columns={{ latest: monthLabel(endRow.month), preliminary }} />
               <MixBars title="Production mix (BOE)" bars={mix} />
+              <DataTable columns={mixColumns} rows={mixRows} file={fileFor("production_mix", false)} />
             </Card>
           )}
 
@@ -333,44 +339,13 @@ export default function DataPage({ status }) {
             ) : (
               <div style={ui.statusLine}>No production reported {province === "All" ? "" : `in ${PROVINCES[province]} `}in these months.</div>
             )}
-            <div style={s.footer}>
-              <button type="button" style={ui.linkBtn} onClick={() => setShowTable(v => !v)} aria-expanded={showTable}>
-                {showTable ? "▾ Hide table" : "▸ Show as table"}
-              </button>
-            </div>
-            {showTable && (
-              <div style={s.tableWrap}>
-                <table style={s.table}>
-                  <thead>
-                    <tr><th style={s.th}>Month</th>
-                      {chart.series.map(x => <th key={x.key} style={s.thNum}>{x.label}{chart.series.length === 1 ? ` (${chart.unit})` : ""}</th>)}</tr>
-                  </thead>
-                  <tbody>
-                    {[...shown].reverse().map((r, idx) => {
-                      const i = shown.length - 1 - idx;
-                      return (
-                        <tr key={r.month}>
-                          <td style={s.td}>{monthLabel(r.month)}</td>
-                          {chart.series.map(x => <td key={x.key} style={s.tdNum}>{x.values[i] == null ? "—" : format(x.values[i])}</td>)}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {showTable && (
-              <div style={s.exportBar}>
-                <span style={s.exportActions}>
-                  <button type="button" style={ui.linkBtn} disabled={exporting} onClick={exportAll}>
-                    {exporting ? "Exporting…" : "All monthly columns (zip)"}
-                  </button>
-                  <Button variant="secondary" style={s.exportButton} disabled={!shown.length} onClick={exportTable}>
-                    <DownloadIcon />Export table (CSV)
-                  </Button>
-                </span>
-              </div>
-            )}
+            <DataTable columns={chartColumns} rows={shown.map((r, i) => ({ r, i }))} newestFirst
+              file={fileFor(compare === "value" ? measure : `${measure}_${compare}`)}
+              actions={
+                <button type="button" style={ui.linkBtn} disabled={exporting} onClick={exportAll}>
+                  {exporting ? "Exporting…" : "All monthly columns (zip)"}
+                </button>
+              } />
             {exportError && <div style={{ ...ui.alert, marginTop: 10 }}>{exportError}</div>}
           </Card>
 
@@ -378,12 +353,12 @@ export default function DataPage({ status }) {
             // Two columns of about equal height on a wide screen (areas + activity, water + flaring), one on a phone
             <div style={s.panels}>
               <div style={s.panelColumn}>
-                <AreaPanel areas={areas} loading={areasLoading} shown={shown} province={province} rate={rate} />
-                <ActivityPanel shown={shown} province={province} />
+                <AreaPanel areas={areas} loading={areasLoading} shown={shown} province={province} rate={rate} fileFor={fileFor} />
+                <ActivityPanel shown={shown} province={province} fileFor={fileFor} />
               </div>
               <div style={s.panelColumn}>
-                <WaterPanel shown={shown} rate={rate} />
-                <FlaringPanel shown={shown} rate={rate} />
+                <WaterPanel shown={shown} rate={rate} fileFor={fileFor} />
+                <FlaringPanel shown={shown} rate={rate} fileFor={fileFor} />
               </div>
             </div>
           )}
@@ -432,14 +407,5 @@ const s = {
   legend: { display: "flex", flexWrap: "wrap", gap: "6px 18px", marginBottom: 10 },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: C.textSoft },
   lineKey: { width: 16, height: 3, borderRadius: 2, flex: "none" },
-  footer: { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 10 },
-  tableWrap: { maxHeight: 360, overflow: "auto", marginTop: 10, border: `1px solid ${C.border}` },
-  exportBar: { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 10 },
-  exportActions: { display: "inline-flex", alignItems: "center", gap: 16, flexWrap: "wrap" },
-  exportButton: { padding: "7px 12px" },
-  table: { width: "100%", borderCollapse: "collapse", fontSize: 13 },
-  th: { position: "sticky", top: 0, background: C.nav, color: C.gold, textAlign: "left", padding: "6px 10px", fontWeight: 700 },
-  thNum: { position: "sticky", top: 0, background: C.nav, color: C.gold, textAlign: "right", padding: "6px 10px", fontWeight: 700 },
-  td: { padding: "4px 10px", color: C.textSoft, borderTop: `1px solid ${C.panelAlt}` },
-  tdNum: { padding: "4px 10px", color: C.text, textAlign: "right", fontVariantNumeric: "tabular-nums", borderTop: `1px solid ${C.panelAlt}` }
+  exportButton: { padding: "7px 12px" }
 };

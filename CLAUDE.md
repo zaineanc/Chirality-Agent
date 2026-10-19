@@ -974,6 +974,66 @@ cheap follow-up questions on a saved report (1 request each). Later: company dat
 comparison, since it feeds the reference tables; hosting prep. **Offered, not decided:** low reasoning effort for
 the report (one line; verify with 1 request); skip embedding the Petrinex chunks (saves ~2 min per update).
 
+### Proposed features (2026-10-19, user asked; measured on the DB, NOT built, nothing agreed beyond listing them)
+All four are 0 LLM requests (console work, computed in Python). Build one at a time, each verified, as the roadmap
+says. Suggested order, cheapest first: F2 → F1 → F4 → F3.
+- **F1. Incident log for all operators** (a page listing every AER release, filterable by operator/group, date,
+  source, cause, substance). Data: `incidents` holds all 79,110 releases (1932 → 2026-10-05; all `Release`), 2,318
+  licensee codes, every code found in `business_associates` (names resolve); ~950–1,100 a year since 2020 (2025: 948);
+  5,104 since 2021-10, 4,682 of them under a code in `operator_summary` (the rest: midstream/AER-only codes, which
+  `companies` doesn't cover: 36,404 of 79,110 rows map to a company today). Volumes: `m3` 63,821, `103m3` 13,039, none
+  2,250: never sum across units. **Gap:** `parse_incidents` keeps 12 of the file's ~70 columns (header read
+  2026-10-19); the file also has `Location` (LSD) + LSD/Section/Township/Range/Meridian, `LicenceNumber` +
+  `LicenceType` (links a release to its well/pipeline/facility licence), notification/complete/cleanup dates,
+  injuries, fatalities, `SensitiveArea`, `EnvironmentAffected`, `AreaAffected`, `ReleaseOffsite`, volume recovered,
+  pipeline details (diameter, material, damage type), and up to 4 substances (only the first is kept). A useful log
+  needs these added (a change to how an existing source is parsed: ask first; new `incidents` columns + baseline that
+  the report's release evidence is unchanged). Group roll-up through `company_group` as the report does. Plausible: high.
+- **F2. Table view for every chart/panel on the Data overview. DONE 2026-10-19 (user asked).**
+  `components/data/DataTable.js` = "▸ Show as table" + the table + **Export table (CSV)** of exactly those rows, in the
+  browser (`saveCsv` moved there from DataPage.js; `fileName(...)` builds `<operator>_<what>[_per_day|_per_month]
+  [_<province>]_<first>_<last>.csv`). Columns: `{ key, label, value (the CSV's raw value), format (the table's text),
+  digits, csvOnly }`; number columns right-aligned; `newestFirst` shows months newest first while the CSV stays oldest
+  first. Used by: the production chart (replaces its own table; keeps "All monthly columns (zip)" as an `actions`
+  button), the production mix (Oil / Condensate / Gas (BOE) / Total: boe and share, last month shown and range), Where
+  it's produced (**every** area, not just the chart's top 10 + Other: name, province, average over the range, share,
+  reporting facilities in the last month), Water (each line + water per boe + steam-oil ratio when steam), Flaring
+  (flared/vented/fuel + share of gas), Activity (spudded, bought, sold, AER releases unless Saskatchewan). Key figures was
+  already a table. Panels take `fileFor(what, perRate)` from DataPage. Checked in Edge (Playwright, CNRL, all
+  provinces): 6 toggles, 7 tables, 6 CSVs (56 months; 527 areas), Aug 2026 oil 521,900 bbl/day as before, no console
+  errors, no page overflow at 1400 and 420 px; `CI=true react-scripts build` compiles with no warnings.
+  **Found on the way:** the `.gitignore` rule `data/` also matched `frontend/src/components/data/`, so none of the Data
+  overview's components (TimeSeriesChart, KeyFigures, OverviewPanels, units.js, …) had ever been committed (a fresh
+  clone's frontend would not build). Now `/data/` (the top-level folder only); `data/metafor.db` still ignored.
+- **F3. Acquisitions and mergers tracker + "does production change after a well changes hands".** Deals exist already:
+  `facility_transfers` since 2022-07 = 1,655 asset-transfer moves (24,374 facilities), 100 merger moves (10,423), 20
+  internal (2,415); `facility_operator_history` has 34,142 operator changes (32,196 facilities) from 2022-07 to 2026-02.
+  Before/after at **facility** level (from `facility_volumes` PROD oil+condensate+gas in boe, 6 months before vs 6
+  after the change month): 6,652 changes have production on both sides (AB 4,197, SK 2,455; 4,426 of them asset
+  transfers), 101 seller→buyer pairs with ≥10 such facilities. Median after/before **0.91** (p25 0.77, p75 1.05, 31%
+  up) vs **0.92** for a control of non-moved facilities over the same months (56,216 samples, 33% up): across all deals
+  a change of operator shows no effect beyond normal decline. So the feature must compare against a decline baseline
+  (non-moved facilities of the same subtype/area and months, i.e. difference-in-differences), per buyer, and show the
+  spread, not a single number; facility totals also move when wells are tied in/out. **Well level is not in the DB:**
+  per-well volumes are in the Petrinex monthly file (PROD rows From/To = well; ~244k rows / ~135k wells a month in AB,
+  measured 2026-09-30) but `_read` keeps facility totals only; all 56 months ≈ 13.7M rows, estimated ~0.9 GB at
+  `facility_volumes`' size per row (DB is 663 MB today), plus a re-download of every month. Leaner options: keep per-well
+  rows only for wells on facilities that changed operator, or per-well yearly totals. Well ownership has no history
+  table (`well_infrastructure` is a snapshot; licensee ≠ facility operator for 18,529 AB / 6,658 SK linked wells), so a
+  well's operator over time comes from its linked facility's `facility_operator_history`. Plausible: deal tracker high
+  (data exists); facility before/after medium; well-level needs a volumetric pipeline change and DB growth (ask first).
+- **F4. Map of wells, selectable, with each well's details and history.** No coordinates are stored, but every well ID
+  embeds its DLS location (`ABWI100010100115W400` = 100/01-01-001-15W4/00): 824,725 of 824,739 parse (the 14 others
+  use a lowercase `w`), AB and SK. Also locatable: facilities (`volume_facilities` township/range for 37,038 of
+  37,045), GHGRP facilities (lat/long on 9,415 of 9,460 rows), inactive wells (UWI on all 77,070), and releases once
+  F1 keeps their LSD. Needs: a DLS → lat/long conversion (approximate formula or an open survey-grid file: source,
+  licence and accuracy to verify), a map library and base-map tiles (new frontend dependency + an external tile server:
+  check its terms; the frontend has no map library today), and drawing at scale: 210,538 producing/active/thermal wells,
+  166,112 wells for the largest licensee alone, so canvas/WebGL or clustering with a per-operator / viewport query, not
+  SVG markers. Per-well details available now: licence, licensee, linked facility + operator, field, pool, status,
+  spud date, direction, orphan flag, inactive status (D13), the facility's operator history and production; per-well
+  production history only with F3's well-level data. Plausible: medium (no new data, but new conversion + dependency).
+
 ## Working notes
 - Run commands from `atlas-agent-v1/` (`python main.py`); scripts importing `backend` need `PYTHONPATH=.`.
 - The terminal menu (`main.py`) asks `Continue? [y/n]` after every choice (2026-10-02, user asked): `OPTIONS` =
