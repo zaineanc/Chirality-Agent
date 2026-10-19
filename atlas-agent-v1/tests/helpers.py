@@ -89,16 +89,23 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
     return out.getvalue()
 
 
-def _bcer_prod_zip():
-    """BCER's prod_csv.zip with the two production members Atlas reads (real header with the stray space, no rows)."""
+def _bcer_prod_zip(old=(), new=()):
+    """BCER's prod_csv.zip with the two production members Atlas reads (real header with the stray space); `old` /
+    `new` = rows (wa, event, period, gas, oil, water, cond, days) for the 2016-2024 / 2025-on members."""
     import zipfile
     from backend.pipeline.sources.bcer import PROD_COLUMNS
     header = [c + " " if c == "Prod_days" else c for c in PROD_COLUMNS]
     out = io_bytes()
     with zipfile.ZipFile(out, "w") as z:
-        z.writestr("zone_prd_2016_to_2024.csv", _bcer_csv('"ZONE_PRD_2016_TO_2024 FILE"', header, []))
-        z.writestr("zone_prd_2025_to_present.csv", _bcer_csv('"ZONE_PRD_2025_TO_present FILE"', header, []))
+        z.writestr("zone_prd_2016_to_2024.csv", _bcer_csv('"ZONE_PRD_2016_TO_2024 FILE"', header, _prod_rows(old)))
+        z.writestr("zone_prd_2025_to_present.csv", _bcer_csv('"ZONE_PRD_2025_TO_present FILE"', header, _prod_rows(new)))
     return out.getvalue()
+
+
+def _prod_rows(rows):
+    """Production rows in the file's 17 columns (UWI/area/formation/pool and the cumulative columns made up)."""
+    return [(wa, event, period, "100010101", "2000", "4535", "A", gas, oil, water, cond, days, "0", "0", "0", "0", "03")
+            for wa, event, period, gas, oil, water, cond, days in rows]
 
 
 def _bcer_facindex():

@@ -31,6 +31,8 @@ TABLES = {
                                   "Petrinex: every facility's operator periods, AB and SK (builds facility_transfers)"),
     "well_infrastructure": ("Silver (cleaned sources)", ["petrinex_well_infrastructure"],
                             "Petrinex well events, AB and SK: status, field, pool, spud date, licensee"),
+    "bc_well_production": ("Silver (cleaned sources)", ["bcer"],
+                           "BC Energy Regulator production per well completion event x month, from 2022-01"),
     "business_associates": ("Silver (cleaned sources)", ["petrinex_business_associates"],
                             "Petrinex Business Associate lists, AB and SK: status and official amalgamations"),
     "company_links": ("Companies", ["ghgrp", "federal_grants"], "Published names (GHGRP, grants) linked to BA codes"),

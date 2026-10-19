@@ -72,13 +72,15 @@ def test_only_the_shared_table_writers_declare_provinces():
                         "petrinex_business_associates": ("AB", "SK"), "bcer": ("BC",)}
 
 
-def _fake_bcer(monkeypatch, drill):
+def _fake_bcer(monkeypatch, drill, prod=None):
     """BCERSource serving tiny files instead of downloading; the operator minimum is lowered for them."""
     from helpers import _bcer_prod_zip, _bcer_facindex
     from backend.pipeline.sources import bcer
     monkeypatch.setattr(bcer, "MIN_OPERATORS", 1)
     monkeypatch.setattr(bcer, "MIN_WELLS", 0)
-    files = {"prod_csv.zip": _bcer_prod_zip(), "drill_csv.zip": drill, "facindex.csv": _bcer_facindex()}
+    monkeypatch.setattr(bcer, "MIN_PROD_ROWS", 0)
+    prod = prod or _bcer_prod_zip(new=[("00001", "00", _recent_month(), "1", "1", "1", "1", "30")])  # one current row
+    files = {"prod_csv.zip": prod, "drill_csv.zip": drill, "facindex.csv": _bcer_facindex()}
     monkeypatch.setattr(bcer.BCERSource, "fetch", lambda self, previous: {n: (bcer.FILES[n], c) for n, c in files.items()})
 
 
@@ -160,3 +162,91 @@ def test_bc_wells_counted_like_alberta(temp_pipeline, monkeypatch):
     s = S.compute_summary(date(2025, 12, 1)).set_index("ba_code").loc["BC00010"]
     assert (s.wells_producing, s.wells_suspended, s.wells_abandoned) == (1, 1, 1)
     assert s.wells_spudded_12m == 1 and s.wells_horizontal_spudded_12m == 1
+
+
+def _recent_month():
+    """Last month as YYYYMM, so the "data is current" check holds whenever the tests run."""
+    from datetime import date
+    today = date.today()
+    return f"{today.year - (today.month == 1)}{(today.month - 2) % 12 + 1:02d}"
+
+
+def _bc_production(monkeypatch):
+    """Production for _bc_wells_zip's wells: two completion events of well 1 and one of well 2 in the latest month, a
+    well with no wells.csv row (09999), and two rows before 2022 or at its edge (202112 left out, 202201 kept)."""
+    from helpers import _bcer_prod_zip
+    m = _recent_month()
+    old = [("00001", "00", "202112", "50", "5", "1", "0", "31"), ("00001", "00", "202201", "40", "4", "1", "0", "31")]
+    new = [("00001", "00", m, "100", "10", "5", "1", "30"), ("00001", "01", m, "200", "20", "6", "2", "30"),
+           ("00002", "00", m, "30", "", "0", "0", "30"), ("09999", "00", m, "7", "0.5", "0", "0", "30")]
+    _fake_bcer(monkeypatch, _bc_wells_zip(), prod=_bcer_prod_zip(old, new))
+    return m[:4] + "-" + m[4:]
+
+
+def test_bc_production_sums_to_volumes_by_current_operator(temp_pipeline, monkeypatch):
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    month = _bc_production(monkeypatch)
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    v = pd.read_sql(db.volumes.select(), temp_pipeline)
+    v = v[v.province == "BC"]   # the fixture's two Petrinex rows stay (see the next test)
+    assert set(v.activity_id) == {"PROD"}
+    now = v[v.production_month == month]
+    assert now.query("operator_ba_id == 'BC00010' and product_id == 'GAS'").volume.sum() == 330.0   # wells 1 and 2, all events
+    assert now.query("operator_ba_id == 'BC00010' and product_id == 'OIL'").volume.sum() == 30.0
+    assert now.query("operator_ba_id == 'BC00010' and product_id == 'COND'").volume.sum() == 3.0
+    assert now.query("operator_ba_id == 'BC00010' and product_id == 'WATER'").volume.sum() == 11.0
+    assert set(now[now.operator_ba_id == "BC00010"].operator_name) == {"Northwind Resources Ltd."}
+    prod = pd.read_sql(db.bc_well_production.select(), temp_pipeline)
+    assert v[v.product_id == "GAS"].volume.sum() == prod.gas_e3m3.sum(), "nothing dropped"
+    orphan = now.query("product_id == 'GAS' and volume == 7.0")
+    assert orphan.operator_ba_id.tolist() == ["BC00000"], "a well with no operator is credited to BC00000"
+
+
+def test_bc_production_before_2022_is_left_out(temp_pipeline, monkeypatch):
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    _bc_production(monkeypatch)
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    prod = pd.read_sql(db.bc_well_production.select(), temp_pipeline)
+    assert prod.month.min() == "2022-01" and len(prod) == 5
+    row = prod[(prod.wa_num == "00001") & (prod.event == "01")].iloc[0]
+    assert (row.gas_e3m3, row.oil_m3, row.cond_m3, row.water_m3, row.days, row.operator_ba) == (200.0, 20.0, 2.0, 6.0, 30.0, "BC00010")
+    assert row.uwi == "100010101" and row.area_code == "2000" and row.formation_code == "4535" and row.pool_seq == "A"
+
+
+def test_bc_production_keeps_petrinex_rows(temp_pipeline, monkeypatch):
+    from sqlalchemy import insert, select, func
+    from backend import db
+    from backend.pipeline import runner
+    ab = [{"production_month": "2026-08", "operator_ba_id": "A001", "operator_name": "X", "activity_id": "PROD",
+           "product_id": "GAS", "volume": 5.0, "province": p} for p in ("AB", "SK")]
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(db.volumes), ab)
+    _bc_production(monkeypatch)
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    with temp_pipeline.connect() as conn:
+        rows = dict(conn.execute(select(db.volumes.c.province, func.count()).group_by(db.volumes.c.province)).all())
+    assert rows["AB"] == 3 and rows["SK"] == 1   # AB: the fixture's 2 plus ours and rows["BC"] == 9
+
+
+def test_bc_production_checks(monkeypatch):
+    from datetime import date
+    import pandas as pd
+    from backend import db
+    from backend.pipeline.sources import bcer
+    monkeypatch.setattr(bcer, "MIN_PROD_ROWS", 2)
+    prod = pd.DataFrame({"wa_num": ["1", "2"], "event": "00", "month": ["2026-05", "2026-06"], "gas_e3m3": [1.0, 2.0], "operator_ba": ["BC00010", "BC00000"]})
+    vol = pd.DataFrame({"product_id": ["GAS", "GAS"], "volume": [1.0, 2.0], "province": "BC"})
+    tables = {db.business_associates: pd.DataFrame(columns=["province"]), db.well_infrastructure: pd.DataFrame(columns=["province"]),
+              db.bc_well_production: prod, db.volumes: vol}
+    status = lambda today: {c.name: c.status for c in bcer.BCERSource().production_checks(tables, today=today)}
+    ok = status(date(2026, 8, 15))
+    assert ok["BC production current"] == "pass" and ok["BC production gas equals volumes"] == "pass"
+    assert ok["BC production rows"] == "pass"
+    assert ok["BC production without an operator"] == "warn"
+    assert status(date(2026, 11, 15))["BC production current"] == "fail"
+    tables[db.volumes] = vol.assign(volume=[1.0, 2.5])
+    assert status(date(2026, 8, 15))["BC production gas equals volumes"] == "fail"

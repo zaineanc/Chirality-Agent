@@ -1,19 +1,21 @@
 import io
 import zipfile
+from datetime import date
 import pandas as pd
-from ...db import business_associates, well_infrastructure
+from ...db import business_associates, well_infrastructure, bc_well_production, volumes
 from .. import quality
 from ..base import PipelineSource
 from ..bronze import fetch
-from ..silver import text
+from ..silver import text, number
 
 # BC Energy Regulator (BCER) public downloads, https://www.bcogc.ca/data-centre/ : three files, all answer
 # Last-Modified. Every CSV member has ONE title line before the header ("WELLS FILE"; facindex.csv: "Print Date": ...),
 # is cp1252 (UTF-8 fails on byte 0x96), and has stray spaces in some column names ("Prod_days "). BC has no operator in
 # its production file: volumes are credited to each well's current operator (wells.csv), pro forma. Licence: the user
 # decided (2026-10-19) to use it as an internal tool; sharing BC data outside the company needs BCER's permission.
-# Loaded so far: BC operators (clients.csv) into business_associates and wells into well_infrastructure; production
-# and facility history are added to this source next.
+# Loaded so far: BC operators (clients.csv) into business_associates, wells into well_infrastructure and production
+# (from 2022-01) into bc_well_production and, summed per month x operator x product, into volumes; facility history is
+# added to this source next.
 # Wells: one row per well x drilling event (a well with no event gets event 00). A well's CURRENT status (the w_status row
 # with no termination date) sits on its LATEST event's row only, so counts are per well, like Alberta's wellbores.
 
@@ -21,6 +23,10 @@ BASE = "https://iris.bcogc.ca/download/"
 FILES = {name: BASE + name for name in ("prod_csv.zip", "drill_csv.zip", "facindex.csv")}
 MIN_OPERATORS = 500  # clients.csv has 749
 MIN_WELLS = 30_000   # wells.csv has 39,907
+MIN_PROD_ROWS = 400_000  # 505,579 completion-event months from 2022-01 (2026-10)
+FIRST_PERIOD = "202201"  # Atlas holds volumes from 2022-01
+NO_OPERATOR = "BC00000"  # BCER's own "No Operator or Non-Active Operator" client
+PRODUCTS = (("GAS", "gas_e3m3"), ("OIL", "oil_m3"), ("COND", "cond_m3"), ("WATER", "water_m3"))  # ids metrics.VOLUMES reads
 
 PROD_COLUMNS = ["Wa_num", "Compltn_event_seq", "Prod_period", "UWI", "Area_code", "Formtn_code", "Pool_seq",
                 "Gas_prod_vol (e3m3)", "Oil_prod_vol (m3)", "Water_prod_vol (m3)", "Cond_prod_vol (m3)", "Prod_days",
@@ -48,15 +54,17 @@ def bc_code(client_id):
     return "BC" + str(client_id).strip().zfill(5)
 
 
-def read_member(content, name=None, nrows=None):
+def read_member(content, name=None, nrows=None, usecols=None):
     """A BCER CSV as text columns: `content` is the zip's bytes and `name` a member (name None = `content` is the CSV
-    itself). Skips the title line, reads cp1252 and strips the column names."""
+    itself). Skips the title line, reads cp1252 and strips the column names; `usecols` = the (stripped) names to keep.
+    A zip member is streamed, so `nrows` reads only its first lines (the production members are ~110 MB)."""
+    keep = (lambda c: c.strip() in usecols) if usecols else None
+    kwargs = dict(skiprows=1, encoding="cp1252", dtype=str, keep_default_na=False, nrows=nrows, usecols=keep)
     if name is None:
-        source = io.BytesIO(content)
+        df = pd.read_csv(io.BytesIO(content), **kwargs)
     else:
-        with zipfile.ZipFile(io.BytesIO(content)) as z:
-            source = io.BytesIO(z.read(name))
-    df = pd.read_csv(source, skiprows=1, encoding="cp1252", dtype=str, keep_default_na=False, nrows=nrows)
+        with zipfile.ZipFile(io.BytesIO(content)) as z, z.open(name) as member:
+            df = pd.read_csv(member, **kwargs)
     df.columns = [c.strip() for c in df.columns]
     return df
 
@@ -103,11 +111,50 @@ def _wells(drill):
     return out
 
 
+def _production(prod, drill):
+    """bc_well_production: the two current production members from 2022-01 (month YYYY-MM), each well's current operator
+    from wells.csv (BC00000 when it has none). One row per completion event x month, as published."""
+    wanted = [c.strip() for c in PROD_COLUMNS if "_cum" not in c and c != "Project_code"]
+    parts = []
+    for member in ("zone_prd_2016_to_2024.csv", "zone_prd_2025_to_present.csv"):
+        df = read_member(prod, member, usecols=wanted)
+        parts.append(df[df.Prod_period >= FIRST_PERIOD])
+    df = pd.concat(parts, ignore_index=True)
+    wells = read_member(drill, "wells.csv", usecols=["WA Num", "Oper Id"]).drop_duplicates("WA Num")
+    operator = pd.Series(wells["Oper Id"].map(bc_code).values, index=wells["WA Num"].str.strip().str.zfill(5))
+    wa = df.Wa_num.str.strip().str.zfill(5)
+    return pd.DataFrame({
+        "wa_num": wa, "event": df.Compltn_event_seq.str.strip(),
+        "month": df.Prod_period.str[:4] + "-" + df.Prod_period.str[4:6],
+        "uwi": text(df.UWI), "area_code": text(df.Area_code), "formation_code": text(df.Formtn_code),
+        "pool_seq": text(df.Pool_seq),
+        "gas_e3m3": number(df["Gas_prod_vol (e3m3)"]), "oil_m3": number(df["Oil_prod_vol (m3)"]),
+        "cond_m3": number(df["Cond_prod_vol (m3)"]), "water_m3": number(df["Water_prod_vol (m3)"]),
+        "days": number(df.Prod_days),
+        "operator_ba": wa.map(operator).fillna(NO_OPERATOR).values,
+    })
+
+
+def _production_volumes(production, operators):
+    """volumes rows (BC): month x operator x product, summed over wells, with the client's name."""
+    names = operators.drop_duplicates("ba_code").set_index("ba_code").legal_name
+    frames = []
+    for product, column in PRODUCTS:
+        sums = production.groupby(["month", "operator_ba"], as_index=False)[column].sum(min_count=1).dropna()
+        frames.append(sums.rename(columns={column: "volume"}).assign(product_id=product))
+    v = pd.concat(frames, ignore_index=True)
+    v = v[v.volume != 0]
+    return pd.DataFrame({
+        "production_month": v.month, "operator_ba_id": v.operator_ba,
+        "operator_name": v.operator_ba.map(names).fillna("No Operator or Non-Active Operator"),
+        "activity_id": "PROD", "product_id": v.product_id, "volume": v.volume, "province": "BC"})
+
+
 class BCERSource(PipelineSource):
     key = "bcer"
     name = "BC Energy Regulator"
     provinces = ("BC",)
-    rules_version = 2  # 2: wells added
+    rules_version = 3  # 2: wells added; 3: production
 
     def fetch(self, previous):
         return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=600))
@@ -128,7 +175,29 @@ class BCERSource(PipelineSource):
         for column in ("corporate_status", "status_date", "amalgamated_into", "amalgamated_into_name", "amalgamation_recorded"):
             ba[column] = None
         no_links = pd.DataFrame(columns=["published_name", "business_number", "ba_code", "method"])
-        return {business_associates: ba, well_infrastructure: _wells(raw["drill_csv.zip"])}, no_links
+        production = _production(raw["prod_csv.zip"], raw["drill_csv.zip"])
+        return {business_associates: ba, well_infrastructure: _wells(raw["drill_csv.zip"]),
+                bc_well_production: production, volumes: _production_volumes(production, ba)}, no_links
+
+    def production_checks(self, tables, today=None):
+        """Checks on the production tables; `today` is injectable so tests don't depend on the date."""
+        p, v = tables[bc_well_production], tables[volumes]
+        today = today or date.today()
+        last = p.month.max() if len(p) else None
+        age = (today.year - int(last[:4])) * 12 + today.month - int(last[5:]) if last else None
+        gas_file, gas_volumes = float(p.gas_e3m3.sum()), float(v[v.product_id == "GAS"].volume.sum())
+        orphans = int((p.operator_ba == NO_OPERATOR).sum())
+        return [
+            quality.min_rows(p, MIN_PROD_ROWS, "BC production rows"),
+            quality.unique(p, ["wa_num", "event", "month"], "BC production unique well event month"),
+            quality.Check("BC production current", "pass" if age is not None and age <= 3 else "fail", last,
+                          "last month within 3 months of today"),
+            quality.Check("BC production gas equals volumes",
+                          "pass" if abs(gas_file - gas_volumes) <= 1e-4 * max(gas_file, 1) else "fail",
+                          f"{gas_volumes:,.1f} vs {gas_file:,.1f}", "gas in volumes must equal gas in bc_well_production (0.01%)"),
+            quality.Check("BC production without an operator", "pass" if not orphans else "warn", f"{orphans:,} rows",
+                          "wells missing from wells.csv are credited to BC00000"),
+        ]
 
     def checks(self, tables, links):
         b, w = tables[business_associates], tables[well_infrastructure]
@@ -141,4 +210,4 @@ class BCERSource(PipelineSource):
             quality.share_filled(w, "licensee_ba", 1.0, fail=True),
             quality.Check("only BC rows in shared tables", "pass" if not other else "fail", f"{other} not BC",
                           "a scoped source must never write another province's rows"),
-        ]
+        ] + (self.production_checks(tables) if bc_well_production in tables else [])

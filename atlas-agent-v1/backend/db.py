@@ -397,6 +397,25 @@ well_infrastructure = Table(
     Index("ix_well_infrastructure_licensee", "licensee_ba"),
 )
 
+# Silver: BC Energy Regulator production (pipeline/sources/bcer.py), from 2022-01: one row per well completion event x
+# month. BC-only, so replaced whole; the file has no operator, `operator_ba` is the well's CURRENT operator (pro forma).
+bc_well_production = Table(
+    "bc_well_production", metadata,
+    Column("wa_num", String(10), primary_key=True),
+    Column("event", String(4), primary_key=True),          # completion event sequence ("00")
+    Column("month", String(7), primary_key=True),          # "2026-08"
+    Column("uwi", String(20)),
+    Column("area_code", String(10)),
+    Column("formation_code", String(10)),
+    Column("pool_seq", String(20)),
+    Column("gas_e3m3", Float),
+    Column("oil_m3", Float),
+    Column("cond_m3", Float),
+    Column("water_m3", Float),
+    Column("days", Float),
+    Column("operator_ba", String(10)),
+)
+
 # Silver: Petrinex Facility Operator History (pipeline/sources/petrinex_operator_history.py): every Alberta and
 # Saskatchewan facility's operator periods, as published nightly (SK facility IDs start SK, SK BA codes have 5 digits)
 facility_operator_history = Table(
