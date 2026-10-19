@@ -20,7 +20,7 @@ TABLES = {
     "petrinex_ba": ("Downloaded data", ["petrinex_reference"], "Petrinex Business Associate list (BA codes, status)"),
     "petrinex_facilities": ("Downloaded data", ["petrinex_reference"], "Petrinex Facility ID list (type, status, operator)"),
     "well_licences": ("Downloaded data", ["aer_well_licences"], "AER Well Licence List (licensee, status)"),
-    "incidents": ("Downloaded data", ["aer_incidents"], "AER FIS incident (release) reports"),
+    "incidents": ("Downloaded data", ["aer_incidents"], "AER FIS incident (release) reports: the Incidents page's log"),
     "inactive_wells": ("Downloaded data", ["aer_inactive_wells"], "AER Inactive Well Licence List (Directive 013)"),
     "insitu_presentations": ("Downloaded data", ["aer_insitu"],
                              "AER in-situ scheme presentations: one row per deck (its text is in the vector DB)"),

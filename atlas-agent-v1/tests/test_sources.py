@@ -150,6 +150,107 @@ def test_aer_update_flow(temp_aer, monkeypatch):
     assert aer.load_record(key)["rows"] == 3 and len(aer.operator_rows(key, {"T001"})) == 2, "old snapshot kept"
 
 
+# The AER release file's real header: 53 columns, then the substance columns repeated for up to 4 substances
+RELEASE_HEADER = ["IncidentNumber", "IncidentType", "Location", "IncidentLSD", "IncidentSection", "IncidentTownship",
+                  "IncidentRange", "IncidentMeridian", "LicenceNumber", "LicenceType", "IncidentDate",
+                  "IncidentNotificationDate", "IncidentCompleteDate", "Source", "CauseCategory", "CauseType",
+                  "FailureType", "StrikeArea", "FieldCentre", "LicenseeID", "LicenseeName", "InjuryCount",
+                  "FatalityCount", "Jurisdiction", "ReleaseOffsite", "SensitiveArea", "CSUFileNumber",
+                  "ReviewClosureType", "ReviewClosureTypeDesc", "PublicAffected", "EnvironmentAffected",
+                  "WildlifeLivestockAffected", "AreaAffected", "PublicEvacuatedCount", "ReleaseCleanupDate",
+                  "PipelineLicenceSegmentID", "PipelineLicenceLineNo", "PipeDamageType", "PipeTestFailure",
+                  "PipelineOutsideDiameter(mm)", "PipeGrade", "PipeWallThickness(mm)", "SegmentLength", "SegmentStatus",
+                  "SegmentCrossingType", "PipeType", "PipeMaterial", "PipeMaxOperatingPressure", "PipeStressLevel",
+                  "PipeJointMethod", "PipeExternalCoating", "PipeInternalProtection", "CICReferenceNumber"]
+SUBSTANCE = ["Substance Released", "Volume Released", "Volume Recovered", "Volume Unit"]
+
+
+def _release_csv(rows):
+    """A release file with the real header; each row = ({column: value}, [(substance, released, recovered, unit)])."""
+    import csv
+    import io
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(RELEASE_HEADER + SUBSTANCE * 4)
+    for values, substances in rows:
+        cells = [values.get(c, "") for c in RELEASE_HEADER]
+        for n in range(4):
+            cells += list(substances[n]) if n < len(substances) else ["", "", "", ""]
+        writer.writerow(cells)
+    return out.getvalue().encode()
+
+
+RELEASES_CSV = _release_csv([
+    ({"IncidentNumber": "20262640", "IncidentType": "Release", "Location": "06-28-001-06W4", "LicenceNumber": "37949    ",
+      "LicenceType": "Pipeline Licence", "IncidentDate": "04 Oct 2026", "IncidentNotificationDate": "04 Oct 2026",
+      "Source": "Water Pipeline", "CauseCategory": "Operations", "CauseType": "Hydraulic Fracturing",
+      "FailureType": "Leak", "FieldCentre": "Bonnyville", "LicenseeID": "T001", "LicenseeName": "Test Energy Ltd.",
+      "InjuryCount": "1", "FatalityCount": "0", "ReleaseOffsite": "No", "SensitiveArea": "Yes",
+      "PublicAffected": "No affect/Normal Notification", "EnvironmentAffected": "Air/Land",
+      "WildlifeLivestockAffected": "No affect", "AreaAffected": "100 square meters or less",
+      "ReleaseCleanupDate": "06 Oct 2026"},
+     [("Produced Water", "7", "5", "m3"), ("Gas Production (Raw)", "0.1", "0", "103m3")]),
+    ({"IncidentNumber": "19940265", "IncidentType": "Release", "Location": "01-01-001-01W4", "IncidentDate": "15 Jan 1994",
+      "Source": "Oil Well", "LicenseeID": "T002", "LicenseeName": "Other Corp."}, [("Crude Oil", "1", "0", "m3")]),
+    ({"IncidentNumber": "19750001", "IncidentType": "Release", "IncidentDate": "01 Jan 1975", "Source": "Oil Well"},
+     [("Crude Oil", "2", "", "m3")]),  # no licensee code: skipped on update
+])
+
+
+def test_parse_incidents_keeps_the_log_columns():
+    from backend.pipeline.sources.aer import parse_incidents
+    rows = parse_incidents(RELEASES_CSV).set_index("incident_number")
+    first = rows.loc["20262640"]
+    assert (first.substance, first.volume_released, first.volume_recovered, first.volume_unit) == ("Produced Water", 7, 5, "m3")
+    assert first.other_substances == "Gas Production (Raw) 0.1 103m3 (0 recovered)", "2nd-4th substances as text"
+    assert (first.location, first.licence_number, first.licence_type) == ("06-28-001-06W4", "37949", "Pipeline Licence")
+    assert (first.incident_date, first.notification_date, first.cleanup_date) == ("2026-10-04", "2026-10-04", "2026-10-06")
+    assert pd_isna(first.complete_date) and (first.injuries, first.fatalities) == (1, 0), "no date: blank (stored as NULL)"
+    assert (first.sensitive_area, first.area_affected, first.field_centre) == ("Yes", "100 square meters or less", "Bonnyville")
+    old = rows.loc["19940265"]
+    assert pd_isna(old.other_substances) and pd_isna(old.injuries), "nothing more released; no count given: blank"
+
+
+def pd_isna(value):
+    import pandas as pd
+    return pd.isna(value)
+
+
+def test_aer_table_with_new_columns_is_rebuilt_on_the_next_update(temp_aer, monkeypatch):
+    """A table whose columns changed in db.py keeps working (old columns), then the next update loads the file again
+    even though AER says it didn't change, and recreates the table with the new columns."""
+    import hashlib
+    from sqlalchemy import Column, Float, MetaData, String, Table, insert
+    aer = temp_aer
+    key, engine = "aer_incidents", aer.get_engine()
+    old = Table("incidents", MetaData(), *[Column(c.name, String(200) if c.name != "volume_released" else Float)
+                                           for c in aer.incidents.columns if c.name in (
+        "incident_number", "incident_date", "incident_type", "source", "cause_category", "cause_type", "failure_type",
+        "ba_code", "licensee_name", "substance", "volume_released", "volume_unit")])
+    with engine.begin() as conn:  # the table as menu 3 stored it before the log's columns existed
+        aer.incidents.drop(conn)
+        old.create(conn)
+        conn.execute(insert(old), [{"incident_number": "OLD1", "incident_date": "2020-01-01", "ba_code": "T001"}])
+        conn.execute(insert(aer.loads).values(source=key, unit="snapshot", rows=1, loaded_at="2026-10-16T13:00:00",
+                                              fingerprint=hashlib.sha256(RELEASES_CSV).hexdigest()))
+    assert aer.columns_changed(aer.incidents)
+    before = aer.operator_rows(key, {"T001"})
+    assert before.incident_number.tolist() == ["OLD1"] and "location" not in before, "reads the columns it has"
+
+    asked = []
+    def fetch(url, since=None):  # AER: "not modified" to a conditional request
+        asked.append(since)
+        return None if since else RELEASES_CSV
+    monkeypatch.setattr(aer, "fetch", fetch)
+    monkeypatch.setattr(aer, "DATASETS", {key: aer.DATASETS[key][:5] + (1,)})
+    assert aer.update_dataset(key) == "updated" and asked == [None], "same file, but loaded again for the new columns"
+    assert not aer.columns_changed(aer.incidents)
+    after = aer.operator_rows(key, {"T001", "T002"}).set_index("incident_number")
+    assert sorted(after.index) == ["19940265", "20262640"], "the file's rows replaced the old ones; no licensee: skipped"
+    assert after.loc["20262640", "location"] == "06-28-001-06W4"
+    assert aer.update_dataset(key) == "unchanged" and asked[-1] is not None, "back to conditional requests"
+
+
 def test_aer_evidence_section(temp_aer):
     from datetime import date
     from backend.report import evidence

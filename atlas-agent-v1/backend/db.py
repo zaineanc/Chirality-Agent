@@ -68,7 +68,26 @@ incidents = Table(
     Column("licensee_name", String(200)),
     Column("substance", String(60)),             # the first substance released
     Column("volume_released", Float),
-    Column("volume_unit", String(20)),
+    Column("volume_unit", String(20)),           # m3 or 103m3: never add the two together
+    # The Incidents page's log (added 2026-10-19), as AER publishes it
+    Column("volume_recovered", Float),           # of the first substance, in volume_unit
+    Column("other_substances", String(300)),     # 2nd-4th substances: "Fresh Water 26.6 m3 (26.6 recovered); ..."
+    Column("location", String(20)),              # "06-28-001-06W4" (LSD-section-township-range W meridian)
+    Column("licence_number", String(20)),
+    Column("licence_type", String(40)),          # Pipeline / Well / Facility Licence
+    Column("field_centre", String(40)),          # AER field centre, e.g. "Bonnyville"
+    Column("jurisdiction", String(60)),
+    Column("notification_date", String(10)),
+    Column("complete_date", String(10)),
+    Column("cleanup_date", String(10)),
+    Column("injuries", Integer),
+    Column("fatalities", Integer),
+    Column("release_offsite", String(10)),       # Yes / No
+    Column("sensitive_area", String(10)),
+    Column("public_affected", String(80)),
+    Column("environment_affected", String(60)),
+    Column("wildlife_affected", String(80)),
+    Column("area_affected", String(80)),
     Index("ix_incidents_ba", "ba_code"),
 )
 

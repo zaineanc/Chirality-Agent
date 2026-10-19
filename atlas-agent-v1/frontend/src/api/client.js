@@ -20,6 +20,10 @@ export const getProduction = target => request(`/data/production?target=${encode
 // The same target's production by area (field, pool or township-range) per month, compact: { areas, rows }
 export const getAreas = target => request(`/data/areas?target=${encodeURIComponent(target)}`);
 
+// AER releases for the Incidents page: every operator, or one target's company group (target = its name).
+// { fields, rows (arrays in the order of fields, oldest first), retrieved_at, detailed, group_name }
+export const getIncidents = target => request(`/data/incidents${target ? `?target=${encodeURIComponent(target)}` : ""}`);
+
 // The running or last job (null if none since the backend started)
 export const getCurrentJob = () => request("/jobs/current");
 

@@ -1,6 +1,6 @@
 import calendar
 import re
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from . import jobs
@@ -218,6 +218,26 @@ def production_series(target: str):
     rows = df[columns].astype(object).where(df[columns].notna(), None).to_dict("records")
     return {"target": target, "group_name": df.group_name.iloc[0], "ba_codes": df.ba_codes.iloc[0].split("; "),
             "provinces": sorted(p for p in df.province.unique() if p != "All"), "rows": rows}
+
+
+@app.get("/data/incidents")
+def incident_log_rows(request: Request, target: str | None = None):
+    """The Incidents page's log: every AER release, or (target = a target-list name) those of its company group's
+    codes, with each licensee's company group. Compact: field names once, then one list per release, oldest first.
+    The whole log (~33 MB of JSON) is sent gzipped (~3.5 MB), built once until the next update."""
+    from ..incident_log import incident_log, full_log_json
+    if not target:
+        extra = {"target": None, "group_name": None, "ba_codes": None}
+        if "gzip" in request.headers.get("accept-encoding", ""):
+            return Response(full_log_json(extra), media_type="application/json", headers={"Content-Encoding": "gzip"})
+        return {**incident_log(), **extra}
+    from ..pipeline.gold.monthly import target_groups
+    from ..targets import load_target_operators
+    chosen = [t for t in load_target_operators() if t["name"] == target]
+    if not chosen:
+        raise HTTPException(status_code=404, detail=f"{target!r} isn't on the target list.")
+    _, group_name, codes = target_groups(chosen)[0]
+    return {**incident_log(codes), "target": target, "group_name": group_name, "ba_codes": codes}
 
 
 _area_cache = {}

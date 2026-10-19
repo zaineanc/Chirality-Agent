@@ -405,3 +405,40 @@ def test_data_page_production_series(temp_companies, monkeypatch):
     assert areas.status_code == 200 and set(areas.json()) == {"target", "areas", "rows"}
     assert all(0 <= r[2] < len(areas.json()["areas"]) for r in areas.json()["rows"]), "rows point at an area name"
     assert client.get("/data/areas", params={"target": "Someone Else"}).status_code == 404
+
+
+# ---------- Incidents page: the AER release log ----------
+
+def test_incident_log_for_all_operators_and_one_target(temp_companies, monkeypatch):
+    from sqlalchemy import insert
+    from fastapi.testclient import TestClient
+    from backend import db, targets, incident_log
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import operator_summary as S
+    from backend.web import server
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.incidents).values(
+            incident_number="X2", incident_date="2026-08-20", ba_code="T001", licensee_name="Northwind",
+            substance="Crude Oil", volume_released=2.5, volume_unit="m3", location="06-28-001-06W4", injuries=1))
+        conn.execute(insert(db.incidents), [
+            {"incident_number": "X1", "incident_date": "2019-03-05", "ba_code": "T002", "licensee_name": "Bluefield"},
+            {"incident_number": "X3", "incident_date": "2024-01-01", "ba_code": "Z999", "licensee_name": "Nobody Ltd."}])
+        conn.execute(insert(db.loads).values(source="aer_incidents", unit="snapshot", rows=3,
+                                             loaded_at="2026-10-19T13:00:00"))
+    company_ids.build_companies(_review(temp_companies / "incidents.csv", []))
+    S.build_operator_summary()  # target groups come from the summaries
+    monkeypatch.setattr(incident_log, "get_engine", company_ids.get_engine)
+    monkeypatch.setattr(targets, "load_target_operators", lambda: TARGETS)
+    client = TestClient(server.app)
+
+    every = client.get("/data/incidents").json()
+    assert every["retrieved_at"] == "2026-10-19" and every["detailed"] and every["target"] is None
+    rows = [dict(zip(every["fields"], r)) for r in every["rows"]]
+    assert [r["incident_number"] for r in rows] == ["X1", "X3", "X2"], "every operator's releases, oldest first"
+    x2 = rows[2]
+    assert (x2["location"], x2["injuries"], x2["volume_released"], x2["volume_unit"]) == ("06-28-001-06W4", 1, 2.5, "m3")
+    assert x2["group_name"] and rows[1]["group_name"] is None, "a code outside our company links has no group"
+
+    one = client.get("/data/incidents", params={"target": "Northwind Resources Ltd."}).json()
+    assert [r[one["fields"].index("incident_number")] for r in one["rows"]] == ["X2"] and "T001" in one["ba_codes"]
+    assert client.get("/data/incidents", params={"target": "Someone Else"}).status_code == 404

@@ -2,7 +2,7 @@ import io
 import hashlib
 from datetime import datetime
 import pandas as pd
-from sqlalchemy import select, delete, insert
+from sqlalchemy import select, delete, insert, inspect
 from ...db import get_engine, loads, well_licences, incidents, inactive_wells
 from ... import alerts
 from ..download import fetch
@@ -10,7 +10,9 @@ from ..download import fetch
 # Alberta Energy Regulator (AER) public data. Each dataset is a snapshot of the whole province that AER
 # replaces regularly, so an update replaces the table whole, in one transaction with its `loads` record.
 # A download that fails or doesn't look right keeps the previous snapshot. Unchanged files are skipped:
-# static.aer.ca answers "not modified", and for the Tableau export the file's fingerprint is compared.
+# static.aer.ca answers "not modified", and for the Tableau export the file's fingerprint is compared. A table whose
+# columns changed in db.py is re-downloaded and rebuilt even if the file didn't change (and recreated in the same
+# transaction, as silver tables are).
 
 
 def _date(series, fmt=None):
@@ -34,6 +36,25 @@ def parse_well_licences(content):
     })
 
 
+def _other_substances(df):
+    """The 2nd to 4th substances of each release as text, e.g. "Gas Production (Raw) 0.1 103m3 (0 recovered)";
+    None when there are none. The file repeats its substance columns 4 times (pandas suffixes .1, .2, .3)."""
+    parts = []
+    for n in (1, 2, 3):
+        name = df.get(f"Substance Released.{n}")
+        if name is None:
+            continue
+        name = _strip(name)
+        released, recovered, unit = (_strip(df[f"{c}.{n}"]).fillna("") for c in ("Volume Released", "Volume Recovered", "Volume Unit"))
+        text = (name + " " + released + " " + unit).str.replace(r"\s+", " ", regex=True).str.strip()
+        text = text.where(recovered == "", text + " (" + recovered + " recovered)")
+        parts.append(text.where(name.notna() & (name != "")))
+    if not parts:
+        return pd.Series(None, index=df.index, dtype=object)
+    joined = pd.concat(parts, axis=1).apply(lambda row: "; ".join(row.dropna()), axis=1)
+    return joined.where(joined != "", None)
+
+
 def parse_incidents(content):
     df = pd.read_csv(io.BytesIO(content), dtype=str, low_memory=False)
     return pd.DataFrame({
@@ -50,6 +71,26 @@ def parse_incidents(content):
         "substance": _strip(df["Substance Released"]),
         "volume_released": pd.to_numeric(df["Volume Released"], errors="coerce"),
         "volume_unit": _strip(df["Volume Unit"]),
+        # The log's details, as AER publishes them (labels quoted as given, e.g. "Conversion from ENV system" on
+        # records converted from AER's older system)
+        "volume_recovered": pd.to_numeric(df["Volume Recovered"], errors="coerce"),
+        "other_substances": _other_substances(df),
+        "location": _strip(df["Location"]),               # "06-28-001-06W4" (LSD-section-township-range W meridian)
+        "licence_number": _strip(df["LicenceNumber"]),
+        "licence_type": _strip(df["LicenceType"]),        # Pipeline / Well / Facility Licence
+        "field_centre": _strip(df["FieldCentre"]),        # the AER field centre, e.g. "Bonnyville"
+        "jurisdiction": _strip(df["Jurisdiction"]),
+        "notification_date": _date(df["IncidentNotificationDate"], "%d %b %Y"),
+        "complete_date": _date(df["IncidentCompleteDate"], "%d %b %Y"),
+        "cleanup_date": _date(df["ReleaseCleanupDate"], "%d %b %Y"),
+        "injuries": pd.to_numeric(df["InjuryCount"], errors="coerce").astype("Int64"),
+        "fatalities": pd.to_numeric(df["FatalityCount"], errors="coerce").astype("Int64"),
+        "release_offsite": _strip(df["ReleaseOffsite"]),
+        "sensitive_area": _strip(df["SensitiveArea"]),
+        "public_affected": _strip(df["PublicAffected"]),
+        "environment_affected": _strip(df["EnvironmentAffected"]),
+        "wildlife_affected": _strip(df["WildlifeLivestockAffected"]),
+        "area_affected": _strip(df["AreaAffected"]),
     })
 
 
@@ -97,11 +138,28 @@ def load_record(key):
     return dict(row._mapping) if row else {}
 
 
+def _stored_columns(conn, table):
+    return {c["name"] for c in inspect(conn).get_columns(table.name)}
+
+
+def columns_changed(table):
+    """True if the stored table's columns differ from its definition in db.py (a new column not loaded yet)."""
+    with get_engine().connect() as conn:
+        return _stored_columns(conn, table) != {c.name for c in table.columns}
+
+
 def save_snapshot(key, table, rows, fingerprint):
-    """Replace the table's rows and the dataset's `loads` record in one transaction: all of it, or none."""
+    """Replace the table's rows and the dataset's `loads` record in one transaction: all of it, or none. A table whose
+    columns changed in db.py is recreated inside the transaction."""
     records = rows.astype(object).where(rows.notna(), None).to_dict("records")
     with get_engine().begin() as conn:
+        # The DELETE comes first: SQLite's driver only opens the transaction at a data change, so a DROP issued first
+        # would take effect at once instead of being undone when the load fails
         conn.execute(delete(table))
+        if _stored_columns(conn, table) != {c.name for c in table.columns}:
+            print(f"[aer] {table.name}: columns changed in db.py, recreating the table")
+            table.drop(conn)
+            table.create(conn)
         conn.execute(insert(table), records)
         conn.execute(delete(loads).where(loads.c.source == key))
         conn.execute(insert(loads).values(source=key, unit="snapshot", rows=len(records), fingerprint=fingerprint,
@@ -112,12 +170,13 @@ def update_dataset(key):
     """Download, check and store one dataset. Returns "new", "updated" or "unchanged"; raises on failure."""
     name, url, _, table, parse, min_rows = DATASETS[key]
     previous = load_record(key)
-    since = datetime.fromisoformat(previous["loaded_at"]).astimezone() if previous else None
+    rebuild = columns_changed(table)  # new columns in db.py: load the file again even if it didn't change
+    since = datetime.fromisoformat(previous["loaded_at"]).astimezone() if previous and not rebuild else None
     content = fetch(url, since=since)
     if content is None:
         return "unchanged"
     fingerprint = hashlib.sha256(content).hexdigest()
-    if previous.get("fingerprint") == fingerprint:
+    if previous.get("fingerprint") == fingerprint and not rebuild:
         return "unchanged"
 
     rows = parse(content)
@@ -149,7 +208,10 @@ def update_aer(keys=None):
 
 
 def operator_rows(key, ba_codes):
-    """The dataset's stored rows for these BA codes."""
+    """The dataset's stored rows for these BA codes (the columns the stored table has: one added to db.py appears
+    after the next update)."""
     table = DATASETS[key][3]
     with get_engine().connect() as conn:
-        return pd.read_sql(select(table).where(table.c.ba_code.in_(list(ba_codes))), conn)
+        stored = _stored_columns(conn, table)
+        columns = [c for c in table.columns if c.name in stored]
+        return pd.read_sql(select(*columns).where(table.c.ba_code.in_(list(ba_codes))), conn)

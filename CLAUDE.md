@@ -977,7 +977,33 @@ the report (one line; verify with 1 request); skip embedding the Petrinex chunks
 ### Proposed features (2026-10-19, user asked; measured on the DB, NOT built, nothing agreed beyond listing them)
 All four are 0 LLM requests (console work, computed in Python). Build one at a time, each verified, as the roadmap
 says. Suggested order, cheapest first: F2 → F1 → F4 → F3.
-- **F1. Incident log for all operators** (a page listing every AER release, filterable by operator/group, date,
+- **F1. Incident log for all operators. DONE 2026-10-19 (user asked; user chose the richer columns and a page).**
+  **Incidents** tab (`#/incidents`, `pages/IncidentsPage.js`, between Data overview and Data sources): Operator picker
+  (All operators, or a target = its whole company group's codes via `monthly.target_groups`), four figures (releases,
+  in the last 12 months, licensees, recorded since), then the **Release log** = `DataTable` with `collapsible={false}`
+  `height={640}`, newest first, search + filter menu + pages + CSV (`aer_releases_<operator|all_operators>_<first>_<last>`).
+  Columns: date, incident, licensee, BA code, company group (ours; blank outside our links), source, cause category,
+  cause, failure type, substance, released / recovered split by unit (m³ and 10³m³ columns: never added together),
+  other substances, location, licence, licence type, field centre, injuries, fatalities, sensitive area, off-site,
+  environment / area / public / wildlife affected, jurisdiction, cleanup and completed dates. The filter menu gained a
+  **date** kind (all values YYYY-MM-DD: From / To date inputs, either end may be open). Backend: `parse_incidents` keeps
+  the 12 old columns unchanged and adds 18 (`db.incidents`: volume_recovered, other_substances = 2nd–4th substances as
+  text "Fresh Water 26.6 m3 (26.6 recovered); …", location, licence_number/type, field_centre, jurisdiction,
+  notification/complete/cleanup dates, injuries, fatalities, release_offsite, sensitive_area, public/environment/
+  wildlife/area affected; labels as AER gives them, incl. the legacy "Conversion from ENV system"). **New AER rule**
+  (`aer.columns_changed`): a table whose columns differ from db.py is re-downloaded (no If-Modified-Since, fingerprint
+  ignored) and recreated inside `save_snapshot`'s transaction (DELETE first, as silver); `operator_rows` reads only the
+  stored columns, so reports work before the reload. `backend/incident_log.py` (no heavy imports): the whole log read
+  once and cached (key = `loads` times of aer_incidents and companies), gzipped JSON built once
+  (`full_log_json`); `GET /data/incidents[?target=]` sends it with Content-Encoding gzip (~3.6 MB, ~33 MB unzipped;
+  first request after an update ~5 s, then ~0.3 s; one target filtered from the cache). Proof: old vs new parser on the
+  same file (fingerprint = the stored one): 79,110 rows, the 12 original columns identical; table reloaded the same day
+  (Claude ran `update_aer(["aer_incidents"])` under `RunLock`; same fingerprint, 79,110 rows, index kept); report AER
+  evidence identical for all 39 targets (fixed date); tests 130 pass, 2 skip (new: parser, rebuild of an old-layout
+  table, /data/incidents). Data now: 63,351 releases with a licence number, 25,513 with more than one substance, 682
+  injuries and 114 fatalities in total. Browser (Edge, 1400/420 px): 79,110 rows in 1–2 s; 2025 → 948, + injuries ≥ 1 →
+  12, 2025 + Pipeline Licence → 418 (all equal SQL), CSV 418 rows; one target (CNRL group) 5,786; no errors or overflow.
+  Before (measured): **Incident log for all operators** (a page listing every AER release, filterable by operator/group, date,
   source, cause, substance). Data: `incidents` holds all 79,110 releases (1932 → 2026-10-05; all `Release`), 2,318
   licensee codes, every code found in `business_associates` (names resolve); ~950–1,100 a year since 2020 (2025: 948);
   5,104 since 2021-10, 4,682 of them under a code in `operator_summary` (the rest: midstream/AER-only codes, which
@@ -1002,6 +1028,22 @@ says. Suggested order, cheapest first: F2 → F1 → F4 → F3.
   already a table. Panels take `fileFor(what, perRate)` from DataPage. Checked in Edge (Playwright, CNRL, all
   provinces): 6 toggles, 7 tables, 6 CSVs (56 months; 527 areas), Aug 2026 oil 521,900 bbl/day as before, no console
   errors, no page overflow at 1400 and 420 px; `CI=true react-scripts build` compiles with no warnings.
+  **Search, filter menu and pages (same day, user asked; the first version's per-column boxes with typed syntax such as
+  `>100` / `10..20` were replaced the same day as not intuitive):** above each table a toolbar: **Search** (any column,
+  shown text or raw value, ignoring case), **+ Filter**, one chip per filter ("Share of production ≥ 5.0%",
+  "Month: Jan 2025 – Dec 2025", "Province: Saskatchewan"; click = edit, × = remove), "N rows" / "N of M rows" and
+  Clear all. + Filter opens an inline panel (`components/data/TableFilters.js` `FilterEditor`): pick the Column, then
+  a control that suits its values (`columnKinds`): numbers = Condition at least / at most / between / equal to + value
+  box(es) (raw values, so 5 on a share column = 5%; equal at the typed precision); months (all values YYYY-MM) = From /
+  To dropdowns; text with ≤ 12 different values = checkboxes ("Show only"); other text = Contains. Apply is disabled
+  until the filter is complete; Enter applies, Esc / a click outside / + Filter again closes (`data-filter-trigger`
+  marks the buttons that toggle it). All filters and the search must match; a filter on a column the table no longer
+  has (another measure picked) is dropped. Controls carry explicit aria-labels (a select inside its label otherwise gets
+  its options in its accessible name). More than `PAGE_SIZE` (100) rows after filtering = pages (‹ Prev · "101–200 of
+  527 · page 2 of 6" · Next ›; back to page 1 on any change). The CSV exports every row kept (all pages). Checked in
+  Edge (CNRL) at 1400 and 420 px: areas 527 rows → 6 pages; share at least 5 → 4 rows, edited to between 2 and 5 → 6;
+  + Province Saskatchewan → 0 ("No rows match."); production Month Jan–Dec 2025 → 12 of 56 and a 12-row CSV; mix
+  Product = 4 checkboxes; Esc, outside click and toggle close the panel; no console errors or page overflow.
   **Found on the way:** the `.gitignore` rule `data/` also matched `frontend/src/components/data/`, so none of the Data
   overview's components (TimeSeriesChart, KeyFigures, OverviewPanels, units.js, …) had ever been committed (a fresh
   clone's frontend would not build). Now `/data/` (the top-level folder only); `data/metafor.db` still ignored.
