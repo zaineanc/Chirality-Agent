@@ -24,7 +24,8 @@ OPERATOR_FIELDS = [
 # Move one back into OPERATOR_FIELDS when a source that covers it is added.
 NOT_IN_DATA = ["operational priorities (only thermal in-situ operators' AER presentations state plans)",
                "technology and emissions initiatives without federal funding (only federally funded ones, and thermal "
-               "operators' AER presentations, are in the data)"]
+               "operators' AER presentations, are in the data)",
+               "BC spills and inactive wells (BCER publishes no bulk file)"]
 
 # How long and detailed the written report is. One request writes all of it, so a longer report costs output
 # tokens, not requests.
@@ -85,10 +86,12 @@ EVIDENCE RULES (MANDATORY)
   counts given, which cover every matching row.
 - Label anything that is not directly stated in a source as "Inference:" and keep it separate from facts.
 - Mention the data's retrieved date when you give statuses.
-- SCOPE: production volumes, wells and drilling, acquisitions and GHGRP emissions cover Alberta and Saskatchewan;
+- SCOPE: production volumes, wells and drilling, acquisitions and GHGRP emissions cover Alberta, Saskatchewan and British
+  Columbia;
   the facility list and AER data (licences, releases, inactive wells, presentations) cover Alberta only. Say so once
-  in the SUMMARY. Where a "By province" line or a Saskatchewan part is given, give the split; never describe the
-  figures as the whole company (BC, Manitoba and US operations are not in the data).
+  in the SUMMARY. Where a "By province" line or a Saskatchewan or BC part is given, give the split; BC volumes are credited
+  to each well's current operator, so say that when you quote them. Never describe the figures as the whole
+  company (Manitoba and US operations are not in the data).
 - COMPANY GROUPS: where a "Company group" line is given, every number covers all of the group's BA codes
   together (including merged companies, pro forma). Name the codes once in that operator's profile.
 - TIME WINDOWS: for current figures use the "Last 12 months" rows. Never compare a partial calendar year with a
@@ -133,7 +136,7 @@ these four section headings, with three # each.
 ### SUMMARY
 3–5 sentences: which operator to approach first and why, the most important findings, and how the operators
 compare on normalized figures, as ratios (e.g. "about 5x Whitecap's reported emissions, at 3x the intensity").
-Say that volumes, wells, acquisitions and GHGRP cover Alberta and Saskatchewan, and AER data Alberta only.
+Say that volumes, wells, acquisitions and GHGRP cover Alberta, Saskatchewan and British Columbia, and AER data Alberta only.
 
 ### OPERATOR PROFILES
 For each operator: **Operator Name**, then {PROFILE_BULLETS} bullet points with citations, covering in turn
@@ -152,7 +155,7 @@ that number favours this operator over the others (its rate, intensity or trend,
 point the evidence doesn't support.
 
 ### DATA GAPS
-One short list: {", ".join(NOT_IN_DATA)} are not in the current data, operations outside Alberta and
-Saskatchewan aren't covered (and Saskatchewan's regulator data, such as releases and inactive wells, isn't either),
+One short list: {", ".join(NOT_IN_DATA)} are not in the current data, operations outside Alberta,
+Saskatchewan and British Columbia aren't covered (and Saskatchewan's regulator data, such as releases and inactive wells, isn't either),
 plus any other variable with no evidence; say what kind of public source could fill them.
 """

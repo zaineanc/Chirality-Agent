@@ -11,9 +11,10 @@ from ...pipeline.sources.petrinex_files import SITE as PETRINEX_DATA_SITE, code_
 from ...pipeline.gold.operator_summary import ABANDONED_MODES, THERMAL_TYPES, injection_wells, producing_wells
 from .common import (BBL_PER_M3, BOE_PER_10E3M3_GAS, EMISSION_METRICS, MCF_PER_10E3M3, MIN_VOLUME_FOR_CHANGE,
                      PROVINCE_NAMES, VOLUME_METRICS, WATER_TYPES, _citation, _counts, _fmt, _month_offset,
-                     _month_offset_str, _rows_containing, _span, _window)
+                     _month_offset_str, _rows_containing, _silver_loaded, _span, _window)
 
 
+BCER_SITE = "https://www.bcogc.ca/data-centre/"  # BC Energy Regulator Data Centre: production [BCOGC-42126], wells [BCOGC-41984]
 FACILITY_ROWS = 12  # sample rows shown per operator; the counts cover all of them
 
 
@@ -139,12 +140,20 @@ def _volume_evidence(stored, operator_names, ba_codes, operator, term, number):
     if "province" in df and df["province"].nunique() > 1:  # the company reports in both provinces: show the split
         recent = df[df["production_month"].isin(set(last12.index)) & (df["activity_id"] == "PROD")]
         split = []
-        for province, part in recent.groupby("province"):
+        for province in [p for p in PROVINCE_NAMES if p in set(recent["province"])]:  # Alberta, Saskatchewan, BC
+            part = recent[recent["province"] == province]
             liquids = part[part["product_id"].isin(["OIL", "COND"])]["volume"].sum() * BBL_PER_M3
             boe = liquids + part[part["product_id"] == "GAS"]["volume"].sum() * BOE_PER_10E3M3_GAS
             if boe > 0:
+                cite = ""
+                if province == "BC":  # BC volumes have their own source: the regulator, not Petrinex
+                    bc_id = f"BCER-{number}"
+                    bc_loaded = _silver_loaded("bcer")
+                    sources[bc_id] = {"source": "BC Energy Regulator production data [BCOGC-42126], wells [BCOGC-41984]",
+                                      "url": BCER_SITE, "retrieved_at": bc_loaded.get("loaded_at", retrieved)[:10]}
+                    cite = f" [{bc_id}]"
                 split.append(f"{PROVINCE_NAMES.get(province, province)} ~{_fmt(boe / days12)} boe/d "
-                             f"({boe / boe12:.0%} of the total, liquids {liquids / boe:.0%})")
+                             f"({boe / boe12:.0%} of the total, liquids {liquids / boe:.0%}){cite}")
         if split:
             lines.append("By province, last 12 months: " + "; ".join(split))
 
@@ -263,17 +272,19 @@ def _transfer_evidence(loaded, ba_codes, number, today):
             f"Mergers, then the largest other moves:")
     # A merger is a whole company changing hands, so it is listed even when few facilities moved
     ranked = rows.assign(merger=rows.kind == "merger").sort_values(["merger", "facilities", "month"], ascending=False)
-    sk = rows.from_ba.map(code_province) == "SK"  # a facility moves between two codes of one province
-    if sk.any():
-        text = text.replace(" Mergers, then the largest", (
-            f" Of these in Saskatchewan: acquired {bought[sk[bought.index]].facilities.sum():,}, divested "
-            f"{sold[sk[sold.index]].facilities.sum():,}. Mergers, then the largest"), 1)
+    for province in ("SK", "BC"):  # a facility moves between two codes of one province
+        here = rows.from_ba.map(code_province) == province
+        if here.any():
+            text = text.replace(" Mergers, then the largest", (
+                f" Of these in {PROVINCE_NAMES[province]}: acquired {bought[here[bought.index]].facilities.sum():,}, divested "
+                f"{sold[here[sold.index]].facilities.sum():,}. Mergers, then the largest"), 1)
     for r in ranked.head(TRANSFER_ROWS).itertuples():
         if r.to_ba in ba_codes:
             what = f"acquired {r.facilities:,} facilities from {r.from_name} ({r.from_ba})"
         else:
             what = f"divested {r.facilities:,} facilities to {r.to_name} ({r.to_ba})"
-        where = " (Saskatchewan)" if code_province(r.from_ba) == "SK" else ""
+        province = code_province(r.from_ba)
+        where = f" ({PROVINCE_NAMES[province]})" if province != "AB" else ""
         text += f"\n- {r.month}: {what}{where}; {r.facility_types}; {r.kind}"
     return text, sources
 
@@ -289,9 +300,9 @@ _pool_suffix = re.compile(r"\s+[A-Z]{1,3}\d*$")  # "CARDIUM A", "MONTNEY JJJ" ->
 
 
 def _well_evidence(loaded, ba_codes, number, today):
-    """Wells licensed to these BA codes (Petrinex Well Infrastructure, Alberta and Saskatchewan): well events by
-    current status, producing wells by fluid, producing fields and zones (Alberta) or pools (Saskatchewan), and
-    drilling (wellbores spudded) by year, with the Saskatchewan share when there is one."""
+    """Wells licensed to these BA codes (Petrinex Well Infrastructure, Alberta and Saskatchewan; BC Energy Regulator wells for BC): well events
+    by current status, producing wells by fluid, producing fields and zones (Alberta), pools (Saskatchewan) or areas (BC), and
+    drilling (wellbores spudded) by year, with the Saskatchewan and BC shares when there are any."""
     if not loaded or not ba_codes:
         return "", {}
     w = well_infrastructure.c
@@ -309,7 +320,7 @@ def _well_evidence(loaded, ba_codes, number, today):
     thermal = typed[typed.status_type.isin(THERMAL_TYPES)]
     injection = df[injection_wells(df)]
     modes = Counter(conventional.status_mode.map({"FLOW": "flowing", "PUMP": "pumping", "GASLFT": "gas lift",
-                                                  "ACTIVE": "active in Saskatchewan"}))
+                                                  "ACTIVE": "active in Saskatchewan", "ACT": "active in British Columbia"}))
     fluids = Counter(conventional.status_fluid.map(lambda f: FLUIDS.get(f, "other")))
     text = (f"Wells [{source_id}] (well events licensed to these codes, current status): {len(df):,} in all; producing "
             f"{len(conventional):,} ({_counts(modes)}), by fluid: {_counts(fluids)}; thermal wells active (SAGD and cyclic "
@@ -334,6 +345,12 @@ def _well_evidence(loaded, ba_codes, number, today):
                  + (", ".join(f"{z.title()} {n:,}" for z, n in zones.most_common(WELL_ZONES)) or "none named")
                  + f"; commingled (several zones reported together) {commingled.mean():.0%} of these wells; "
                  f"zone not given (confidential or unassigned) {masked.mean():.0%}.")
+    bc_producing = everywhere[everywhere.province == "BC"]  # BC's file names areas (field_name), not Petrinex fields
+    if len(bc_producing):
+        areas = Counter(bc_producing.field_name.dropna())
+        text += (f" British Columbia producing wells: {len(bc_producing):,} (its data names areas, not fields); top "
+                 f"British Columbia areas: "
+                 + (", ".join(f"{a.title()} {n:,}" for a, n in areas.most_common(WELL_FIELDS)) or "none named") + ".")
     sk_producing = everywhere[everywhere.province == "SK"]
     if len(sk_producing):
         pools = Counter(sk_producing.pool_name.dropna())
@@ -349,6 +366,9 @@ def _well_evidence(loaded, ba_codes, number, today):
     sk_by_year = Counter(bores[bores.province == "SK"].spud_date.str[:4])
     if any(sk_by_year.get(y) for y in years):
         text += "; of these in Saskatchewan: " + ", ".join(f"{y} {sk_by_year.get(y, 0):,}" for y in years)
+    bc_by_year = Counter(bores[bores.province == "BC"].spud_date.str[:4])
+    if any(bc_by_year.get(y) for y in years):
+        text += "; of these in British Columbia: " + ", ".join(f"{y} {bc_by_year.get(y, 0):,}" for y in years)
     if len(recent):
         text += f"; horizontal {(recent.drill_direction == 'HORIZONTAL').mean():.0%} of those since {years[0]}"
     text += "."

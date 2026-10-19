@@ -117,10 +117,10 @@ def test_source_info_page_links_every_cited_source():
     from backend.pipeline.sources.aer import DATASETS
     from backend.pipeline.sources.petrinex_volumes import CITATION_URL
     from backend.pipeline.sources.petrinex_reference import REPORTS, BASE_URL
-    from backend.report.evidence import GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE, INSITU_SITE
+    from backend.report.evidence import BCER_SITE, GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE, INSITU_SITE
     js = open(os.path.join(PROJECT, "frontend", "src", "constants", "sources.js"), encoding="utf-8").read()
     cited = ([CITATION_URL] + [BASE_URL + r["file"] for r in REPORTS] + [d[2] for d in DATASETS.values()]
-             + [GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE, INSITU_SITE])
+             + [GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE, INSITU_SITE, BCER_SITE])
     missing = [url for url in cited if f'"{url}"' not in js]
     assert not missing, f"Source info page is missing links the reports cite: {missing}"
 
@@ -417,3 +417,66 @@ def test_emissions_evidence(temp_volumetric):
     V.save_month("2025-01", month("2025-01", 0, 0, 0, 100000), "c")
     V.save_month("2026-01", month("2026-01", 0, 0, 0, 100000), "d")
     assert evidence._emissions_evidence(V.load_manifest(), {}, {"T001"}, 1)[0] == "Flaring and venting: none reported to Petrinex."
+
+
+# ---------- British Columbia in the report ----------
+
+def test_report_evidence_for_a_three_province_group(temp_companies, monkeypatch):
+    """A group with Alberta, Saskatchewan and BC codes: the volume lines split by province and cite BCER-n, wells list
+    BC areas, GHGRP gets a BC line, and the preamble says once how BC volumes are attributed."""
+    from datetime import date
+    from sqlalchemy import delete, insert
+    from backend import db
+    from backend.pipeline import company_ids
+    from backend.pipeline.sources import petrinex_volumes
+    from backend.report import evidence
+    monkeypatch.setattr(petrinex_volumes, "get_engine", lambda: company_ids.get_engine())
+    base = {"activity_id": "PROD", "operator_name": "Northwind Resources Ltd", "production_month": "2026-08"}
+    wells = [dict(well_id=f"BCWI1000{n}0000", province="BC", licensee_ba="BCT01", status_mode=mode, status_type=kind,
+                  field_name=area, spud_date=spud)
+             for n, (mode, kind, area, spud) in enumerate([("ACT", "PROD", "Montney", "2026-03-01"),
+                                                          ("ACT", "PROD", "Montney", None), ("SUSP", "PROD", "Horn River", None),
+                                                          ("ABAN", "PROD", None, None)])]
+    ghgrp = [dict(ghgrp_id=f"G{n}", year=2024, province=p, facility_name=f"Plant {n}", city="Town", naics_code="211113",
+                  company_legal_name="Northwind Resources Incorporated", total_co2e_t=t, ch4_co2e_t=t / 10)
+             for n, (p, t) in enumerate([("AB", 1000.0), ("SK", 200.0), ("BC", 300.0)])]
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [
+            dict(base, operator_ba_id="10001", product_id="GAS", volume=500.0, province="SK"),
+            dict(base, operator_ba_id="BCT01", product_id="GAS", volume=1700.0, province="BC")])
+        conn.execute(insert(db.well_infrastructure), wells)
+        conn.execute(insert(db.ghgrp_emissions), ghgrp)
+        conn.execute(insert(db.loads), [{"source": "ghgrp", "unit": "silver", "rows": 3, "loaded_at": "2026-10-01T00:00:00"},
+                                        {"source": "petrinex_well_infrastructure", "unit": "silver", "rows": 4,
+                                         "loaded_at": "2026-10-01T00:00:00"}])
+    codes = {"T001", "10001", "BCT01"}
+    stored = {"2026-08": {"downloaded_at": "2026-09-01T00:00:00"}}
+    text, sources = evidence._volume_evidence(stored, {c: c for c in codes}, codes, {"ba_code": "T001"}, "NORTHWIND", 2)
+    assert "By province, last 12 months: Alberta ~" in text and "; Saskatchewan ~" in text and "; British Columbia ~" in text
+    assert text.index("Alberta ~") < text.index("Saskatchewan ~") < text.index("British Columbia ~")
+    assert "[BCER-2]" in text.split("British Columbia ~")[1]
+    bcer = sources["BCER-2"]
+    assert bcer["source"] == "BC Energy Regulator production data [BCOGC-42126], wells [BCOGC-41984]"
+    assert bcer["url"] == "https://www.bcogc.ca/data-centre/"
+    only_ab = evidence._volume_evidence(stored, {"T001": "T001"}, {"T001"}, {"ba_code": "T001"}, "NORTHWIND", 2)[1]
+    assert "BCER-2" not in only_ab, "no BC code: no BC citation"
+
+    loaded = evidence._silver_loaded("petrinex_well_infrastructure")
+    wells_text, _ = evidence._well_evidence(loaded, {"BCT01"}, 3, date(2026, 10, 19))
+    assert "producing 2 (active in British Columbia 2)" in wells_text and "suspended 1" in wells_text
+    assert "British Columbia producing wells: 2 (its data names areas, not fields); top British Columbia areas: Montney 2" in wells_text
+    assert "2026 1 (2026 to date)" in wells_text and "Producing areas (Petrinex fields" not in wells_text
+
+    ghg, ghg_sources = evidence._ghgrp_evidence(evidence._silver_loaded("ghgrp"), {"T001"}, 2)
+    assert "Of 2024's total, Saskatchewan facilities: 200 (1 facilities)" in ghg
+    assert "Of 2024's total, British Columbia facilities: 300 (1 facilities)" in ghg
+    assert "Alberta, Saskatchewan and British Columbia facilities" in ghg_sources["GHGRP-2"]["source"]
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(delete(db.ghgrp_emissions).where(db.ghgrp_emissions.c.province != "BC"))
+    only_bc = evidence._ghgrp_evidence(evidence._silver_loaded("ghgrp"), {"T001"}, 2)[1]["GHGRP-2"]["source"]
+    assert "British Columbia facilities reported by" in only_bc and "Alberta" not in only_bc
+
+    pre = evidence._preamble("2026-09-30", stored, {})
+    assert pre.count("British Columbia volumes are credited to each well's current operator") == 1
+    assert "(BCER publishes no operator history per well)." in pre
+    assert "ALBERTA, SASKATCHEWAN AND BRITISH COLUMBIA" in pre and "BC, Manitoba" not in pre

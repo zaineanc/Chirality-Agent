@@ -16,7 +16,7 @@ GRANT_ROWS = 8          # agreements listed (largest first); the count and total
 
 
 def _ghgrp_evidence(loaded, ba_codes, number):
-    """Reported greenhouse gas emissions of the Alberta and Saskatchewan facilities whose reporting company is linked
+    """Reported greenhouse gas emissions of the Alberta, Saskatchewan and BC facilities whose reporting company is linked
     to these BA codes: yearly totals, the latest year's methane and sources, and the largest facilities."""
     if not loaded:
         return "", {}
@@ -30,7 +30,7 @@ def _ghgrp_evidence(loaded, ba_codes, number):
                                   e.ch4_co2e_t).where(e.company_legal_name.in_(names)), conn)
         latest_overall = conn.execute(select(func.max(e.year))).scalar()
     source_id = f"GHGRP-{number}"
-    provinces = [PROVINCE_NAMES["AB"]] + [n for p, n in PROVINCE_NAMES.items() if p != "AB" and (rows.province == p).any()]
+    provinces = [n for p, n in PROVINCE_NAMES.items() if (rows.province == p).any()] or [PROVINCE_NAMES["AB"]]
     where = " and ".join([", ".join(provinces[:-1]), provinces[-1]] if len(provinces) > 2 else provinces)
     sources = {source_id: {"source": f"ECCC Greenhouse Gas Reporting Program, {where} facilities reported by "
                                      f"{'; '.join(names)}", "url": GHGRP_SITE, "retrieved_at": loaded["loaded_at"][:10]}}
@@ -45,10 +45,11 @@ def _ghgrp_evidence(loaded, ba_codes, number):
     if latest - 1 in by_year.index and by_year.t[latest - 1] > 0:
         text += f" {latest} vs. {latest - 1}: {by_year.t[latest] / by_year.t[latest - 1] - 1:+.0%}."
     total = now.total_co2e_t.sum()
-    sk_now = now[now.province == "SK"]
-    if len(sk_now):
-        text += (f" Of {latest}'s total, Saskatchewan facilities: {_fmt(sk_now.total_co2e_t.sum())} "
-                 f"({sk_now.ghgrp_id.nunique()} facilities).")
+    for province in ("SK", "BC"):
+        part = now[now.province == province]
+        if len(part):
+            text += (f" Of {latest}'s total, {PROVINCE_NAMES[province]} facilities: {_fmt(part.total_co2e_t.sum())} "
+                     f"({part.ghgrp_id.nunique()} facilities).")
     text += f" Methane in {latest}: {_fmt(now.ch4_co2e_t.sum())} t CO2e"
     text += f" ({now.ch4_co2e_t.sum() / total:.1%} of the total)." if total else "."
     # Indicative intensity: the reported facilities' CO2e over all of the codes' Petrinex production that year. Left out

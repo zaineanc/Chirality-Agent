@@ -50,6 +50,9 @@ def _save_raw_answer(answer):
     return path
 
 
+BC_DATA_LINE = "BC volumes and wells (BCER)"  # what the BC Energy Regulator source feeds, for the report's data line
+
+
 def data_status(today=None):
     """("Data: ..." line for the top of the email, [warnings to print]). Updates are manual, so every
     report says how old its data is."""
@@ -91,7 +94,7 @@ def data_status(today=None):
         if not silver_loaded(source.key):
             warnings.append(f"{source.name} not downloaded yet; run 'Update data sources' to include it.")
             continue
-        parts.append(f"{source.name} checked {checked}")
+        parts.append(f"{BC_DATA_LINE if source.key == 'bcer' else source.name} checked {checked}")
         if checked and (today - date.fromisoformat(checked)).days > STALE_DAYS:
             warnings.append(f"{source.name} was last checked more than {STALE_DAYS} days ago; consider updating the data.")
     return "Data: " + "; ".join(parts), warnings

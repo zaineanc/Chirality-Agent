@@ -5,6 +5,7 @@ import pandas as pd
 from sqlalchemy import select
 from ..targets import TARGET_LIST_FILES, load_target_operators, search_term  # noqa: F401 (used by run.py, web)
 from ..db import get_engine, loads, companies, volumes
+from ..provinces import province_name
 from ..pipeline.sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record
 from ..pipeline.sources.petrinex_reference import REPORTS_BY_TITLE, BA_TITLE, FACILITY_TITLE, TABLES_SOURCE, normalize
 from ..pipeline.sources.petrinex_volumes import load_manifest, operator_names as load_operator_names
@@ -15,7 +16,7 @@ from .sections.aer import _aer_evidence, _insitu_evidence
 from .sections.federal import _ghgrp_evidence, _grant_evidence
 # Also reached through this module by the tests
 from .sections.common import _fmt, _published_names  # noqa: F401
-from .sections.petrinex import TRANSFERS_SITE, WELLS_SITE  # noqa: F401
+from .sections.petrinex import BCER_SITE, TRANSFERS_SITE, WELLS_SITE  # noqa: F401
 from .sections.aer import INSITU_SITE, INSITU_TOPICS, INSITU_CHARS  # noqa: F401
 from .sections.federal import GHGRP_SITE, GRANTS_SITE  # noqa: F401
 
@@ -70,8 +71,8 @@ def _company_group(ba_codes):
             described.append(f"{m.main_ba_code} {m.name} (parent)")
         else:
             since = f" since {m.since}" if isinstance(m.since, str) and m.since else ""
-            if m.relation == "same company":  # the company's own Saskatchewan code
-                described.append(f"{m.main_ba_code} {m.name} (its Saskatchewan code, for {m.parent_company_id[3:]})")
+            if m.relation == "same company":  # the company's own code in another province
+                described.append(f"{m.main_ba_code} {m.name} (its {province_name(m.main_ba_code)} code, for {m.parent_company_id[3:]})")
             else:
                 described.append(f"{m.main_ba_code} {m.name} ({m.relation} of {m.parent_company_id[3:]}{since})")
     if len(earlier):
@@ -120,7 +121,8 @@ def _pipeline_preamble(ghgrp_loaded, grants_loaded, transfers_loaded=None, wells
         text += (f"\nWells come from Petrinex's well infrastructure list (retrieved {wells_loaded['loaded_at'][:10]}): one "
                  "entry per well event (a completed zone of a wellbore; a recompleted wellbore counts again), counted "
                  "under its current licensee, with its current status. Producing = flowing, pumping or gas lift. "
-                 "Producing areas are Petrinex fields. A pool is usually named for its formation, so single-zone wells "
+                 "Producing areas are Petrinex fields (BC: the regulator's areas; BC horizontal wells are judged by "
+                 "'HZ' in the well name). A pool is usually named for its formation, so single-zone wells "
                  "show the producing zone; commingled wells produce from several zones reported together, so theirs "
                  "is not given. Drilling counts wellbores by spud date (the start of drilling).")
     return text
@@ -147,10 +149,13 @@ def _preamble(retrieved, stored, aer_loads):
              "including a merged company's history before the merger (pro forma). Facilities are counted by the "
              "facility's operator code.")
     text += ("\nSCOPE: production, water, injection, flaring and venting volumes, wells and drilling, acquisitions "
-             "(facilities changing operator) and GHGRP emissions cover ALBERTA AND SASKATCHEWAN (Petrinex runs both "
-             "registries); where a company reports in both, totals are combined and the Saskatchewan part is given. "
-             "Everything else (the facility list, AER licences, releases and inactive wells, AER presentations) covers "
-             "ALBERTA ONLY. BC, Manitoba and US operations are never included. Federal funding is company-wide."
+             "(facilities changing operator) and GHGRP emissions cover ALBERTA, SASKATCHEWAN AND BRITISH COLUMBIA "
+             "(Petrinex runs the first two registries, the BC Energy Regulator the third); where a company reports in "
+             "several, totals are combined and each province's part is given. British Columbia volumes are credited to "
+             "each well's current operator (BCER publishes no operator history per well). Everything else (the facility "
+             "list, AER licences, releases and inactive wells, AER presentations) covers ALBERTA ONLY; BC spills and "
+             "inactive wells aren't in the data. Manitoba and US operations are never included. Federal funding is "
+             "company-wide."
              "\nReading the numbers: 'Last 12 months' rows are the current picture; calendar years marked 'partial' "
              "are incomplete, so don't compare them with full years. For thermal (steam) operations most produced "
              "water is returned steam, so the steam-oil ratio says more than the water/oil ratio. Release rates per "

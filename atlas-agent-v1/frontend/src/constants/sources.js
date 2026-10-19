@@ -210,6 +210,24 @@ export const SOURCES = [
     citedAs: ["GRANTS-n"],
     notes: "Employment programs such as Canada Summer Jobs are left out. Values are committed agreement totals, not amounts paid.",
     files: [{ label: "Search grants and contributions", url: "https://search.open.canada.ca/grants/" }]
+  },
+  {
+    name: "BC Energy Regulator data",
+    short: "BC wells and volumes",
+    feeds: ["production", "wells"],
+    regions: ["British Columbia"],
+    provider: "BC Energy Regulator",
+    site: "https://www.bcogc.ca/data-centre/",
+    summary: "Monthly production and the well list for British Columbia; volumes are credited to each well's current operator.",
+    contains: ["Production by well and month, the well list with status and operator, and the facility index (BCER publishes no per-well operator history)"],
+    usedFor: "British Columbia production, wells and producing areas",
+    updates: "Each update downloads the files that changed",
+    citedAs: ["BCER-n"],
+    files: [
+      { label: "Production (prod_csv.zip)", url: "https://iris.bcogc.ca/download/prod_csv.zip" },
+      { label: "Wells and drilling (drill_csv.zip)", url: "https://iris.bcogc.ca/download/drill_csv.zip" },
+      { label: "Facility index (facindex.csv)", url: "https://iris.bcogc.ca/download/facindex.csv" }
+    ]
   }
 ];
 
