@@ -1,5 +1,5 @@
 import re
-from datetime import date, datetime
+from datetime import date
 from sqlalchemy import delete, insert
 from ...db import get_engine, loads, petrinex_ba, petrinex_facilities
 from ...documents.base import Source

@@ -45,7 +45,6 @@ def is_relevant(department, program):
 class FederalGrantsSource(PipelineSource):
     key = "federal_grants"
     name = "Federal grants and contributions"
-    site = SITE
     rules_version = 1
 
     def fetch(self, previous):

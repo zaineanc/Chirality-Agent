@@ -4,7 +4,7 @@ per source) → gold (tables for reports and exports). Menu 3 runs it after the 
     update.py      menu 3: every source in order, then gold (imports the embedding model: not imported here)
     base.py        the contract a source implements (fetch, to_silver, checks)
     runner.py      bronze → silver for each source, one after another
-    bronze.py      downloads and the latest raw copy of each file (download.py: the older sources' download)
+    bronze.py      downloads (every source's, `fetch`) and the latest raw copy of each file
     silver.py      the silver transaction and shared cleaning helpers
     quality.py     quality checks, recorded in the quality_checks table
     companies.py   links published company names to BA codes (exact rules only)
@@ -14,5 +14,3 @@ per source) → gold (tables for reports and exports). Menu 3 runs it after the 
 
 Petrinex and AER move onto the bronze → silver contract in the cleaning phase. Nothing imported by this package's
 __init__ loads the embedding model (backend.documents.embeddings); update.py does, so import it directly."""
-from .runner import run_pipeline_sources
-from .gold import build_gold

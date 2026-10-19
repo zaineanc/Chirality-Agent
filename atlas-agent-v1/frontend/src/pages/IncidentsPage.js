@@ -1,8 +1,13 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import Card from "../components/common/Card";
+import Figures from "../components/common/Figures";
+import OperatorSelect from "../components/common/OperatorSelect";
+import PageHeader from "../components/common/PageHeader";
+import useTargetPage from "../hooks/useTargetPage";
 import DataTable, { fileName } from "../components/data/DataTable";
+import { namedRows } from "../utils/rows";
 import { getIncidents } from "../api/client";
-import { C, ui } from "../styles/theme";
+import { ui } from "../styles/theme";
 
 // Incidents: every release AER has recorded (FIS Incident Release Report), for every operator or one target's company
 // group, as one table with search, the filter menu, pages and a CSV export. Rows come as arrays in the order of
@@ -12,70 +17,57 @@ const count = v => v.toLocaleString();
 // Volumes are reported in m³ (liquids) or 10³m³ (gases), never to be added together: one column per unit
 const volume = (field, unit) => r => (r.get("volume_unit") === unit ? r.get(field) : null);
 
-// The log's columns, in order: [key, label, value(row), format]; a column whose fields the backend didn't send (the
-// richer columns before the next update) is left out
-const COLUMNS = [
-  ["incident_date", "Date"],
-  ["incident_number", "Incident"],
-  ["licensee_name", "Licensee"],
-  ["ba_code", "BA code"],
-  ["group_name", "Company group"],
-  ["source", "Source"],
-  ["cause_category", "Cause category"],
-  ["cause_type", "Cause"],
-  ["failure_type", "Failure type"],
-  ["substance", "Substance"],
-  ["released_m3", "Released (m³)", volume("volume_released", "m3"), units, "volume_released"],
-  ["released_e3m3", "Released (10³m³)", volume("volume_released", "103m3"), units, "volume_released"],
-  ["recovered_m3", "Recovered (m³)", volume("volume_recovered", "m3"), units, "volume_recovered"],
-  ["recovered_e3m3", "Recovered (10³m³)", volume("volume_recovered", "103m3"), units, "volume_recovered"],
-  ["other_substances", "Other substances"],
-  ["location", "Location"],
-  ["licence_number", "Licence"],
-  ["licence_type", "Licence type"],
-  ["field_centre", "Field centre"],
-  ["injuries", "Injuries", null, count],
-  ["fatalities", "Fatalities", null, count],
-  ["sensitive_area", "Sensitive area"],
-  ["release_offsite", "Off-site"],
-  ["environment_affected", "Environment affected"],
-  ["area_affected", "Area affected"],
-  ["public_affected", "Public affected"],
-  ["wildlife_affected", "Wildlife / livestock"],
-  ["jurisdiction", "Jurisdiction"],
-  ["cleanup_date", "Cleanup date"],
-  ["complete_date", "Completed"]
+// The log's columns, in groups (the table's header band; Columns shows or hides a group), each [key, label, value(row),
+// format, the field it needs]; a column whose field the backend didn't send (the richer columns before the next
+// update) is left out
+const GROUPS = [
+  ["Release", [
+    ["incident_date", "Date"],
+    ["incident_number", "Incident"],
+    ["source", "Source"]]],
+  ["Licensee", [
+    ["licensee_name", "Licensee"],
+    ["ba_code", "BA code"],
+    ["group_name", "Company group"]]],
+  ["Cause", [
+    ["cause_category", "Cause category"],
+    ["cause_type", "Cause"],
+    ["failure_type", "Failure type"]]],
+  ["Substance and volume", [
+    ["substance", "Substance"],
+    ["released_m3", "Released (m³)", volume("volume_released", "m3"), units, "volume_released"],
+    ["released_e3m3", "Released (10³m³)", volume("volume_released", "103m3"), units, "volume_released"],
+    ["recovered_m3", "Recovered (m³)", volume("volume_recovered", "m3"), units, "volume_recovered"],
+    ["recovered_e3m3", "Recovered (10³m³)", volume("volume_recovered", "103m3"), units, "volume_recovered"],
+    ["other_substances", "Other substances"]]],
+  ["Where", [
+    ["location", "Location"],
+    ["field_centre", "Field centre"],
+    ["jurisdiction", "Jurisdiction"],
+    ["licence_number", "Licence"],
+    ["licence_type", "Licence type"]]],
+  ["Impact", [
+    ["injuries", "Injuries", null, count],
+    ["fatalities", "Fatalities", null, count],
+    ["sensitive_area", "Sensitive area"],
+    ["release_offsite", "Off-site"],
+    ["environment_affected", "Environment affected"],
+    ["area_affected", "Area affected"],
+    ["public_affected", "Public affected"],
+    ["wildlife_affected", "Wildlife / livestock"]]],
+  ["Follow-up", [
+    ["cleanup_date", "Cleanup date"],
+    ["complete_date", "Completed"]]]
 ];
 
 export default function IncidentsPage({ status }) {
-  const targets = useMemo(() => status?.target_operators || [], [status]);
-  const [target, setTarget] = useState("");  // "" = every operator
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    let current = true;
-    setLoading(true);
-    setError(null);
-    getIncidents(target)
-      .then(d => { if (current) setData(d); })
-      .catch(err => { if (current) setError(err.message); })
-      .finally(() => { if (current) setLoading(false); });
-    return () => { current = false; };
-  }, [target]);
-
-  // Each row is an array; get(field) reads it by name
-  const rows = useMemo(() => {
-    if (!data) return [];
-    const at = Object.fromEntries(data.fields.map((f, i) => [f, i]));
-    return data.rows.map(a => ({ get: field => (field in at ? a[at[field]] : null) }));
-  }, [data]);
+  const { targets, target, setTarget, data, loading, error } = useTargetPage(status, "atlas.incidents.operator", getIncidents);
+  const rows = useMemo(() => namedRows(data), [data]);
   const columns = useMemo(() => {
     if (!data) return [];
     const has = new Set(data.fields);
-    return COLUMNS.filter(([key, , , , needs]) => has.has(needs || key)).map(([key, label, value, format]) => (
-      { key, label, value: value || (r => r.get(key)), format, digits: 2 }));
+    return GROUPS.flatMap(([group, cols]) => cols.filter(([key, , , , needs]) => has.has(needs || key))
+      .map(([key, label, value, format]) => ({ key, label, group, value: value || (r => r.get(key)), format, digits: 2 })));
   }, [data]);
 
   const figures = useMemo(() => {
@@ -93,28 +85,17 @@ export default function IncidentsPage({ status }) {
 
   return (
     <div style={ui.page}>
-      <div style={s.head}>
-        <div style={s.titleBlock}>
-          <h1 style={s.title}>Incidents</h1>
-          <div style={s.sub}>AER releases{data?.retrieved_at ? ` · retrieved ${data.retrieved_at}` : ""}</div>
-        </div>
-        <label style={s.control}>
-          <span style={ui.label}>Operator</span>
-          <select style={s.select} value={target} onChange={e => setTarget(e.target.value)} aria-label="Operator">
-            <option value="">All operators</option>
-            {targets.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
-          </select>
-        </label>
-      </div>
+      <PageHeader title="Incidents" sub={`AER releases${data?.retrieved_at ? ` · retrieved ${data.retrieved_at}` : ""}`}>
+        <OperatorSelect targets={targets} value={target} onChange={setTarget} all />
+      </PageHeader>
 
       {error && <div style={ui.alert}>{error}</div>}
       {figures && (
-        <div style={{ ...s.figures, opacity: loading ? 0.5 : 1 }}>
-          <Figure label="Releases" value={count(figures.releases)} />
-          <Figure label="In the last 12 months" value={count(figures.lastYear)} note={`to ${figures.latest}`} />
-          <Figure label="Licensees" value={count(figures.licensees)} />
-          <Figure label="Recorded since" value={figures.first.slice(0, 4)} />
-        </div>
+        <Figures dim={loading} items={[
+          { label: "Releases", value: count(figures.releases) },
+          { label: "In the last 12 months", value: count(figures.lastYear), note: `to ${figures.latest}` },
+          { label: "Licensees", value: count(figures.licensees) },
+          { label: "Recorded since", value: figures.first.slice(0, 4) }]} />
       )}
       {data && !data.detailed && (
         <div style={ui.warning}>Location, licence and impact columns appear after the next Update data.</div>
@@ -133,27 +114,3 @@ export default function IncidentsPage({ status }) {
     </div>
   );
 }
-
-function Figure({ label, value, note }) {
-  return (
-    <div style={s.figure}>
-      <span style={ui.label}>{label}</span>
-      <span style={s.value}>{value}</span>
-      {note && <span style={s.note}>{note}</span>}
-    </div>
-  );
-}
-
-const s = {
-  head: { display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 16, marginBottom: 16 },
-  titleBlock: { display: "flex", flexDirection: "column", gap: 4 },
-  title: { margin: 0, fontSize: 28, color: C.text, fontWeight: 700 },
-  sub: { fontSize: 13, color: C.muted },
-  control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
-  select: { ...ui.input, minWidth: 260, maxWidth: "100%", padding: "5px 8px" },
-  figures: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 1, background: C.border,
-             border: `1px solid ${C.border}`, marginBottom: 16 },
-  figure: { display: "flex", flexDirection: "column", gap: 4, padding: "12px 16px", background: C.panel },
-  value: { fontSize: 26, fontWeight: 700, color: C.text, fontVariantNumeric: "tabular-nums" },
-  note: { fontSize: 12, color: C.muted }
-};

@@ -7,21 +7,14 @@ import { C } from "../../styles/theme";
 // series colour.
 //   months: ["2022-01", ...]; series: [{ key, label, color, values: [number per month] }]
 export const SURFACE = C.header;            // the chart's own darker surface: the series colours clear 3:1 on it
-const GRID = "#454545";                     // hairline gridlines, one step off the surface
+export const GRID = "#454545";              // hairline gridlines, one step off the surface
 const AXIS = "#5C5C5C";
-const ZERO = "#7a7a7a";                     // the zero line (or the fitted axis's base): a step brighter than the grid
+export const ZERO = "#7a7a7a";              // the zero line (or the fitted axis's base): a step brighter than the grid
 const DEFAULT_HEIGHT = 320;
 const M = { top: 14, right: 18, bottom: 40, left: 64 };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export const monthLabel = m => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
-export const compact = v => {
-  const a = Math.abs(v);
-  if (a >= 1e9) return `${(v / 1e9).toFixed(a >= 1e10 ? 0 : 1)}B`;
-  if (a >= 1e6) return `${(v / 1e6).toFixed(a >= 1e7 ? 0 : 1)}M`;
-  if (a >= 1e3) return `${(v / 1e3).toFixed(a >= 1e4 ? 0 : 1)}k`;
-  return `${Math.round(v)}`;
-};
 
 // An axis label precise enough for the tick step (13.5M and 14M, not 14M twice)
 export const tickLabel = (v, step) => {
@@ -35,7 +28,8 @@ export const tickLabel = (v, step) => {
   return `${Math.round(v)}`;
 };
 
-const niceStep = (span, ticks = 4) => {
+// A round step that splits `span` into about `ticks` gridlines
+export const niceStep = (span, ticks = 4) => {
   const raw = span / ticks;
   const power = 10 ** Math.floor(Math.log10(raw || 1));
   return [1, 2, 2.5, 5, 10].map(f => f * power).find(s => s >= raw) || power;
@@ -50,26 +44,50 @@ export function monthTicks(months, innerW) {
   return { ticks, yearsOnly: every === 12 };
 }
 
+// The frame both charts share: their width (from the container, at least minWidth), the month under the crosshair
+// (pointer or arrow keys; Esc clears it), cleared when the months change. A hover index from before a zoom can point
+// past the months now shown: it is ignored until the pointer moves.
+export function useChartFrame(months, minWidth, initialWidth) {
+  const wrap = useRef(null);
+  const [width, setWidth] = useState(initialWidth);
+  const [hoverState, setHover] = useState(null);
+  useEffect(() => {
+    if (!wrap.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(minWidth, entry.contentRect.width)));
+    observer.observe(wrap.current);
+    return () => observer.disconnect();
+  }, [minWidth]);
+  useEffect(() => setHover(null), [months.length, months[0]]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const n = months.length;
+  const hover = hoverState !== null && hoverState < n ? hoverState : null;
+  const onKey = e => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      setHover(h => Math.min(n - 1, Math.max(0, (h ?? n - 1) + (e.key === "ArrowRight" ? 1 : -1))));
+    } else if (e.key === "Escape") setHover(null);
+  };
+  return { wrap, width, hover, setHover, onKey };
+}
+
+// The tooltip both charts show: the month, then one row per series
+export const tipStyles = {
+  tip: {
+    position: "absolute", pointerEvents: "none", background: C.nav, border: `1px solid ${C.border}`, borderRadius: 2,
+    padding: "8px 10px", boxShadow: "0 2px 8px rgba(0,0,0,0.35)"
+  },
+  tipMonth: { fontSize: 12, color: C.muted, marginBottom: 4 },
+  tipRow: { display: "flex", alignItems: "center", gap: 6, fontSize: 13, lineHeight: 1.6 },
+  tipValue: { color: C.text, fontWeight: 700, fontVariantNumeric: "tabular-nums" },
+  tipName: { color: C.textSoft }
+};
+
 // includeZero: changes (vs last month) always show the zero line. tickFormat(value, step): axis labels (default compact).
 // detail(seriesKey, index): an extra note for the tooltip row (e.g. the change vs last month).
 export default function TimeSeriesChart({ months, series, unit, formatValue, onZoom, includeZero = false, tickFormat, detail,
                                          height: HEIGHT = DEFAULT_HEIGHT }) {
-  const wrap = useRef(null);
-  const [width, setWidth] = useState(800);
-  const [hoverState, setHover] = useState(null);   // index of the month under the crosshair
+  const { wrap, width, hover, setHover, onKey } = useChartFrame(months, 280, 800);
   const [drag, setDrag] = useState(null);     // {from, to} while selecting a range to zoom into
-
-  useEffect(() => {
-    if (!wrap.current) return;
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(280, entry.contentRect.width)));
-    observer.observe(wrap.current);
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => setHover(null), [months.length, months[0]]);  // eslint-disable-line react-hooks/exhaustive-deps
-
   const n = months.length;
-  // A hover index from before a zoom can point past the months now shown: ignore it until the pointer moves
-  const hover = hoverState !== null && hoverState < n ? hoverState : null;
   const innerW = width - M.left - M.right;
   const innerH = HEIGHT - M.top - M.bottom;
   const x = i => M.left + (n > 1 ? (i / (n - 1)) * innerW : innerW / 2);
@@ -109,13 +127,6 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, onZ
     if (drag && Math.abs(drag.to - drag.from) >= 1) onZoom(Math.min(drag.from, drag.to), Math.max(drag.from, drag.to));
     setDrag(null);
   };
-  const onKey = e => {
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      e.preventDefault();
-      setHover(h => Math.min(n - 1, Math.max(0, (h ?? n - 1) + (e.key === "ArrowRight" ? 1 : -1))));
-    } else if (e.key === "Escape") setHover(null);
-  };
-
   const line = s => s.values.map((v, i) => (v == null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`))
     .reduce((d, p, i, all) => (p === null ? d : d + (i && all[i - 1] !== null ? "L" : "M") + p), "");
   const tipLeft = hover !== null && x(hover) > width - 220;
@@ -184,14 +195,8 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, onZ
 const s = {
   tick: { fill: C.muted, fontSize: 12, fontVariantNumeric: "tabular-nums" },
   year: { fill: C.textSoft, fontSize: 11, fontWeight: 700 },
-  tip: {
-    position: "absolute", pointerEvents: "none", background: C.nav, border: `1px solid ${C.border}`, borderRadius: 2,
-    padding: "8px 10px", minWidth: 180, boxShadow: "0 2px 8px rgba(0,0,0,0.35)"
-  },
-  tipMonth: { fontSize: 12, color: C.muted, marginBottom: 4 },
-  tipRow: { display: "flex", alignItems: "center", gap: 6, fontSize: 13, lineHeight: 1.6 },
-  tipValue: { color: C.text, fontWeight: 700, fontVariantNumeric: "tabular-nums" },
-  tipName: { color: C.textSoft },
+  ...tipStyles,
+  tip: { ...tipStyles.tip, minWidth: 180 },
   tipDetail: { color: C.muted, marginLeft: "auto", paddingLeft: 10, fontVariantNumeric: "tabular-nums" },
   key: { width: 12, height: 2, borderRadius: 1, flex: "none" }
 };

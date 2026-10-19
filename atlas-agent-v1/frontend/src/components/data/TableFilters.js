@@ -126,7 +126,12 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
         <label style={s.field}>
           <span style={ui.label}>Column</span>
           <select ref={first} style={s.input} aria-label="Column" value={draft.key} onChange={e => pickColumn(e.target.value)}>
-            {columns.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
+            {columns.some(c => c.group)
+              ? [...new Set(columns.map(c => c.group || ""))].map(g => (  // the table's column groups, in its order
+                <optgroup key={g} label={g || "Other"}>
+                  {columns.filter(c => (c.group || "") === g).map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
+                </optgroup>))
+              : columns.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
           </select>
         </label>
 

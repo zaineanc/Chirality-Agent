@@ -7,7 +7,7 @@ from sqlalchemy import select
 from ...db import facility_transfers, get_engine, petrinex_ba, petrinex_facilities, well_infrastructure
 from ...pipeline.sources.petrinex_reference import BA_TITLE, FACILITY_TITLE, report_url
 from ...pipeline.sources.petrinex_volumes import CITATION_URL, operator_volumes
-from ...pipeline.sources.petrinex_files import code_province
+from ...pipeline.sources.petrinex_files import SITE as PETRINEX_DATA_SITE, code_province
 from ...pipeline.gold.operator_summary import ABANDONED_MODES, THERMAL_TYPES, injection_wells, producing_wells
 from .common import (BBL_PER_M3, BOE_PER_10E3M3_GAS, EMISSION_METRICS, MCF_PER_10E3M3, MIN_VOLUME_FOR_CHANGE,
                      PROVINCE_NAMES, VOLUME_METRICS, WATER_TYPES, _citation, _counts, _fmt, _month_offset,
@@ -230,7 +230,7 @@ def _emissions_evidence(stored, operator_names, ba_codes, number):
     return text, sources
 
 
-TRANSFERS_SITE = "https://www.petrinex.ca/public-data/apd/"
+TRANSFERS_SITE = PETRINEX_DATA_SITE
 TRANSFER_MONTHS = 36    # the window of moves shown
 TRANSFER_ROWS = 6       # largest moves listed; the totals cover all of them
 
@@ -278,7 +278,7 @@ def _transfer_evidence(loaded, ba_codes, number, today):
     return text, sources
 
 
-WELLS_SITE = "https://www.petrinex.ca/public-data/apd/"
+WELLS_SITE = PETRINEX_DATA_SITE
 # Well status rules (Alberta and Saskatchewan) are the operator summary's: producing_wells, injection_wells,
 # ABANDONED_MODES and THERMAL_TYPES (thermal: active wells with a type but no mode) are imported from it
 WELL_FIELDS = 6          # producing fields listed
@@ -321,7 +321,7 @@ def _well_evidence(loaded, ba_codes, number, today):
     if len(producing):
         fields = producing.field_name.fillna("UNDEFINED")
         top = Counter(fields[fields != "UNDEFINED"]).most_common(WELL_FIELDS)
-        text += (f" Producing areas (Petrinex fields, by number of producing and thermal wells, not by volume): "
+        text += (" Producing areas (Petrinex fields, by number of producing and thermal wells, not by volume): "
                  + ", ".join(f"{f.title()} {n:,} ({n / len(producing):.0%})" for f, n in top) + ".")
         areas = Counter(producing.area_name.dropna())
         if areas:
@@ -330,7 +330,7 @@ def _well_evidence(loaded, ba_codes, number, today):
         commingled = pool.str.contains("COMMINGLED") | (producing.status_structure == "COMMIN")
         masked = pool.isin(["", "***"]) & ~commingled
         zones = Counter(pool[~commingled & ~masked].map(lambda p: _pool_suffix.sub("", p).strip()))
-        text += (f" Producing zones (pool named for its formation, single-zone wells): "
+        text += (" Producing zones (pool named for its formation, single-zone wells): "
                  + (", ".join(f"{z.title()} {n:,}" for z, n in zones.most_common(WELL_ZONES)) or "none named")
                  + f"; commingled (several zones reported together) {commingled.mean():.0%} of these wells; "
                  f"zone not given (confidential or unassigned) {masked.mean():.0%}.")
@@ -344,7 +344,7 @@ def _well_evidence(loaded, ba_codes, number, today):
     years = [str(y) for y in range(today.year - 3, today.year + 1)]
     by_year = Counter(bores.spud_date.str[:4])
     recent = bores[bores.spud_date.str[:4].isin(years)]
-    text += (f" Drilling (wellbores spudded): " + ", ".join(f"{y} {by_year.get(y, 0):,}" for y in years)
+    text += (" Drilling (wellbores spudded): " + ", ".join(f"{y} {by_year.get(y, 0):,}" for y in years)
              + f" ({today.year} to date)")
     sk_by_year = Counter(bores[bores.province == "SK"].spud_date.str[:4])
     if any(sk_by_year.get(y) for y in years):

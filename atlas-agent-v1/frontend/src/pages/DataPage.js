@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Card from "../components/common/Card";
+import OperatorSelect from "../components/common/OperatorSelect";
+import useRemembered from "../hooks/useRemembered";
 import Button from "../components/common/Button";
 import DownloadIcon from "../components/common/DownloadIcon";
 import TimeSeriesChart, { monthLabel, tickLabel } from "../components/data/TimeSeriesChart";
@@ -85,7 +87,7 @@ function chartFor(measure, rows, rate) {
 
 export default function DataPage({ status }) {
   const targets = useMemo(() => status?.target_operators || [], [status]);
-  const [target, setTarget] = useState("");
+  const [target, setTarget] = useRemembered("atlas.data.operator", "");
   const [province, setProvince] = useState("All");
   const [measure, setMeasure] = useState("production");
   const [rate, setRate] = useState("day");
@@ -99,9 +101,9 @@ export default function DataPage({ status }) {
   const [exporting, setExporting] = useState(false);  // the operator's full monthly files are downloading
   const [exportError, setExportError] = useState(null);
 
-  useEffect(() => {  // start on the first target
-    if (!target && targets.length) setTarget(targets[0].name);
-  }, [targets, target]);
+  useEffect(() => {  // start on the target list's first row (or the last pick, while it is still on the list)
+    if (targets.length && !targets.some(t => t.name === target)) setTarget(targets[0].name);
+  }, [targets, target]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!target) return;
@@ -264,12 +266,7 @@ export default function DataPage({ status }) {
           reach while scrolling the panels. On phones each filter is one scrolling row with no label (global.css). */}
       <div className="section-nav data-filters" style={s.filterBar} role="region" aria-label="Filters">
       <div style={s.controls}>
-        <label style={s.control}>
-          <span className="filter-label" style={ui.label}>Operator</span>
-          <select style={s.select} value={target} onChange={e => setTarget(e.target.value)} aria-label="Target operator">
-            {targets.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
-          </select>
-        </label>
+        <OperatorSelect targets={targets} value={target} onChange={setTarget} labelClassName="filter-label" />
         {data && (
           // Every province Atlas covers is always listed; one the operator has no data in is greyed out
           <div style={s.control}>
@@ -393,7 +390,6 @@ const s = {
               gap: "8px 24px", alignItems: "flex-start" },
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   chartControls: { display: "flex", flexWrap: "wrap", gap: "10px 24px", marginBottom: 12 },
-  select: { ...ui.input, minWidth: 260, maxWidth: "100%", padding: "5px 8px" },
   chips: { display: "flex", flexWrap: "wrap", gap: 6 },
   chip: {
     background: "transparent", color: C.textSoft, border: `1px solid ${C.border}`, borderRadius: 2, padding: "5px 10px",

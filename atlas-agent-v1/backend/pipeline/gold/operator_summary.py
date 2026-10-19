@@ -161,13 +161,19 @@ def _incident_columns(conn, today):
     out = pd.DataFrame({"incidents": _count_by(conn, i.ba_code),
                         "incidents_5y": _count_by(conn, i.ba_code, i.incident_date >= five_years),
                         "incidents_12m": _count_by(conn, i.ba_code, i.incident_date >= year)})
-    for column, field in (("top_failure_type_5y", i.failure_type), ("top_cause_type_5y", i.cause_type)):
-        counts = pd.read_sql(select(i.ba_code, field.label("value"), func.count().label("n"))
-                             .where(i.incident_date >= five_years, field.isnot(None), field != "")
-                             .group_by(i.ba_code, field), conn)
+    for column, counts in _release_counts(conn, five_years):
         top = counts.sort_values(["n", "value"], ascending=[False, True]).drop_duplicates("ba_code")  # ties: A–Z
         out[column] = top.set_index("ba_code")["value"]
     return out
+
+
+def _release_counts(conn, since):
+    """[(column, releases per BA code × value since `since`)] for the most-common failure type and cause columns."""
+    i = incidents.c
+    return [(column, pd.read_sql(select(i.ba_code, field.label("value"), func.count().label("n"))
+                                 .where(i.incident_date >= since, field.isnot(None), field != "")
+                                 .group_by(i.ba_code, field), conn))
+            for column, field in (("top_failure_type_5y", i.failure_type), ("top_cause_type_5y", i.cause_type))]
 
 
 def _inactive_columns(conn, today):
@@ -403,13 +409,9 @@ SUM_COLUMNS = [c for c in COMPANY_COLUMNS if (c in ZERO_WHEN_NONE) or (c in FLOA
 
 def _group_top_values(conn, codes_to_group, today):
     """The most common failure type and cause in 5 years over every code of each group: {column: {group: value}}."""
-    i = incidents.c
     five_years = (today - timedelta(days=5 * 365)).isoformat()
     out = {}
-    for column, field in (("top_failure_type_5y", i.failure_type), ("top_cause_type_5y", i.cause_type)):
-        counts = pd.read_sql(select(i.ba_code, field.label("value"), func.count().label("n"))
-                             .where(i.incident_date >= five_years, field.isnot(None), field != "")
-                             .group_by(i.ba_code, field), conn)
+    for column, counts in _release_counts(conn, five_years):
         counts["group"] = counts.ba_code.map(codes_to_group)
         counts = counts.dropna(subset=["group"]).groupby(["group", "value"], as_index=False).n.sum()
         top = counts.sort_values(["n", "value"], ascending=[False, True]).drop_duplicates("group")  # ties: A–Z

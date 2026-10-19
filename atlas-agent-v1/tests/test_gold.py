@@ -1,7 +1,6 @@
 """Gold tables and exports: the operator and company summaries, target-list exports, each target's
 monthly series and the export database."""
 import os
-from datetime import date
 import pytest
 from helpers import pd_isna, _review
 
@@ -442,3 +441,61 @@ def test_incident_log_for_all_operators_and_one_target(temp_companies, monkeypat
     one = client.get("/data/incidents", params={"target": "Northwind Resources Ltd."}).json()
     assert [r[one["fields"].index("incident_number")] for r in one["rows"]] == ["X2"] and "T001" in one["ba_codes"]
     assert client.get("/data/incidents", params={"target": "Someone Else"}).status_code == 404
+
+
+# ---------- Acquisitions page: moves and production before / after ----------
+
+def test_acquisitions_compare_moved_facilities_with_typical(tmp_path, monkeypatch):
+    """One facility moves T001 -> T002 in 2022-08; three of the same kind stay put. The mover's 6 months after are 20%
+    above its 6 months before; the others fall 10%: typical -10%, vs typical = 1.2 / 0.9 - 1 = +33.3%."""
+    from sqlalchemy import insert
+    from fastapi.testclient import TestClient
+    from backend import db, acquisitions as A, targets
+    from backend.web import server
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'acq.db').as_posix()}")
+    monkeypatch.setattr(A, "get_engine", lambda: engine)
+    A._cache.clear()
+    months = [f"2022-{m:02d}" for m in range(1, 13)] + [f"2023-{m:02d}" for m in range(1, 7)]
+    ids = ["ABBT0000001", "ABBT0000002", "ABBT0000003", "ABBT0000004"]
+    history, volumes, details = [], [], []
+    for f in ids:
+        details.append({"facility_id": f, "province": "AB", "subtype_desc": "CRUDE OIL MULTIWELL PRORATION BATTERY",
+                        "last_month": "2023-06"})
+        history.append({"facility_id": f, "province": "AB", "facility_subtype_desc": "CRUDE OIL MULTIWELL PRORATION BATTERY",
+                        "facility_name": f"Battery {f[-1]}", "operator_ba": "T001", "operator_name": "SELLER LTD.",
+                        "start_month": "2010-01", "end_month": "2022-07" if f == ids[0] else None})
+        for m in months:
+            later = m > "2022-08"
+            volume = (120.0 if later else 100.0) if f == ids[0] else (90.0 if later else 100.0)
+            volumes.append({"production_month": m, "facility_id": f, "operator_ba_id": "T002" if f == ids[0] and later else "T001",
+                            "activity_id": "PROD", "product_id": "OIL", "province": "AB", "volume": volume})
+    history.append({"facility_id": ids[0], "province": "AB", "facility_subtype_desc": "CRUDE OIL MULTIWELL PRORATION BATTERY",
+                    "facility_name": "Battery 1", "operator_ba": "T002", "operator_name": "BUYER LTD.",
+                    "start_month": "2022-08", "end_month": None})
+    with engine.begin() as conn:
+        conn.execute(insert(db.facility_operator_history), history)
+        conn.execute(insert(db.facility_volumes), volumes)
+        conn.execute(insert(db.volume_facilities), details)
+        conn.execute(insert(db.facility_transfers).values(month="2022-08", from_ba="T001", from_name="SELLER LTD.",
+                                                          to_ba="T002", to_name="BUYER LTD.", facilities=1,
+                                                          facility_types="BT 1", kind="asset transfer"))
+
+    d = A.acquisitions()
+    assert d["range"] == {"first": "2022-01", "last": "2023-06", "window": 6, "compared_from": "2022-07",
+                          "compared_to": "2022-12"}
+    move = dict(zip(d["moves"]["fields"], d["moves"]["rows"][0]))
+    assert (move["producing"], move["change"], move["typical_change"], move["vs_typical"]) == (1, 20.0, -10.0, 33.33)
+    assert move["boe_d_before"] == round(600 * 6.2898 / 181, 2), "Feb–Jul 2022: 181 days"
+    buyer = dict(zip(d["buyers"]["fields"], d["buyers"]["rows"][0]))
+    assert (buyer["buyer"], buyer["moves"], buyer["vs_typical"]) == ("BUYER LTD.", 1, 33.33), "no company links: its name"
+    assert d["summary"]["deals"] == 0 and d["summary"]["moves"] == 1 and d["summary"]["vs_typical"] == 33.33
+
+    sold = A.acquisitions({"T001"})
+    assert sold["moves"]["rows"][0][sold["moves"]["fields"].index("side")] == "Sold" and not sold["buyers"]["rows"]
+
+    monkeypatch.setattr(targets, "load_target_operators", lambda: [])
+    client = TestClient(server.app)
+    page = client.get("/data/acquisitions").json()
+    assert page["summary"]["moves"] == 1 and page["target"] is None
+    assert client.get("/data/acquisitions", params={"target": "Someone Else"}).status_code == 404
+    A._cache.clear()

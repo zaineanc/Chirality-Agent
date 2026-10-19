@@ -5,7 +5,7 @@ from .. import quality
 from ..base import PipelineSource
 from ..bronze import fetch
 from ..silver import text
-from .petrinex_files import SITE, PROVINCES, infra_url, read_zipped_csv
+from .petrinex_files import PROVINCES, infra_url, read_zipped_csv
 
 # Petrinex Business Associate lists, Alberta and Saskatchewan: every company registered with Petrinex, its corporate
 # status and, for an amalgamated one, the code it was amalgamated into. Rebuilt by Petrinex nightly; ~0.8 MB each.
@@ -24,7 +24,6 @@ _date = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 class BusinessAssociatesSource(PipelineSource):
     key = "petrinex_business_associates"
     name = "Petrinex Business Associates"
-    site = SITE
     rules_version = 1
 
     def fetch(self, previous):

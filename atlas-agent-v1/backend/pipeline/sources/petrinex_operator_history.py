@@ -5,7 +5,7 @@ from .. import quality
 from ..base import PipelineSource
 from ..bronze import fetch
 from ..silver import text
-from .petrinex_files import SITE, PROVINCES, infra_url, read_zipped_csv
+from .petrinex_files import PROVINCES, infra_url, read_zipped_csv
 
 # Petrinex Facility Operator History: every Alberta and Saskatchewan facility's operators over time, one row per
 # operator period (StartDate/EndDate as production months; 9999-12 = still the operator). Rebuilt by Petrinex nightly;
@@ -22,7 +22,6 @@ _month = re.compile(r"^\d{4}-\d{2}$")
 class FacilityOperatorHistorySource(PipelineSource):
     key = "petrinex_operator_history"
     name = "Petrinex Facility Operator History"
-    site = SITE
     rules_version = 2  # 2: Saskatchewan added (province column)
 
     def fetch(self, previous):

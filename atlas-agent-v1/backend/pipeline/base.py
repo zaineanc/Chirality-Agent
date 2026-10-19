@@ -9,7 +9,6 @@ class PipelineSource:
 
     key = ""            # names the source in loads, bronze_files, quality_checks and company_links
     name = ""           # shown in logs and the report's data line
-    site = ""           # the page reports cite
     rules_version = 1   # bump when to_silver's cleaning changes: silver is then rebuilt from bronze, no download
 
     def fetch(self, previous):

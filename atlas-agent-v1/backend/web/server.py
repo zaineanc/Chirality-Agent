@@ -1,5 +1,9 @@
 import calendar
+import gzip
+import json
 import re
+import threading
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,7 +18,13 @@ from ..report.output import split_answer, link_sources
 # both), run one at a time in the background, plus the data's status and the operator summary's CSV (menu 5). There is no chat endpoint, so the
 # web app only uses LLM requests when someone generates a report.
 
-app = FastAPI()
+@asynccontextmanager
+async def _lifespan(app):
+    _warm_pages()
+    yield
+
+
+app = FastAPI(lifespan=_lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -23,6 +33,40 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["Content-Disposition"],  # the monthly export's file name
 )
+
+
+def _warm_pages():
+    """Read the Incidents and Acquisitions pages' data in the background when the backend starts (~5 s and ~20 s), so
+    the first visit doesn't wait; a request meanwhile waits for the same computation."""
+    def warm():
+        from ..incident_log import incident_log
+        from ..acquisitions import acquisitions
+        for read in (incident_log, acquisitions):
+            try:
+                read()
+            except Exception as e:  # no data yet (a fresh clone): the page says so when visited
+                print(f"[web] {read.__name__} not prepared: {e}")
+    threading.Thread(target=warm, daemon=True).start()
+
+
+def _json(request, data):
+    """`data` as JSON, gzipped when the browser accepts it (the pages' tables are megabytes of JSON)."""
+    body = json.dumps(data, separators=(",", ":")).encode()
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        return Response(gzip.compress(body, compresslevel=6), media_type="application/json",
+                        headers={"Content-Encoding": "gzip"})
+    return Response(body, media_type="application/json")
+
+
+def _target_codes(target):
+    """(group name, BA codes) of a target-list name: its whole company group; 404 if it isn't on the list."""
+    from ..pipeline.gold.monthly import target_groups
+    from ..targets import load_target_operators
+    chosen = [t for t in load_target_operators() if t["name"] == target]
+    if not chosen:
+        raise HTTPException(status_code=404, detail=f"{target!r} isn't on the target list.")
+    _, group_name, codes = target_groups(chosen)[0]
+    return group_name, codes
 
 
 def _update_data():
@@ -231,13 +275,20 @@ def incident_log_rows(request: Request, target: str | None = None):
         if "gzip" in request.headers.get("accept-encoding", ""):
             return Response(full_log_json(extra), media_type="application/json", headers={"Content-Encoding": "gzip"})
         return {**incident_log(), **extra}
-    from ..pipeline.gold.monthly import target_groups
-    from ..targets import load_target_operators
-    chosen = [t for t in load_target_operators() if t["name"] == target]
-    if not chosen:
-        raise HTTPException(status_code=404, detail=f"{target!r} isn't on the target list.")
-    _, group_name, codes = target_groups(chosen)[0]
+    group_name, codes = _target_codes(target)
     return {**incident_log(codes), "target": target, "group_name": group_name, "ba_codes": codes}
+
+
+@app.get("/data/acquisitions")
+def acquisition_moves(request: Request, target: str | None = None):
+    """The Acquisitions page: every operator move (month × seller × buyer, Petrinex Facility Operator History) with,
+    inside the volume data, the moved facilities' production before and after against typical, plus a table per buyer;
+    or (target = a target-list name) the moves its company group bought or sold."""
+    from ..acquisitions import acquisitions
+    if not target:
+        return _json(request, {**acquisitions(), "target": None, "group_name": None, "ba_codes": None})
+    group_name, codes = _target_codes(target)
+    return _json(request, {**acquisitions(codes), "target": target, "group_name": group_name, "ba_codes": codes})
 
 
 _area_cache = {}

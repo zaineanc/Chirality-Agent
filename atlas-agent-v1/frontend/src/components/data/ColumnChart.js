@@ -1,41 +1,23 @@
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import { C } from "../../styles/theme";
-import { SURFACE, monthLabel, monthTicks, tickLabel } from "./TimeSeriesChart";
+import { SURFACE, GRID, ZERO, monthLabel, monthTicks, tickLabel, niceStep, useChartFrame, tipStyles } from "./TimeSeriesChart";
 
 // Monthly columns in plain SVG, for counts (wells spudded, releases, facilities bought and sold). A series with
 // `down: true` hangs below the zero line (e.g. facilities sold under facilities bought), so the two read as opposites
 // on one axis. Columns are at most 24px wide with a 4px rounded data end, square at the baseline; hovering (or arrow
 // keys) highlights a month and lists every series for it.
 //   months: ["2022-01", ...]; series: [{ key, label, color, values: [number per month], down? }]
-const GRID = "#454545";
-const ZERO = "#7a7a7a";
 const M = { top: 10, right: 12, bottom: 36, left: 48 };
 
 export default function ColumnChart({ months, series, height = 170, formatValue = v => Math.round(v).toLocaleString() }) {
-  const wrap = useRef(null);
-  const [width, setWidth] = useState(600);
-  const [hoverState, setHover] = useState(null);
-  useEffect(() => {
-    if (!wrap.current) return;
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(260, entry.contentRect.width)));
-    observer.observe(wrap.current);
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => setHover(null), [months.length, months[0]]);  // eslint-disable-line react-hooks/exhaustive-deps
-
+  const { wrap, width, hover, setHover, onKey } = useChartFrame(months, 260, 600);
   const n = months.length;
-  const hover = hoverState !== null && hoverState < n ? hoverState : null;
   const innerW = width - M.left - M.right, innerH = height - M.top - M.bottom;
   const slot = innerW / Math.max(n, 1);
   const up = series.filter(s => !s.down), down = series.filter(s => s.down);
   const top = Math.max(1, ...up.flatMap(s => s.values.map(v => v || 0)));
   const bottom = Math.max(0, ...down.flatMap(s => s.values.map(v => v || 0)));
-  const niceStep = span => {
-    const raw = span / 3;
-    const power = 10 ** Math.floor(Math.log10(raw || 1));
-    return [1, 2, 2.5, 5, 10].map(f => f * power).find(st => st >= raw) || power;
-  };
-  const step = niceStep(top + bottom);
+  const step = niceStep(top + bottom, 3);
   const yMax = Math.ceil(top / step) * step, yMin = -Math.ceil(bottom / step) * step;
   const y = v => M.top + ((yMax - v) / (yMax - yMin || 1)) * innerH;
   const ticks = [];
@@ -61,12 +43,6 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
   const indexAt = clientX => {
     const box = wrap.current.getBoundingClientRect();
     return Math.min(n - 1, Math.max(0, Math.floor((clientX - box.left - M.left) / slot)));
-  };
-  const onKey = e => {
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      e.preventDefault();
-      setHover(h => Math.min(n - 1, Math.max(0, (h ?? n - 1) + (e.key === "ArrowRight" ? 1 : -1))));
-    } else if (e.key === "Escape") setHover(null);
   };
   const tipLeft = hover !== null && x0(hover) > width - 200;
 
@@ -118,13 +94,7 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
 const s = {
   tick: { fill: C.muted, fontSize: 11, fontVariantNumeric: "tabular-nums" },
   year: { fill: C.textSoft, fontSize: 10, fontWeight: 700 },
-  tip: {
-    position: "absolute", pointerEvents: "none", background: C.nav, border: `1px solid ${C.border}`, borderRadius: 2,
-    padding: "8px 10px", minWidth: 150, boxShadow: "0 2px 8px rgba(0,0,0,0.35)", zIndex: 2
-  },
-  tipMonth: { fontSize: 12, color: C.muted, marginBottom: 4 },
-  tipRow: { display: "flex", alignItems: "center", gap: 6, fontSize: 13, lineHeight: 1.6 },
-  tipValue: { color: C.text, fontWeight: 700, fontVariantNumeric: "tabular-nums" },
-  tipName: { color: C.textSoft },
+  ...tipStyles,
+  tip: { ...tipStyles.tip, minWidth: 150, zIndex: 2 },
   key: { width: 10, height: 10, borderRadius: 2, flex: "none" }
 };

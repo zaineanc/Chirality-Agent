@@ -1,6 +1,5 @@
 """Company IDs and groups: confirmed links, candidates and the review file, Saskatchewan
 same-company links, and the report's evidence through company groups."""
-from datetime import date
 from helpers import pd_isna, _review
 
 

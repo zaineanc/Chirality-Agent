@@ -543,7 +543,7 @@ def test_menu_and_web_jobs_wait_for_the_run_lock(monkeypatch, capsys):
         assert ran == ["7"], "read-only options don't need the lock"
         with pytest.raises(RuntimeError, match="Another Atlas action is running"):
             jobs.start("report", lambda: None)
-    job = jobs.start("report", lambda: "ok")
+    jobs.start("report", lambda: "ok")
     for _ in range(100):
         if jobs.current()["status"] != "running":
             break

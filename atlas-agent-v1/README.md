@@ -174,7 +174,7 @@ previous data and is retried on the next update, and months Petrinex hasn't publ
 Licence List (daily CSV, ~60 MB, ~2 min to download), the FIS Incident Release Report (monthly CSV, ~42 MB)
 and the Inactive Well Licence List (daily XLSX, ~12 MB). Each table is replaced whole, in one transaction,
 and only when the file changed; a failed or incomplete download keeps the previous snapshot. AER blocks
-Python's default User-Agent, so `backend/pipeline/download.py` sends a descriptive one. This is an internal
+Python's default User-Agent, so every download (`fetch` in `backend/pipeline/bronze.py`) sends a descriptive one. This is an internal
 research tool: AER's terms allow that use with attribution (reports cite AER as the source). Sharing reports
 or the dataset outside Chirality would need AER's permission first.
 
@@ -411,7 +411,6 @@ atlas-agent-v1/
 │   │   ├── companies.py           # Links published company names to BA codes (exact rules)
 │   │   ├── company_ids.py         # Company IDs, parents and groups (+ confirmed rows of reference/)
 │   │   ├── company_candidates.py  # Suggests company links for review
-│   │   ├── download.py            # HTTP download for the older sources (User-Agent, "not modified")
 │   │   ├── sources/               # One module per source
 │   │   │   ├── petrinex_reference.py  # Petrinex PDF lists → BA/facility tables
 │   │   │   ├── aer_insitu.py          # AER in-situ presentations → text cache + vector DB

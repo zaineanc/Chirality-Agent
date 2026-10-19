@@ -10,7 +10,7 @@ from sqlalchemy import delete, insert
 from ...config import DATA_DIR
 from ...db import get_engine, loads, insitu_presentations
 from ...documents.base import Source
-from ..download import fetch
+from ..bronze import fetch
 
 # AER in-situ performance presentations: every thermal oil-sands scheme presents its performance to AER once a year
 # (Directive 054) and AER posts the slide deck (~130 PDFs since 2021, 11-24 MB each). They are the operators' own

@@ -13,4 +13,3 @@ SOURCES = [
     BusinessAssociatesSource(),
     WellInfrastructureSource(),
 ]
-SOURCES_BY_KEY = {source.key: source for source in SOURCES}

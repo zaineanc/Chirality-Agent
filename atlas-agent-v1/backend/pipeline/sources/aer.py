@@ -5,7 +5,7 @@ import pandas as pd
 from sqlalchemy import select, delete, insert, inspect
 from ...db import get_engine, loads, well_licences, incidents, inactive_wells
 from ... import alerts
-from ..download import fetch
+from ..bronze import fetch
 
 # Alberta Energy Regulator (AER) public data. Each dataset is a snapshot of the whole province that AER
 # replaces regularly, so an update replaces the table whole, in one transaction with its `loads` record.

@@ -3,12 +3,12 @@ import pandas as pd
 from sqlalchemy import func, select
 from ...db import federal_grants, get_engine, ghgrp_emissions, ghgrp_sources
 from ...pipeline.sources.petrinex_volumes import operator_volumes
+from ...pipeline.sources.ghgrp import SITE as GHGRP_SITE
+from ...pipeline.sources.grants import SITE as GRANTS_SITE
 from .common import BBL_PER_M3, BOE_PER_10E3M3_GAS, PROVINCE_NAMES, _fmt, _published_names
 
 
 # Medallion pipeline sources (silver tables), cited once per operator
-GHGRP_SITE = "https://open.canada.ca/data/en/dataset/a8ba14b7-7f23-462a-bdbb-83b0ef629823"
-GRANTS_SITE = "https://open.canada.ca/data/en/dataset/432527ab-7aac-45b5-81d6-7597107a7013"
 GHGRP_YEARS = 5         # years of totals shown
 GHGRP_FACILITIES = 3    # largest facilities named
 MINED_OIL_SANDS_NAICS = "211142"  # GHGRP's "Mined oil sands extraction": mines and upgraders, absent from Petrinex volumes

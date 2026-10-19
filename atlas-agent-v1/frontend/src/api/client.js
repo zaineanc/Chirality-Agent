@@ -1,4 +1,6 @@
-  // Calls to the backend (backend/server.py), which menu option 2 starts on port 8000
+import { saveBlob } from "../utils/saveFile";
+
+// Calls to the backend (backend/server.py), which menu option 2 starts on port 8000
 export const API = "http://localhost:8000";
 
 async function request(path, options) {
@@ -24,6 +26,10 @@ export const getAreas = target => request(`/data/areas?target=${encodeURICompone
 // { fields, rows (arrays in the order of fields, oldest first), retrieved_at, detailed, group_name }
 export const getIncidents = target => request(`/data/incidents${target ? `?target=${encodeURIComponent(target)}` : ""}`);
 
+// Acquisitions page: every operator move (or one target's company group's), with production before / after vs typical.
+// { moves, buyers (each { fields, rows }), summary, range, group_name }
+export const getAcquisitions = target => request(`/data/acquisitions${target ? `?target=${encodeURIComponent(target)}` : ""}`);
+
 // The running or last job (null if none since the backend started)
 export const getCurrentJob = () => request("/jobs/current");
 
@@ -34,30 +40,19 @@ export const startJob = ({ kind, email, operators, recipients }) => request("/jo
   body: JSON.stringify({ kind, email, operators, recipients })
 });
 
+// A file from the backend, handed to the viewer to save; `name(response)` picks its file name
+async function download(path, name) {
+  const res = await fetch(`${API}${path}`);
+  if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
+  saveBlob(name(res), await res.blob());
+}
+
 // Downloads a summary CSV as the last update built it (the backend never rebuilds it here).
 // kind: "operator" (one row per BA code) or "company" (one row per company group)
-export async function downloadSummary(kind, builtAt) {
-  const res = await fetch(`${API}/export/${kind}_summary`);
-  if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
-  const url = URL.createObjectURL(await res.blob());
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${kind}_summary_${builtAt.slice(0, 10).replaceAll("-", "")}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+export const downloadSummary = (kind, builtAt) => download(`/export/${kind}_summary`,
+  () => `${kind}_summary_${builtAt.slice(0, 10).replaceAll("-", "")}.csv`);
 
 // Downloads the target list's monthly series: one target's CSV, or (target null) a zip with every target's.
 // The file name comes from the backend.
-export async function downloadMonthly(target) {
-  const query = target ? `?target=${encodeURIComponent(target)}` : "";
-  const res = await fetch(`${API}/export/target_monthly${query}`);
-  if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
-  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "target_monthly.zip";
-  const url = URL.createObjectURL(await res.blob());
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+export const downloadMonthly = target => download(`/export/target_monthly${target ? `?target=${encodeURIComponent(target)}` : ""}`,
+  res => /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "target_monthly.zip");

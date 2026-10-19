@@ -1,0 +1,123 @@
+import React, { useMemo } from "react";
+import Card from "../components/common/Card";
+import Figures from "../components/common/Figures";
+import OperatorSelect from "../components/common/OperatorSelect";
+import PageHeader from "../components/common/PageHeader";
+import useTargetPage from "../hooks/useTargetPage";
+import DataTable, { fileName } from "../components/data/DataTable";
+import { namedRows } from "../utils/rows";
+import { monthLabel } from "../components/data/TimeSeriesChart";
+import { whole, signedPct } from "../components/data/units";
+import { getAcquisitions } from "../api/client";
+import { ui } from "../styles/theme";
+
+// Acquisitions: every operator move in Petrinex Facility Operator History (month × seller × buyer: asset transfers,
+// mergers, internal moves), for every operator or one target's company group. For moves inside the volume data, the
+// moved facilities' production in the 6 months after the move against the 6 months before, next to "typical" (what
+// facilities of the same kind that didn't change hands did over the same months) and "vs typical" (actual ÷ expected).
+// Headline figures, the moves, then a table per buyer.
+const PROVINCES = { AB: "Alberta", SK: "Saskatchewan" };
+const KINDS = { "asset transfer": "Asset transfer", merger: "Merger", internal: "Internal" };
+const pct = v => signedPct(v);
+const avg = v => whole(v);
+
+const col = (key, label, format, digits) => ({ key, label, value: r => r.get(key), format, digits });
+// Columns in groups (the table's header band; Columns shows or hides a group)
+const grouped = groups => groups.flatMap(([group, cols]) => cols.map(c => ({ ...c, group })));
+// The production comparison, in both tables; `before` names the first column (a move's "Before", a buyer's "Taken on")
+const production = before => ["Production, 6 months before vs after", [
+  col("boe_d_before", `${before} (avg boe/day)`, avg),
+  col("boe_d_after", "After (avg boe/day)", avg),
+  col("change", "Change", pct, 2),
+  col("typical_change", "Typical change", pct, 2),
+  col("vs_typical", "vs typical", pct, 2)]];
+
+const MOVE_COLUMNS = grouped([
+  ["Move", [
+    col("month", "Month", monthLabel),
+    { key: "kind", label: "Kind", value: r => KINDS[r.get("kind")] || r.get("kind") },
+    col("side", "Side"),
+    { key: "province", label: "Province", value: r => PROVINCES[r.get("province")] || r.get("province") }]],
+  ["Seller", [
+    col("from_name", "Seller"),
+    col("from_ba", "Code")]],
+  ["Buyer", [
+    col("to_name", "Buyer"),
+    col("to_ba", "Code"),
+    col("to_group", "Company group")]],
+  ["Facilities", [
+    col("facilities", "Moved", whole, 0),
+    col("producing", "Producing", whole, 0),
+    col("facility_types", "Types")]],
+  production("Before")
+]);
+const BUYER_COLUMNS = grouped([
+  ["Buyer", [
+    col("buyer", "Buyer")]],
+  ["Activity", [
+    col("moves", "Moves", whole, 0),
+    col("facilities", "Facilities", whole, 0),
+    col("producing", "Producing", whole, 0),
+    col("first_month", "First", monthLabel),
+    col("last_month", "Last", monthLabel)]],
+  production("Taken on")
+]);
+
+export default function AcquisitionsPage({ status }) {
+  const { targets, target, setTarget, data, loading, error } = useTargetPage(status, "atlas.acquisitions.operator",
+                                                                            getAcquisitions);
+  const moves = useMemo(() => namedRows(data?.moves), [data]);
+  const buyers = useMemo(() => namedRows(data?.buyers), [data]);
+  const moveColumns = useMemo(() => MOVE_COLUMNS.filter(c => data?.moves.fields.includes(c.key) || c.key === "kind"
+    || c.key === "province"), [data]);
+
+  const sum = data?.summary;
+  const range = data?.range;
+  const slug = target || "all_operators";
+
+  if (!status) return <div style={ui.page}><div style={ui.muted}>Loading…</div></div>;
+
+  return (
+    <div style={ui.page}>
+      <PageHeader title="Acquisitions" sub={`Petrinex facility operator history${range
+        ? ` · production compared for moves ${monthLabel(range.compared_from)} – ${monthLabel(range.compared_to)}` : ""}`}>
+        <OperatorSelect targets={targets} value={target} onChange={setTarget} all />
+      </PageHeader>
+
+      {error && <div style={ui.alert}>{error}</div>}
+      {!data && loading && <div style={ui.muted}>Loading… (the first visit after an update takes about 20 seconds)</div>}
+      {sum && (
+        <Figures dim={loading} items={[
+          { label: "Deals (10+ facilities)", value: whole(sum.deals), note: `${whole(sum.moves)} moves in all` },
+          { label: "Facilities moved", value: whole(sum.facilities) },
+          { label: "Mergers", value: whole(sum.mergers), note: sum.latest_deal ? `latest deal ${monthLabel(sum.latest_deal)}` : null },
+          { label: target ? "Production taken on" : "Production moved", value: sum.boe_d_before != null ? whole(sum.boe_d_before) : null,
+            note: "avg boe/day, 6 months before" },
+          { label: "After the move", value: sum.change != null ? pct(sum.change) : null,
+            note: sum.typical_change != null ? `typical ${pct(sum.typical_change)} · vs typical ${pct(sum.vs_typical)}` : null }]} />
+      )}
+
+      {data && (
+        <div style={{ ...s.stack, opacity: loading ? 0.5 : 1 }}>
+          <Card title="Moves" aside={data.group_name && <span style={ui.muted}>{data.group_name}</span>}>
+            {moves.length ? (
+              <DataTable key={target} columns={moveColumns} rows={moves} newestFirst collapsible={false} height={480}
+                file={fileName("acquisitions", slug)} />
+            ) : <div style={ui.muted}>No moves recorded.</div>}
+          </Card>
+
+          <Card title="By buyer">
+            {buyers.length ? (
+              <DataTable key={target} columns={BUYER_COLUMNS} rows={buyers} collapsible={false} height={420}
+                file={fileName("acquisitions_by_buyer", slug)} />
+            ) : <div style={ui.muted}>No moves with production to compare.</div>}
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const s = {
+  stack: { display: "flex", flexDirection: "column", gap: 16 }
+};

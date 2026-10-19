@@ -111,7 +111,7 @@ went from ~9 s to ~1 s; a report loads the model only for an operator with in-si
    - Petrinex monthly volumetric CSVs (2022-01 →) → totals per operator × activity × product → SQLite
      `volumes` table (`backend/pipeline/sources/petrinex_volumes.py`, tables in `backend/db.py`).
    - AER snapshots (Well Licence List, FIS Incident Release Report, Inactive Well Licence List) → SQLite
-     `well_licences`, `incidents`, `inactive_wells` (`backend/pipeline/sources/aer.py`, `pipeline/download.py`).
+     `well_licences`, `incidents`, `inactive_wells` (`backend/pipeline/sources/aer.py`, downloads via `bronze.fetch`).
    - Then the **medallion pipeline** (`backend/pipeline/`, added 2026-09-30) runs its sources, one after another:
      bronze (the latest copy of each raw file in `data/bronze/<source>/`, recorded in `bronze_files`; unchanged
      downloads skipped by "not modified"/fingerprint) → silver (`to_silver` builds cleaned tables, quality checks
@@ -131,7 +131,7 @@ went from ~9 s to ~1 s; a report loads the model only for an operator with in-si
      `pipeline/companies.py` links published names to BA codes by **exact rules only** (cleaned name =
      `match_key`; volumetric names first, then unique ACTIVE BA-list names; grants also via GHGRP's Business
      Numbers). Petrinex and AER live in `pipeline/sources/` but still load their own way; they move onto the contract in the
-     cleaning phase (then `pipeline/download.py`, duplicated by `bronze.fetch`, can go).
+     cleaning phase (`pipeline/download.py` is gone: since 2026-10-19 every source downloads through `bronze.fetch`).
    - Last, gold: `build_gold` (`pipeline/gold/__init__.py`) first rebuilds `facility_transfers` (`gold/transfers.py`:
      operator changes between consecutive periods, grouped by month × seller × buyer; kind = `merger` if the seller
      is a confirmed successor of the buyer or turned AMALGAMATED within 6 months, `internal` if both are in one
@@ -974,9 +974,49 @@ cheap follow-up questions on a saved report (1 request each). Later: company dat
 comparison, since it feeds the reference tables; hosting prep. **Offered, not decided:** low reasoning effort for
 the report (one line; verify with 1 request); skip embedding the Petrinex chunks (saves ~2 min per update).
 
-### Proposed features (2026-10-19, user asked; measured on the DB, NOT built, nothing agreed beyond listing them)
+### Proposed features (2026-10-19, user asked; F1–F3 built the same day, F4 not built)
 All four are 0 LLM requests (console work, computed in Python). Build one at a time, each verified, as the roadmap
 says. Suggested order, cheapest first: F2 → F1 → F4 → F3.
+- **Tables and dropdowns tidied (2026-10-19, user asked: targets A–Z, quality of life, logical and easy to traverse):**
+  - **Targets A–Z in the UI only** (`utils/targets.js` `sortedTargets`, a case- and accent-insensitive Collator): the
+    control panel's report picker list, the Exports monthly dropdown and every operator dropdown. The target list
+    file keeps its order on purpose: the report's default operators are its first rows (`REPORT_OPERATORS`), and the
+    Data overview still starts on the file's first target.
+  - **`common/OperatorSelect.js`** = the operator dropdown of Data overview, Incidents and Acquisitions ("All
+    operators" first where it applies), with ‹ › to step to the previous / next operator (disabled at the ends; a
+    `div role=group`, not a label, so clicking "Operator" doesn't press ‹). Each page remembers its last pick
+    (`hooks/useRemembered.js`, localStorage keys `atlas.data.operator`, `atlas.incidents.operator`,
+    `atlas.acquisitions.operator`, wrapped in try/catch; a pick no longer on the list falls back).
+  - **`DataTable`**: click a header to sort (numbers largest first, text A–Z with numbers in order, again to reverse,
+    a third time back to the table's own order; blanks last; `aria-sort`; the arrow glyph `aria-hidden`); the first
+    column stays in view when scrolling sideways; striped rows with a hover highlight (`.data-table` rules in
+    global.css); « First / Last » page buttons; optional column `group`: a header band names each group, **Columns**
+    shows or hides whole groups (one always stays), the CSV follows the columns shown; the filter menu's Column
+    dropdown is grouped (`<optgroup>`).
+  - **Groups:** Incidents = Release (date, incident, source) · Licensee · Cause · Substance and volume · Where
+    (location, field centre, jurisdiction, licence) · Impact · Follow-up. Acquisitions moves = Move (month, kind, side,
+    province) · Seller · Buyer · Facilities · Production, 6 months before vs after. By buyer = Buyer · Activity (moves,
+    facilities, producing, first, last) · Production. The Data overview's small tables have no groups.
+  - Checked in Edge at 1400 and 420 px: lists A–Z, report defaults unchanged (CNRL + Suncor), › then reload keeps the
+    pick, Date sort 1932 → 2026 and back, Fatalities largest first = 8, hiding Impact 30 → 22 columns, » = page 792
+    of 792, first column fixed after a 900 px sideways scroll, no errors or overflow. Tests 131 pass, 2 skip.
+- **Code bloat removed (2026-10-19, user asked; no behaviour change):** found with pyflakes + vulture (installed in the
+  session scratchpad only), a frontend import scan and a duplicate-lines scan. Backend: `pipeline/download.py` deleted
+  (`bronze.fetch` takes `since` as a datetime or ISO string; aer.py and aer_insitu.py use it; checked live: AER answers
+  304 to both); unused `pipeline/__init__` re-exports, `SOURCES_BY_KEY` and the never-read `site` attribute of the
+  pipeline sources removed; report sections now cite the sources' own `SITE` constants (`GHGRP_SITE`, `GRANTS_SITE`,
+  `TRANSFERS_SITE`/`WELLS_SITE` = `petrinex_files.SITE`) instead of repeating the URLs; `operator_summary._release_counts`
+  = the 5-year failure-type / cause query used per code and per group; unused imports and f-strings without
+  placeholders fixed; tests' unused imports. Frontend: `hooks/useTargetPage.js` (target list, remembered pick, loading
+  for Incidents and Acquisitions), `common/PageHeader.js`, `utils/rows.js` `namedRows` (the backend's compact
+  {fields, rows} tables), `utils/saveFile.js` `saveBlob` (table CSVs and the API client's downloads, now one `download`
+  helper); TimeSeriesChart exports `useChartFrame` (width, hovered month, arrow keys), `niceStep`, `GRID`/`ZERO` and
+  `tipStyles`, which ColumnChart uses instead of its copies; the unused `compact` deleted; Acquisitions' production
+  columns defined once (`production(before)`). Kept on purpose: the `evidence.py` re-exports (run.py, web and tests use
+  them), `sections/common.py`'s metric re-exports, the pyodbc availability import, `documents/` (RAG, kept for company
+  documents), Petrinex volumes' own download (a 404 = "not published", not an error). Proof: report evidence for all 39
+  targets plus the operator and company summaries identical before/after (fixed date); tests 131 pass, 2 skip; build
+  clean; browser smoke test of every touched page (charts' hover/keys/Esc, three downloads, both target pages).
 - **F1. Incident log for all operators. DONE 2026-10-19 (user asked; user chose the richer columns and a page).**
   **Incidents** tab (`#/incidents`, `pages/IncidentsPage.js`, between Data overview and Data sources): Operator picker
   (All operators, or a target = its whole company group's codes via `monthly.target_groups`), four figures (releases,
@@ -1047,7 +1087,38 @@ says. Suggested order, cheapest first: F2 → F1 → F4 → F3.
   **Found on the way:** the `.gitignore` rule `data/` also matched `frontend/src/components/data/`, so none of the Data
   overview's components (TimeSeriesChart, KeyFigures, OverviewPanels, units.js, …) had ever been committed (a fresh
   clone's frontend would not build). Now `/data/` (the top-level folder only); `data/metafor.db` still ignored.
-- **F3. Acquisitions and mergers tracker + "does production change after a well changes hands".** Deals exist already:
+- **F3. Acquisitions page: DONE 2026-10-19 (user asked; facility level, no new data).** **Acquisitions** tab
+  (`#/acquisitions`, `pages/AcquisitionsPage.js`, after Incidents): Operator picker (All, or a target's company group:
+  moves it bought, sold or made "Within the group", a `side` column); figures (deals of `DEAL_FACILITIES`+ facilities
+  not internal, moves, facilities moved, mergers, latest deal, production moved / taken on in avg boe/day over the 6
+  months before, and after: change, typical, vs typical); **Moves** table (every `facility_transfers` row, 19,977: month,
+  province, kind, seller/buyer + codes + buyer group, facilities, types, producing, before/after avg boe/day, change,
+  typical change, vs typical); **By buyer** = per buying company group (or name outside our links), moves with
+  production before, totals and vs typical. **Only these three (figures, Moves, By buyer) since the same day (user
+  asked):** a per-move card (click a row: its facilities, their combined monthly production with the move marked) was
+  built and removed together with its code (`move_detail`, `/data/acquisitions/move`, `TimeSeriesChart` marks/bands,
+  `DataTable` onRowClick; never committed, so rebuild it if wanted back). `common/Figures.js` (shared with
+  Incidents). Backend `backend/acquisitions.py` (no heavy
+  imports; `_compute` ~16–20 s, cached on the facility_transfers `loads` time behind a lock; the backend warms it and the
+  incident log in a thread at startup via a FastAPI lifespan handler, so visits answer in ~0.5–1 s): facility moves from
+  `facility_operator_history` (consecutive periods, as `gold/transfers.py`), production = `facility_volumes` PROD oil +
+  condensate (bbl) + gas (6 Mcf = 1 boe) per facility × month (raw rows summed in pandas: faster than SQL GROUP BY, ~6 s),
+  running totals for the windows. **Method:** `WINDOW` = 6 months before vs 6 after, the move month left out; only moves
+  2022-07..2026-02 (both windows inside the data). **Typical** = facilities that did not change operator within 6
+  months of that month, same province × facility subtype (`volume_facilities.subtype_desc`; under `MIN_BASELINE` = 20
+  facilities: the province), their total after ÷ before; each moved facility's expected = before × that ratio; **vs
+  typical** = Σ after ÷ Σ expected − 1. (A first version compared with all unmoved facilities: big in-situ sites
+  dominated it, e.g. Tourmaline −9.8% vs typical; per subtype −2.4%.) Endpoints `GET /data/acquisitions[?target=]`
+  (gzipped JSON via `_json`, ~344 KB) and `GET /data/acquisitions/move?month&from_ba&to_ba` (404 if none);
+  `_target_codes` shared with /data/incidents. Results (real data): 458 moves compared (454 not internal), 1.12M boe/d
+  moved: after −3.3%, typical −3.9%, **vs typical +0.6%** (no general effect); buyers spread, e.g. Whitecap +3.5%,
+  Ovintiv +3.0%, Tamarack +5.7%, Peyto +18.8%, Saturn −13.0%, ARC −11.0%, Advantage −14.7% (read as indications:
+  production can move between facilities after a deal, and small buyers rest on few facilities). Test
+  `test_acquisitions_compare_moved_facilities_with_typical` (+33.3% vs typical by construction, side, summary,
+  endpoint); tests 131 pass, 2 skip. Browser (Edge, 1400/420 px): loads in ~1.5 s, figures + Moves + By buyer only,
+  CNRL group 1,159 moves (CSV 1,159), taken on 153,171 boe/d = its By buyer row; no errors or overflow. Not done:
+  well-level production (see below).
+  Before (measured): **Acquisitions and mergers tracker + "does production change after a well changes hands".** Deals exist already:
   `facility_transfers` since 2022-07 = 1,655 asset-transfer moves (24,374 facilities), 100 merger moves (10,423), 20
   internal (2,415); `facility_operator_history` has 34,142 operator changes (32,196 facilities) from 2022-07 to 2026-02.
   Before/after at **facility** level (from `facility_volumes` PROD oil+condensate+gas in boe, 6 months before vs 6

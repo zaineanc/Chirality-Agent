@@ -4,5 +4,6 @@ export const PAGES = [
   { key: "report", label: "Report", path: "report" },
   { key: "data", label: "Data overview", path: "data" },
   { key: "incidents", label: "Incidents", path: "incidents" },
+  { key: "acquisitions", label: "Acquisitions", path: "acquisitions" },
   { key: "source-info", label: "Data sources", path: "sources" }
 ];

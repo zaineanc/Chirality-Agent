@@ -30,7 +30,7 @@ export const unitFor = (unit, rate) => (rate === "day" ? `average ${unit}/day` :
 // A change's colour: green when it moves in the operator's favour, red when against (upIsGood says which way is good
 // for the measure: more production is good, more water to handle is bad); grey when it rounds to no change. Always
 // shown with a ▲/▼ glyph too, so the meaning never rests on colour alone. Theme status colours, legible on the panels.
-export const GOOD = "#9BE39B", BAD = "#FFA097";  // >= 4.5:1 on the panel and the highlighted row
+const GOOD = "#9BE39B", BAD = "#FFA097";  // >= 4.5:1 on the panel and the highlighted row
 export const changeColor = (value, upIsGood = true) => {
   if (value == null || Math.abs(value) < 0.05) return null;
   return (value > 0) === upIsGood ? GOOD : BAD;

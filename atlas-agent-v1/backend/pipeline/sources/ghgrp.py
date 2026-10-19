@@ -52,7 +52,6 @@ def _facility_columns(df):
 class GHGRPSource(PipelineSource):
     key = "ghgrp"
     name = "ECCC Greenhouse Gas Reporting Program"
-    site = SITE
     rules_version = 2  # 2: Saskatchewan facilities kept too (province column)
 
     def fetch(self, previous):

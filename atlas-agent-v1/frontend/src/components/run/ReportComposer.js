@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { sortedTargets } from "../../utils/targets";
 import Card from "../common/Card";
 import Button from "../common/Button";
 import { C, ui } from "../../styles/theme";
@@ -18,7 +19,7 @@ export default function ReportComposer({
   const configured = !!status?.email_configured;
   const toggle = name => onChange(
     selected.includes(name) ? selected.filter(n => n !== name) : selected.length < max ? [...selected, name] : selected);
-  const shown = operators.filter(op => op.name.toLowerCase().includes(filter.toLowerCase()));
+  const shown = sortedTargets(operators).filter(op => op.name.toLowerCase().includes(filter.toLowerCase()));  // A–Z
   const slots = Array.from({ length: max }, (_, i) => selected[i] || null);
   const canReport = selected.length > 0 && !running && !!status;
 

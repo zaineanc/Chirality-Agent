@@ -1,8 +1,6 @@
 """The medallion pipeline: bronze, silver, quality checks, GHGRP, federal grants, Facility Operator
 History (and the facility transfers built from it) and Well Infrastructure."""
 import os
-import json
-from datetime import date
 import pytest
 from helpers import pd_isna, _review, _petrinex_zip
 
@@ -153,8 +151,6 @@ def test_runner_skips_unchanged_and_keeps_silver_when_checks_fail(temp_pipeline)
 
 def test_ghgrp_and_grants_reach_gold_and_evidence(temp_pipeline, monkeypatch):
     import json
-    from sqlalchemy import insert
-    from backend.db import loads
     from backend.pipeline.gold import operator_summary as S
     from backend.report import evidence
     from backend.pipeline import runner

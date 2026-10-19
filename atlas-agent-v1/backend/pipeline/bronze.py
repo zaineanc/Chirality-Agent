@@ -33,10 +33,12 @@ def records(source):
 
 def fetch(url, since=None, timeout=600, **kwargs):
     """GET `url` (or POST if `json` is given) and return the content, or None if the server says it hasn't
-    changed since `since` (an ISO time of the last download). Raises after ATTEMPTS failures."""
+    changed since `since` (the last download: a datetime or an ISO time; servers without Last-Modified support just
+    send the file). Raises after ATTEMPTS failures. Every source downloads through this, bronze or not."""
     headers = {"User-Agent": USER_AGENT}
     if since:
-        headers["If-Modified-Since"] = format_datetime(datetime.fromisoformat(since).astimezone(timezone.utc), usegmt=True)
+        when = datetime.fromisoformat(since) if isinstance(since, str) else since
+        headers["If-Modified-Since"] = format_datetime(when.astimezone(timezone.utc), usegmt=True)
     last_error = None
     for _ in range(ATTEMPTS):
         try:

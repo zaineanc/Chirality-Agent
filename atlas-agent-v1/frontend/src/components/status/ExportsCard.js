@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { sortedTargets } from "../../utils/targets";
 import Card from "../common/Card";
 import Button from "../common/Button";
 import DownloadIcon from "../common/DownloadIcon";
@@ -13,7 +14,7 @@ export default function ExportsCard({ id, status }) {
   const [monthlyTarget, setMonthlyTarget] = useState("");  // "" = every target, as a zip
   const summary = status?.summary;
   const companies = status?.company_summary;
-  const targets = status?.target_operators || [];
+  const targets = sortedTargets(status?.target_operators);  // A–Z
   const hasTargets = targets.length > 0;
 
   const run = async (kind, download) => {

@@ -92,3 +92,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visibl
     background: #fff !important; color: #000 !important; box-shadow: none !important; border-color: #bbb !important;
   }
 }
+
+/* The data tables (components/data/DataTable.js): striped rows that highlight under the pointer, and the first
+   column kept in view while scrolling sideways (it takes its row's background, with a hairline on its right) */
+.data-table tbody tr { background: #454545; }
+.data-table tbody tr:nth-child(even) { background: #4A4A4A; }
+.data-table tbody tr:hover { background: #575757; }
+.data-table tbody td { background: inherit; }
+.data-table .sticky-col { position: sticky; left: 0; z-index: 1; box-shadow: inset -1px 0 0 #5C5C5C; }
+.data-table thead .sticky-col { z-index: 3; }
+.data-table thead th button:focus-visible { outline: 1px solid #FFD757; outline-offset: -2px; }

@@ -5,7 +5,7 @@ from .. import quality
 from ..base import PipelineSource
 from ..bronze import fetch
 from ..silver import text
-from .petrinex_files import SITE, PROVINCES, infra_url, read_zipped_csv
+from .petrinex_files import PROVINCES, infra_url, read_zipped_csv
 
 # Petrinex Well Infrastructure: every Alberta and Saskatchewan well event with its current status, licensee, linked
 # facility, field and pool. Rebuilt by Petrinex nightly; Alberta ~67 MB zip (295 MB CSV, ~680k rows), Saskatchewan
@@ -31,7 +31,6 @@ _date = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 class WellInfrastructureSource(PipelineSource):
     key = "petrinex_well_infrastructure"
     name = "Petrinex Well Infrastructure"
-    site = SITE
     rules_version = 2  # 2: Saskatchewan added (province column)
 
     def fetch(self, previous):
