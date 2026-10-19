@@ -6,6 +6,7 @@ from sqlalchemy import select, func, delete, insert, inspect, Integer, Float
 from ...config import DATA_DIR
 from ...metrics import (VOLUMES, EMISSIONS, BBL_PER_M3, BOE_PER_10E3M3_GAS, MIN_VOLUME_FOR_CHANGE, WATER_TYPES,  # noqa: F401
                        by_column)
+from ...provinces import PROVINCES
 from ...targets import normalize, search_term
 from ...db import (get_engine, loads, operator_summary, volumes, petrinex_ba, petrinex_facilities, well_licences,
                  incidents, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants,
@@ -455,11 +456,13 @@ def compute_company_summary(df, today=None):
     out = by[SUM_COLUMNS].sum(min_count=1)  # stays blank where every member is blank (e.g. no GHGRP facility)
     out["members"] = by.size()
     out["member_ba_codes"] = by.ba_code.agg(lambda codes: "; ".join(sorted(codes)))
-    for province in ("AB", "SK"):
+    # Only provinces the table has a column for (a new province is added to db.py's company_summary first)
+    shown = [p for p in PROVINCES if f"boe_per_day_{p.lower()}" in company_summary.c]
+    for province in shown:
         by_province = d[d.province == province].groupby("group").boe_per_day.sum()
         out[f"boe_per_day_{province.lower()}"] = by_province.reindex(out.index).fillna(0.0).round(1)
     # Where the group produced in the period; a code that only handles water doesn't count
-    out["provinces"] = ["; ".join(p for p in ("AB", "SK") if out.at[g, f"boe_per_day_{p.lower()}"] > 0) for g in out.index]
+    out["provinces"] = ["; ".join(p for p in shown if out.at[g, f"boe_per_day_{p.lower()}"] > 0) for g in out.index]
     out["main_ba_code"] = out.index
     out["group_id"] = by.group_id.first()
     own = d.set_index("ba_code")

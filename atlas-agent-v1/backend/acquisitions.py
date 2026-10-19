@@ -6,6 +6,7 @@ from sqlalchemy import select
 from .db import (get_engine, facility_operator_history, facility_volumes, facility_transfers, loads,
                  volume_facilities)
 from .metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS
+from .provinces import code_province
 from .incident_log import _group_names
 from .pipeline.gold.transfers import DEAL_FACILITIES
 
@@ -115,7 +116,7 @@ def _compute(conn):
     per["days_before"] = [_days([_shift(m, -k) for k in range(1, WINDOW + 1)]) for m in per.month]
     per["days_after"] = [_days([_shift(m, k) for k in range(1, WINDOW + 1)]) for m in per.month]
     out = transfers.merge(per, on=key, how="left")
-    out["province"] = out.province.fillna(out.from_ba.map(lambda c: "SK" if str(c).isdigit() else "AB"))
+    out["province"] = out.province.fillna(out.from_ba.map(code_province))
     has = out.before > 0
     out["boe_d_before"] = np.where(has, out.before / out.days_before, np.nan)
     out["boe_d_after"] = np.where(has, out.after / out.days_after, np.nan)

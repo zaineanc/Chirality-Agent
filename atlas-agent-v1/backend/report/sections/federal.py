@@ -30,7 +30,8 @@ def _ghgrp_evidence(loaded, ba_codes, number):
                                   e.ch4_co2e_t).where(e.company_legal_name.in_(names)), conn)
         latest_overall = conn.execute(select(func.max(e.year))).scalar()
     source_id = f"GHGRP-{number}"
-    where = "Alberta and Saskatchewan" if (rows.province == "SK").any() else "Alberta"
+    provinces = [PROVINCE_NAMES["AB"]] + [n for p, n in PROVINCE_NAMES.items() if p != "AB" and (rows.province == p).any()]
+    where = " and ".join([", ".join(provinces[:-1]), provinces[-1]] if len(provinces) > 2 else provinces)
     sources = {source_id: {"source": f"ECCC Greenhouse Gas Reporting Program, {where} facilities reported by "
                                      f"{'; '.join(names)}", "url": GHGRP_SITE, "retrieved_at": loaded["loaded_at"][:10]}}
     years = sorted(rows.year.unique())[-GHGRP_YEARS:]

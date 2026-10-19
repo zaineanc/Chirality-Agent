@@ -2,6 +2,7 @@ import io
 import zipfile
 from urllib.parse import quote
 import pandas as pd
+from ...provinces import code_province  # noqa: F401  (re-exported: it used to live here)
 
 # Petrinex Alberta public-data downloads (petrinex.ca/public-data/apd/; each has a "Learning Aid" PDF with its layout).
 # Every download is a zip holding a zipped UTF-8 CSV. The API sends no Last-Modified, so an unchanged file is only
@@ -11,12 +12,7 @@ import pandas as pd
 API = "https://www.petrinex.gov.ab.ca/publicdata/API/Files/{province}/"
 SITE = "https://www.petrinex.ca/public-data/apd/"
 # Petrinex runs Saskatchewan's registry too: the same downloads, in the same layout, under SK
-PROVINCES = ("AB", "SK")
-
-
-def code_province(ba_code):
-    """"SK" for a Saskatchewan BA code (5 digits), else "AB" (4 characters); the two never overlap."""
-    return "SK" if ba_code and len(ba_code) == 5 and ba_code.isdigit() else "AB"
+PROVINCES = ("AB", "SK")  # Petrinex's jurisdictions, not Atlas's provinces (backend/provinces.py)
 
 
 def infra_url(name, province="AB"):

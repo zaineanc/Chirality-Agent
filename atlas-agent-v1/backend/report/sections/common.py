@@ -4,6 +4,7 @@ from collections import Counter
 from sqlalchemy import select
 from ...db import companies, company_identifiers, company_links, get_engine, loads
 from ...pipeline.sources.petrinex_reference import report_url
+from ...provinces import PROVINCES
 from ...metrics import (VOLUMES, EMISSIONS, BBL_PER_M3, MCF_PER_10E3M3, BOE_PER_10E3M3_GAS,  # noqa: F401
                         MIN_VOLUME_FOR_CHANGE, WATER_TYPES, by_label)
 
@@ -69,7 +70,7 @@ def _month_offset(today, months):
     return f"{index // 12:04d}-{index % 12 + 1:02d}"
 
 
-PROVINCE_NAMES = {"AB": "Alberta", "SK": "Saskatchewan"}
+PROVINCE_NAMES = PROVINCES
 
 
 def _loads_record(source):

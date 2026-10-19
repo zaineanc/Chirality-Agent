@@ -7,7 +7,7 @@ import pandas as pd
 from sqlalchemy import select, delete, insert, inspect
 from ...db import (get_engine, volumes, well_infrastructure, facility_transfers, incidents, target_monthly, loads,
                    facility_volumes, volume_facilities)
-from ..sources.petrinex_files import code_province
+from ...provinces import PROVINCES, code_province
 from .operator_summary import (EXPORT_DIR, VOLUME_METRICS, EMISSION_METRICS, BBL_PER_M3, BOE_PER_10E3M3_GAS,
                                target_summaries, summary_csv)
 
@@ -46,7 +46,7 @@ def target_groups(targets):
 
 
 def _events(conn, codes, months):
-    """Event counts per month for these codes, {"All" / "AB" / "SK": {column: Series indexed by month}}. Wells and
+    """Event counts per month for these codes, {"All" / a province code: {column: Series indexed by month}}. Wells and
     facility moves cover both provinces; releases are AER's (Alberta), so Saskatchewan has none."""
     first = months[0]
     w = well_infrastructure.c
@@ -71,9 +71,9 @@ def _events(conn, codes, months):
             "wells_spudded": mine(wells).groupby("month").size(),
             "facilities_acquired": m[m.to_ba.isin(codes)].groupby("month").facilities.sum(),
             "facilities_divested": m[m.from_ba.isin(codes) & ~m.to_ba.isin(codes)].groupby("month").facilities.sum(),
-            "releases": releases.groupby("month").size() if province != "SK" else None,  # AER: Alberta only
+            "releases": releases.groupby("month").size() if province in ("All", "AB") else None,  # AER: Alberta only
         }
-    return {province: counts(province) for province in ("All", "AB", "SK")}
+    return {province: counts(province) for province in ("All", *PROVINCES)}
 
 
 def _series(rows, months):
