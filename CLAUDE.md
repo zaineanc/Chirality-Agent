@@ -277,8 +277,8 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   (+53 facilities across 29 operators, mostly CNRL `0HE9` +14).
 - **BCER** (BC Energy Regulator open data, `bcer.ca`): the terms say the material "may not be reproduced or redistributed
   without the prior written permission of the Province of British Columbia"; no internal-use exception is stated. **The
-  user decided (2026-10-19) to use it as an internal tool**; the attribution Atlas shows is "Contains information from the
-  BC Energy Regulator". Sharing reports or the dataset with BC data outside Chirality needs the Province's permission first
+  user decided (2026-10-19) to use it as an internal tool**; Atlas credits "BC Energy Regulator" in the footer's data line
+  and in report citations. Sharing reports or the dataset with BC data outside Chirality needs the Province's permission first
   (BCER's Copyright Permission Request Form).
 - **AER** (`static.aer.ca`, `www2.aer.ca`) returns 403 to the default `python-requests` User-Agent; send a
   descriptive one (e.g. `MetaforAgent/1.0 (Chirality Research; …)`). The tool is for **internal research
