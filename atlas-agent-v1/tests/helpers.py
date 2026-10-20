@@ -64,9 +64,17 @@ BCER_CLIENTS = [("00000", "No Operator or Non-Active Operator", "NO-OPERATOR", "
                 ("00011", "Prairie – Peace Energy Inc.", "", "")]  # the en dash is byte 0x96 in cp1252
 
 
+BCER_RECEIPT_HEADER = ["Fac Id Code", "Gas Prod Vol", "Lease Fuel", "Flared Gas", "Vented Gas", "Metrng Diffrnc Water",
+                       "Metrng Diffrnc Gas", "Oil Prod Vol", "Water Prod Vol", "Open Oil Invntry", "Close Oil Invntry",
+                       "Open Water Invntry", "Close Water Invntry", "Tot Oil Recpts Vol", "Tot Oil Delvrs Vol",
+                       "Tot Gas Recpts Vol", "Tot Gas Delvrs Vol", "Tot Water Recpts Vol", "Tot Water Delvrs Vol",
+                       "Recpt Date", "Prod Period"]
+
+
 def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=(), w_status=(), drill_ev=(), compl_ev=(),
-                    area=(), f_operator=(), facilities=()):
-    """BCER's drill_csv.zip with the members Atlas reads: real titles and headers, rows only where given."""
+                    area=(), f_operator=(), facilities=(), f_receipt=()):
+    """BCER's drill_csv.zip with the members Atlas reads: real titles and headers, rows only where given.
+    `f_receipt` = (facility code, period YYYYMM, flared, vented, lease fuel) rows; the other columns are made up."""
     import zipfile
     members = {
         "clients.csv": _bcer_csv(clients_title, ["Client Id", "Client Name", "Client Abbrev", "Client Eff Period"], clients),
@@ -81,6 +89,9 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
                                                           "Fac Oper Term Period"], f_operator),
         "facilities.csv": _bcer_csv('"FACILITIES FILE"', ["Fac Id Code", "Fac Name", "Fac Class Code"], facilities),
         "area.csv": _bcer_csv('"AREA FILE"', ["Area Code", "Area Desc"], area),
+        "f_receipt.csv": _bcer_csv('"F_RECEIPT FILE"', BCER_RECEIPT_HEADER,
+                                   [(fac, "100", fuel, flared, vented) + ("0",) * 14 + ("20220215", period)
+                                    for fac, period, flared, vented, fuel in f_receipt]),
     }
     out = io_bytes()
     with zipfile.ZipFile(out, "w") as z:

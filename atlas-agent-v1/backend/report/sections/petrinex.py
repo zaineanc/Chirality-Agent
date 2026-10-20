@@ -237,6 +237,12 @@ def _emissions_evidence(stored, operator_names, ba_codes, number):
                       + ", ".join(parts))
 
     text = f"Flaring and venting [{count_id}] for {names}:\n" + "\n".join(lines) + change
+    if any(code_province(c) == "BC" for c in ba_codes):
+        sources[count_id]["source"] = sources[count_id]["source"].replace(
+            "Petrinex volumetric data (flaring, venting, fuel)",
+            "Petrinex volumetric data (flaring, venting, fuel) and BC Energy Regulator facility receipts [BCOGC-41984]", 1)
+        text += ("\nBritish Columbia flared and vented gas are BCER facility receipts (mostly gas plants and compressor "
+                 "stations, credited to the facility's operator that month); British Columbia fuel gas is not included.")
     return text, sources
 
 

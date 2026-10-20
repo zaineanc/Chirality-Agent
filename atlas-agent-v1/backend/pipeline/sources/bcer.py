@@ -16,6 +16,9 @@ from ..silver import text, number
 # Loaded so far: BC operators (clients.csv) into business_associates, wells into well_infrastructure and production
 # (from 2022-01) into bc_well_production and, summed per month x operator x product, into volumes, and facility operator
 # periods (f_operator.csv) into facility_operator_history, where gold/transfers.py finds BC operator changes.
+# Flaring and venting (f_receipt.csv, facility receipts: mostly gas plants and compressor stations) go into volumes as
+# FLARE / VENT gas under the facility's operator of that month. Its lease fuel is NOT loaded: some facilities report their
+# whole throughput as fuel (one gas plant 4.5 million 10³m³ in 2025), so the figure can't be trusted.
 # Wells: one row per well x drilling event (a well with no event gets event 00). A well's CURRENT status (the w_status row
 # with no termination date) sits on its LATEST event's row only, so counts are per well, like Alberta's wellbores.
 
@@ -44,6 +47,7 @@ MEMBERS = {
     ("drill_csv.zip", "f_operator.csv"): ["Fac Id Code", "Oper Id", "Fac Oper Eff Period", "Fac Oper Term Period"],
     ("drill_csv.zip", "facilities.csv"): ["Fac Id Code", "Fac Name", "Fac Class Code"],
     ("drill_csv.zip", "area.csv"): ["Area Code", "Area Desc"],
+    ("drill_csv.zip", "f_receipt.csv"): ["Fac Id Code", "Flared Gas", "Vented Gas", "Prod Period"],
     ("drill_csv.zip", "compl_ev.csv"): ["Area_code", "Wa_num", "Drillng_event_seq", "Compltn_event_seq"],
     ("facindex.csv", None): ["Facility Code", "Facility Name", "Facility Type", "Operator Code", "Operator Name", "Location",
                              "Date Status", "Operations Termination Date", "Operations Effective Date"],
@@ -151,6 +155,32 @@ def _production_volumes(production, operators):
         "activity_id": "PROD", "product_id": v.product_id, "volume": v.volume, "province": "BC"})
 
 
+def _flaring(drill, operators):
+    """volumes rows (BC): flared and vented gas (10³m³) per month x operator x activity, from 2022-01. A month belongs to
+    the facility's operator period with start <= month < end (BCER's end month is the next operator's first month); a
+    month no period covers goes to NO_OPERATOR."""
+    receipts = read_member(drill, "f_receipt.csv", usecols=["Fac Id Code", "Flared Gas", "Vented Gas", "Prod Period"])
+    receipts = receipts[receipts["Prod Period"].str.strip() >= FIRST_PERIOD]
+    periods = read_member(drill, "f_operator.csv")
+    code = lambda s: s.str.strip().str.zfill(8)
+    r = pd.DataFrame({"facility": code(receipts["Fac Id Code"]), "period": receipts["Prod Period"].str.strip(),
+                      "FLARE": number(receipts["Flared Gas"]), "VENT": number(receipts["Vented Gas"])}).reset_index(drop=True)
+    p = pd.DataFrame({"facility": code(periods["Fac Id Code"]), "operator": periods["Oper Id"].map(bc_code),
+                      "start": periods["Fac Oper Eff Period"].str.strip(),
+                      "end": periods["Fac Oper Term Period"].str.strip().replace("", "999999")})
+    matched = r.reset_index().merge(p, on="facility")
+    matched = matched[(matched.start <= matched.period) & (matched.period < matched.end)].drop_duplicates("index")
+    r["operator"] = pd.Series(matched.operator.values, index=matched["index"].values).reindex(r.index).fillna(NO_OPERATOR)
+    long = r.melt(id_vars=["period", "operator"], value_vars=["FLARE", "VENT"], var_name="activity", value_name="volume")
+    sums = long.groupby(["period", "operator", "activity"], as_index=False).volume.sum(min_count=1).dropna()
+    sums = sums[sums.volume != 0]
+    names = operators.drop_duplicates("ba_code").set_index("ba_code").legal_name
+    return pd.DataFrame({
+        "production_month": sums.period.str[:4] + "-" + sums.period.str[4:6], "operator_ba_id": sums.operator,
+        "operator_name": sums.operator.map(names).fillna("No Operator or Non-Active Operator"),
+        "activity_id": sums.activity, "product_id": "GAS", "volume": sums.volume, "province": "BC"})
+
+
 def _period(periods):
     """BCER's YYYYMM as YYYY-MM (None where empty: still the operator)."""
     p = periods.str.strip()
@@ -192,7 +222,7 @@ class BCERSource(PipelineSource):
     key = "bcer"
     name = "BC Energy Regulator"
     provinces = ("BC",)
-    rules_version = 5  # 2: wells added; 3: production; 4: facility history; 5: operator names from facindex
+    rules_version = 6  # 2: wells added; 3: production; 4: facility history; 5: operator names from facindex; 6: flaring
 
     def fetch(self, previous):
         return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=600))
@@ -215,7 +245,8 @@ class BCERSource(PipelineSource):
         no_links = pd.DataFrame(columns=["published_name", "business_number", "ba_code", "method"])
         production = _production(raw["prod_csv.zip"], raw["drill_csv.zip"])
         return {business_associates: ba, well_infrastructure: _wells(raw["drill_csv.zip"]),
-                bc_well_production: production, volumes: _production_volumes(production, ba),
+                bc_well_production: production,
+                volumes: pd.concat([_production_volumes(production, ba), _flaring(raw["drill_csv.zip"], ba)], ignore_index=True),
                 facility_operator_history: _facility_history(raw["drill_csv.zip"], raw["facindex.csv"])}, no_links
 
     def production_checks(self, tables, today=None):
@@ -224,7 +255,8 @@ class BCERSource(PipelineSource):
         today = today or date.today()
         last = p.month.max() if len(p) else None
         age = (today.year - int(last[:4])) * 12 + today.month - int(last[5:]) if last else None
-        gas_file, gas_volumes = float(p.gas_e3m3.sum()), float(v[v.product_id == "GAS"].volume.sum())
+        produced = v[(v.activity_id == "PROD") & (v.product_id == "GAS")]  # flared and vented gas are GAS too
+        gas_file, gas_volumes = float(p.gas_e3m3.sum()), float(produced.volume.sum())
         orphans = int((p.operator_ba == NO_OPERATOR).sum())
         return [
             quality.min_rows(p, MIN_PROD_ROWS, "BC production rows"),
@@ -236,6 +268,17 @@ class BCERSource(PipelineSource):
                           f"{gas_volumes:,.1f} vs {gas_file:,.1f}", "gas in volumes must equal gas in bc_well_production (0.01%)"),
             quality.Check("BC production without an operator", "pass" if not orphans else "warn", f"{orphans:,} rows",
                           "wells missing from wells.csv are credited to BC00000"),
+        ]
+
+    def flaring_checks(self, tables):
+        v = tables[volumes]
+        lost = float(v[(v.activity_id != "PROD") & (v.operator_ba_id == NO_OPERATOR)].volume.sum())
+        fuel = int((v.activity_id == "FUEL").sum())
+        return [
+            quality.Check("BC flaring without an operator", "pass" if not lost else "warn", f"{lost:,.1f} 10³m³",
+                          "facility months no operator period covers are credited to BC00000"),
+            quality.Check("BC fuel gas not loaded", "pass" if not fuel else "fail", f"{fuel} rows",
+                          "BCER's lease fuel is unreliable and must not reach volumes"),
         ]
 
     def facility_history_checks(self, tables):
@@ -262,5 +305,5 @@ class BCERSource(PipelineSource):
             quality.share_filled(w, "licensee_ba", 1.0, fail=True),
             quality.Check("only BC rows in shared tables", "pass" if not other else "fail", f"{other} not BC",
                           "a scoped source must never write another province's rows"),
-        ] + (self.production_checks(tables) if bc_well_production in tables else []) \
+        ] + (self.production_checks(tables) + self.flaring_checks(tables) if bc_well_production in tables else []) \
             + (self.facility_history_checks(tables) if facility_operator_history in tables else [])

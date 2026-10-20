@@ -242,7 +242,7 @@ def test_bc_production_checks(monkeypatch):
     from backend.pipeline.sources import bcer
     monkeypatch.setattr(bcer, "MIN_PROD_ROWS", 2)
     prod = pd.DataFrame({"wa_num": ["1", "2"], "event": "00", "month": ["2026-05", "2026-06"], "gas_e3m3": [1.0, 2.0], "operator_ba": ["BC00010", "BC00000"]})
-    vol = pd.DataFrame({"product_id": ["GAS", "GAS"], "volume": [1.0, 2.0], "province": "BC"})
+    vol = pd.DataFrame({"activity_id": "PROD", "product_id": ["GAS", "GAS"], "volume": [1.0, 2.0], "province": "BC"})
     tables = {db.business_associates: pd.DataFrame(columns=["province"]), db.well_infrastructure: pd.DataFrame(columns=["province"]),
               db.bc_well_production: prod, db.volumes: vol}
     status = lambda today: {c.name: c.status for c in bcer.BCERSource().production_checks(tables, today=today)}
@@ -253,6 +253,54 @@ def test_bc_production_checks(monkeypatch):
     assert status(date(2026, 11, 15))["BC production current"] == "fail"
     tables[db.volumes] = vol.assign(volume=[1.0, 2.5])
     assert status(date(2026, 8, 15))["BC production gas equals volumes"] == "fail"
+
+
+def _bc_flaring(engine, monkeypatch, receipts):
+    """Facility 1: Northwind (BC00010) from 2022-01 until 2022-07, then Prairie (BC00011); facility 2 has no operator
+    period. Runs the BCER source with `receipts` = (facility, period, flared, vented, fuel) rows; returns BC volumes."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    from helpers import _bcer_drill_zip
+    drill = _bcer_drill_zip(f_operator=[("00000001", "00010", "202201", "202207"), ("00000001", "00011", "202207", "")],
+                            f_receipt=receipts)
+    _fake_bcer(monkeypatch, drill)
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    v = pd.read_sql(db.volumes.select(), engine)
+    return v[(v.province == "BC") & (v.activity_id != "PROD")]  # the default files carry one production row
+
+
+def test_bc_flaring_goes_to_the_facility_operator_of_the_month(temp_pipeline, monkeypatch):
+    v = _bc_flaring(temp_pipeline, monkeypatch, [("00000001", "202112", "9", "9", "9"), ("00000001", "202203", "5", "1", "9"),
+                                  ("00000001", "202207", "7", "0", "9")])
+    rows = sorted(v[["production_month", "operator_ba_id", "activity_id", "product_id", "volume"]].itertuples(index=False, name=None))
+    assert rows == [("2022-03", "BC00010", "FLARE", "GAS", 5.0), ("2022-03", "BC00010", "VENT", "GAS", 1.0),
+                    ("2022-07", "BC00011", "FLARE", "GAS", 7.0)], "no fuel, nothing before 2022, the new operator from its first month"
+    assert set(v.operator_name) == {"Northwind Resources Ltd.", "Prairie – Peace Energy Inc."}
+
+
+def test_bc_flaring_without_an_operator_period_goes_to_no_operator(temp_pipeline, monkeypatch):
+    import pandas as pd
+    from backend import db
+    from backend.pipeline.sources import bcer
+    v = _bc_flaring(temp_pipeline, monkeypatch, [("00000002", "202203", "4", "0", "0")])
+    assert v[["operator_ba_id", "activity_id", "volume"]].values.tolist() == [["BC00000", "FLARE", 4.0]]
+    checks = {c.name: c for c in bcer.BCERSource().flaring_checks({db.volumes: v})}
+    assert checks["BC flaring without an operator"].status == "warn"
+    assert checks["BC flaring without an operator"].value == "4.0 10³m³"
+
+
+def test_bc_flaring_rows_keep_the_gas_check_passing(monkeypatch):
+    from datetime import date
+    import pandas as pd
+    from backend import db
+    from backend.pipeline.sources import bcer
+    monkeypatch.setattr(bcer, "MIN_PROD_ROWS", 1)
+    prod = pd.DataFrame({"wa_num": ["1"], "event": "00", "month": ["2026-06"], "gas_e3m3": [2.0], "operator_ba": ["BC00010"]})
+    vol = pd.DataFrame({"activity_id": ["PROD", "FLARE"], "product_id": ["GAS", "GAS"], "volume": [2.0, 3.0], "province": "BC"})
+    checks = {c.name: c.status for c in bcer.BCERSource().production_checks({db.bc_well_production: prod, db.volumes: vol},
+                                                                           today=date(2026, 8, 1))}
+    assert checks["BC production gas equals volumes"] == "pass"
 
 
 def _bc_facilities():

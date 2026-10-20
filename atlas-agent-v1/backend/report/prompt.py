@@ -25,7 +25,8 @@ OPERATOR_FIELDS = [
 NOT_IN_DATA = ["operational priorities (only thermal in-situ operators' AER presentations state plans)",
                "technology and emissions initiatives without federal funding (only federally funded ones, and thermal "
                "operators' AER presentations, are in the data)",
-               "BC spills and inactive wells (BCER publishes no bulk file)"]
+               "BC spills and inactive wells (BCER publishes no bulk file)",
+               "BC fuel gas (BCER's lease-fuel figures are unreliable)"]
 
 # How long and detailed the written report is. One request writes all of it, so a longer report costs output
 # tokens, not requests.

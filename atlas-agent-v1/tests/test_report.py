@@ -486,6 +486,28 @@ def test_report_evidence_for_a_three_province_group(temp_companies, monkeypatch)
     assert "ALBERTA, SASKATCHEWAN AND BRITISH COLUMBIA" in pre and "BC, Manitoba" not in pre
 
 
+def test_bc_flaring_evidence_names_bcer_and_leaves_out_fuel(temp_companies, monkeypatch):
+    """A group with a BC code: the flaring section's source names the BCER facility receipts and one sentence says what BC's
+    flaring covers and that its fuel gas is left out; an Alberta-only group reads as before."""
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import company_ids
+    from backend.pipeline.sources import petrinex_volumes
+    from backend.report import evidence
+    monkeypatch.setattr(petrinex_volumes, "get_engine", lambda: company_ids.get_engine())
+    row = {"production_month": "2026-08", "operator_name": "X", "product_id": "GAS"}
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [dict(row, operator_ba_id="BCT01", activity_id="FLARE", volume=40.0, province="BC"),
+                                          dict(row, operator_ba_id="BCT01", activity_id="PROD", volume=1000.0, province="BC"),
+                                          dict(row, operator_ba_id="T001", activity_id="FLARE", volume=5.0, province="AB")])
+    stored = {"2026-08": {"downloaded_at": "2026-09-01T00:00:00"}}
+    text, sources = evidence._emissions_evidence(stored, {"BCT01": "BC ONLY"}, {"BCT01"}, 1)
+    assert "BC Energy Regulator facility receipts" in sources["EMISSIONS-1"]["source"]
+    assert text.count("British Columbia flared and vented gas") == 1 and "fuel gas is not included" in text
+    ab_text, ab_sources = evidence._emissions_evidence(stored, {"T001": "T001"}, {"T001"}, 1)
+    assert "British Columbia" not in ab_text and "BC Energy Regulator" not in ab_sources["EMISSIONS-1"]["source"]
+
+
 def test_bc_citations_and_nameless_bc_counterparts(temp_companies, monkeypatch):
     """A BC-only group cites BCER-n; wells and transfers sources name the BC Energy Regulator when BC rows are in; a BC
     counterpart with no name in the history reads as its code alone, never nan/None."""
