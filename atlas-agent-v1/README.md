@@ -185,7 +185,7 @@ or the dataset outside Chirality would need AER's permission first.
 `backend/pipeline/sources/bcer.py` (source `bcer`, a medallion source scoped to `BC`, see `backend/provinces.py`)
 downloads three BCER open-data files: well production (`prod_csv.zip`, ~124 MB), drilling and operator tables
 (`drill_csv.zip`, ~46 MB) and the facility index (`facindex.csv`, ~4 MB): ~173 MB, about 1 minute to download
-(measured 2026-10-20; BCER sends no Last-Modified, so an unchanged file is skipped by fingerprint). It fills, for
+(measured 2026-10-20; all three files answer Last-Modified, so an unchanged file gets a 304 (1.4 s measured), with the fingerprint as a backstop). It fills, for
 British Columbia only (the other provinces' rows are never touched):
 
 | Table | BC content |
@@ -357,7 +357,7 @@ Counts are 0 when a dataset has no rows for the operator, and blank when the dat
 
 Each row starts with `operator_id`, our own number for the operator (1, 2, 3...: assigned A–Z by name the first time an operator appears, then kept for good; a new operator gets the next number and numbers are never reused, see the `operator_numbers` table). Each row also has its company group: `group_id` (the `operator_id` of the group's top parent, its own if it has none), `group_name`, `parent_ba_code` and `relation` (subsidiary or successor), from the confirmed links in `reference/company_review.csv`. Confirmed GHGRP aliases (e.g. a reporting partnership) count under the company's own code. `oil_prior_m3`, `gas_prior_e3m3` and `ghgrp_prior_co2e_t` hold the period before, so changes can be recalculated for groups.
 
-`company_summary` has one row per company group, keyed by `group_id`, with `main_ba_code`, `members`, `member_ba_codes`, `provinces` (where the group produced in the period: `AB`, `SK` or `AB; SK`; sort or filter on it in Excel) and `boe_per_day_ab` / `boe_per_day_sk` (the split of `boe_per_day`). Counts, volumes, emissions and dollars are summed over the group's codes; shares, ratios and changes are recalculated from the sums (never averaged); the top failure type and cause are recounted over every code's releases. A successor's history counts under its buyer for the whole period (pro forma), so a group's totals and changes can include months before the merger. A code with no confirmed links is its own group.
+`company_summary` has one row per company group, keyed by `group_id`, with `main_ba_code`, `members`, `member_ba_codes`, `provinces` (where the group produced in the period: `AB`, `SK`, `BC` or e.g. `AB; SK; BC`; sort or filter on it in Excel) and `boe_per_day_ab` / `boe_per_day_sk` / `boe_per_day_bc` (the split of `boe_per_day`). Counts, volumes, emissions and dollars are summed over the group's codes; shares, ratios and changes are recalculated from the sums (never averaged); the top failure type and cause are recounted over every code's releases. A successor's history counts under its buyer for the whole period (pro forma), so a group's totals and changes can include months before the merger. A code with no confirmed links is its own group.
 Known limits: a company that bought another is two rows in the operator summary (one row in the company summary
 once the link is confirmed in `reference/company_review.csv`); the report computes its own figures from the source
 tables with the same rules (facilities by Operator ID, codes of the company group) rather than reading this table.

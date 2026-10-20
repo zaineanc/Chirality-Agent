@@ -36,7 +36,7 @@ line what each step does as you go; these tasks only make setup easier.
 6. **Check the database setting:** run menu 6 (`printf '6\ny\n' | python main.py` from `atlas-agent-v1/`). It
    changes nothing and should report the local SQLite file.
 7. **First data build:** menu 3 (`printf '3\ny\n' | python main.py`).
-   - It takes ~30 min, downloads ~1.5 GB and uses **no LLM requests**. Tell them that, then run it in the background.
+   - It takes ~30 min, downloads ~1.5 GB (+ BCER's ~173 MB, ~1 min) and uses **no LLM requests**. Tell them that, then run it in the background.
    - It's safe to stop and rerun: stored data is skipped.
    - When it ends, report any failures by their error code (the README lists the codes); a failed source keeps
      going on the next run.
@@ -73,7 +73,7 @@ Status: production, oil/gas weighting, infrastructure, produced-water indicators
 indicators (flared/vented/fuel gas) are covered from Petrinex; integrity events from AER (plus inactive wells); well count
 (by status), producing areas (fields) and drilling from Petrinex Well Infrastructure (2026-09-30);
 reported GHG emissions from ECCC GHGRP and federally funded technology/emissions projects from federal grants
-(both 2026-09-30); acquisitions (facilities bought/sold, mergers, asset deals) from Petrinex Facility Operator History
+(both 2026-09-30); BC volumes, wells and facility history from BCER (2026-10-20); acquisitions (facilities bought/sold, mergers, asset deals) from Petrinex Facility Operator History
 (2026-09-30; deal terms not in the data); formations are partial (single-zone wells only: most producing wells are
 commingled); priorities and unfunded initiatives are not in the
 data yet (listed in `NOT_IN_DATA` in `backend/report/prompt.py`). A first version of the **dataset** exists: `operator_summary` (roadmap step 5, below),
@@ -130,7 +130,10 @@ went from ~9 s to ~1 s; a report loads the model only for an operator with in-si
      A silver table whose columns changed in `db.py` is dropped and recreated inside the load's transaction
      (`silver._columns_changed`, 2026-09-30); the DELETE runs first so SQLite's driver has opened the transaction
      and a failed load undoes the DROP too (tested). Change a table's columns together with a `rules_version`
-     bump, so the next update rebuilds it from bronze without waiting for a changed download.
+     bump, so the next update rebuilds it from bronze without waiting for a changed download. **Not for tables several
+     sources share by province** (`well_infrastructure`, `facility_operator_history`, `business_associates`, and `volumes`
+     for BC's rows): a scoped replace (`provinces=`) raises "columns changed: rebuild every source that writes it" instead
+     of recreating them; to change such a table's columns, drop it by hand and bump every writer's `rules_version`.
      `pipeline/companies.py` links published names to BA codes by **exact rules only** (cleaned name =
      `match_key`; volumetric names first, then unique ACTIVE BA-list names; grants also via GHGRP's Business
      Numbers). Petrinex and AER live in `pipeline/sources/` but still load their own way; they move onto the contract in the
@@ -272,6 +275,11 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   none; 3 cut-off rows ("ABGS0122588 16-22-13-17W4 GGS FOR") correctly have none. Proven with a baseline:
   report evidence identical for all 38 target operators; `operator_summary` changed only in facility columns
   (+53 facilities across 29 operators, mostly CNRL `0HE9` +14).
+- **BCER** (BC Energy Regulator open data, `bcer.ca`): the terms say the material "may not be reproduced or redistributed
+  without the prior written permission of the Province of British Columbia"; no internal-use exception is stated. **The
+  user decided (2026-10-19) to use it as an internal tool**; the attribution Atlas shows is "Contains information from the
+  BC Energy Regulator". Sharing reports or the dataset with BC data outside Chirality needs the Province's permission first
+  (BCER's Copyright Permission Request Form).
 - **AER** (`static.aer.ca`, `www2.aer.ca`) returns 403 to the default `python-requests` User-Agent; send a
   descriptive one (e.g. `MetaforAgent/1.0 (Chirality Research; …)`). The tool is for **internal research
   only** (decided 2026-09-27), which AER's terms allow with attribution (reports cite AER). Sharing reports
@@ -542,7 +550,8 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
 - **British Columbia (BCER) (2026-10-20, user asked; branch `worktree-bc-integration`, built and verified on a copy of the
   DB, never on the real `metafor.db`):**
   - Source `pipeline/sources/bcer.py` (`BCERSource`, key `bcer`, `rules_version = 5`): `prod_csv.zip` ~124 MB, `drill_csv.zip`
-    ~46 MB, `facindex.csv` ~4 MB (173 MB, 53 s to download measured; unchanged files skipped by fingerprint). Feeds
+    ~46 MB, `facindex.csv` ~4 MB (173 MB, 53 s to download measured; all three answer Last-Modified, so `fetch` sends
+    If-Modified-Since and gets 304 when unchanged (1.4 s measured), with the fingerprint as a backstop). Feeds
     `volumes` (province `BC`), `bc_well_production` (per-well monthly rows, new table), `well_infrastructure`,
     `facility_operator_history` and `business_associates`.
   - **Scoped silver replace:** `PipelineSource.provinces` (BCER = `("BC",)`; Petrinex Well Infrastructure, Operator History
@@ -559,28 +568,33 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     BC-only operators fall back to the single ACTIVE Alberta BA-list code of that name (9 links: PETRONAS, Pacific
     Canbriam, Aitken Creek, Aduro, Pavilion, Kelt (LNG), Falls Creek, Canlin, Coelacanth; their Alberta AER rows now
     count in those groups). `company_summary.boe_per_day_bc` (the column is what switches BC on in the per-province
-    loop); `provinces` text 'AB; SK; BC' fills String(10) exactly. Report: `BCER-n` citation (whenever the group has any BC
+    loop); `provinces` text 'AB; SK; BC' (column widened to String(20)). Report: `BCER-n` citation (whenever the group has any BC
     code; WELLINFRA-n / TRANSFERS-n sources name the BC Energy Regulator when BC rows are included), preamble/prompt
     SCOPE names BC, "By province" line, GHGRP "Of <year>'s total, British Columbia facilities". GHGRP: `ghgrp_emissions` BC
-    2,500 facility-years (2024: 230), rules 3. Web: BC chips, data line "BC volumes and wells (BCER) checked <date>".
-  - **Licence (user decided internal use):** BCER's terms don't allow reproduction or redistribution without the Province
-    of BC's permission. Sharing reports or the dataset outside Chirality needs that permission first.
+    2,500 facility-years (2024: 230), rules 3. Web: BC chips, data line "BC volumes and wells (BCER) checked <date>" and "BC volumes <first> to <last>".
+  - **Licence:** see "Data and safety" (BCER bullet).
   - **Measured on the DB copy (2026-10-20, after BCER source + `build_companies` + `build_gold` + `build_target_monthly`,
     24 s; the load itself was 18 s on 2026-10-19):** BC volumes 6,888 rows, 45 BC operators, **2025 gas 83,791,015.6
     10³m³ = the file's 2025 total**; BC wells 43,344 (39,907 wells in the real file; producing ACT/PROD 10,798);
     `bc_well_production` 505,579; BC operator periods 46,367 / 24,146 facilities; 89 BC moves since 2022-01 = 2,748
-    facilities; BC transfers 1,841 (17,994 facilities, 231 deals of 10+), all `asset transfer`; AB/SK volumes identical to
+    facilities; BC transfers 1,841 (all time, since 1985: 17,994 facilities, 231 deals of 10+; 89 moves / 2,748 facilities since 2022-01), all `asset transfer`; AB/SK volumes identical to
     the real DB (AB 696,536 rows, SK 189,205). `operator_summary` 949 rows (45 BC), `company_summary` 798 groups (37 with
     BC boe/d), `target_monthly` 6,104 rows. Evidence for all 39 targets vs. the pre-branch baseline (fixed date): 19
-    differ in wording only (SCOPE + wells source line), 6 also in GHGRP (BC facilities: Suncor, Peyto, Advantage, Obsidian,
-    Saturn, Kelt), 14 in BC volumes/wells/transfers (CNRL, Cenovus, Tourmaline, ARC, Whitecap, Ovintiv, ConocoPhillips, Shell,
-    Strathcona, Harvest, Cardinal, Gran Tierra, Vermilion, Murphy); identical to the Task 10 baseline since. Tests: 152 pass,
+    differ in wording only (SCOPE + wells source line), 6 also in GHGRP (BC facilities), 14 in BC volumes/wells/transfers;
+    identical to the Task 10 baseline since. Tests: 152 pass,
     2 skip (+ the known export-database test, which can't run under a DATABASE_URL copy).
+  - **Review fixes (2026-10-20, final wave):** `BCERSource` is now FIRST in `SOURCES` (GHGRP's and grants' name linking,
+    `ba_code_index`, includes BC volume names, so BCER must write them first; its `to_silver` reads nothing from the DB; a
+    test pins the order). `data_status` names BC's volume months (placed after the BCER "checked" part: the sources page
+    matches the first part starting "BC volumes") and warns when BC's latest month differs from Alberta's ("the latest month
+    lacks BC"). `stored_summary` selects only the columns the stored table has (missing ones read blank), so the pages and
+    exports keep working between the merge and the first update; BC numbers appear after it (the first gold build recreates
+    `company_summary`).
   - **Real report: NOT verified.** The attempt (2 BC-heavy targets, `send=False`, the copy; evidence 22.9k chars with
     BCER-1/2, WELLINFRA, TRANSFERS and GHGRP citations all present in the sources) stopped with E502: OpenRouter's Nvidia
     provider answered 404 "Function ... Not found" three times, before any answer; the free quota stayed 0 of 50 used.
     Rerun once the model answers (check `LLM_MODEL`), and check the 4 sections, `BCER-n` citations and BC numbers.
-  - **Open items:** (1) Advantage: BC00727 "Advantage Oil & Gas Ltd." and AB `0TD9` "Advantage Energy Ltd." (a target) share
+  - **Open items:** (1) Advantage: BC00727 "Advantage Oil & Gas Ltd." and AB `0TD9` "Advantage Energy Ltd." share
     GHGRP BN 101101418, but BC00727 is not in Advantage's group; needs a confirmed row in `reference/company_review.csv`
     (the user's decision; not edited). (2) The real DB already has one EMPTY `bc_well_production` table (a test ran without
     `DATABASE_URL`; `get_engine()` creates missing tables); it is harmless and the first menu 3 after merge needs it. (3)
