@@ -60,7 +60,7 @@ export function AreaPanel({ areas, loading, shown, province, rate, fileFor }) {
     const top = all.slice(0, TOP_AREAS).map(a => ({
       key: `${a.name}|${a.province}`, label: both && a.province !== "AB" ? `${a.name} (${a.province})` : a.name,
       value: a.value, share: a.share / 100,
-      detail: `${PROVINCE_NAMES[a.province] || a.province} ·${a.facilities ? `${a.facilities} reporting facilities in ${shown[shown.length - 1].month}` : "no facilities reporting in the last month shown"}`
+      detail: `${PROVINCE_NAMES[a.province] || a.province} · ${a.facilities ? `${a.facilities} reporting facilities in ${shown[shown.length - 1].month}` : "no facilities reporting in the last month shown"}`
     }));
     const rest = all.slice(TOP_AREAS);
     if (rest.length) {
