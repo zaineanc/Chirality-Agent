@@ -64,7 +64,9 @@ initiatives, emissions initiatives, integrity events, and operational priorities
 (Petrinex, AER, company filings/reports, investor presentations, announcements, job postings, vendor case
 studies). **Scope: Alberta, plus Saskatchewan volumes, wells, facility operator history and GHGRP (added
 2026-10-02, user asked) and SK official amalgamations in the company groups (2026-10-05); SK facility list and SK
-regulator data (releases, inactive wells) not yet.
+regulator data (releases, inactive wells) not yet. **British Columbia added 2026-10-20 (user asked):** BCER well
+production (volumes), wells and drilling, facility operator history (acquisitions) and ECCC GHGRP facilities; BC
+spills/incidents and inactive wells are not in the data, nor is a BC facility list (see "British Columbia (BCER)").
 LinkedIn is out of scope** (removed from the brief 2026-09-28).
 
 Status: production, oil/gas weighting, infrastructure, produced-water indicators and emissions
@@ -81,7 +83,8 @@ exported to CSV with menu 5; the report doesn't read from it yet.
 `backend/` has one folder per job: `pipeline/` = data in (menu 3: `update.py`, the medallion modules, `sources/`
 with every source incl. `petrinex_reference.py`, `petrinex_volumes.py`, `aer.py`, `ghgrp.py`, `grants.py`,
 `petrinex_operator_history.py`, `petrinex_files.py` (Petrinex public-data API URL + zip-in-zip CSV reader), and
-`gold/transfers.py`, `gold/operator_summary.py`); `documents/` = the vector DB kept for company documents (`base.py`, `registry.py`,
+`gold/transfers.py`, `gold/operator_summary.py`; **since 2026-10-20** `sources/bcer.py` = BC Energy Regulator, scoped to
+`BC`; `backend/provinces.py` (no heavy imports) = the one province registry `PROVINCES`, `code_province`); `documents/` = the vector DB kept for company documents (`base.py`, `registry.py`,
 `loaders.py`, `chunking.py`, `embeddings.py`, `vector_store.py`, `retrieval.py`); `report/` = data out (menus 4/1:
 `run.py`, `evidence.py`, `sections/`, `prompt.py`, `llm.py`, `output.py`, `mail.py`, `business_context.py`, `quota.py`); `web/` =
 the control panel (`server.py` = uvicorn `backend.web.server:app`, `jobs.py`, `launcher.py`). `config.py` and
@@ -442,7 +445,8 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   Root `README.md` (2026-10-01) = setup-from-scratch / handover guide.
 - Tests are in `tests/` (`python -m pytest tests` from `atlas-agent-v1/`; pytest in `requirements-dev.txt`), **split
   by area on 2026-10-02** (was one 2,486-line `test_project.py`; moved unchanged, same 118 tests collected):
-  `test_report.py`, `test_sources.py`, `test_pipeline.py`, `test_companies.py`, `test_gold.py`, `test_app.py` (each
+  `test_report.py`, `test_sources.py`, `test_pipeline.py`, `test_companies.py`, `test_gold.py`, `test_app.py`, and since
+  2026-10-20 `test_bc.py` (British Columbia) (each
   with a docstring saying what it covers; the README has the table), fixtures in `conftest.py` (also adds `tests/` to
   sys.path), shared made-up data in `helpers.py` (`from helpers import ...`). New tests go in the file for their area.
   125 pass, 2 skip unless `PETRINEX_SAMPLE_ZIP` points at a Petrinex monthly zip. Pipeline tests use a temp DB and
@@ -535,6 +539,57 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     (`monthly.csv`, `by_facility_type.csv`, `by_area.csv`) + `all_targets_*.csv`; web returns a zip (one target: its
     three files). Not in the report (prompt budget) or `target_monthly` yet. Fixed on the way: `REFRESH_MONTHS = 0`
     refreshed every month (`[-0:]`); the tests' data fingerprint skips `atlas.lock*` (locked while an action runs).
+- **British Columbia (BCER) (2026-10-20, user asked; branch `worktree-bc-integration`, built and verified on a copy of the
+  DB, never on the real `metafor.db`):**
+  - Source `pipeline/sources/bcer.py` (`BCERSource`, key `bcer`, `rules_version = 5`): `prod_csv.zip` ~124 MB, `drill_csv.zip`
+    ~46 MB, `facindex.csv` ~4 MB (173 MB, 53 s to download measured; unchanged files skipped by fingerprint). Feeds
+    `volumes` (province `BC`), `bc_well_production` (per-well monthly rows, new table), `well_infrastructure`,
+    `facility_operator_history` and `business_associates`.
+  - **Scoped silver replace:** `PipelineSource.provinces` (BCER = `("BC",)`; Petrinex Well Infrastructure, Operator History
+    and Business Associates = `("AB","SK")`) makes `silver.replace` delete and insert only those provinces' rows in a
+    shared table, in one transaction; GHGRP keeps `provinces = None` (sole writer of its tables).
+  - **IDs:** BC operator codes `BC` + 5 digits (never clash with AB 4-char / SK 5-digit), facility IDs `BC` + 8 digits,
+    well IDs `BCWI` + well authorization + event + `0` (`well_id[:-1]` = wellbore, as AB/SK). One `well_infrastructure` row per
+    well × drilling event; the well's current status sits on its latest event only. BC `facility_type` stays None
+    (`facility_subtype_desc` = facindex text; no guessed mapping to Petrinex codes).
+  - **Volumes are credited to each well's current operator** (BCER has no operator per production month), so a well sold
+    since 2022 moves all its history to the buyer. BC operator names missing from clients.csv are taken from facindex when
+    its operator code matches.
+  - **Company links:** a BC code joins a group by exact cleaned name (one AB volume reporter, relation `same company`);
+    BC-only operators fall back to the single ACTIVE Alberta BA-list code of that name (9 links: PETRONAS, Pacific
+    Canbriam, Aitken Creek, Aduro, Pavilion, Kelt (LNG), Falls Creek, Canlin, Coelacanth; their Alberta AER rows now
+    count in those groups). `company_summary.boe_per_day_bc` (the column is what switches BC on in the per-province
+    loop); `provinces` text 'AB; SK; BC' fills String(10) exactly. Report: `BCER-n` citation (whenever the group has any BC
+    code; WELLINFRA-n / TRANSFERS-n sources name the BC Energy Regulator when BC rows are included), preamble/prompt
+    SCOPE names BC, "By province" line, GHGRP "Of <year>'s total, British Columbia facilities". GHGRP: `ghgrp_emissions` BC
+    2,500 facility-years (2024: 230), rules 3. Web: BC chips, data line "BC volumes and wells (BCER) checked <date>".
+  - **Licence (user decided internal use):** BCER's terms don't allow reproduction or redistribution without the Province
+    of BC's permission. Sharing reports or the dataset outside Chirality needs that permission first.
+  - **Measured on the DB copy (2026-10-20, after BCER source + `build_companies` + `build_gold` + `build_target_monthly`,
+    24 s; the load itself was 18 s on 2026-10-19):** BC volumes 6,888 rows, 45 BC operators, **2025 gas 83,791,015.6
+    10³m³ = the file's 2025 total**; BC wells 43,344 (39,907 wells in the real file; producing ACT/PROD 10,798);
+    `bc_well_production` 505,579; BC operator periods 46,367 / 24,146 facilities; 89 BC moves since 2022-01 = 2,748
+    facilities; BC transfers 1,841 (17,994 facilities, 231 deals of 10+), all `asset transfer`; AB/SK volumes identical to
+    the real DB (AB 696,536 rows, SK 189,205). `operator_summary` 949 rows (45 BC), `company_summary` 798 groups (37 with
+    BC boe/d), `target_monthly` 6,104 rows. Evidence for all 39 targets vs. the pre-branch baseline (fixed date): 19
+    differ in wording only (SCOPE + wells source line), 6 also in GHGRP (BC facilities: Suncor, Peyto, Advantage, Obsidian,
+    Saturn, Kelt), 14 in BC volumes/wells/transfers (CNRL, Cenovus, Tourmaline, ARC, Whitecap, Ovintiv, ConocoPhillips, Shell,
+    Strathcona, Harvest, Cardinal, Gran Tierra, Vermilion, Murphy); identical to the Task 10 baseline since. Tests: 152 pass,
+    2 skip (+ the known export-database test, which can't run under a DATABASE_URL copy).
+  - **Real report: NOT verified.** The attempt (2 BC-heavy targets, `send=False`, the copy; evidence 22.9k chars with
+    BCER-1/2, WELLINFRA, TRANSFERS and GHGRP citations all present in the sources) stopped with E502: OpenRouter's Nvidia
+    provider answered 404 "Function ... Not found" three times, before any answer; the free quota stayed 0 of 50 used.
+    Rerun once the model answers (check `LLM_MODEL`), and check the 4 sections, `BCER-n` citations and BC numbers.
+  - **Open items:** (1) Advantage: BC00727 "Advantage Oil & Gas Ltd." and AB `0TD9` "Advantage Energy Ltd." (a target) share
+    GHGRP BN 101101418, but BC00727 is not in Advantage's group; needs a confirmed row in `reference/company_review.csv`
+    (the user's decision; not edited). (2) The real DB already has one EMPTY `bc_well_production` table (a test ran without
+    `DATABASE_URL`; `get_engine()` creates missing tables); it is harmless and the first menu 3 after merge needs it. (3)
+    `data_status` warns "BC Energy Regulator not downloaded yet" until that first menu 3 (the real DB has no `bcer`
+    load). (4) Data gap: 8,167 historic BC operator periods (210 operators no longer in any BCER file) have no name; ~28 of
+    the 89 BC moves since 2022 show no seller name. (5) All BC moves are `asset transfer`: BCER has no amalgamation
+    records. (6) BC releases (spills) and inactive wells: no source yet, so BC rows of the releases/inactive columns stay
+    blank. (7) Deferred minors: `transfers.py` sorts by facility and start month only (409 pre-2022 BC ties make old BC
+    moves order-nondeterministic).
 - **Terminal progress display (2026-10-05, user asked):** `backend/progress.py` `progress(label, total=None)`, a
   context manager: `.item(text)`, `.advance(n)`; no total = a spinner with elapsed time. One redrawn bottom line;
   nested displays share it (outer step › inner bar; outer shrinks to `3/11` when the line is too long); while

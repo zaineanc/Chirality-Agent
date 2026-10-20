@@ -19,6 +19,8 @@ Structured data (the Petrinex lists, volumes, AER lists) lives in SQLite and is 
   share of produced gas flared or vented, by year).
 - **AER**: the Well Licence List, the FIS Incident Release Report and the Inactive Well Licence List (well
   counts, integrity events, inactive wells).
+- **BC Energy Regulator (BCER)** open data (British Columbia): monthly well production, drilling and well status,
+  facility operator history and operators; see "BC Energy Regulator" below.
 
 ## Setup
 
@@ -177,6 +179,31 @@ and only when the file changed; a failed or incomplete download keeps the previo
 Python's default User-Agent, so every download (`fetch` in `backend/pipeline/bronze.py`) sends a descriptive one. This is an internal
 research tool: AER's terms allow that use with attribution (reports cite AER as the source). Sharing reports
 or the dataset outside Chirality would need AER's permission first.
+
+### BC Energy Regulator (British Columbia)
+
+`backend/pipeline/sources/bcer.py` (source `bcer`, a medallion source scoped to `BC`, see `backend/provinces.py`)
+downloads three BCER open-data files: well production (`prod_csv.zip`, ~124 MB), drilling and operator tables
+(`drill_csv.zip`, ~46 MB) and the facility index (`facindex.csv`, ~4 MB): ~173 MB, about 1 minute to download
+(measured 2026-10-20; BCER sends no Last-Modified, so an unchanged file is skipped by fingerprint). It fills, for
+British Columbia only (the other provinces' rows are never touched):
+
+| Table | BC content |
+|---|---|
+| `volumes` | Monthly oil, condensate, gas and water per operator from 2022-01, `province` = `BC`. BCER reports per well; each well's volume is credited to the well's **current operator** (BCER has no operator history per production month) |
+| `bc_well_production` | The per-well monthly rows behind those totals (505,579 rows) |
+| `well_infrastructure` | BC wells (`BCWI…` IDs): status, spud date, field; counted under their current licensee |
+| `facility_operator_history` | BC facility operator periods (facility IDs `BC` + 8 digits) → BC acquisitions in `facility_transfers` (all `asset transfer`: BCER has no amalgamation records) |
+| `business_associates` | BC operators (codes `BC` + 5 digits) |
+
+BC operator codes never overlap Alberta's (4 characters) or Saskatchewan's (5 digits). A BC operator joins a company
+group when its name equals exactly one Alberta volume reporter's (relation `same company`), or, for BC-only
+operators, the single ACTIVE Alberta BA-list entry of that name. ECCC GHGRP also keeps British Columbia facilities
+(`ghgrp_emissions.province` = `BC`). Summaries gain `boe_per_day_bc`, the report cites `[BCER-n]`, and the web pages
+have BC chips. **Not in the data:** BC spills/incidents and inactive wells. **Terms:** BCER's terms don't allow
+reproduction or redistribution without the Province of BC's permission; Atlas is an internal research tool, so
+sharing reports or the dataset outside Chirality would need that permission first. Until the first update after
+this change, the data line warns "BC Energy Regulator not downloaded yet".
 
 ### Medallion pipeline: ECCC GHGRP, federal grants, Petrinex operator history and well infrastructure
 
@@ -382,6 +409,7 @@ One file per area, so one area can be run on its own (e.g. `python -m pytest tes
 | `test_report.py` | The report: answer parsing and citations, the email, the prompt, evidence, the LLM request (with a fake model), operator choice, recipients and allowed email domains |
 | `test_sources.py` | Data sources: Petrinex volumes (Alberta and Saskatchewan), the Petrinex reference lists, AER snapshots, the AER in-situ presentations in the vector DB |
 | `test_pipeline.py` | The medallion pipeline: bronze, silver, quality checks, GHGRP, federal grants, Facility Operator History and its transfers, Well Infrastructure |
+| `test_bc.py` | British Columbia: the province registry, province-scoped silver tables, the BCER source (operators, wells, production, facility history), BC company links, summaries, GHGRP, report evidence and the web pages' BC data |
 | `test_companies.py` | Company IDs and groups: confirmed links, candidates and the review file, Saskatchewan same-company links, the report through company groups |
 | `test_gold.py` | Gold tables and exports: operator and company summaries, target-list exports, monthly series, the export database |
 | `test_app.py` | Running Atlas: the terminal menu, the web panel's API and jobs, menu 2, the run lock, error codes and the error-report email, the database connection, the table listing |
@@ -416,6 +444,7 @@ atlas-agent-v1/
 │   │   │   ├── aer_insitu.py          # AER in-situ presentations → text cache + vector DB
 │   │   │   ├── petrinex_volumes.py    # Petrinex monthly volumes → per-operator totals
 │   │   │   ├── aer.py                 # AER well licences, incidents, inactive wells
+│   │   │   ├── bcer.py                # Medallion source: BC Energy Regulator (BC wells, production, facilities)
 │   │   │   ├── ghgrp.py, grants.py    # Medallion sources: ECCC GHGRP, federal grants
 │   │   │   ├── petrinex_operator_history.py  # Medallion source: facility operator periods
 │   │   │   ├── petrinex_well_infrastructure.py  # Medallion source: every well's status, field, pool
@@ -488,7 +517,9 @@ few fixed topic queries and caps what it sends (see `_insitu_evidence` in `repor
 
 ## Current limitations
 
-- **Alberta only.** Operators' Saskatchewan and BC assets aren't covered, so some look smaller than they are.
+- **Alberta, Saskatchewan and British Columbia, unevenly.** Production, wells, acquisitions and GHGRP cover all
+  three; the facility list and AER data (licences, releases, inactive wells) are Alberta's, and BC has no spills or
+  inactive wells yet. Operators with assets in other provinces still look smaller than they are.
 - **Not covered yet:** producing formations (needs AER well data), and technology initiatives, emissions
   initiatives and operational priorities (need company documents). The report lists these as data gaps.
   Emissions are only indicators: natural gas flared, vented and burned as fuel as reported to Petrinex, not
