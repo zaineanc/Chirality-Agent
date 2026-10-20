@@ -5,12 +5,17 @@
 **Goal:** Add British Columbia's facility list, production per facility, pipeline incidents and dormant wells to Atlas,
 shown in the same places as Alberta's (report evidence, summaries, Incidents page, Data overview, Acquisitions).
 
-**Architecture:** The facility list (`facindex.csv`) and facility production (`f_receipt.csv`) come from files the
-existing `BCERSource` already downloads: a new silver table `bc_facilities`, and BC rows in the shared
-`facility_volumes` / `volume_facilities` tables (province-scoped; Petrinex replaces only its own month × province and
-facility IDs). Incidents and dormant wells are two new downloads in a new pipeline source `BCERRegistersSource` (key
-`bcer_registers`, runs right after `bcer`), stored in new silver tables `bc_incidents` and `bc_dormant_wells`, with their
-operator names linked to BA codes through `company_links` (the GHGRP/grants mechanism). Readers union BC with Alberta.
+**Architecture:** Incidents and inactive wells get **conformed tables** (the user approved "one shared table per kind of
+data", 2026-10-20): `incident_events` and `inactive_well_events`, rebuilt by `build_conformed()` (new
+`backend/pipeline/conformed.py`) after the sources and company groups and before gold, from each source's own table:
+AER's `incidents` / `inactive_wells` (unchanged: they stay AER's detail tables, written exactly as today) and BC's new
+`bc_incidents` / `bc_dormant_wells`. Every reader of incidents or inactive wells (report evidence, operator summary,
+monthly series, the Incidents page) switches to the conformed tables, so no reader branches by province; extras only one
+source has stay in its detail table (the Incidents page joins AER's). The facility list (`facindex.csv`) and facility
+production (`f_receipt.csv`) come from files `BCERSource` already downloads: silver `bc_facilities`, and BC rows in the
+shared `facility_volumes` / `volume_facilities` (province-scoped; Petrinex replaces only its own month × province and
+facility IDs). Incidents and dormant wells are two new downloads in a new source `BCERRegistersSource` (`bcer_registers`,
+right after `bcer`); their operator names are linked to BA codes through `company_links`.
 
 **Tech Stack:** Python, pandas, requests, SQLAlchemy Core, SQLite (SQL Server portable), React (CRA), pytest.
 
@@ -27,6 +32,8 @@ wells", "mixed into the same places" as Alberta, and skipped the remaining quest
 | Incidents | BCER "Incidents in BC" feature service `https://geoweb-ags.bc-er.ca/arcgis/rest/services/OPERATIONAL/INCIDENT_LOCATION_PT/FeatureServer/0/query` (JSON, ≤ 2,000 a call): INCIDENT_ID, SITE_TYPE, PERMIT_HOLDER (name), INCIDENT_DATE (epoch ms), SPILL_FLAG, SPILL_PRODUCT, SPILL_VOLUME_M3, SPILL_VOLUME_STATUS, CAUSE, CAUSE_DESCRIPTION, point | 484 (2009-02 → 2026-06), **pipelines only**, nightly | BC Dangerous Goods Incident Reports (no operator column; "Access Only" licence); CER pipeline incidents (federally regulated lines, mostly midstream; can be added later) |
 | Inactive wells | BCER Dormant Well Population CSV `https://reports.bc-er.ca/ogc/f?p=200:81::CSV`: WA Number, Operator Name, Well Name, Current Status, Ops/Fluid Type, Field, Last Active Production Year, Site Dormancy Status/Year/Type/Date, Well Dormancy Date, the three stage gates (decommissioning, assessment, restoration), COR flag, Priority Site Designation Date | 10,523 | "Inactive Wells" report (login required); Alberta's Directive 013 has no BC twin: **dormant** (BC Dormancy and Shutdown Regulation, 5 years without activity) is labelled as such, never called "inactive" |
 
+- Conformed tables (Tasks 1–2) come first and must reproduce Alberta exactly; BC rows enter them in Task 5. Moving AER's
+  loader onto the pipeline contract is NOT needed and stays a separate cleanup.
 - Incident and dormant operators are names only: linked to BA codes by `companies.ba_code_index()` exact names into
   `company_links` (source `bcer_registers`, method as GHGRP's), read back with `_published_names`-style lookups.
 - BC facility production is credited to the facility's operator of that month (the flaring rule: start ≤ month < end);
@@ -59,7 +66,37 @@ wells", "mixed into the same places" as Alberta, and skipped the remaining quest
 
 ---
 
-### Task 1: BC facility list
+### Task 1: Conformed incidents (Alberta only first, proven identical)
+
+**Files:** create `backend/pipeline/conformed.py` (`build_conformed()`; `incident_events`: key `source String(20)` +
+`incident_id String(30)`, `province String(2)`, `date String(10)`, `operator_ba String(10)` (nullable: an unlinked BC
+name), `operator_name String(200)`, `site_type String(60)` (AER `source`, BC `SITE_TYPE`), `cause_category String(60)`,
+`cause String(400)`, `failure_type String(60)`, `substance String(60)`, `volume_released Float`, `volume_unit String(20)`,
+`latitude Float`, `longitude Float`, `location String(30)`; AER rows = a projection of `incidents`, same values),
+`backend/db.py`, `backend/db_tables.py`, `backend/pipeline/update.py` (call after `build_companies`, own try/except +
+`alerts.record`, before gold), readers switched to `incident_events`: `backend/incident_log.py` (AER detail columns joined
+from `incidents` by incident number), `backend/report/sections/aer.py` (releases), `backend/pipeline/gold/operator_summary.py`
+(incident columns, `_release_counts`, `_group_top_values`), `backend/pipeline/gold/monthly.py` (releases), tests' fixtures.
+
+- [ ] Tests first: `test_conformed_incidents_project_aer_rows` (every AER row, same values), `test_readers_use_conformed_incidents`
+  (a row only in `incident_events` reaches the log, the evidence and the summary).
+- [ ] Implement; full suite; real: `incident_events` = 79,110 AER rows; evidence + summaries + Incidents page (79,110) identical to
+  the pre-branch baseline; monthly series identical.
+- [ ] Commit `feat: conformed incidents table`
+
+### Task 2: Conformed inactive wells (Alberta only first, proven identical)
+
+**Files:** `backend/pipeline/conformed.py` (`inactive_well_events`: key `source` + `well_id String(30)` (AER licence
+number, BC WA number), `province`, `operator_ba`, `operator_name`, `definition String(40)` ("AER Directive 013 inactive" /
+"BCER dormant"), `status String(40)`, `inactive_date String(10)`, `risk_class String(20)`, `compliance_status String(30)`,
+`stage String(40)`), readers switched: `report/sections/aer.py` (inactive section), `operator_summary.py` (inactive
+columns count only `definition` = AER's; new gold column `dormant_wells` counts BCER's), tests.
+
+- [ ] Tests first: `test_conformed_inactive_projects_aer_rows`, `test_inactive_readers_use_conformed_table`.
+- [ ] Implement; full suite; real: 77,047 AER rows; evidence + summaries identical to the pre-branch baseline.
+- [ ] Commit `feat: conformed inactive wells table`
+
+### Task 3: BC facility list
 
 **Files:** `backend/db.py` (silver `bc_facilities`: `facility_id String(12)` key "BC"+8, `facility_name String(150)`,
 `facility_type String(60)` (text), `class_code String(4)`, `operator_ba String(10)`, `status String(20)`,
@@ -75,7 +112,7 @@ tests in `tests/test_bc.py`, `tests/test_report.py`.
 - [ ] Implement; full suite; real: 24,150 BC facilities, operators all `BC…`; baseline: AB/SK-only targets identical.
 - [ ] Commit `feat: BC facility list`
 
-### Task 2: BC production per facility
+### Task 4: BC production per facility
 
 **Files:** `backend/pipeline/sources/bcer.py` (`_facility_volumes(drill, facindex, operators)` → `facility_volumes` rows from
 2022-01: PROD GAS / OIL / WATER, FLARE GAS, VENT GAS, zeros dropped, capped at production's latest month, operator of the
@@ -91,7 +128,7 @@ township 084, range 14, meridian W6), else None; `last_month`), tests.
   the report).
 - [ ] Commit `feat: BC production per facility`
 
-### Task 3: BCER registers source (incidents, dormant wells)
+### Task 5: BCER registers source (incidents, dormant wells) into the conformed tables
 
 **Files:** create `backend/pipeline/sources/bcer_registers.py` (`BCERRegistersSource`, key `bcer_registers`, name "BC
 Energy Regulator incidents and dormant wells", `provinces = None`, `fetch` = the feature service (paged, epoch-ms) + the
@@ -107,36 +144,31 @@ name columns via `companies.ba_code_index()`), `backend/pipeline/sources/__init_
 
 - [ ] Tests first: `test_bc_incidents_follow_pages`, `test_bc_registers_dates`, `test_bc_registers_keep_unlinked_names`,
   `test_bc_registers_link_names_to_bc_codes`.
+- [ ] `build_conformed()` adds BC rows: `incident_events` (source `bcer`, province BC, operator_ba = the name's linked
+  code, else None; site type, CAUSE as category, CAUSE_DESCRIPTION as cause, product, m³, lat/long) and
+  `inactive_well_events` (source `bcer`, definition "BCER dormant", status = Current Status, inactive date = Well Dormancy
+  Date, stage = the furthest completed stage gate). Test `test_conformed_tables_include_bc_rows`.
 - [ ] Implement; full suite; real: 484 incidents, 10,523 dormant wells; share of each linked to a BA code recorded.
 - [ ] Commit `feat: BC incidents and dormant wells source`
 
-### Task 4: BC incidents in the Incidents page, report and summaries
+### Task 6: BC incidents and dormant wells where Alberta's appear
 
-**Files:** `backend/incident_log.py` (BC rows mixed in: date, incident id, licensee = permit holder, BA code + group from
-the link, source = site type, cause category = CAUSE, cause = CAUSE_DESCRIPTION, substance = product, released m³,
-jurisdiction "British Columbia"; other columns blank; the target filter uses the group's codes), `backend/report/sections/aer.py`
-(the releases section adds one BC line for groups with linked BC incidents: count over 5 years, spills, m³ released, top
-causes; cited `BCER-INCIDENTS-n` with the feature service URL), `backend/pipeline/gold/operator_summary.py` + `db.py`
-gold columns `bc_pipeline_incidents_5y` (per code and summed per group), the frontend Incidents page only if its columns
-need a value it lacks, tests.
+The readers already read the conformed tables (Tasks 1–2); this task makes BC rows read correctly there.
+**Files:** `backend/incident_log.py` (BC rows: jurisdiction "British Columbia", AER-only columns blank, the target filter
+uses the group's codes), `backend/report/sections/aer.py` (releases: a group's BC pipeline incidents get their own line
+and citation `BCER-INCIDENTS-n` (feature service URL), never added to AER's counts; inactive: a "British Columbia
+dormant wells (BCER Dormancy and Shutdown Regulation, not Alberta's inactive list)" line cited `BCER-DORMANT-n`),
+`backend/pipeline/gold/operator_summary.py` + `db.py` gold columns `bc_pipeline_incidents_5y` and `dormant_wells`
+(per code, summed per group; AER incident and inactive columns keep counting AER rows only), tests.
 
 - [ ] Tests first: `test_incident_log_includes_bc_pipeline_incidents`, `test_bc_incidents_in_release_evidence`,
-  `test_bc_incident_evidence_empty_without_bc_codes`.
+  `test_bc_dormant_wells_in_inactive_evidence`, `test_bc_evidence_empty_without_bc_codes`.
 - [ ] Implement; full suite; build clean; real: the Incidents page's All operators count = 79,110 + 484; a BC-heavy
-  target lists its BC incidents. Baseline: only groups with linked BC incidents change, only by the new line/column.
-- [ ] Commit `feat: BC incidents in the log, report and summaries`
+  target lists its BC incidents and dormant wells. Baseline: only groups with linked BC rows change, only by the new
+  lines/columns.
+- [ ] Commit `feat: BC incidents and dormant wells in the log, report and summaries`
 
-### Task 5: BC dormant wells in the report and summaries
-
-**Files:** `backend/report/sections/aer.py` (the inactive-wells section adds one BC line: "British Columbia dormant wells
-(BCER Dormancy and Shutdown Regulation, not Alberta's inactive list): N; by current status …; decommissioned / assessed /
-restored …; priority sites n", cited `BCER-DORMANT-n`), gold column `dormant_wells_bc`, tests.
-
-- [ ] Tests first: `test_bc_dormant_wells_in_inactive_evidence`, `test_bc_dormant_evidence_empty_without_bc_codes`.
-- [ ] Implement; full suite; real counts for 2 BC-heavy groups. Baseline: only groups with linked dormant wells change.
-- [ ] Commit `feat: BC dormant wells in the report and summaries`
-
-### Task 6: Sources page, docs, proof
+### Task 7: Sources page, docs, proof
 
 - [ ] `frontend/src/constants/sources.js` (BCER entry: facility list, facility production, incidents (pipelines only),
   dormant wells; files list gains the two new URLs; `NOT_COVERED`/`BRIEF` updated: BC well/facility spills still missing;
