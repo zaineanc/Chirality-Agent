@@ -12,7 +12,7 @@ import { BLUE, ORANGE, AQUA, BBL_PER_M3, boeOf, whole, perRate, unitFor } from "
 // Each has "Show as table" with the numbers it draws; fileFor(what, perRate) names its CSV.
 const TOP_AREAS = 10;
 const ratioTicks = (v, step) => v.toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0);
-const PROVINCE_NAMES = { AB: "Alberta", SK: "Saskatchewan" };
+const PROVINCE_NAMES = { AB: "Alberta", SK: "Saskatchewan", BC: "British Columbia" };
 // A monthly table's rows ({ r: the month's row, i: its index in the series }) and its month column
 const monthRows = shown => shown.map((r, i) => ({ r, i }));
 const MONTH = { key: "month", label: "Month", value: ({ r }) => r.month, format: monthLabel };
@@ -58,9 +58,9 @@ export function AreaPanel({ areas, loading, shown, province, rate, fileFor }) {
       .map(a => ({ ...a, value: scale(a.boe), share: (a.boe / sum) * 100 }));
     const both = new Set(all.map(a => a.province)).size > 1;
     const top = all.slice(0, TOP_AREAS).map(a => ({
-      key: `${a.name}|${a.province}`, label: both && a.province === "SK" ? `${a.name} (SK)` : a.name,
+      key: `${a.name}|${a.province}`, label: both && a.province !== "AB" ? `${a.name} (${a.province})` : a.name,
       value: a.value, share: a.share / 100,
-      detail: `${a.province === "SK" ? "Saskatchewan" : "Alberta"} · ${a.facilities ? `${a.facilities} reporting facilities in ${shown[shown.length - 1].month}` : "no facilities reporting in the last month shown"}`
+      detail: `${PROVINCE_NAMES[a.province] || a.province} ·${a.facilities ? `${a.facilities} reporting facilities in ${shown[shown.length - 1].month}` : "no facilities reporting in the last month shown"}`
     }));
     const rest = all.slice(TOP_AREAS);
     if (rest.length) {
@@ -178,7 +178,7 @@ export function ActivityPanel({ shown, province, fileFor }) {
   const months = shown.map(r => r.month);
   const total = key => shown.reduce((t, r) => t + (r[key] || 0), 0);
   const series = key => shown.map(r => r[key] || 0);
-  const releasesShown = province !== "SK";
+  const releasesShown = province !== "SK" && province !== "BC";
   const count = (key, label) => ({ key, label, value: ({ r }) => r[key] || 0, format: whole, digits: 0 });
   const columns = [
     MONTH, count("wells_spudded", "Wellbores spudded"), count("facilities_acquired", "Facilities bought"),
@@ -197,7 +197,7 @@ export function ActivityPanel({ shown, province, fileFor }) {
             { key: "sold", label: "Facilities sold", color: ORANGE, values: series("facilities_divested"), down: true }]} />
         </Mini>
         <Mini title={releasesShown ? `AER releases · ${whole(total("releases"))} in the range` : "AER releases"}
-          note={releasesShown ? null : "No release data for Saskatchewan (the AER covers Alberta)."}>
+          note={releasesShown ? null : `No release data for ${PROVINCE_NAMES[province]} (the AER covers Alberta).`}>
           {releasesShown && <ColumnChart months={months} height={150} series={[{ key: "rel", label: "AER releases", color: BLUE, values: series("releases") }]} />}
         </Mini>
       </div>

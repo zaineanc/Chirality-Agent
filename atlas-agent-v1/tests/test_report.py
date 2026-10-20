@@ -118,9 +118,12 @@ def test_source_info_page_links_every_cited_source():
     from backend.pipeline.sources.petrinex_volumes import CITATION_URL
     from backend.pipeline.sources.petrinex_reference import REPORTS, BASE_URL
     from backend.report.evidence import BCER_SITE, GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE, INSITU_SITE
+    from backend.pipeline.sources.bcer import FILES as BCER_FILES
     js = open(os.path.join(PROJECT, "frontend", "src", "constants", "sources.js"), encoding="utf-8").read()
     cited = ([CITATION_URL] + [BASE_URL + r["file"] for r in REPORTS] + [d[2] for d in DATASETS.values()]
-             + [GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE, INSITU_SITE, BCER_SITE])
+             + [GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE, INSITU_SITE, BCER_SITE] + list(BCER_FILES.values()))
+    # the BCER entry carries the data note's prefix, so the page shows its freshness
+    assert 'fresh: "BC volumes"' in js
     missing = [url for url in cited if f'"{url}"' not in js]
     assert not missing, f"Source info page is missing links the reports cite: {missing}"
 

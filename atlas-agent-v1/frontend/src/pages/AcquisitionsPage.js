@@ -16,7 +16,7 @@ import { ui } from "../styles/theme";
 // moved facilities' production in the 6 months after the move against the 6 months before, next to "typical" (what
 // facilities of the same kind that didn't change hands did over the same months) and "vs typical" (actual ÷ expected).
 // Headline figures, the moves, then a table per buyer.
-const PROVINCES = { AB: "Alberta", SK: "Saskatchewan" };
+const PROVINCES = { AB: "Alberta", SK: "Saskatchewan", BC: "British Columbia" };
 const KINDS = { "asset transfer": "Asset transfer", merger: "Merger", internal: "Internal" };
 const pct = v => signedPct(v);
 const avg = v => whole(v);

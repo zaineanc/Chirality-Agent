@@ -178,7 +178,7 @@ export const SOURCES = [
     short: "GHGRP",
     feeds: ["emissions"],
     fresh: "ECCC Greenhouse Gas",
-    regions: ["Alberta", "Saskatchewan"],
+    regions: ["Alberta", "Saskatchewan", "British Columbia"],
     provider: "Environment and Climate Change Canada",
     site: "https://open.canada.ca/data/en/dataset/a8ba14b7-7f23-462a-bdbb-83b0ef629823",
     summary: "Greenhouse gas emissions that every facility over the reporting threshold reports each year.",
@@ -186,7 +186,7 @@ export const SOURCES = [
       "Per facility and year since 2004: CO2, methane and other gases in tonnes CO2e, the reporting company, its Business Number and the facility's location and industry",
       "From 2022, the same broken down by source: combustion, flaring, venting, fugitive, industrial process..."
     ],
-    usedFor: "Reported emissions: yearly totals, methane, the main sources and the largest facilities, for the Alberta and Saskatchewan facilities whose reporting company is one of our operators",
+    usedFor: "Reported emissions: yearly totals, methane, the main sources and the largest facilities, for the Alberta, Saskatchewan and British Columbia facilities whose reporting company is one of our operators",
     updates: "Two CSVs (~21 MB), published once a year about 19 months after the reporting year; Atlas only downloads them again when they change",
     citedAs: ["GHGRP-n"],
     notes: "Only facilities over the reporting threshold report, so an operator's total understates its footprint. Companies are linked to Petrinex operators by exact name: subsidiaries and partnerships reporting under their own names can be missing for now.",
@@ -214,15 +214,21 @@ export const SOURCES = [
   {
     name: "BC Energy Regulator data",
     short: "BC wells and volumes",
-    feeds: ["production", "wells"],
+    feeds: ["production", "wells", "areas", "weighting", "water", "acquisitions"],
+    fresh: "BC volumes",
     regions: ["British Columbia"],
     provider: "BC Energy Regulator",
     site: "https://www.bcogc.ca/data-centre/",
     summary: "Monthly production and the well list for British Columbia; volumes are credited to each well's current operator.",
-    contains: ["Production by well and month, the well list with status and operator, and the facility index (BCER publishes no per-well operator history)"],
-    usedFor: "British Columbia production, wells and producing areas",
-    updates: "Each update downloads the files that changed",
+    contains: [
+      "Production by well and month since January 2022 (oil, condensate, gas, water; no operator in the file), the well list with its current status and operator, drilling events, and each facility's operators over time",
+      "BC operators get their own codes (BC + 5 digits): Atlas links each to the Alberta company with the same name, so a company's totals cover every province (split by province in reports and exports)",
+      "Volumes are credited to each well's current operator (BCER publishes no per-well operator history), so a well bought recently shows its whole history under its buyer"
+    ],
+    usedFor: "British Columbia production, oil/gas weighting and water, wells by status, producing areas and drilling, and facility moves between operators",
+    updates: "Production is published monthly, the well and facility files about weekly; each update downloads the files that changed",
     citedAs: ["BCER-n"],
+    notes: "Internal use only: BCER's terms say its material may not be reproduced or redistributed without the Province of British Columbia's permission. Spills and inactive wells aren't in BCER's bulk files. Horizontal wells are recognised by their name (HZ). Facility-level production isn't published, so BC facility moves have no before/after comparison.",
     files: [
       { label: "Production (prod_csv.zip)", url: "https://iris.bcogc.ca/download/prod_csv.zip" },
       { label: "Wells and drilling (drill_csv.zip)", url: "https://iris.bcogc.ca/download/drill_csv.zip" },
@@ -235,16 +241,16 @@ export const SOURCES = [
 // Data sources page's coverage matrix. A source's `feeds` lists the variables it supplies. status: covered | partial |
 // limited. Keep in step with CLAUDE.md's status line and NOT_IN_DATA in backend/report/prompt.py.
 export const BRIEF = [
-  { key: "production", label: "Production", status: "covered", note: "Monthly oil, condensate, gas and water, Alberta and Saskatchewan, from 2022 (not oil sands mining)" },
+  { key: "production", label: "Production", status: "covered", note: "Monthly oil, condensate, gas and water, Alberta, Saskatchewan and British Columbia, from 2022 (not oil sands mining)" },
   { key: "wells", label: "Well count", status: "covered", note: "Wells by status (producing, thermal, injection, suspended, abandoned), licences and inactive wells" },
-  { key: "areas", label: "Producing areas and formations", status: "partial", note: "Areas by Petrinex field and pool; formations only for single-zone wells (most producing wells are commingled)" },
+  { key: "areas", label: "Producing areas and formations", status: "partial", note: "Areas by Petrinex field and pool (BCER area in British Columbia); formations only for single-zone wells (most producing wells are commingled)" },
   { key: "weighting", label: "Oil vs. gas weighting", status: "covered", note: "Liquids share of production in boe" },
   { key: "infrastructure", label: "Operated infrastructure", status: "partial", note: "Facilities by type and status; pipelines not yet" },
   { key: "water", label: "Produced-water indicators", status: "covered", note: "Water produced, injected and from source wells; water handling facilities" },
   { key: "acquisitions", label: "Acquisition activity", status: "partial", note: "Facilities bought and sold, mergers and amalgamations; deal terms aren't in the data" },
   { key: "technology", label: "Technology initiatives", status: "partial", note: "Federally funded projects, and thermal operators' AER presentations" },
   { key: "emissions", label: "Emissions initiatives", status: "partial", note: "Reported GHG emissions, flaring and venting, federally funded projects; unfunded initiatives not yet" },
-  { key: "integrity", label: "Integrity events", status: "covered", note: "AER releases and inactive wells (Alberta only)" },
+  { key: "integrity", label: "Integrity events", status: "covered", note: "AER releases and inactive wells (Alberta only; BC spills and inactive wells aren't in BCER's bulk files)" },
   { key: "priorities", label: "Operational priorities", status: "limited", note: "Only thermal operators' AER presentations state plans; company documents would fill it" }
 ];
 
@@ -253,14 +259,14 @@ export const BRIEF = [
 // confidential. Checked figures carry the date they were checked.
 export const PRODUCTION_COVERAGE = {
   summary: [
-    "Volumes the company group's operated facilities report to Petrinex, Alberta and Saskatchewan",
+    "Volumes the company group's operated facilities report to Petrinex, Alberta and Saskatchewan; British Columbia from the BC Energy Regulator",
     "Not included: oil sands mining, natural gas liquids from gas plants, other provinces and countries",
     "Gas is raw gas as facilities report it: it doesn't match company-reported gas"
   ],
   included: [
     { text: "Oil, condensate, gas and water each facility reports to Petrinex as produced, for the facilities the company group operates. Petrinex's OIL product is \"Crude Oil, Crude Bitumen\", so in-situ bitumen counts as oil.",
       sources: [LEARNING_AID] },
-    { text: "Alberta and Saskatchewan, January 2022 to the latest month Petrinex has published.", sources: [] },
+    { text: "Alberta and Saskatchewan, January 2022 to the latest month Petrinex has published; British Columbia from the BC Energy Regulator, credited to each well's current operator.", sources: [] },
     { text: "Checked 2026-10-05: Alberta oil in Atlas for 2025 was 2,484.7 thousand bbl/day; AER reports 547.7 crude oil + 1,950.0 in-situ bitumen = 2,497.7 (0.5% apart).",
       sources: [AER_OIL, AER_BITUMEN] }
   ],
@@ -271,7 +277,7 @@ export const PRODUCTION_COVERAGE = {
       sources: [] },
     { text: "Volumes the public file withholds: confidential and experimental volumes, and terminals, meter stations, pipelines, custom treating, refineries and gas plant fractionation.",
       sources: [LEARNING_AID] },
-    { text: "Production outside Alberta and Saskatchewan (other provinces, offshore, international).", sources: [] }
+    { text: "Production outside Alberta, Saskatchewan and British Columbia (other provinces, offshore, international).", sources: [] }
   ],
   reading: [
     { text: "Gross operated: 100% of what the group's operated facilities report, not the company's own share. Companies usually report their share before royalties, so the two differ where partners own part of a facility.",
@@ -293,7 +299,8 @@ export const NOT_COVERED = [
   { variable: "Technology and emissions initiatives without federal funding", from: "Emissions Reduction Alberta projects, the Alberta Emission Offset Registry, company documents (thermal operators: AER in-situ presentations)" },
   { variable: "Formations of commingled wells (most producing wells)", from: "AER zone data (e.g. the ST37 well list)" },
   { variable: "Saskatchewan facility list and integrity records (volumes, wells and operator history are covered)", from: "Petrinex Saskatchewan infrastructure files, Saskatchewan Ministry of Energy and Resources" },
-  { variable: "Operations outside Alberta and Saskatchewan", from: "BC, Manitoba and US regulators' data (not in scope)" },
+  { variable: "BC spills and inactive wells (volumes, wells and facility operator history are covered)", from: "BCER's incident and inactive-well pages (no bulk file; login required)" },
+  { variable: "Operations outside Alberta, Saskatchewan and British Columbia", from: "Manitoba and US regulators' data (not in scope)" },
   { variable: "Deal terms (price, reasons)", from: "Company press releases and announcements (the facilities moved are in the data)" },
   { variable: "Operational priorities", from: "Annual and sustainability reports, investor presentations, job postings on operators' own careers sites (thermal operators: AER in-situ presentations)" }
 ];

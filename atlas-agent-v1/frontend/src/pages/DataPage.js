@@ -33,7 +33,7 @@ const RANGES = [["all", "All", null], ["36", "3 years", 36], ["24", "2 years", 2
                 ["3", "3 months", 3]];
 // What the chart plots: the values, or each month compared with the month before
 const COMPARE = [["value", "Values"], ["change", "Change vs last month"], ["pct", "% change vs last month"]];
-const PROVINCES = { All: "All", AB: "Alberta", SK: "Saskatchewan" };
+const PROVINCES = { All: "All", AB: "Alberta", SK: "Saskatchewan", BC: "British Columbia" };
 
 const waterCut = r => {  // water ÷ (water + oil + condensate), by volume, in one month
   const w = r.water_produced_m3, l = r.oil_m3 + r.condensate_m3;
@@ -230,7 +230,7 @@ export default function DataPage({ status }) {
       "gas_mmcf", "gas_boe", "total_boe", "average_boe_per_day", "liquids_share", "water_produced_m3", "water_injected_m3",
       "source_water_m3", "steam_injected_m3", "flared_e3m3", "vented_e3m3", "fuel_e3m3", "wellbores_spudded",
       "facilities_bought", "facilities_sold", "aer_releases"];
-    const order = { All: 0, AB: 1, SK: 2 };
+    const order = { All: 0, AB: 1, SK: 2, BC: 3 };
     const body = [...all].sort((a, b) => a.month.localeCompare(b.month) || order[a.province] - order[b.province]).map(r => [
       r.month, PROVINCES[r.province] || r.province, r.days, round(r.oil_m3), round(r.oil_m3 * BBL_PER_M3),
       round(r.condensate_m3), round(r.condensate_m3 * BBL_PER_M3), round(r.gas_e3m3), round(r.gas_e3m3 * MCF_PER_E3M3 / 1000, 3),
@@ -271,8 +271,8 @@ export default function DataPage({ status }) {
           // Every province Atlas covers is always listed; one the operator has no data in is greyed out
           <div style={s.control}>
             <span className="filter-label" style={ui.label}>Province</span>
-            <Chips options={["All", "AB", "SK"].map(p => [p, PROVINCES[p]])} value={province} onChange={setProvince}
-              disabled={["AB", "SK"].filter(p => !data.provinces.includes(p))}
+            <Chips options={["All", "AB", "SK", "BC"].map(p => [p, PROVINCES[p]])} value={province} onChange={setProvince}
+              disabled={["AB", "SK", "BC"].filter(p => !data.provinces.includes(p))}
               disabledTitle={key => `No ${PROVINCES[key]} production data for this operator`} />
           </div>
         )}
