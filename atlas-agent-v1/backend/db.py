@@ -16,7 +16,7 @@ volumes = Table(
     Column("activity_id", String(20), nullable=False),      # PROD, INJ, DISP, VENT...
     Column("product_id", String(20), nullable=False),       # OIL, GAS, WATER, STEAM...
     Column("volume", Float),
-    Column("province", String(2), nullable=False, server_default="AB"),  # AB or SK (added 2026-10-02)
+    Column("province", String(2), nullable=False, server_default="AB"),  # AB, SK or BC (SK added 2026-10-02)
     Index("ix_volumes_operator", "operator_ba_id"),
     Index("ix_volumes_month", "production_month"),
 )
@@ -110,7 +110,7 @@ operator_summary = Table(
     Column("operator_id", Integer),              # our number for the operator: 1, 2, 3... (operator_numbers)
     Column("ba_code", String(10), primary_key=True),
     Column("operator_name", String(200)),        # the name it last reported volumes under
-    Column("province", String(2)),               # AB or SK: each province's Petrinex registry has its own codes
+    Column("province", String(2)),               # AB, SK or BC: each province's Petrinex registry has its own codes
     Column("ba_status", String(40)),             # Petrinex BA list: ACTIVE, AMALGAMATED, STRUCK... (Alberta codes)
     Column("ba_status_date", String(10)),
     # Company groups (pipeline/company_ids.py): only links confirmed in reference/company_review.csv
@@ -226,7 +226,7 @@ company_summary = Table(
     Column("ba_status", String(40)),              # of the group's own BA code
     Column("members", Integer),                   # BA codes in the group (from the Petrinex volumetric data)
     Column("member_ba_codes", String(2000)),      # "0054; 0Y8H"
-    Column("provinces", String(10)),              # "AB", "SK", "BC" or "AB; SK; BC": where the group produced in the period
+    Column("provinces", String(20)),              # "AB", "SK", "BC" or "AB; SK; BC": where the group produced in the period
     Column("boe_per_day_ab", Float),              # the group's production by province (boe_per_day = both)
     Column("boe_per_day_sk", Float),
     Column("boe_per_day_bc", Float),
@@ -322,7 +322,7 @@ ghgrp_emissions = Table(
     "ghgrp_emissions", metadata,
     Column("ghgrp_id", String(20), nullable=False),
     Column("year", Integer, nullable=False),
-    Column("province", String(2), nullable=False),           # AB or SK
+    Column("province", String(2), nullable=False),           # AB, SK or BC
     Column("facility_name", String(300)),
     Column("city", String(100)),
     Column("latitude", Float),
@@ -370,13 +370,13 @@ insitu_presentations = Table(
 )
 
 # Silver: Petrinex Well Infrastructure (pipeline/sources/petrinex_well_infrastructure.py): every Alberta and
-# Saskatchewan well event
+# Saskatchewan well event (BC's come from bcer.py)
 # (one completed zone of a wellbore; a wellbore drilled again or recompleted has several) with its current status,
 # licensee, field and pool, as published nightly. Only the columns Atlas uses are kept.
 well_infrastructure = Table(
     "well_infrastructure", metadata,
     Column("well_id", String(20), primary_key=True),       # e.g. ABWI100010106603W400 (last digit = event sequence)
-    Column("province", String(2), nullable=False),         # AB or SK (SK well IDs start SKWI)
+    Column("province", String(2), nullable=False),         # AB, SK or BC (SK well IDs start SKWI, BC ones BCWI)
     Column("licence_number", String(10)),
     Column("licensee_ba", String(10)),                     # the current licensee's BA code: wells are counted by it
     Column("linked_facility_id", String(20)),              # the reporting facility (first link, if several)
@@ -422,7 +422,7 @@ bc_well_production = Table(
 facility_operator_history = Table(
     "facility_operator_history", metadata,
     Column("facility_id", String(20), nullable=False),     # "ABBT0030001"
-    Column("province", String(2), nullable=False),         # AB or SK
+    Column("province", String(2), nullable=False),         # AB, SK or BC
     Column("facility_type", String(2)),
     Column("facility_subtype", String(3)),
     Column("facility_subtype_desc", String(60)),
@@ -473,7 +473,7 @@ volume_facilities = Table(
 # (official merger records: Saskatchewan's are applied to the company groups automatically, see company_ids.py)
 business_associates = Table(
     "business_associates", metadata,
-    Column("ba_code", String(10), primary_key=True),       # AB: 4 characters, SK: 5 digits (never the same)
+    Column("ba_code", String(10), primary_key=True),       # AB: 4 characters, SK: 5 digits, BC: BC + 5 digits (never the same)
     Column("province", String(2), nullable=False),
     Column("legal_name", String(200)),
     Column("corporate_status", String(40)),                # ACTIVE, AMALGAMATED, DISSOLVED...

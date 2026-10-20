@@ -59,10 +59,12 @@ def test_scoped_replace_refuses_a_changed_table(temp_pipeline):
     with temp_pipeline.begin() as conn:
         conn.execute(text("ALTER TABLE business_associates ADD COLUMN old_extra VARCHAR(5)"))
         conn.execute(text("INSERT INTO business_associates (ba_code, province) VALUES ('BC1', 'BC')"))
+        conn.execute(text("INSERT INTO business_associates (ba_code, province) VALUES ('A009', 'AB')"))
     with pytest.raises(ValueError, match="rebuild every source"):
         silver.replace("petrinex_business_associates", {db.business_associates: pd.DataFrame([_ba("A001", "AB")])},
                        pd.DataFrame(columns=EMPTY_LINKS_COLUMNS), "f1", provinces=("AB", "SK"))
-    assert _provinces_stored(temp_pipeline) == {"BC": 1}   # nothing dropped, nothing written
+    # the scoped DELETE of the AB row rolled back with the failed load: nothing dropped, nothing written
+    assert _provinces_stored(temp_pipeline) == {"AB": 1, "BC": 1}
 
 
 def test_only_the_shared_table_writers_declare_provinces():
@@ -230,7 +232,7 @@ def test_bc_production_keeps_petrinex_rows(temp_pipeline, monkeypatch):
     assert runner.run_pipeline_sources(["bcer"]) == []
     with temp_pipeline.connect() as conn:
         rows = dict(conn.execute(select(db.volumes.c.province, func.count()).group_by(db.volumes.c.province)).all())
-    assert rows["AB"] == 3 and rows["SK"] == 1   # AB: the fixture's 2 plus ours and rows["BC"] == 9
+    assert rows["AB"] == 3 and rows["SK"] == 1   # AB: the fixture's 2 plus ours
 
 
 def test_bc_production_checks(monkeypatch):
@@ -416,3 +418,38 @@ def test_group_with_three_provinces(temp_companies):
     assert abs(all_row.gas_e3m3 - (ab.gas_e3m3 + sk.gas_e3m3 + bc.gas_e3m3)) < 1e-6
     assert bc.gas_e3m3 == 1700 and bc.wells_spudded == 1 and bc.facilities_acquired == 5
     assert pd_isna(bc.releases) and pd_isna(sk.releases) and all_row.releases == 1
+
+
+def test_bcer_runs_before_the_sources_that_link_names():
+    """GHGRP and grants link names through ba_code_index, which includes BC volume names (BCER writes them)."""
+    from backend.pipeline.sources import SOURCES
+    keys = [s.key for s in SOURCES]
+    assert keys.index("bcer") < keys.index("ghgrp") < keys.index("federal_grants")
+
+
+def test_data_line_names_bc_months_and_warns_when_they_lag(monkeypatch):
+    from datetime import date
+    from backend.report import run
+    monkeypatch.setattr(run, "bc_volume_months", lambda: ["2022-01", "2026-07"])
+    monkeypatch.setattr(run, "load_manifest", lambda province="AB": {"2022-01": {}, "2026-08": {}})
+    monkeypatch.setattr(run, "silver_loaded", lambda key: True)
+    note, warnings = run.data_status(today=date(2026, 9, 27))
+    assert "BC volumes 2022-01 to 2026-07" in note
+    assert any("BC volumes end 2026-07, Alberta 2026-08" in w for w in warnings)
+    monkeypatch.setattr(run, "bc_volume_months", lambda: ["2022-01", "2026-08"])
+    assert not any("BC volumes end" in w for w in run.data_status(today=date(2026, 9, 27))[1])
+
+
+def test_stored_company_summary_from_before_boe_per_day_bc_still_reads(temp_companies):
+    """Between the merge and the first update the stored table lacks the new column: reads must not fail."""
+    from sqlalchemy import text
+    from helpers import _review
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import operator_summary as S
+    company_ids.build_companies(_review(temp_companies / "old.csv", []))
+    S.build_operator_summary()
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(text("ALTER TABLE company_summary DROP COLUMN boe_per_day_bc"))
+    groups = S.stored_summary("company")
+    assert "boe_per_day_bc" in groups.columns and groups.boe_per_day_bc.isna().all() and len(groups) > 0
+    assert S.summary_record("company") is None, "still reported as not rebuilt"

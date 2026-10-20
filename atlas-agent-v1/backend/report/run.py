@@ -1,8 +1,10 @@
 import os
 from datetime import date, datetime
+from sqlalchemy import select
 from ..alerts import AtlasError
 from ..progress import progress
 from ..config import DATA_DIR, EMAIL_RECIPIENTS
+from ..db import get_engine, volumes
 from ..pipeline.update import update_all_sources
 from ..pipeline.sources.petrinex_volumes import load_manifest
 from ..pipeline.sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record
@@ -53,6 +55,13 @@ def _save_raw_answer(answer):
 BC_DATA_LINE = "BC volumes and wells (BCER)"  # what the BC Energy Regulator source feeds, for the report's data line
 
 
+def bc_volume_months():
+    """BC's stored volume months, oldest first (BC has no manifest: it comes with the BCER source's one load)."""
+    with get_engine().connect() as conn:
+        rows = conn.execute(select(volumes.c.production_month).where(volumes.c.province == "BC").distinct()).all()
+    return sorted(r[0] for r in rows)
+
+
 def data_status(today=None):
     """("Data: ..." line for the top of the email, [warnings to print]). Updates are manual, so every
     report says how old its data is."""
@@ -97,6 +106,12 @@ def data_status(today=None):
         parts.append(f"{BC_DATA_LINE if source.key == 'bcer' else source.name} checked {checked}")
         if checked and (today - date.fromisoformat(checked)).days > STALE_DAYS:
             warnings.append(f"{source.name} was last checked more than {STALE_DAYS} days ago; consider updating the data.")
+        if source.key == "bcer" and (bc := bc_volume_months()):
+            # after the BCER "checked" part: the sources page matches the first part starting with "BC volumes"
+            parts.append(f"BC volumes {bc[0]} to {bc[-1]}")
+            if months and bc[-1] != months[-1]:
+                warnings.append(f"BC volumes end {bc[-1]}, Alberta {months[-1]}: the latest month lacks "
+                                f"{'BC' if bc[-1] < months[-1] else 'Alberta'}.")
     return "Data: " + "; ".join(parts), warnings
 
 

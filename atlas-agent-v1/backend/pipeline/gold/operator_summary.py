@@ -550,8 +550,15 @@ def summary_record(kind="operator"):
 def stored_summary(kind="operator"):
     """The stored table as it was last built (largest producers first), without rebuilding it."""
     table, _, name = TABLES[kind]
-    with get_engine().connect() as conn:
-        df = pd.read_sql(select(table), conn)
+    engine = get_engine()
+    stored = {c["name"] for c in inspect(engine).get_columns(table.name)}
+    # a table from before new columns were added still reads (they are blank) until the next update recreates it
+    with engine.connect() as conn:
+        df = pd.read_sql(select(*[c for c in table.columns if c.name in stored]), conn)
+    for c in table.columns:
+        if c.name not in stored:
+            df[c.name] = None
+    df = df[[c.name for c in table.columns]]
     ints = [c.name for c in table.columns if isinstance(c.type, Integer)]
     df[ints] = df[ints].astype("Int64")  # not "3.0" where a column has blanks
     return df.sort_values(["boe_per_day", name], ascending=[False, True], na_position="last")
