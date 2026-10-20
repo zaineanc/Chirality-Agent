@@ -578,7 +578,8 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   - **Licence:** see "Data and safety" (BCER bullet).
   - **Brief extras (2026-10-20, user asked: "implement the ones useful for the brief"; branch `bc-brief-extras`, plan
     `docs/superpowers/plans/2026-10-20-bc-brief-extras.md`; no new download, no existing table's columns changed;
-    `rules_version` 5 → 8):** from `drill_csv.zip` members Atlas already downloaded. (1) **Flaring/venting**: `f_receipt.csv`
+    `rules_version` 5 → 9; 9 = flaring and injection months capped at production's latest month, because the drilling zip is
+    weekly and production monthly; the BC report section's 12-month window ends there too):** from `drill_csv.zip` members Atlas already downloaded. (1) **Flaring/venting**: `f_receipt.csv`
     → `volumes` FLARE/VENT gas, credited to the facility's operator period with start <= month < end (BCER's end month is
     the next operator's first month in 21,553 of 22,204 changes), else BC00000 (warn check: 10,061 10³m³). BC FLARE
     2022 165,037 / 2023 196,519 / 2024 253,206 / 2025 572,894 / 2026 to Aug 269,428 10³m³ = the file; 2025's largest is LNG

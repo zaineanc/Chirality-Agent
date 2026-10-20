@@ -296,8 +296,8 @@ class BCERSource(PipelineSource):
     key = "bcer"
     name = "BC Energy Regulator"
     provinces = ("BC",)
-    rules_version = 8  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection;
-    # 8: completions
+    rules_version = 9  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection;
+    # 8: completions; 9: flaring and injection capped at production's latest month
 
     def fetch(self, previous):
         return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=600))
@@ -319,7 +319,13 @@ class BCERSource(PipelineSource):
             ba[column] = None
         no_links = pd.DataFrame(columns=["published_name", "business_number", "ba_code", "method"])
         production = _production(raw["prod_csv.zip"], raw["drill_csv.zip"])
+        # the drilling zip is weekly, production monthly: months after production's latest wait for it, so BC never
+        # shows a month with flaring or injection but no production
+        last = production.month.max() if len(production) else None
         injection = _injection(raw["drill_csv.zip"])
+        flaring = _flaring(raw["drill_csv.zip"], ba)
+        if last:
+            injection, flaring = injection[injection.month <= last], flaring[flaring.production_month <= last]
         codes = read_member(raw["drill_csv.zip"], "codes.csv")
         codes = pd.DataFrame({"table_id": codes["Table ID"].str.strip(), "code": codes["Code"].str.strip(),
                               "description": text(codes["Description"]).str[:80]})
@@ -327,7 +333,7 @@ class BCERSource(PipelineSource):
         return {business_associates: ba, well_infrastructure: _wells(raw["drill_csv.zip"]),
                 bc_well_production: production, bc_well_injection: injection, bc_codes: codes,
                 bc_completions: _completions(raw["drill_csv.zip"]),
-                volumes: pd.concat([_production_volumes(production, ba), _flaring(raw["drill_csv.zip"], ba),
+                volumes: pd.concat([_production_volumes(production, ba), flaring,
                                     _injection_volumes(injection, ba)], ignore_index=True),
                 facility_operator_history: _facility_history(raw["drill_csv.zip"], raw["facindex.csv"])}, no_links
 
@@ -354,7 +360,7 @@ class BCERSource(PipelineSource):
 
     def flaring_checks(self, tables):
         v = tables[volumes]
-        lost = float(v[(v.activity_id != "PROD") & (v.operator_ba_id == NO_OPERATOR)].volume.sum())
+        lost = float(v[v.activity_id.isin(["FLARE", "VENT"]) & (v.operator_ba_id == NO_OPERATOR)].volume.sum())
         fuel = int((v.activity_id == "FUEL").sum())
         return [
             quality.Check("BC flaring without an operator", "pass" if not lost else "warn", f"{lost:,.1f} 10³m³",

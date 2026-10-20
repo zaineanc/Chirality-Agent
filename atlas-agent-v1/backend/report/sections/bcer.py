@@ -34,9 +34,9 @@ def _formation_line(conn, codes, since, window, source_id):
             f"{shares}.")
 
 
-def _injection_line(conn, codes, since, source_id):
+def _injection_line(conn, codes, since, latest, source_id):
     i = bc_well_injection.c
-    df = pd.read_sql(select(i.wa_num, i.kind, i.volume, i.project_type).where(i.operator_ba.in_(codes) & (i.month > since)), conn)
+    df = pd.read_sql(select(i.wa_num, i.kind, i.volume, i.project_type).where(i.operator_ba.in_(codes) & (i.month > since) & (i.month <= latest)), conn)
     if df.empty:
         return ""
     schemes = _names(conn, "PROJ")
@@ -53,7 +53,7 @@ def _injection_line(conn, codes, since, source_id):
     return f"British Columbia injection and disposal [{source_id}], last 12 months: " + ", ".join(parts) + "." if parts else ""
 
 
-def _completion_line(conn, codes, since, today, source_id):
+def _completion_line(conn, codes, since, latest, today, source_id):
     c = bc_completions.c
     fracs = pd.read_sql(select(c.wa_num, c.date, c.formation_code)
                         .where(c.operator_ba.in_(codes) & (c.activity == "FRAC")), conn)
@@ -61,7 +61,7 @@ def _completion_line(conn, codes, since, today, source_id):
         return ""
     years = [str(y) for y in range(today.year - 3, today.year + 1)]
     wells = fracs.groupby(fracs.date.str[:4]).wa_num.nunique()
-    recent = fracs[fracs.date.str[:7] > since]
+    recent = fracs[(fracs.date.str[:7] > since) & (fracs.date.str[:7] <= latest)]  # the weekly file runs ahead
     names = _names(conn, "FORT")
     by_formation = recent.formation_code.fillna("unknown").value_counts().head(FORMATIONS)
     formations = ", ".join(f"{names[f].title() if f in names else f} {n:,}" for f, n in by_formation.items())
@@ -87,8 +87,8 @@ def bc_evidence(ba_codes, number, today):
         months = [m for (m,) in conn.execute(select(bc_well_production.c.month).distinct()
                                               .where(bc_well_production.c.month > since).order_by(bc_well_production.c.month))]
         lines = [line for line in (_formation_line(conn, codes, since, months, source_id),
-                                   _injection_line(conn, codes, since, source_id),
-                                   _completion_line(conn, codes, since, today, source_id)) if line]
+                                   _injection_line(conn, codes, since, latest, source_id),
+                                   _completion_line(conn, codes, since, latest, today, source_id)) if line]
     if not lines:
         return "", {}
     return "\n".join(lines), {source_id: {"source": BCER_PRODUCTION_SOURCE, "url": BCER_SITE,

@@ -572,6 +572,26 @@ def test_bc_section_counts_fractured_wells(temp_pipeline):
             "2025 1, 2026 1 (2026 to date); fracture operations in the last 12 months 3, by formation: Gething 2, Montney 1.") in text
 
 
+def test_bc_section_window_ends_at_the_latest_production_month(temp_pipeline):
+    """Completions and injection come from the weekly drilling file, production from the monthly one: records after the
+    latest production month are outside "the last 12 months" (they'd make it 13 or 14)."""
+    from datetime import date
+    from sqlalchemy import insert
+    from backend import db
+    from backend.report.sections import bcer
+    _bc_section_data(temp_pipeline)
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(db.bc_completions), [dict(work_key="1", wa_num="00001", event="00", date="2026-08-20",
+                                                      activity="FRAC", formation_code="5000", operator_ba="BCT01"),
+                                                 dict(work_key="2", wa_num="00001", event="00", date="2026-09-15",
+                                                      activity="FRAC", formation_code="5000", operator_ba="BCT01")])
+        conn.execute(insert(db.bc_well_injection), [dict(wa_num="00009", event="00", month="2026-09", kind="water_injection",
+                                                         volume=900.0, project_type="PMWF", operator_ba="BCT01")])
+    text, _ = bcer.bc_evidence({"BCT01"}, 1, date(2026, 10, 20))
+    assert "fracture operations in the last 12 months 1," in text
+    assert "water injected 100 m³ (1 wells;" in text
+
+
 def test_bc_section_is_empty_without_bc_codes(temp_pipeline):
     from datetime import date
     from backend.report.sections import bcer

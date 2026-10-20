@@ -430,6 +430,6 @@ def test_group_with_three_provinces(temp_companies):
 - [ ] **Step 2:** Verify and record: BC volumes 2025 gas = the file's 2025 total; BC wells, operators, facility moves as
   measured above; 39 targets: evidence identical for targets with no BC codes (except SCOPE), changed as expected for
   the BC producers (list them); tests pass (`python -m pytest tests -q`); update time measured.
-- [ ] **Step 3:** One real report (1 request) for a BC-heavy target (e.g. Tourmaline + ARC): all sections present,
+- [ ] **Step 3:** One real report (1 request) for two BC-heavy targets: all sections present,
   `BCER-n` citations valid, BC numbers found in the evidence.
 - [ ] **Step 4: Commit** (when the user asks): `docs: British Columbia in Atlas`

@@ -290,6 +290,41 @@ def test_bc_flaring_without_an_operator_period_goes_to_no_operator(temp_pipeline
     assert checks["BC flaring without an operator"].value == "4.0 10³m³"
 
 
+def test_bc_flaring_and_injection_stop_at_the_latest_production_month(temp_pipeline, monkeypatch):
+    """The drilling zip is published weekly, production monthly: a flaring or injection month after production's latest
+    month would show BC with no production that month, so it waits for the production file."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    from helpers import _bcer_drill_zip
+    m = _recent_month()  # the default production file's only month
+    nxt = f"{int(m[:4]) + int(m[4:]) // 12}{int(m[4:]) % 12 + 1:02d}"
+    drill = _bcer_drill_zip(f_operator=[("00000001", "00010", "202201", "")],
+                            wells=[("", "NW 1", "00001", "", "", "N", "00010", "X")],
+                            f_receipt=[("00000001", m, "5", "0", "0"), ("00000001", nxt, "7", "0", "0")],
+                            wtr_inj=[("00001", "00", m, "2000", "4535", "A", "100", "03"),
+                                     ("00001", "00", nxt, "2000", "4535", "A", "200", "03")])
+    _fake_bcer(monkeypatch, drill)
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    v = pd.read_sql(db.volumes.select(), temp_pipeline)
+    v = v[(v.province == "BC") & (v.activity_id != "PROD")]
+    later = nxt[:4] + "-" + nxt[4:]
+    assert later not in set(v.production_month) and set(v.activity_id) == {"FLARE", "INJ"}
+    inj = pd.read_sql(db.bc_well_injection.select(), temp_pipeline)
+    assert later not in set(inj.month)
+
+
+def test_bc_flaring_check_counts_gas_only(monkeypatch):
+    """INJ WATER (m³) credited to BC00000 must not be added to the flared-gas (10³m³) warning."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline.sources import bcer
+    v = pd.DataFrame({"activity_id": ["FLARE", "INJ"], "product_id": ["GAS", "WATER"], "operator_ba_id": "BC00000",
+                      "volume": [4.0, 500.0], "province": "BC"})
+    check = {c.name: c for c in bcer.BCERSource().flaring_checks({db.volumes: v})}["BC flaring without an operator"]
+    assert check.value == "4.0 10³m³"
+
+
 def test_bc_flaring_rows_keep_the_gas_check_passing(monkeypatch):
     from datetime import date
     import pandas as pd

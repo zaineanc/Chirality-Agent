@@ -150,9 +150,9 @@ from a profile of the real files (`bc_raw/drill_csv.zip`, data to 2026-10-10) ma
 - [ ] **Step 1: Write the failing tests:** `test_bc_section_names_formations_by_boe_share`,
   `test_bc_section_lists_injection_schemes`, `test_bc_section_is_empty_without_bc_codes`.
 - [ ] **Step 2–4:** FAIL → implement → PASS; full suite.
-- [ ] **Step 5: Real** (copy): the CNRL and Tourmaline targets' sections; 2025 BC gas by formation from
+- [ ] **Step 5: Real** (copy): two BC-heavy groups' sections; 2025 BC gas by formation from
   `bc_well_production` puts Montney first (77,922,105.6 10³m³ of 2025 gas); prompt size for the 2 BC-heavy targets
-  (Tourmaline + ARC) recorded (was ~39.2k chars). Baseline: only groups with BC codes change, only by the new lines.
+  recorded (was ~39.2k chars). Baseline: only groups with BC codes change, only by the new lines.
 - [ ] **Step 6: Commit** `feat: BC formations and schemes in the report`
 
 ### Task 4: BC completions and fracs
