@@ -2,7 +2,8 @@ import io
 import zipfile
 from datetime import date
 import pandas as pd
-from ...db import business_associates, well_infrastructure, bc_well_production, volumes, facility_operator_history
+from ...db import (business_associates, well_infrastructure, bc_well_production, volumes, facility_operator_history,
+                   bc_well_injection, bc_codes)
 from .. import quality
 from ..base import PipelineSource
 from ..bronze import fetch
@@ -19,6 +20,9 @@ from ..silver import text, number
 # Flaring and venting (f_receipt.csv, facility receipts: mostly gas plants and compressor stations) go into volumes as
 # FLARE / VENT gas under the facility's operator of that month. Its lease fuel is NOT loaded: some facilities report their
 # whole throughput as fuel (one gas plant 4.5 million 10³m³ in 2025), so the figure can't be trusted.
+# Injection and disposal (wtr_inj, gas_inj, water_gas_disposal) per well go into bc_well_injection with the scheme type of
+# the injection's project (projects.csv); water injected + disposed also into volumes as INJ WATER (Alberta's
+# water_injected_m3 includes disposal too). codes.csv (formation names, scheme types...) is kept whole in bc_codes.
 # Wells: one row per well x drilling event (a well with no event gets event 00). A well's CURRENT status (the w_status row
 # with no termination date) sits on its LATEST event's row only, so counts are per well, like Alberta's wellbores.
 
@@ -48,6 +52,14 @@ MEMBERS = {
     ("drill_csv.zip", "facilities.csv"): ["Fac Id Code", "Fac Name", "Fac Class Code"],
     ("drill_csv.zip", "area.csv"): ["Area Code", "Area Desc"],
     ("drill_csv.zip", "f_receipt.csv"): ["Fac Id Code", "Flared Gas", "Vented Gas", "Prod Period"],
+    ("drill_csv.zip", "wtr_inj.csv"): ["Wa num", "Compltn event seq", "Serv period", "Area code", "Formtn code", "Pool seq",
+                                       "Water inj vol", "Project Code"],
+    ("drill_csv.zip", "gas_inj.csv"): ["Wa num", "Compltn event seq", "Serv period", "Area code", "Formtn code", "Pool seq",
+                                       "Gas inj vol", "Project Code"],
+    ("drill_csv.zip", "water_gas_disposal.csv"): ["Wa Num", "CE", "Serv Year", "Serv Month", "Water Dispsl Vol (m3)",
+                                                  "Gas Dispsl Vol (e3m3)"],
+    ("drill_csv.zip", "projects.csv"): ["Area Code", "Formtn Code", "Pool Seq", "Project Code", "Project Type"],
+    ("drill_csv.zip", "codes.csv"): ["Table ID", "Code", "Description"],
     ("drill_csv.zip", "compl_ev.csv"): ["Area_code", "Wa_num", "Drillng_event_seq", "Compltn_event_seq"],
     ("facindex.csv", None): ["Facility Code", "Facility Name", "Facility Type", "Operator Code", "Operator Name", "Location",
                              "Date Status", "Operations Termination Date", "Operations Effective Date"],
@@ -181,6 +193,49 @@ def _flaring(drill, operators):
         "activity_id": sums.activity, "product_id": "GAS", "volume": sums.volume, "province": "BC"})
 
 
+def _injection(drill):
+    """bc_well_injection rows from 2022-01 (see the note at the top); empty and zero volumes left out."""
+    wells = read_member(drill, "wells.csv", usecols=["WA Num", "Oper Id"]).drop_duplicates("WA Num")
+    operator = pd.Series(wells["Oper Id"].map(bc_code).values, index=wells["WA Num"].str.strip().str.zfill(5))
+    key = ["area", "formation", "pool", "project"]
+    projects = read_member(drill, "projects.csv")
+    projects = pd.DataFrame({"area": projects["Area Code"].str.strip(), "formation": projects["Formtn Code"].str.strip(),
+                             "pool": projects["Pool Seq"].str.strip(), "project": projects["Project Code"].str.strip(),
+                             "project_type": projects["Project Type"].str.strip()}).drop_duplicates(key, keep="last")
+    parts = []
+    for member, volume, kind in (("wtr_inj.csv", "Water inj vol", "water_injection"), ("gas_inj.csv", "Gas inj vol", "gas_injection")):
+        df = read_member(drill, member)
+        df = pd.DataFrame({"wa": df["Wa num"], "event": df["Compltn event seq"], "period": df["Serv period"].str.strip(),
+                           "kind": kind, "volume": number(df[volume]), "area": df["Area code"].str.strip(),
+                           "formation": df["Formtn code"].str.strip(), "pool": df["Pool seq"].str.strip(),
+                           "project": df["Project Code"].str.strip()}).merge(projects, how="left", on=key)
+        parts.append(df.assign(formation_code=text(df.formation), project_code=text(df.project),
+                               project_type=text(df.project_type.fillna(""))).drop(columns=key))
+    d = read_member(drill, "water_gas_disposal.csv")
+    period = d["Serv Year"].str.strip() + d["Serv Month"].str.strip().str.zfill(2)
+    for volume, kind in (("Water Dispsl Vol (m3)", "water_disposal"), ("Gas Dispsl Vol (e3m3)", "gas_disposal")):
+        parts.append(pd.DataFrame({"wa": d["Wa Num"], "event": d["CE"], "period": period, "kind": kind,
+                                   "volume": number(d[volume]), "formation_code": None, "project_code": None, "project_type": None}))
+    df = pd.concat(parts, ignore_index=True)
+    df = df[(df.period >= FIRST_PERIOD) & df.volume.notna() & (df.volume != 0)]
+    wa = df.wa.str.strip().str.zfill(5)
+    return pd.DataFrame({
+        "wa_num": wa, "event": df.event.str.strip(), "month": df.period.str[:4] + "-" + df.period.str[4:6], "kind": df.kind,
+        "volume": df.volume, "formation_code": df.formation_code, "project_code": df.project_code,
+        "project_type": df.project_type, "operator_ba": wa.map(operator).fillna(NO_OPERATOR).values})
+
+
+def _injection_volumes(injection, operators):
+    """volumes rows (BC): water injected + disposed per month x operator, as INJ WATER."""
+    water = injection[injection.kind.isin(["water_injection", "water_disposal"])]
+    sums = water.groupby(["month", "operator_ba"], as_index=False).volume.sum()
+    names = operators.drop_duplicates("ba_code").set_index("ba_code").legal_name
+    return pd.DataFrame({
+        "production_month": sums.month, "operator_ba_id": sums.operator_ba,
+        "operator_name": sums.operator_ba.map(names).fillna("No Operator or Non-Active Operator"),
+        "activity_id": "INJ", "product_id": "WATER", "volume": sums.volume, "province": "BC"})
+
+
 def _period(periods):
     """BCER's YYYYMM as YYYY-MM (None where empty: still the operator)."""
     p = periods.str.strip()
@@ -222,7 +277,7 @@ class BCERSource(PipelineSource):
     key = "bcer"
     name = "BC Energy Regulator"
     provinces = ("BC",)
-    rules_version = 6  # 2: wells added; 3: production; 4: facility history; 5: operator names from facindex; 6: flaring
+    rules_version = 7  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection
 
     def fetch(self, previous):
         return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=600))
@@ -244,9 +299,15 @@ class BCERSource(PipelineSource):
             ba[column] = None
         no_links = pd.DataFrame(columns=["published_name", "business_number", "ba_code", "method"])
         production = _production(raw["prod_csv.zip"], raw["drill_csv.zip"])
+        injection = _injection(raw["drill_csv.zip"])
+        codes = read_member(raw["drill_csv.zip"], "codes.csv")
+        codes = pd.DataFrame({"table_id": codes["Table ID"].str.strip(), "code": codes["Code"].str.strip(),
+                              "description": text(codes["Description"]).str[:80]})
+        codes = codes[codes.table_id != ""].drop_duplicates(["table_id", "code"], keep="last")
         return {business_associates: ba, well_infrastructure: _wells(raw["drill_csv.zip"]),
-                bc_well_production: production,
-                volumes: pd.concat([_production_volumes(production, ba), _flaring(raw["drill_csv.zip"], ba)], ignore_index=True),
+                bc_well_production: production, bc_well_injection: injection, bc_codes: codes,
+                volumes: pd.concat([_production_volumes(production, ba), _flaring(raw["drill_csv.zip"], ba),
+                                    _injection_volumes(injection, ba)], ignore_index=True),
                 facility_operator_history: _facility_history(raw["drill_csv.zip"], raw["facindex.csv"])}, no_links
 
     def production_checks(self, tables, today=None):

@@ -72,9 +72,12 @@ BCER_RECEIPT_HEADER = ["Fac Id Code", "Gas Prod Vol", "Lease Fuel", "Flared Gas"
 
 
 def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=(), w_status=(), drill_ev=(), compl_ev=(),
-                    area=(), f_operator=(), facilities=(), f_receipt=()):
+                    area=(), f_operator=(), facilities=(), f_receipt=(), wtr_inj=(), gas_inj=(), disposal=(), projects=(),
+                    codes=()):
     """BCER's drill_csv.zip with the members Atlas reads: real titles and headers, rows only where given.
-    `f_receipt` = (facility code, period YYYYMM, flared, vented, lease fuel) rows; the other columns are made up."""
+    `f_receipt` = (facility code, period YYYYMM, flared, vented, lease fuel) rows; the other columns are made up.
+    `wtr_inj` / `gas_inj` = (wa, event, period, area, formation, pool, volume, project); `disposal` = (wa, event, year, month,
+    water m³, gas 10³m³); `projects` = (area, formation, pool, project, name, type); `codes` = (table, code, description)."""
     import zipfile
     members = {
         "clients.csv": _bcer_csv(clients_title, ["Client Id", "Client Name", "Client Abbrev", "Client Eff Period"], clients),
@@ -92,6 +95,26 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
         "f_receipt.csv": _bcer_csv('"F_RECEIPT FILE"', BCER_RECEIPT_HEADER,
                                    [(fac, "100", fuel, flared, vented) + ("0",) * 14 + ("20220215", period)
                                     for fac, period, flared, vented, fuel in f_receipt]),
+        "wtr_inj.csv": _bcer_csv('"WTR_INJ FILE"', ["Wa num", "Compltn event seq", "Serv period", "Uwi", "Area code",
+                                                    "Formtn code", "Pool seq", "Water inj vol", "Water inj days",
+                                                    "Wellhd Press (kPa)", "Water inj cum", "Project Code"],
+                                 [(wa, ev, per, "100", area, form, pool, vol, "31", "0", "0", proj)
+                                  for wa, ev, per, area, form, pool, vol, proj in wtr_inj]),
+        "gas_inj.csv": _bcer_csv('"GAS_INJ FILE"', ["Wa num", "Compltn event seq", "Serv period", "Uwi", "Area code",
+                                                    "Formtn code", "Pool seq", "Gas inj vol", "Gas inj days",
+                                                    "Wellhd Press (kPa)", "Gas inj cum", "Project Code"],
+                                 [(wa, ev, per, "100", area, form, pool, vol, "31", "0", "0", proj)
+                                  for wa, ev, per, area, form, pool, vol, proj in gas_inj]),
+        "water_gas_disposal.csv": _bcer_csv('"WATER_GAS_DISPOSAL FILE"', [
+            "Wa Num", "CE", "Serv Year", "Serv Month", "Water Dispsl Vol (m3)", "Wellhd Press (kPa)", "Water Dispsl Hours",
+            "Gas Dispsl Vol (e3m3)", "Gas Dispsl Hours", "Wellhd Temp"],
+            [(wa, ev, year, month, water, "0", "", gas, "", "") for wa, ev, year, month, water, gas in disposal]),
+        "projects.csv": _bcer_csv('"PROJECTS FILE"', ["Area Code", "Formtn Code", "Pool Seq", "Project Code", "Project Name",
+                                                      "Project Type", "Proj Revns Num", "Proj Doa", "Proj Dga",
+                                                      "Proj Eff Date", "Proj Apprvl Date", "Proj Term Date", "Proj Area",
+                                                      "PE Num"],
+                                  [row + ("", "", "", "20000101", "20000101", "", "", "") for row in projects]),
+        "codes.csv": _bcer_csv('"CODES FILE"', ["Table ID", "Code", "Description"], codes),
     }
     out = io_bytes()
     with zipfile.ZipFile(out, "w") as z:

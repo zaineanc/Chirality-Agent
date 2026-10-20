@@ -417,6 +417,30 @@ bc_well_production = Table(
     Column("operator_ba", String(10)),
 )
 
+# Silver: BC Energy Regulator injection and disposal (pipeline/sources/bcer.py: wtr_inj, gas_inj, water_gas_disposal), from
+# 2022-01: one row per well completion event x month x kind. Water in m³, gas in 10³m³; `project_type` is the BCER scheme
+# type (bc_codes table PROJ) of the injection's project, none for disposal; `operator_ba` = the well's current operator.
+bc_well_injection = Table(
+    "bc_well_injection", metadata,
+    Column("wa_num", String(10), primary_key=True),
+    Column("event", String(4), primary_key=True),
+    Column("month", String(7), primary_key=True),
+    Column("kind", String(16), primary_key=True),          # water_injection, water_disposal, gas_injection, gas_disposal
+    Column("volume", Float),
+    Column("formation_code", String(8)),
+    Column("project_code", String(4)),
+    Column("project_type", String(8)),                     # PMWF, PMGI, EOR, AGD, ... (bc_codes PROJ)
+    Column("operator_ba", String(10)),
+)
+
+# Silver: BC Energy Regulator code lists (codes.csv): formation names (table FORT), scheme types (PROJ) and the rest
+bc_codes = Table(
+    "bc_codes", metadata,
+    Column("table_id", String(8), primary_key=True),
+    Column("code", String(10), primary_key=True),
+    Column("description", String(80)),
+)
+
 # Silver: Petrinex Facility Operator History (pipeline/sources/petrinex_operator_history.py): every Alberta and
 # Saskatchewan facility's operator periods, as published nightly (SK facility IDs start SK, SK BA codes have 5 digits)
 facility_operator_history = Table(

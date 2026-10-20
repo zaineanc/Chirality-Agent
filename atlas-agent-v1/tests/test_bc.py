@@ -303,6 +303,48 @@ def test_bc_flaring_rows_keep_the_gas_check_passing(monkeypatch):
     assert checks["BC production gas equals volumes"] == "pass"
 
 
+def _bc_injection(engine, monkeypatch):
+    """Northwind's well 00001 injects 100 m³ of water under a PMWF scheme and disposes of 40 m³ in 2025-01; well 00002
+    injects 50 10³m³ of gas outside any listed scheme. Returns (bc_well_injection, BC INJ volumes, bc_codes)."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    from helpers import _bcer_drill_zip
+    drill = _bcer_drill_zip(
+        wells=[("", "NW 1", "00001", "", "", "N", "00010", "X"), ("", "NW 2", "00002", "", "", "N", "00010", "X")],
+        wtr_inj=[("00001", "00", "202501", "2000", "4535", "A", "100", "03"), ("00001", "00", "202112", "2000", "4535", "A", "9", "03")],
+        gas_inj=[("00002", "00", "202501", "2000", "5000", "B", "50", "07")],
+        disposal=[("00001", "00", "2025", "01", "40", ""), ("00001", "00", "2025", "02", "", "")],
+        projects=[("2000", "4535", "A", "03", "NW PROJECT", "PMWF")],
+        codes=[("FORT", "5000", "MONTNEY"), ("PROJ", "PMWF", "PRESSURE MAINT. - WATER INJ")])
+    _fake_bcer(monkeypatch, drill)
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    inj = pd.read_sql(db.bc_well_injection.select(), engine)
+    v = pd.read_sql(db.volumes.select(), engine)
+    return inj, v[(v.province == "BC") & (v.activity_id == "INJ")], pd.read_sql(db.bc_codes.select(), engine)
+
+
+def test_bc_injection_and_disposal_both_count(temp_pipeline, monkeypatch):
+    inj, v, _ = _bc_injection(temp_pipeline, monkeypatch)
+    rows = sorted(inj[["wa_num", "month", "kind", "volume", "operator_ba"]].itertuples(index=False, name=None))
+    assert rows == [("00001", "2025-01", "water_disposal", 40.0, "BC00010"), ("00001", "2025-01", "water_injection", 100.0, "BC00010"),
+                    ("00002", "2025-01", "gas_injection", 50.0, "BC00010")], "before 2022 and empty months left out"
+    assert v[["production_month", "operator_ba_id", "product_id", "volume"]].values.tolist() == [["2025-01", "BC00010", "WATER", 140.0]]
+
+
+def test_bc_injection_scheme_type_from_projects(temp_pipeline, monkeypatch):
+    inj, _, _ = _bc_injection(temp_pipeline, monkeypatch)
+    by_kind = inj.set_index("kind")
+    assert by_kind.loc["water_injection", "project_type"] == "PMWF" and by_kind.loc["water_injection", "formation_code"] == "4535"
+    assert inj[inj.kind != "water_injection"].project_type.isna().all(), "no matching project, and disposal has none"
+
+
+def test_bc_codes_loaded(temp_pipeline, monkeypatch):
+    _, _, codes = _bc_injection(temp_pipeline, monkeypatch)
+    assert codes.set_index(["table_id", "code"]).description.to_dict() == {
+        ("FORT", "5000"): "MONTNEY", ("PROJ", "PMWF"): "PRESSURE MAINT. - WATER INJ"}
+
+
 def _bc_facilities():
     """Facility 1: BC00010 until 2011-01, then BC00011 (current); facility 2 has no facindex row (name from
     facilities.csv); facility 3 stays with BC00010."""
