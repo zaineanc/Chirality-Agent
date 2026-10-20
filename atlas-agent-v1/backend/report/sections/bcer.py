@@ -1,9 +1,9 @@
 # The report's British Columbia-only evidence (BC Energy Regulator files Alberta's data has no match for): production by
 # formation and injection/disposal with their schemes. Cited [BCER-n], the same source the volume section adds for a
-# group with a BC code.
+# group with a BC code. Also completions: wells fractured per year.
 import pandas as pd
 from sqlalchemy import func, select
-from ...db import bc_codes, bc_well_injection, bc_well_production, get_engine
+from ...db import bc_codes, bc_completions, bc_well_injection, bc_well_production, get_engine
 from ...provinces import code_province
 from .common import BBL_PER_M3, BOE_PER_10E3M3_GAS, _fmt, _month_offset_str, _silver_loaded, _span
 from .petrinex import BCER_PRODUCTION_SOURCE, BCER_SITE
@@ -53,10 +53,27 @@ def _injection_line(conn, codes, since, source_id):
     return f"British Columbia injection and disposal [{source_id}], last 12 months: " + ", ".join(parts) + "." if parts else ""
 
 
+def _completion_line(conn, codes, since, today, source_id):
+    c = bc_completions.c
+    fracs = pd.read_sql(select(c.wa_num, c.date, c.formation_code)
+                        .where(c.operator_ba.in_(codes) & (c.activity == "FRAC")), conn)
+    if fracs.empty:
+        return ""
+    years = [str(y) for y in range(today.year - 3, today.year + 1)]
+    wells = fracs.groupby(fracs.date.str[:4]).wa_num.nunique()
+    recent = fracs[fracs.date.str[:7] > since]
+    names = _names(conn, "FORT")
+    by_formation = recent.formation_code.fillna("unknown").value_counts().head(FORMATIONS)
+    formations = ", ".join(f"{names[f].title() if f in names else f} {n:,}" for f, n in by_formation.items())
+    return (f"British Columbia completions [{source_id}] (completion and workover records): wells fractured "
+            + ", ".join(f"{y} {int(wells.get(y, 0)):,}" for y in years) + f" ({today.year} to date); fracture operations "
+            f"in the last 12 months {len(recent):,}" + (f", by formation: {formations}" if formations else "") + ".")
+
+
 def bc_evidence(ba_codes, number, today):
     """BC lines for a group with BC codes and BC data: production by formation and injection/disposal, over the 12
-    calendar months ending at the latest BC production month. ("", {}) otherwise. `today` is unused: the window follows
-    the data, like the volume section's."""
+    calendar months ending at the latest BC production month, and wells fractured per calendar year up to `today`.
+    ("", {}) otherwise."""
     codes = sorted(c for c in ba_codes if code_province(c) == "BC")
     loaded = _silver_loaded("bcer")
     if not codes or not loaded:
@@ -70,7 +87,8 @@ def bc_evidence(ba_codes, number, today):
         months = [m for (m,) in conn.execute(select(bc_well_production.c.month).distinct()
                                               .where(bc_well_production.c.month > since).order_by(bc_well_production.c.month))]
         lines = [line for line in (_formation_line(conn, codes, since, months, source_id),
-                                   _injection_line(conn, codes, since, source_id)) if line]
+                                   _injection_line(conn, codes, since, source_id),
+                                   _completion_line(conn, codes, since, today, source_id)) if line]
     if not lines:
         return "", {}
     return "\n".join(lines), {source_id: {"source": BCER_PRODUCTION_SOURCE, "url": BCER_SITE,

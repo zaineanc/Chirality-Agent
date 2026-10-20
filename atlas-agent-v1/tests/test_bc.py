@@ -345,6 +345,35 @@ def test_bc_codes_loaded(temp_pipeline, monkeypatch):
         ("FORT", "5000"): "MONTNEY", ("PROJ", "PMWF"): "PRESSURE MAINT. - WATER INJ"}
 
 
+def test_bcer_member_with_an_undecodable_byte_still_reads():
+    """compl_wo.csv holds byte 0x9d, which cp1252 can't decode: the member still reads, that byte replaced."""
+    import io
+    import zipfile
+    from backend.pipeline.sources.bcer import read_member
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("compl_wo.csv", b'"COMPL_WO FILE"\n"Wa_num","Compltn_summry"\n"00001","frac \x9d stage"\n')
+    df = read_member(out.getvalue(), "compl_wo.csv")
+    assert df.Wa_num.tolist() == ["00001"] and df.Compltn_summry.iloc[0].startswith("frac ")
+
+
+def test_bc_completions_loaded_from_2022(temp_pipeline, monkeypatch):
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    from helpers import _bcer_drill_zip
+    drill = _bcer_drill_zip(wells=[("", "NW 1", "00001", "", "", "N", "00010", "X")],
+                            compl_wo=[("00001", "00", "20250310", "FRAC", "5000", "000000001"),
+                                      ("00001", "00", "20250311", "PERF", "5000", "000000002"),
+                                      ("00001", "00", "20211201", "FRAC", "5000", "000000003")])
+    _fake_bcer(monkeypatch, drill)
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    c = pd.read_sql(db.bc_completions.select(), temp_pipeline).sort_values("work_key")
+    assert c[["work_key", "wa_num", "event", "date", "activity", "formation_code", "operator_ba"]].values.tolist() == [
+        ["000000001", "00001", "00", "2025-03-10", "FRAC", "5000", "BC00010"],
+        ["000000002", "00001", "00", "2025-03-11", "PERF", "5000", "BC00010"]], "2021 left out"
+
+
 def _bc_facilities():
     """Facility 1: BC00010 until 2011-01, then BC00011 (current); facility 2 has no facindex row (name from
     facilities.csv); facility 3 stays with BC00010."""

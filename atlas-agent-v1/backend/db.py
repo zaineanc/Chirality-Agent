@@ -433,6 +433,19 @@ bc_well_injection = Table(
     Column("operator_ba", String(10)),
 )
 
+# Silver: BC Energy Regulator completion and workover records (compl_wo.csv) from 2022: one row per record
+# (`work_key` = Compltn_workover_key); `activity` = FRAC, PERF, ACID, ... (bc_codes CSUB); the well's current operator
+bc_completions = Table(
+    "bc_completions", metadata,
+    Column("work_key", String(12), primary_key=True),
+    Column("wa_num", String(10)),
+    Column("event", String(4)),
+    Column("date", String(10)),                            # "2025-03-10"
+    Column("activity", String(8)),
+    Column("formation_code", String(8)),
+    Column("operator_ba", String(10)),
+)
+
 # Silver: BC Energy Regulator code lists (codes.csv): formation names (table FORT), scheme types (PROJ) and the rest
 bc_codes = Table(
     "bc_codes", metadata,

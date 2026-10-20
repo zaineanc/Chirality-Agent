@@ -73,11 +73,12 @@ BCER_RECEIPT_HEADER = ["Fac Id Code", "Gas Prod Vol", "Lease Fuel", "Flared Gas"
 
 def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=(), w_status=(), drill_ev=(), compl_ev=(),
                     area=(), f_operator=(), facilities=(), f_receipt=(), wtr_inj=(), gas_inj=(), disposal=(), projects=(),
-                    codes=()):
+                    codes=(), compl_wo=()):
     """BCER's drill_csv.zip with the members Atlas reads: real titles and headers, rows only where given.
     `f_receipt` = (facility code, period YYYYMM, flared, vented, lease fuel) rows; the other columns are made up.
     `wtr_inj` / `gas_inj` = (wa, event, period, area, formation, pool, volume, project); `disposal` = (wa, event, year, month,
-    water m³, gas 10³m³); `projects` = (area, formation, pool, project, name, type); `codes` = (table, code, description)."""
+    water m³, gas 10³m³); `projects` = (area, formation, pool, project, name, type); `codes` = (table, code, description);
+    `compl_wo` = (wa, event, date YYYYMMDD, sub-activity, formation, workover key)."""
     import zipfile
     members = {
         "clients.csv": _bcer_csv(clients_title, ["Client Id", "Client Name", "Client Abbrev", "Client Eff Period"], clients),
@@ -115,6 +116,12 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
                                                       "PE Num"],
                                   [row + ("", "", "", "20000101", "20000101", "", "", "") for row in projects]),
         "codes.csv": _bcer_csv('"CODES FILE"', ["Table ID", "Code", "Description"], codes),
+        "compl_wo.csv": _bcer_csv('"COMPL_WO FILE"', [
+            "UWI", "Area_code", "Formtn_code", "Pool_seq", "Wa_num", "Compltn_event_seq", "Compltn_date", "Compltn_sub_act",
+            "Compltn_top_depth (m)", "Compltn_base_depth (m)", "Openhole_diam (mm)", "Compltn_type", "Stimltn_type",
+            "Flowng_press (kPa)", "Flow_rate (e3m3/d)", "Flow_rate_date", "Flow_fluid_type", "Stimltn_vol (m3)",
+            "Stimltn_press (kPa)", "Flow_summry", "Compltn_summry", "Project_code", "Compltn_workover_key"],
+            [("100", "2000", form, "A", wa, ev, day, act) + ("",) * 14 + (key,) for wa, ev, day, act, form, key in compl_wo]),
     }
     out = io_bytes()
     with zipfile.ZipFile(out, "w") as z:

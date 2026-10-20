@@ -551,6 +551,27 @@ def test_bc_section_lists_injection_schemes(temp_pipeline):
             "pressure maint. - water inj 1 wells), water disposed 40 m³ (1 wells), gas injected 50 10³m³.") in text
 
 
+def test_bc_section_counts_fractured_wells(temp_pipeline):
+    """Fracs: wells fractured per calendar year (4 years to date), fracture operations in the 12-month window and the
+    formations they were in."""
+    from datetime import date
+    from sqlalchemy import insert
+    from backend import db
+    from backend.report.sections import bcer
+    _bc_section_data(temp_pipeline)
+    frac = lambda key, wa, day, activity="FRAC", formation="5000": dict(work_key=key, wa_num=wa, event="00", date=day,
+                                                                       activity=activity, formation_code=formation,
+                                                                       operator_ba="BCT01")
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(db.bc_completions), [frac("1", "00001", "2024-05-01"), frac("2", "00001", "2025-10-01"),
+                                                 frac("3", "00002", "2026-02-01", formation="2700"),
+                                                 frac("4", "00002", "2026-02-02", formation="2700"),
+                                                 frac("5", "00003", "2026-03-01", activity="PERF")])
+    text, _ = bcer.bc_evidence({"BCT01"}, 1, date(2026, 10, 20))
+    assert ("British Columbia completions [BCER-1] (completion and workover records): wells fractured 2023 0, 2024 1, "
+            "2025 1, 2026 1 (2026 to date); fracture operations in the last 12 months 3, by formation: Gething 2, Montney 1.") in text
+
+
 def test_bc_section_is_empty_without_bc_codes(temp_pipeline):
     from datetime import date
     from backend.report.sections import bcer

@@ -3,7 +3,7 @@ import zipfile
 from datetime import date
 import pandas as pd
 from ...db import (business_associates, well_infrastructure, bc_well_production, volumes, facility_operator_history,
-                   bc_well_injection, bc_codes)
+                   bc_well_injection, bc_codes, bc_completions)
 from .. import quality
 from ..base import PipelineSource
 from ..bronze import fetch
@@ -60,6 +60,8 @@ MEMBERS = {
                                                   "Gas Dispsl Vol (e3m3)"],
     ("drill_csv.zip", "projects.csv"): ["Area Code", "Formtn Code", "Pool Seq", "Project Code", "Project Type"],
     ("drill_csv.zip", "codes.csv"): ["Table ID", "Code", "Description"],
+    ("drill_csv.zip", "compl_wo.csv"): ["Formtn_code", "Wa_num", "Compltn_event_seq", "Compltn_date", "Compltn_sub_act",
+                                        "Compltn_workover_key"],
     ("drill_csv.zip", "compl_ev.csv"): ["Area_code", "Wa_num", "Drillng_event_seq", "Compltn_event_seq"],
     ("facindex.csv", None): ["Facility Code", "Facility Name", "Facility Type", "Operator Code", "Operator Name", "Location",
                              "Date Status", "Operations Termination Date", "Operations Effective Date"],
@@ -76,7 +78,9 @@ def read_member(content, name=None, nrows=None, usecols=None):
     itself). Skips the title line, reads cp1252 and strips the column names; `usecols` = the (stripped) names to keep.
     A zip member is streamed, so `nrows` reads only its first lines (the production members are ~110 MB)."""
     keep = (lambda c: c.strip() in usecols) if usecols else None
-    kwargs = dict(skiprows=1, encoding="cp1252", dtype=str, keep_default_na=False, nrows=nrows, usecols=keep)
+    # compl_wo.csv holds bytes cp1252 doesn't define (0x9d, in free-text summaries): replaced rather than failing the load
+    kwargs = dict(skiprows=1, encoding="cp1252", encoding_errors="replace", dtype=str, keep_default_na=False, nrows=nrows,
+                  usecols=keep)
     if name is None:
         df = pd.read_csv(io.BytesIO(content), **kwargs)
     else:
@@ -236,6 +240,21 @@ def _injection_volumes(injection, operators):
         "activity_id": "INJ", "product_id": "WATER", "volume": sums.volume, "province": "BC"})
 
 
+def _completions(drill):
+    """bc_completions rows: completion and workover records (compl_wo.csv) dated from 2022-01-01, one per record, with
+    the well's current operator."""
+    wells = read_member(drill, "wells.csv", usecols=["WA Num", "Oper Id"]).drop_duplicates("WA Num")
+    operator = pd.Series(wells["Oper Id"].map(bc_code).values, index=wells["WA Num"].str.strip().str.zfill(5))
+    df = read_member(drill, "compl_wo.csv", usecols=["Formtn_code", "Wa_num", "Compltn_event_seq", "Compltn_date",
+                                                     "Compltn_sub_act", "Compltn_workover_key"])
+    df = df[df.Compltn_date.str.strip() >= FIRST_PERIOD + "01"].drop_duplicates("Compltn_workover_key", keep="last")
+    wa = df.Wa_num.str.strip().str.zfill(5)
+    return pd.DataFrame({
+        "work_key": df.Compltn_workover_key.str.strip(), "wa_num": wa, "event": df.Compltn_event_seq.str.strip(),
+        "date": _iso(df.Compltn_date), "activity": text(df.Compltn_sub_act), "formation_code": text(df.Formtn_code),
+        "operator_ba": wa.map(operator).fillna(NO_OPERATOR).values})
+
+
 def _period(periods):
     """BCER's YYYYMM as YYYY-MM (None where empty: still the operator)."""
     p = periods.str.strip()
@@ -277,7 +296,8 @@ class BCERSource(PipelineSource):
     key = "bcer"
     name = "BC Energy Regulator"
     provinces = ("BC",)
-    rules_version = 7  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection
+    rules_version = 8  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection;
+    # 8: completions
 
     def fetch(self, previous):
         return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=600))
@@ -306,6 +326,7 @@ class BCERSource(PipelineSource):
         codes = codes[codes.table_id != ""].drop_duplicates(["table_id", "code"], keep="last")
         return {business_associates: ba, well_infrastructure: _wells(raw["drill_csv.zip"]),
                 bc_well_production: production, bc_well_injection: injection, bc_codes: codes,
+                bc_completions: _completions(raw["drill_csv.zip"]),
                 volumes: pd.concat([_production_volumes(production, ba), _flaring(raw["drill_csv.zip"], ba),
                                     _injection_volumes(injection, ba)], ignore_index=True),
                 facility_operator_history: _facility_history(raw["drill_csv.zip"], raw["facindex.csv"])}, no_links
