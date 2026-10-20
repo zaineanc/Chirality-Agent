@@ -78,7 +78,7 @@ def _ghgrp_evidence(loaded, ba_codes, number):
         text += f" By source in {latest}: " + ", ".join(f"{k.lower()} {_fmt(v)}" for k, v in split.items()) + "."
     top = now.sort_values("total_co2e_t", ascending=False).head(GHGRP_FACILITIES)
     text += (f" Largest facilities in {latest}: " +
-             "; ".join(f"{r.facility_name} ({r.city or PROVINCE_NAMES.get(r.province, 'Alberta')}) {_fmt(r.total_co2e_t)}"
+             "; ".join(f"{r.facility_name} ({r.city if isinstance(r.city, str) and r.city else PROVINCE_NAMES.get(r.province, 'Alberta')}) {_fmt(r.total_co2e_t)}"
                        for r in top.itertuples()) + ".")
     return text, sources
 

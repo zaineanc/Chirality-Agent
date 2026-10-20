@@ -14,6 +14,7 @@ from .common import (BBL_PER_M3, BOE_PER_10E3M3_GAS, EMISSION_METRICS, MCF_PER_1
                      _month_offset_str, _rows_containing, _silver_loaded, _span, _window)
 
 
+BCER_PRODUCTION_SOURCE = "BC Energy Regulator production data [BCOGC-42126], wells [BCOGC-41984]"
 BCER_SITE = "https://www.bcogc.ca/data-centre/"  # BC Energy Regulator Data Centre: production [BCOGC-42126], wells [BCOGC-41984]
 FACILITY_ROWS = 12  # sample rows shown per operator; the counts cover all of them
 
@@ -105,6 +106,10 @@ def _volume_evidence(stored, operator_names, ba_codes, operator, term, number):
     retrieved = max(entry["downloaded_at"] for entry in stored.values())[:10]
     sources = {count_id: {"source": f"Petrinex volumetric data, {names}, {months[0]} to {months[-1]}",
                           "url": CITATION_URL, "retrieved_at": retrieved}}
+    bc_id = f"BCER-{number}"
+    if any(code_province(c) == "BC" for c in ba_codes):  # BC volumes come from the regulator, not Petrinex
+        sources[bc_id] = {"source": BCER_PRODUCTION_SOURCE, "url": BCER_SITE,
+                          "retrieved_at": _silver_loaded("bcer").get("loaded_at", retrieved)[:10]}
 
     def water_oil(totals):
         return f"{totals['Water produced m³'] / totals['Oil m³']:.1f}" \
@@ -145,17 +150,13 @@ def _volume_evidence(stored, operator_names, ba_codes, operator, term, number):
             liquids = part[part["product_id"].isin(["OIL", "COND"])]["volume"].sum() * BBL_PER_M3
             boe = liquids + part[part["product_id"] == "GAS"]["volume"].sum() * BOE_PER_10E3M3_GAS
             if boe > 0:
-                cite = ""
-                if province == "BC":  # BC volumes have their own source: the regulator, not Petrinex
-                    bc_id = f"BCER-{number}"
-                    bc_loaded = _silver_loaded("bcer")
-                    sources[bc_id] = {"source": "BC Energy Regulator production data [BCOGC-42126], wells [BCOGC-41984]",
-                                      "url": BCER_SITE, "retrieved_at": bc_loaded.get("loaded_at", retrieved)[:10]}
-                    cite = f" [{bc_id}]"
+                cite = f" [{bc_id}]" if province == "BC" else ""
                 split.append(f"{PROVINCE_NAMES.get(province, province)} ~{_fmt(boe / days12)} boe/d "
                              f"({boe / boe12:.0%} of the total, liquids {liquids / boe:.0%}){cite}")
         if split:
             lines.append("By province, last 12 months: " + "; ".join(split))
+    elif bc_id in sources and set(df["province"]) == {"BC"}:
+        lines.append(f"All of these volumes are British Columbia's [{bc_id}].")
 
     latest, days = months[-1], pd.Period(months[-1]).days_in_month
     now = monthly.loc[latest]
@@ -244,6 +245,11 @@ TRANSFER_MONTHS = 36    # the window of moves shown
 TRANSFER_ROWS = 6       # largest moves listed; the totals cover all of them
 
 
+def _named(name, code):
+    """"NAME (CODE)", or the code alone when the history gives no name (some BC codes)."""
+    return f"{name} ({code})" if isinstance(name, str) and name.strip() else code
+
+
 def _transfer_evidence(loaded, ba_codes, number, today):
     """Facilities that moved to or from these BA codes (Petrinex Facility Operator History, gold facility_transfers),
     moves within a confirmed company group left out: totals for 12 and 36 months, and the largest moves."""
@@ -263,6 +269,9 @@ def _transfer_evidence(loaded, ba_codes, number, today):
     sources = {source_id: {"source": f"Petrinex Facility Operator History, facilities moved to or from BA code(s) "
                                      f"{', '.join(sorted(ba_codes))}, {since} onwards",
                            "url": TRANSFERS_SITE, "retrieved_at": loaded["loaded_at"][:10]}}
+    if rows.from_ba.map(code_province).eq("BC").any() or rows.to_ba.map(code_province).eq("BC").any():
+        sources[source_id]["source"] = sources[source_id]["source"].replace(
+            "Petrinex Facility Operator History", "Petrinex Facility Operator History and BC Energy Regulator facility operator history", 1)
     bought, sold = rows[rows.to_ba.isin(ba_codes)], rows[rows.from_ba.isin(ba_codes) & ~rows.to_ba.isin(ba_codes)]
     year = _month_offset(today, 12)
     text = (f"Acquisitions and divestitures [{source_id}] (facilities changing operator, since {since}): "
@@ -280,12 +289,13 @@ def _transfer_evidence(loaded, ba_codes, number, today):
                 f"{sold[here[sold.index]].facilities.sum():,}. Mergers, then the largest"), 1)
     for r in ranked.head(TRANSFER_ROWS).itertuples():
         if r.to_ba in ba_codes:
-            what = f"acquired {r.facilities:,} facilities from {r.from_name} ({r.from_ba})"
+            what = f"acquired {r.facilities:,} facilities from {_named(r.from_name, r.from_ba)}"
         else:
-            what = f"divested {r.facilities:,} facilities to {r.to_name} ({r.to_ba})"
+            what = f"divested {r.facilities:,} facilities to {_named(r.to_name, r.to_ba)}"
         province = code_province(r.from_ba)
         where = f" ({PROVINCE_NAMES[province]})" if province != "AB" else ""
-        text += f"\n- {r.month}: {what}{where}; {r.facility_types}; {r.kind}"
+        kinds = f" {r.facility_types};" if isinstance(r.facility_types, str) and r.facility_types.strip() else ""  # BC has no types
+        text += f"\n- {r.month}: {what}{where};{kinds} {r.kind}"
     return text, sources
 
 
@@ -315,6 +325,9 @@ def _well_evidence(loaded, ba_codes, number, today):
     source_id = f"WELLINFRA-{number}"
     sources = {source_id: {"source": f"Petrinex Well Infrastructure, wells licensed to BA code(s) {', '.join(sorted(ba_codes))}",
                            "url": WELLS_SITE, "retrieved_at": loaded["loaded_at"][:10]}}
+    if (df.province == "BC").any():
+        sources[source_id]["source"] = sources[source_id]["source"].replace(
+            "Petrinex Well Infrastructure", "Petrinex Well Infrastructure and BC Energy Regulator well data", 1)
     conventional = df[producing_wells(df)]
     typed = df[df.status_mode.isna()]
     thermal = typed[typed.status_type.isin(THERMAL_TYPES)]

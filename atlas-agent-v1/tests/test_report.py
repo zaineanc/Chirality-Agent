@@ -437,7 +437,7 @@ def test_report_evidence_for_a_three_province_group(temp_companies, monkeypatch)
              for n, (mode, kind, area, spud) in enumerate([("ACT", "PROD", "Montney", "2026-03-01"),
                                                           ("ACT", "PROD", "Montney", None), ("SUSP", "PROD", "Horn River", None),
                                                           ("ABAN", "PROD", None, None)])]
-    ghgrp = [dict(ghgrp_id=f"G{n}", year=2024, province=p, facility_name=f"Plant {n}", city="Town", naics_code="211113",
+    ghgrp = [dict(ghgrp_id=f"G{n}", year=2024, province=p, facility_name=f"Plant {n}", city=None if p == "BC" else "Town", naics_code="211113",
                   company_legal_name="Northwind Resources Incorporated", total_co2e_t=t, ch4_co2e_t=t / 10)
              for n, (p, t) in enumerate([("AB", 1000.0), ("SK", 200.0), ("BC", 300.0)])]
     with company_ids.get_engine().begin() as conn:
@@ -470,6 +470,7 @@ def test_report_evidence_for_a_three_province_group(temp_companies, monkeypatch)
     ghg, ghg_sources = evidence._ghgrp_evidence(evidence._silver_loaded("ghgrp"), {"T001"}, 2)
     assert "Of 2024's total, Saskatchewan facilities: 200 (1 facilities)" in ghg
     assert "Of 2024's total, British Columbia facilities: 300 (1 facilities)" in ghg
+    assert "Plant 2 (British Columbia) 300" in ghg and "nan" not in ghg, "a facility with no city shows its province"
     assert "Alberta, Saskatchewan and British Columbia facilities" in ghg_sources["GHGRP-2"]["source"]
     with company_ids.get_engine().begin() as conn:
         conn.execute(delete(db.ghgrp_emissions).where(db.ghgrp_emissions.c.province != "BC"))
@@ -480,3 +481,37 @@ def test_report_evidence_for_a_three_province_group(temp_companies, monkeypatch)
     assert pre.count("British Columbia volumes are credited to each well's current operator") == 1
     assert "(BCER publishes no operator history per well)." in pre
     assert "ALBERTA, SASKATCHEWAN AND BRITISH COLUMBIA" in pre and "BC, Manitoba" not in pre
+
+
+def test_bc_citations_and_nameless_bc_counterparts(temp_companies, monkeypatch):
+    """A BC-only group cites BCER-n; wells and transfers sources name the BC Energy Regulator when BC rows are in; a BC
+    counterpart with no name in the history reads as its code alone, never nan/None."""
+    from datetime import date
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import company_ids
+    from backend.pipeline.sources import petrinex_volumes
+    from backend.report import evidence
+    monkeypatch.setattr(petrinex_volumes, "get_engine", lambda: company_ids.get_engine())
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": "BCT01", "operator_name": "BC ONLY",
+                                           "activity_id": "PROD", "product_id": "GAS", "volume": 1700.0, "province": "BC"}])
+        conn.execute(insert(db.well_infrastructure), [{"well_id": "BCWI100000000", "province": "BC", "licensee_ba": "BCT01",
+                                                       "status_mode": "ACT", "status_type": "PROD", "field_name": "Montney"}])
+        conn.execute(insert(db.facility_transfers), [
+            {"month": "2026-05", "from_ba": "BC00092", "to_ba": "BCT01", "facilities": 238, "kind": "asset transfer"},
+            {"month": "2026-06", "from_ba": "BCT01", "to_ba": "BC00093", "facilities": 12, "kind": "asset transfer"}])
+        conn.execute(insert(db.loads), [{"source": "petrinex_well_infrastructure", "unit": "silver", "rows": 1,
+                                         "loaded_at": "2026-10-01T00:00:00"},
+                                        {"source": "facility_transfers", "unit": "gold", "rows": 2, "loaded_at": "2026-10-01T00:00:00"}])
+    stored = {"2026-08": {"downloaded_at": "2026-09-01T00:00:00"}}
+    text, sources = evidence._volume_evidence(stored, {"BCT01": "BC ONLY"}, {"BCT01"}, {"ba_code": "BCT01"}, "BC", 1)
+    assert "BCER-1" in sources and "[BCER-1]" in text and "Petrinex volumetric data" in sources["VOLUMES-1"]["source"]
+    wells_text, wells_sources = evidence._well_evidence(evidence._silver_loaded("petrinex_well_infrastructure"), {"BCT01"}, 1, date(2026, 10, 19))
+    assert "BC Energy Regulator" in wells_sources["WELLINFRA-1"]["source"]
+    tr_text, tr_sources = evidence._transfer_evidence(evidence._loads_record("facility_transfers"), {"BCT01"}, 1, date(2026, 10, 19))
+    assert "BC Energy Regulator" in tr_sources["TRANSFERS-1"]["source"]
+    assert "acquired 238 facilities from BC00092 (British Columbia); asset transfer" in tr_text
+    assert "divested 12 facilities to BC00093 (British Columbia); asset transfer" in tr_text
+    for part in (text, wells_text, tr_text):
+        assert "nan" not in part and "None" not in part
