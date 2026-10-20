@@ -13,6 +13,7 @@ from .sections.common import _loads_record, _silver_loaded
 from .sections.petrinex import (_ba_evidence, _facility_evidence, _volume_evidence, _emissions_evidence,
                                 _transfer_evidence, _well_evidence)
 from .sections.aer import _aer_evidence, _insitu_evidence
+from .sections.bcer import bc_evidence
 from .sections.federal import _ghgrp_evidence, _grant_evidence
 # Also reached through this module by the tests
 from .sections.common import _fmt, _published_names  # noqa: F401
@@ -192,6 +193,7 @@ def build_report_evidence(operators):
                             _emissions_evidence(stored, operator_names, ba_codes, number),
                             _aer_evidence(aer_loads, ba_codes, number, today),
                             _well_evidence(wells_loaded, ba_codes, number, today),
+                            bc_evidence(ba_codes, number, today),
                             _insitu_evidence(ba_codes, number),
                             _ghgrp_evidence(ghgrp_loaded, ba_codes, number),
                             _grant_evidence(grants_loaded, ba_codes, number),

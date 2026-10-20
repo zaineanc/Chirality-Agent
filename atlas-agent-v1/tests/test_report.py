@@ -508,6 +508,57 @@ def test_bc_flaring_evidence_names_bcer_and_leaves_out_fuel(temp_companies, monk
     assert "British Columbia" not in ab_text and "BC Energy Regulator" not in ab_sources["EMISSIONS-1"]["source"]
 
 
+def _bc_section_data(engine):
+    """BCT01's BC data: 2026-08 production from the Montney (gas), the Gething (oil) and an unnamed formation 7777, plus
+    a 2024 Montney month outside the 12-month window; injection, disposal and gas injection in 2026-08."""
+    from sqlalchemy import insert
+    from backend import db
+    prod = lambda wa, month, formation, gas, oil: dict(wa_num=wa, event="00", month=month, formation_code=formation,
+                                                      gas_e3m3=gas, oil_m3=oil, cond_m3=0.0, operator_ba="BCT01")
+    inj = lambda wa, kind, volume, scheme: dict(wa_num=wa, event="00", month="2026-08", kind=kind, volume=volume,
+                                                project_type=scheme, operator_ba="BCT01")
+    with engine.begin() as conn:
+        conn.execute(insert(db.bc_well_production), [prod("00001", "2026-08", "5000", 600.0, 0.0),
+                                                     prod("00002", "2026-08", "2700", 0.0, 100.0),
+                                                     prod("00003", "2026-08", "7777", 1.0, 0.0),
+                                                     prod("00001", "2024-01", "5000", 1e6, 0.0)])
+        conn.execute(insert(db.bc_well_injection), [inj("00001", "water_injection", 100.0, "PMWF"),
+                                                    inj("00002", "water_disposal", 40.0, None),
+                                                    inj("00003", "gas_injection", 50.0, None)])
+        conn.execute(insert(db.bc_codes), [dict(table_id="FORT", code="5000", description="MONTNEY"),
+                                           dict(table_id="FORT", code="2700", description="GETHING"),
+                                           dict(table_id="PROJ", code="PMWF", description="PRESSURE MAINT. - WATER INJ")])
+        conn.execute(insert(db.loads), [{"source": "bcer", "unit": "silver", "rows": 7, "loaded_at": "2026-10-20T00:00:00"}])
+
+
+def test_bc_section_names_formations_by_boe_share(temp_pipeline):
+    from datetime import date
+    from backend.report.sections import bcer
+    _bc_section_data(temp_pipeline)
+    text, sources = bcer.bc_evidence({"BCT01", "T001"}, 2, date(2026, 10, 20))
+    # boe: Montney 600 × 35.3147 ÷ 6 = 3,531.5; Gething 100 × 6.2898 = 629.0; 7777: 5.9 → 84.8%, 15.1%, 0.1%
+    assert ("British Columbia production by formation [BCER-2], last 12 months (2026-08 to 2026-08, only 1 of the 12 "
+            "months in the data), share of boe: Montney 84.8%, Gething 15.1%, 7777 0.1%.") in text
+    assert sources["BCER-2"]["source"] == "BC Energy Regulator production data [BCOGC-42126], wells [BCOGC-41984]"
+
+
+def test_bc_section_lists_injection_schemes(temp_pipeline):
+    from datetime import date
+    from backend.report.sections import bcer
+    _bc_section_data(temp_pipeline)
+    text, _ = bcer.bc_evidence({"BCT01"}, 1, date(2026, 10, 20))
+    assert ("British Columbia injection and disposal [BCER-1], last 12 months: water injected 100 m³ (1 wells; schemes: "
+            "pressure maint. - water inj 1 wells), water disposed 40 m³ (1 wells), gas injected 50 10³m³.") in text
+
+
+def test_bc_section_is_empty_without_bc_codes(temp_pipeline):
+    from datetime import date
+    from backend.report.sections import bcer
+    _bc_section_data(temp_pipeline)
+    assert bcer.bc_evidence({"T001"}, 1, date(2026, 10, 20)) == ("", {})
+    assert bcer.bc_evidence({"BC99999"}, 1, date(2026, 10, 20)) == ("", {}), "a BC code with no BC data adds nothing"
+
+
 def test_bc_citations_and_nameless_bc_counterparts(temp_companies, monkeypatch):
     """A BC-only group cites BCER-n; wells and transfers sources name the BC Energy Regulator when BC rows are in; a BC
     counterpart with no name in the history reads as its code alone, never nan/None."""

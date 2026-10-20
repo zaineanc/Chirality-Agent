@@ -88,7 +88,8 @@ EVIDENCE RULES (MANDATORY)
 - Label anything that is not directly stated in a source as "Inference:" and keep it separate from facts.
 - Mention the data's retrieved date when you give statuses.
 - SCOPE: production volumes, wells and drilling, acquisitions and GHGRP emissions cover Alberta, Saskatchewan and British
-  Columbia;
+  Columbia; production by formation and injection schemes are given for British Columbia only (BCER), so don't compare
+  them with Alberta;
   the facility list and AER data (licences, releases, inactive wells, presentations) cover Alberta only. Say so once
   in the SUMMARY. Where a "By province" line or a Saskatchewan or BC part is given, give the split; BC volumes are credited
   to each well's current operator, so say that when you quote them. Never describe the figures as the whole
