@@ -65,15 +65,18 @@ initiatives, emissions initiatives, integrity events, and operational priorities
 studies). **Scope: Alberta, plus Saskatchewan volumes, wells, facility operator history and GHGRP (added
 2026-10-02, user asked) and SK official amalgamations in the company groups (2026-10-05); SK facility list and SK
 regulator data (releases, inactive wells) not yet. **British Columbia added 2026-10-20 (user asked):** BCER well
-production (volumes), wells and drilling, facility operator history (acquisitions) and ECCC GHGRP facilities; BC
-spills/incidents and inactive wells are not in the data, nor is a BC facility list (see "British Columbia (BCER)").
+production (volumes), wells and drilling, facility operator history (acquisitions) and ECCC GHGRP facilities; then
+(2026-10-20, branch `bc-brief-extras`) BC flaring/venting, water injection and disposal with schemes, production by
+formation and completions/fracs; BC spills/incidents, inactive wells and fuel gas are not in the data, nor is a BC facility
+list (see "British Columbia (BCER)").
 LinkedIn is out of scope** (removed from the brief 2026-09-28).
 
 Status: production, oil/gas weighting, infrastructure, produced-water indicators and emissions
 indicators (flared/vented/fuel gas) are covered from Petrinex; integrity events from AER (plus inactive wells); well count
 (by status), producing areas (fields) and drilling from Petrinex Well Infrastructure (2026-09-30);
 reported GHG emissions from ECCC GHGRP and federally funded technology/emissions projects from federal grants
-(both 2026-09-30); BC volumes, wells and facility history from BCER (2026-10-20); acquisitions (facilities bought/sold, mergers, asset deals) from Petrinex Facility Operator History
+(both 2026-09-30); BC volumes, wells and facility history from BCER (2026-10-20), plus BC flaring/venting, injection,
+formations and fracs (same day); acquisitions (facilities bought/sold, mergers, asset deals) from Petrinex Facility Operator History
 (2026-09-30; deal terms not in the data); formations are partial (single-zone wells only: most producing wells are
 commingled); priorities and unfunded initiatives are not in the
 data yet (listed in `NOT_IN_DATA` in `backend/report/prompt.py`). A first version of the **dataset** exists: `operator_summary` (roadmap step 5, below),
@@ -573,6 +576,33 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     SCOPE names BC, "By province" line, GHGRP "Of <year>'s total, British Columbia facilities". GHGRP: `ghgrp_emissions` BC
     2,500 facility-years (2024: 230), rules 3. Web: BC chips, data line "BC volumes and wells (BCER) checked <date>" and "BC volumes <first> to <last>".
   - **Licence:** see "Data and safety" (BCER bullet).
+  - **Brief extras (2026-10-20, user asked: "implement the ones useful for the brief"; branch `bc-brief-extras`, plan
+    `docs/superpowers/plans/2026-10-20-bc-brief-extras.md`; no new download, no existing table's columns changed;
+    `rules_version` 5 → 8):** from `drill_csv.zip` members Atlas already downloaded. (1) **Flaring/venting**: `f_receipt.csv`
+    → `volumes` FLARE/VENT gas, credited to the facility's operator period with start <= month < end (BCER's end month is
+    the next operator's first month in 21,553 of 22,204 changes), else BC00000 (warn check: 10,061 10³m³). BC FLARE
+    2022 165,037 / 2023 196,519 / 2024 253,206 / 2025 572,894 / 2026 to Aug 269,428 10³m³ = the file; 2025's largest is LNG
+    Canada's commissioning (366,913). **BC fuel gas is NOT loaded** (a check fails if any reaches `volumes`): some
+    facilities report their whole throughput as `Lease Fuel` (one gas plant, facility 00007834, 4,506,031.8 in 2025, then
+    ~1,300 a month from 2026-03). The flaring section names "BC Energy Regulator facility receipts" in its source and says
+    once what BC's flaring covers; the gas-equality check compares PROD gas only. (2) **Injection/disposal**: new silver
+    `bc_well_injection` (wtr_inj, gas_inj, water_gas_disposal; kind × well × month, scheme type from `projects.csv`) and
+    `bc_codes` (all of codes.csv: FORT formation names, PROJ scheme types...); water injected + disposed → `volumes`
+    INJ WATER (Alberta's water_injected_m3 includes disposal too). Since 2022: water injected 44,052,823 m³ (257 wells, all
+    PMWF pressure-maintenance waterfloods), disposed 21,472,213 m³ (103 wells), gas injected 7,035,455 and disposed
+    319,542 10³m³; BC INJ WATER 65,525,036 = the sum. (3) **Report section** `report/sections/bcer.py` `bc_evidence(ba_codes,
+    number, today)` after the wells section, cited `[BCER-n]`: BC production by formation (share of boe, top 5, last 12
+    months), injection and disposal with schemes, and (4) **completions**: new silver `bc_completions` (compl_wo.csv from
+    2022, one row per workover key; `read_member` now replaces undecodable bytes, compl_wo has 0x9d): wells fractured per
+    year and fracture operations by formation. FRAC operations 2022 15,720 / 2023 16,717 / 2024 19,255 / 2025 15,839 / 2026
+    4,131 (71,662); wells fractured 417 / 454 / 519 / 381 / 111. E.g. one BC-heavy target: Montney 99.0% of BC boe, 130
+    wells fractured in 2025. Prompt: 2 BC-heavy targets +976 chars (~350 tokens). Prompt SCOPE: formations and schemes are
+    BC only, not to be compared with Alberta. Proof on the DB copy: evidence for AB/SK-only targets identical after every
+    task; BC groups changed only in the new/affected lines; summaries 949 → 984 operators (BC codes that only flare or
+    inject now have volume rows; one such code joined a target's group by exact name: +109 BC wells). Left out on
+    purpose: `f_flaring_app.csv` (actual flaring dates end 1995), `f_design.csv` (44 plants, units unclear), abandonment
+    files (not in the brief). Data sources page: BCER feeds technology and emissions too; "BC fuel gas" is a not-in-data
+    chip. Tests: 168 pass, 2 skip (copy).
   - **Measured on the DB copy (2026-10-20, after BCER source + `build_companies` + `build_gold` + `build_target_monthly`,
     24 s; the load itself was 18 s on 2026-10-19):** BC volumes 6,888 rows, 45 BC operators, **2025 gas 83,791,015.6
     10³m³ = the file's 2025 total**; BC wells 43,344 (39,907 wells in the real file; producing ACT/PROD 10,798);
