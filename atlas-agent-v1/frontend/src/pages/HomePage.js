@@ -141,6 +141,20 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   const operatorColours = useMemo(() => Object.fromEntries(operators.map(o => [o.ba, o.colour])), [operators]);
   const noBcData = target && data && !data.wells.rows.length && !data.facilities.rows.length;
 
+  // where a well, facility or incident is (from the layers), for the camera and the picked point's highlight
+  const places = useMemo(() => {
+    const at = (table, kind) => namedRows(table).map(r => [`${kind}:${r.get("id")}`, { lat: r.get("lat"), lon: r.get("lon") }]);
+    return new Map([...at(data?.wells, "well"), ...at(data?.facilities, "facility"), ...at(data?.incidents, "incident")]);
+  }, [data]);
+  const focus = picked ? places.get(`${picked.kind}:${picked.id}`) || null : null;
+  // a point picked in the More details window: its details in the side panel, highlighted, the camera flying to it
+  const openFromWindow = (kind, id) => {
+    setMore(null);
+    setPicked({ kind, id });
+    const place = places.get(`${kind}:${id}`);
+    if (place) setFlyTo({ ...place, zoomIn: true });
+  };
+
   const pick = (kind, id, shift) => {
     if (shift && (kind === "well" || kind === "facility")) {
       const key = kind === "well" ? "wells" : "facilities";
@@ -200,7 +214,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
     <>
       <MapView data={data} pipelines={pipes.target === target ? pipes.data : null} show={show} colourBy={colourBy}
         operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
-        flyTo={flyTo} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
+        flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
         onDrawCancel={() => setDrawing(false)} visible={visible}
         fitPadding={phone ? 24 : { top: 120, bottom: 40, left: 400, right: 360 }} />
       {!data && !error && <div className="home-note">Loading the map…</div>}
@@ -212,10 +226,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   // the More details window, over everything, for the point or the selection shown in the side panel
   const moreWindow = more === "detail" && picked && ["well", "facility"].includes(detail.data?.kind) ? (
     <MoreDetails kind={detail.data.kind} detail={detail.data} onClose={() => setMore(null)}
-      onOpen={(kind, id) => { setMore(null); setPicked({ kind, id }); }} />
+      onOpen={openFromWindow} />
   ) : more === "selection" && !picked && selecting && combined.data ? (
     <MoreDetails kind="selection" body={body} result={combined.data} onClose={() => setMore(null)}
-      onOpen={(kind, id) => { setMore(null); setPicked({ kind, id }); }} />
+      onOpen={openFromWindow} />
   ) : null;
 
   if (phone) {

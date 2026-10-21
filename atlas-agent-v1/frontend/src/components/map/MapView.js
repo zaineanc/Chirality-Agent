@@ -78,7 +78,7 @@ function squareImage(size, fill, stroke) {
 }
 
 export default function MapView({ data, pipelines, show, colourBy, operatorColours, statuses, selected, shapes, drawing,
-                                  flyTo, onPick, onShape, onDrawCancel, visible = true, fitPadding = FIT_PADDING }) {
+                                  flyTo, focus, onPick, onShape, onDrawCancel, visible = true, fitPadding = FIT_PADDING }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
@@ -100,6 +100,7 @@ export default function MapView({ data, pipelines, show, colourBy, operatorColou
       SOURCES.forEach(id => m.addSource(id, { type: "geojson", data: empty }));
       m.addSource("shapes", { type: "geojson", data: empty });
       m.addSource("draft", { type: "geojson", data: empty });
+      m.addSource("focus", { type: "geojson", data: empty });
       m.addImage("facility", squareImage(9, FACILITY_COLOUR, "#1a1a1a"));
       const r = (small, large) => ["interpolate", ["linear"], ["zoom"], 4, small, 12, large];
       m.addLayer({ id: "shapes-fill", type: "fill", source: "shapes", paint: { "fill-color": SELECTION_COLOUR, "fill-opacity": 0.08 } });
@@ -131,6 +132,13 @@ export default function MapView({ data, pipelines, show, colourBy, operatorColou
                    filter: ["in", ["get", "_id"], ["literal", []]],
                    paint: { "circle-radius": r(5, 12), "circle-opacity": 0, "circle-stroke-color": SELECTION_COLOUR,
                             "circle-stroke-width": 2 } });
+      // the picked point (focus), over every layer: a soft gold halo and a white ring (white, so it stands out among the
+      // gold facility squares)
+      m.addLayer({ id: "focus-halo", type: "circle", source: "focus",
+                   paint: { "circle-radius": r(22, 34), "circle-color": SELECTION_COLOUR, "circle-opacity": 0.32, "circle-blur": 0.5 } });
+      m.addLayer({ id: "focus-ring", type: "circle", source: "focus",
+                   paint: { "circle-radius": r(11, 16), "circle-opacity": 0, "circle-stroke-color": "#ffffff",
+                            "circle-stroke-width": 3 } });
       m.addLayer({ id: "draft-line", type: "line", source: "draft", paint: { "line-color": SELECTION_COLOUR, "line-width": 2,
                                                                            "line-dasharray": [2, 1] } });
       m.addLayer({ id: "draft-points", type: "circle", source: "draft", filter: ["==", ["geometry-type"], "Point"],
@@ -265,8 +273,18 @@ export default function MapView({ data, pipelines, show, colourBy, operatorColou
   // kept mounted while another page shows: back on Home, the map takes its size again
   useEffect(() => { if (visible) map.current?.resize(); }, [visible]);
 
+  useEffect(() => whenReady(m => m.getSource("focus").setData(focus ? {
+    type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [focus.lon, focus.lat] } }]
+  } : empty)), [focus?.lat, focus?.lon]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // flyTo {lat, lon}: to zoom 11 at least; with zoomIn, a slight zoom from where the view is (1.5 levels, 9 to 12.5),
+  // the point landing in the room between the floating panels
   useEffect(() => {
-    if (flyTo) whenReady(m => m.flyTo({ center: [flyTo.lon, flyTo.lat], zoom: Math.max(m.getZoom(), 11) }));
+    if (!flyTo) return;
+    whenReady(m => m.flyTo({
+      center: [flyTo.lon, flyTo.lat], padding: fitPadding, duration: 1200, essential: true,
+      zoom: flyTo.zoomIn ? Math.min(Math.max(m.getZoom() + 1.5, 9), 12.5) : Math.max(m.getZoom(), 11)
+    }));
   }, [flyTo]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   return <div ref={box} className="map-canvas" role="region" aria-label="Map" />;
