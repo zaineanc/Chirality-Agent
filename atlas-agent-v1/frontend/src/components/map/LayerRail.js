@@ -41,7 +41,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
         ))}
         {show.land && landHolders.length > 0 && (
           <div style={s.landKey}>
-            {[...landHolders, { name: "Other holders", colour: OTHER_COLOUR }].map(h => (
+            {[...landHolders, ...(landHolders.more ? [{ name: "Other holders", colour: OTHER_COLOUR }] : [])].map(h => (
               <span key={h.name} style={s.landRow}>
                 <span style={{ ...s.swatch, background: `${h.colour}55`, border: `1px solid ${h.colour}` }} aria-hidden="true" />
                 <span style={s.name}>{h.name}</span>

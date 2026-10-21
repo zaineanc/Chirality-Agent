@@ -54,7 +54,7 @@ def test_land_shape_merges_rows_and_keeps_the_outline():
 # ---------- the source ----------
 
 def _extract():
-    """A tiny tenure extract: titles 1 (active, Northwind 60% + Prairie 40%, NTS units, one well), 2 (active, DLS
+    """A tiny tenure extract: titles 1 (active, Prairie 60% + Northwind 40%, NTS units, one well), 2 (active, DLS
     sections, Northwind) and 3 (cancelled)."""
     files = {
         "Titles.csv": ['Title Number Id|"Title Type Code"|"Origin Number"|"Origin Type Code"|"Title Status Code"|"Issue Date"|'
@@ -63,7 +63,7 @@ def _extract():
                        '1|"PNG"|50001|"PS"|"A"|2022-03-01 12:00 AM|2022-03-01 12:00 AM|5|2027-03-01 12:00 AM|900||450000|500||',
                        '2|"DL"|50002|"PS"|"A"|2019-01-01 12:00 AM|2019-01-01 12:00 AM|4|2023-01-01 12:00 AM|512||0|0||',
                        '3|"PNG"|20012|"PA"|"C"|1954-05-28 12:00 AM|1954-05-28 12:00 AM|10|1964-05-28 12:00 AM|1000|1960-01-01 12:00 AM|||'],
-        "Title_Owner.csv": ['Title Number Id|"Client Code"|"Percentage Ownership"', '1|"NW"|60', '1|"PRAIRIE"|40', '2|"NW"|100', '3|""|'],
+        "Title_Owner.csv": ['Title Number Id|"Client Code"|"Percentage Ownership"', '1|"NW"|40', '1|"PRAIRIE"|60', '2|"NW"|100', '3|""|'],
         "Clients.csv": ['Client Code|"Client Name"|"Address Line 1"', '"NW"|"NORTHWIND RESOURCES LTD."|""', '"PRAIRIE"|"PRAIRIE GAS CORP."|""'],
         "Title_Tract_Locations.csv": ['Title Number Id|"Tract Number"|"Land Sys"|"High Level Desc"|"Low Level Desc"',
                                      '1|1|"NTS"|"094B16D"|"44-45 54"', '2|1|"TWP"|"08014"|"1 2"', '3|1|"NTS"|"094B16D"|"1"'],
@@ -105,7 +105,7 @@ def test_bc_tenure_source_builds_titles_holders_and_land(land_db, temp_pipeline)
     assert titles.status.tolist() == ["A", "A", "C"] and titles.initial_expiry_date.tolist()[:2] == ["2027-03-01", "2023-01-01"]
     assert titles.expiry_date.isna().tolist() == [True, True, False], "only an ended title has an expiry date"
     assert owners[["title_id", "client_name", "share"]].values.tolist() == [
-        [1, "NORTHWIND RESOURCES LTD.", 60.0], [1, "PRAIRIE GAS CORP.", 40.0], [2, "NORTHWIND RESOURCES LTD.", 100.0]]
+        [1, "NORTHWIND RESOURCES LTD.", 40.0], [1, "PRAIRIE GAS CORP.", 60.0], [2, "NORTHWIND RESOURCES LTD.", 100.0]]
     assert shapes.title_id.tolist() == [1, 2], "land for active titles only"
     assert shapes.cells.tolist() == [3, 2] and shapes.missing.tolist() == [0, 0]
     linked = dict(zip(links.published_name, links.ba_code))
@@ -119,11 +119,15 @@ def test_land_layer_detail_and_selection(land_db):
     lines = [f for f in layer["features"] if f["geometry"]["type"] == "MultiLineString"]
     assert sorted(f["properties"]["id"] for f in polys) == [1, 2] and len(lines) == 2
     t1 = next(f["properties"] for f in polys if f["properties"]["id"] == 1)
-    assert t1["holder"] == "T001" and t1["holders"] == 2 and t1["wells"] == 1, "the main holder is the largest share, linked"
+    assert t1["holder"] == "PRAIRIE" and t1["holders"] == 2 and t1["wells"] == 1, "the main holder is the largest share"
     assert [f["properties"]["id"] for f in land_db.land({"NOPE"})["features"]] == []
+    mine = [f["properties"] for f in land_db.land({"T001"})["features"]]
+    assert {(p["id"], p["holder"], p["holder_name"], p.get("share")) for p in mine if not p.get("line")} == {
+        (1, "T001", "NORTHWIND RESOURCES LTD.", 40.0), (2, "T001", "NORTHWIND RESOURCES LTD.", 100.0)},         "filtered to an operator: every title is shown as that operator's, with its share"
+    assert all(p["holder"] == "T001" for p in mine), "outlines too"
     d = land_db.title_detail("1")
     assert [(h["name"], h["share"], h["ba_code"]) for h in d["holders"]] == [
-        ("NORTHWIND RESOURCES LTD.", 60.0, "T001"), ("PRAIRIE GAS CORP.", 40.0, None)]
+        ("PRAIRIE GAS CORP.", 60.0, None), ("NORTHWIND RESOURCES LTD.", 40.0, "T001")]
     assert d["rights"][0]["zone"].startswith("BASAL MONTNEY") and [w["id"] for w in d["wells"]] == ["00001"]
     assert d["tracts"] == [{"tract": 1, "system": "NTS", "where": "094B16D", "cells": "44-45 54"}]
     assert land_db.title_detail("3")["status"] == "C" and land_db.title_detail("999") is None
@@ -135,4 +139,4 @@ def test_land_layer_detail_and_selection(land_db):
     whole = [(-140, 40), (-100, 40), (-100, 70), (-140, 70)]
     both = land_db.land_selection([whole], today=date(2026, 10, 21))
     assert both["titles"] == 2 and both["expiring"] == 1 and both["no_wells"] == 1, "title 2 is past its first term"
-    assert [h[:2] for h in sel["holders"]] == [["NORTHWIND RESOURCES LTD.", 540.0], ["PRAIRIE GAS CORP.", 360.0]]
+    assert [h[:2] for h in sel["holders"]] == [["PRAIRIE GAS CORP.", 540.0], ["NORTHWIND RESOURCES LTD.", 360.0]]

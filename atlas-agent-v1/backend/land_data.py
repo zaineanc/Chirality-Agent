@@ -96,16 +96,29 @@ def land(codes=None):
 
 
 def _land(d, codes):
+    # filtered to a company group: every title is shown as the group's (one key, its name, its combined share), not
+    # as the partner with the largest share
+    mine = {}
+    if codes is not None:
+        own = d["owners"][d["owners"].ba_code.isin(codes)].sort_values("share", ascending=False)
+        key = sorted(codes)[0]
+        for title_id, rows in own.groupby("title_id", sort=False):
+            first = rows.iloc[0]
+            name = first.group if isinstance(first.group, str) else first.client_name
+            mine[title_id] = (key, name, float(rows.share.fillna(0).sum()))
     features = []
     for r in _held_by(d, codes).itertuples():
         if not r.box_list:
             continue
-        props = {"id": int(r.title_id), "holder": r.holder, "holder_name": r.holder_name, "type": r.title_type,
+        holder, holder_name, share = mine.get(r.title_id, (r.holder, r.holder_name, None))
+        props = {"id": int(r.title_id), "holder": holder, "holder_name": holder_name, "type": r.title_type,
                  "term_ends": r.initial_expiry_date, "area_ha": r.area_ha, "holders": int(r.holders), "wells": int(r.wells)}
+        if share is not None:
+            props["share"] = share
         features.append({"type": "Feature", "properties": props, "geometry": {
             "type": "MultiPolygon", "coordinates": [[[[w, s], [e, s], [e, n], [w, n], [w, s]]] for w, s, e, n in r.box_list]}})
         if isinstance(r.outline, str):
-            features.append({"type": "Feature", "properties": {"id": int(r.title_id), "holder": r.holder, "line": 1},
+            features.append({"type": "Feature", "properties": {"id": int(r.title_id), "holder": holder, "line": 1},
                              "geometry": {"type": "MultiLineString", "coordinates": json.loads(r.outline)}})
     return _plain({"type": "FeatureCollection", "features": features})
 

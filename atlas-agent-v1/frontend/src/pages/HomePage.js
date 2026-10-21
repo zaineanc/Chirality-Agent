@@ -114,8 +114,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
       area[p.holder] = (area[p.holder] || 0) + (p.area_ha || 0);
       names[p.holder] = p.holder_name || p.holder;
     });
-    return Object.entries(area).sort((a, b) => b[1] - a[1]).slice(0, OPERATOR_COLOURS.length)
-      .map(([holder], i) => ({ holder, name: names[holder], colour: OPERATOR_COLOURS[i] }));
+    const ranked = Object.entries(area).sort((a, b) => b[1] - a[1]);
+    const top = ranked.slice(0, OPERATOR_COLOURS.length).map(([holder], i) => ({ holder, name: names[holder], colour: OPERATOR_COLOURS[i] }));
+    top.more = ranked.length > top.length;  // the legend lists "Other holders" only when some are left
+    return top;
   }, [landData]);
   const landColours = useMemo(() => Object.fromEntries(landHolders.map(h => [h.holder, h.colour])), [landHolders]);
 
