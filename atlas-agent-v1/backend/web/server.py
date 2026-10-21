@@ -36,12 +36,13 @@ app.add_middleware(
 
 
 def _warm_pages():
-    """Read the Incidents and Acquisitions pages' data in the background when the backend starts (~5 s and ~20 s), so
+    """Read the Incidents, Acquisitions and Map pages' data in the background when the backend starts (~5 s and ~20 s), so
     the first visit doesn't wait; a request meanwhile waits for the same computation."""
     def warm():
         from ..incident_log import incident_log
         from ..acquisitions import acquisitions
-        for read in (incident_log, acquisitions):
+        from ..map_data import layers
+        for read in (incident_log, acquisitions, layers):
             try:
                 read()
             except Exception as e:  # no data yet (a fresh clone): the page says so when visited
@@ -319,3 +320,55 @@ def production_areas(target: str):
         _area_cache.clear()  # one target at a time is enough; a new build changes the key anyway
         _area_cache[key] = {"target": target, "areas": areas, "rows": rows}
     return _area_cache[key]
+
+
+class MapSelection(BaseModel):
+    wells: list[str] = []
+    facilities: list[str] = []
+    shapes: list[list[list[float]]] = []   # each [[lon, lat], ...]
+    target: str | None = None
+
+
+def _map_codes(target):
+    return set(_target_codes(target)[1]) if target else None
+
+
+@app.get("/map/layers")
+def map_layers(request: Request, target: str | None = None):
+    """The Map page's layers (BC wells, facilities, pipeline incidents, dormant wells, operator changes), for every
+    operator or a target's company group; compact and gzipped, built once until the next update."""
+    from ..map_data import layers
+    return _json(request, {**layers(_map_codes(target)), "target": target})
+
+
+@app.get("/map/detail")
+def map_detail(kind: str, id: str):
+    """One map point's details and history (kind: well, facility or incident)."""
+    from ..map_data import detail
+    found = detail(kind, id)
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"No {kind} {id!r} on the map.")
+    return found
+
+
+@app.post("/map/selection")
+def map_selection(body: MapSelection):
+    """Combined numbers for selected points and drawn shapes (400 for a shape that isn't one)."""
+    from ..map_data import selection
+    try:
+        return selection(body.wells, body.facilities, body.shapes, _map_codes(body.target))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/map/export")
+def map_export(body: MapSelection):
+    """The selection as a zip of two CSVs (its wells, and its monthly totals)."""
+    from datetime import date
+    from ..map_data import export_zip
+    try:
+        data = export_zip(body.wells, body.facilities, body.shapes, _map_codes(body.target))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="map_selection_{date.today().isoformat()}.zip"'})

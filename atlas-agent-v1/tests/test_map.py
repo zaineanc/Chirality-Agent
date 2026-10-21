@@ -146,3 +146,50 @@ def test_status_categories():
                                        (None, None))] == [
         "producing", "injection", "injection", "injection", "injection", "other", "suspended", "abandoned", "abandoned",
         "other", "other"]
+
+
+# ---------- the API ----------
+
+@pytest.fixture
+def map_client(map_db, monkeypatch):
+    """The web app over map_db; target "BC Target" = BC00010's group, "AB Only" = an Alberta-only group."""
+    from fastapi import HTTPException
+    from fastapi.testclient import TestClient
+    from backend.web import server
+
+    def codes(target):
+        groups = {"BC Target": ("Northwind", ["BC00010"]), "AB Only": ("Alberta Co", ["T001"])}
+        if target not in groups:
+            raise HTTPException(status_code=404, detail="not on the list")
+        return groups[target]
+    monkeypatch.setattr(server, "_target_codes", codes)
+    return TestClient(server.app)
+
+
+def test_map_endpoints(map_client):
+    layers = map_client.get("/map/layers", headers={"Accept-Encoding": "gzip"})
+    assert layers.status_code == 200 and layers.headers.get("content-encoding") == "gzip"
+    assert {"wells", "facilities", "incidents", "dormant", "moves", "operators", "latest_month", "unplaced"} <= set(layers.json())
+    mine = map_client.get("/map/layers", params={"target": "BC Target"}).json()
+    assert mine["target"] == "BC Target" and {r[0] for r in mine["wells"]["rows"]} == {"00001", "00002"}
+    assert map_client.get("/map/layers", params={"target": "Nobody"}).status_code == 404
+    assert map_client.get("/map/detail", params={"kind": "well", "id": "00001"}).json()["name"] == "WELL ONE"
+    assert map_client.get("/map/detail", params={"kind": "well", "id": "99999"}).status_code == 404
+    body = {"wells": [], "facilities": [], "shapes": [[[-121.2, 55.9], [-120.9, 55.9], [-120.9, 56.1], [-121.2, 56.1]]]}
+    assert map_client.post("/map/selection", json=body).json()["totals"]["wells"] == 2
+    export = map_client.post("/map/export", json=body)
+    assert export.status_code == 200 and export.headers["content-type"] == "application/zip"
+    assert "map_selection_" in export.headers["content-disposition"]
+
+
+def test_map_layers_for_a_target_without_bc(map_client):
+    layers = map_client.get("/map/layers", params={"target": "AB Only"}).json()
+    assert all(not layers[k]["rows"] for k in ("wells", "facilities", "incidents", "dormant", "moves"))
+
+
+def test_map_selection_rejects_bad_shapes(map_client):
+    two_points = {"shapes": [[[-121.2, 55.9], [-120.9, 55.9]]]}
+    off_globe = {"shapes": [[[-121.2, 95.0], [-120.9, 55.9], [-120.9, 56.1]]]}
+    assert map_client.post("/map/selection", json=two_points).status_code == 400
+    assert map_client.post("/map/selection", json=off_globe).status_code == 400
+    assert map_client.post("/map/export", json=two_points).status_code == 400
