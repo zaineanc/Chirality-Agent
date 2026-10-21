@@ -1,6 +1,6 @@
 import React from "react";
 import { C } from "../../styles/theme";
-import { GRID, ZERO, monthLabel, monthTicks, tickLabel, niceStep, useChartFrame, tipStyles } from "./TimeSeriesChart";
+import { GRID, ZERO, monthLabel, monthTicks, tickLabel, niceStep, useChartFrame, tipStyles, Marks, MarkLines } from "./TimeSeriesChart";
 
 // Monthly columns in plain SVG, for counts (wells spudded, releases, facilities bought and sold). A series with
 // `down: true` hangs below the zero line (e.g. facilities sold under facilities bought), so the two read as opposites
@@ -9,17 +9,20 @@ import { GRID, ZERO, monthLabel, monthTicks, tickLabel, niceStep, useChartFrame,
 //   months: ["2022-01", ...]; series: [{ key, label, color, values: [number per month], down? }]
 const M = { top: 10, right: 12, bottom: 36, left: 48 };
 
-export default function ColumnChart({ months, series, height = 170, formatValue = v => Math.round(v).toLocaleString() }) {
+// marks: as TimeSeriesChart's (a dashed line and a flag on each marked month, listed in the tooltip)
+export default function ColumnChart({ months, series, height = 170, formatValue = v => Math.round(v).toLocaleString(),
+                                      marks = [] }) {
   const { wrap, width, hover, setHover, onKey } = useChartFrame(months, 260, 600);
+  const T = marks.length ? 28 : M.top;
   const n = months.length;
-  const innerW = width - M.left - M.right, innerH = height - M.top - M.bottom;
+  const innerW = width - M.left - M.right, innerH = height - T - M.bottom;
   const slot = innerW / Math.max(n, 1);
   const up = series.filter(s => !s.down), down = series.filter(s => s.down);
   const top = Math.max(1, ...up.flatMap(s => s.values.map(v => v || 0)));
   const bottom = Math.max(0, ...down.flatMap(s => s.values.map(v => v || 0)));
   const step = niceStep(top + bottom, 3);
   const yMax = Math.ceil(top / step) * step, yMin = -Math.ceil(bottom / step) * step;
-  const y = v => M.top + ((yMax - v) / (yMax - yMin || 1)) * innerH;
+  const y = v => T + ((yMax - v) / (yMax - yMin || 1)) * innerH;
   const ticks = [];
   for (let t = yMin; t <= yMax + 1e-9; t += step) ticks.push(t);
   const { ticks: xTicks, yearsOnly } = monthTicks(months, innerW);
@@ -57,7 +60,8 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
             <text x={M.left - 8} y={y(t)} dy="0.32em" textAnchor="end" style={s.tick}>{tickLabel(Math.abs(t), step)}</text>
           </g>
         ))}
-        {hover !== null && <rect x={M.left + hover * slot} y={M.top} width={slot} height={innerH} fill="#ffffff" fillOpacity={0.06} />}
+        <Marks marks={marks} x={x0} top={T} bottom={T + innerH} />
+        {hover !== null && <rect x={M.left + hover * slot} y={T} width={slot} height={innerH} fill="#ffffff" fillOpacity={0.06} />}
         {months.map((m, i) => (
           <g key={m}>
             {up.map((sr, k) => column(x0(i) + offset(k, up.length), sr.values[i], false, sr.color, sr.key))}
@@ -76,7 +80,7 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
         ))}
       </svg>
       {hover !== null && (
-        <div style={{ ...s.tip, top: M.top, ...(tipLeft ? { right: width - x0(hover) + 14 } : { left: x0(hover) + 14 }) }}>
+        <div style={{ ...s.tip, top: T, ...(tipLeft ? { right: width - x0(hover) + 14 } : { left: x0(hover) + 14 }) }}>
           <div style={s.tipMonth}>{monthLabel(months[hover])}</div>
           {series.map(sr => (
             <div key={sr.key} style={s.tipRow}>
@@ -85,6 +89,7 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
               <span style={s.tipName}>{sr.label}</span>
             </div>
           ))}
+          <MarkLines marks={marks} at={hover} />
         </div>
       )}
     </div>

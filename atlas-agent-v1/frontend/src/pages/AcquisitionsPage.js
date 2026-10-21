@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Card from "../components/common/Card";
 import Figures from "../components/common/Figures";
 import OperatorSelect from "../components/common/OperatorSelect";
@@ -8,7 +8,8 @@ import DataTable, { fileName } from "../components/data/DataTable";
 import { namedRows } from "../utils/rows";
 import { monthLabel } from "../components/data/TimeSeriesChart";
 import { whole, signedPct } from "../components/data/units";
-import { getAcquisitions } from "../api/client";
+import DealTimeline from "../components/data/DealTimeline";
+import { getAcquisitions, getProduction } from "../api/client";
 import { ui } from "../styles/theme";
 
 // Acquisitions: every operator move in Petrinex Facility Operator History (month × seller × buyer: asset transfers,
@@ -68,6 +69,14 @@ export default function AcquisitionsPage({ status }) {
                                                                             getAcquisitions);
   const moves = useMemo(() => namedRows(data?.moves), [data]);
   const buyers = useMemo(() => namedRows(data?.buyers), [data]);
+  const [production, setProduction] = useState(null);  // the target group's monthly rows, all provinces
+  useEffect(() => {
+    if (!target) return setProduction(null);
+    let current = true;
+    getProduction(target).then(d => { if (current) setProduction(d.rows.filter(r => r.province === "All")); })
+      .catch(() => { if (current) setProduction(null); });
+    return () => { current = false; };
+  }, [target]);
   const moveColumns = useMemo(() => MOVE_COLUMNS.filter(c => data?.moves.fields.includes(c.key) || c.key === "kind"
     || c.key === "province"), [data]);
 
@@ -99,6 +108,10 @@ export default function AcquisitionsPage({ status }) {
 
       {data && (
         <div style={{ ...s.stack, opacity: loading ? 0.5 : 1 }}>
+          <Card title="Timeline" aside={data.group_name && <span style={ui.muted}>{data.group_name}</span>}>
+            <DealTimeline key={target} target={target} moves={moves} production={production} />
+          </Card>
+
           <Card title="Moves" aside={data.group_name && <span style={ui.muted}>{data.group_name}</span>}>
             {moves.length ? (
               <DataTable key={target} columns={moveColumns} rows={moves} newestFirst collapsible={false} height={480}

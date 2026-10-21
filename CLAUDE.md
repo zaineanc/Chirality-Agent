@@ -734,6 +734,35 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     underline of the active top-bar tab removed; Home's job log wraps long URLs (it was the only panel scrolling sideways).
     Checked in Edge at 1400×900, 1280×720, 1100×700, 420×860: no page scroll on wide screens, no sideways overflow, no
     console errors; `CI=true` build clean.
+  - **Deal markers and More details (2026-10-21, user asked: "more intuitive ways to display the acquisition changes,
+    markers for when acquisitions were made"; Home's details/selection pane "More details" with more information and a
+    more detailed production graph; branch `acq-details`):**
+    - `TimeSeriesChart` / `ColumnChart` take `marks` ([{ i, kind buy | sell | change, lines }]): a dashed line and a flag
+      above the plot (gold = purchase or operator change, hollow grey = sale), the hovered month's tooltip lists the lines
+      (`Marks`, `MarkLines` exported from TimeSeriesChart). `utils/deals.js` `dealMarks(moves, months, { min })` turns
+      /data/acquisitions moves into marks (deal = `DEAL_FACILITIES` 10+ facilities or a merger; internal and within-group
+      moves left out; up to 4 lines a month, largest first) and `monthsBetween`.
+    - Data overview: DataPage loads the target's moves too; Production marks its deals (Deals: Show / Hide, a legend
+      entry), Activity's "Facilities bought and sold" marks them always; filtered to the province picked.
+    - Acquisitions: a **Timeline** card (`components/data/DealTimeline.js`) above Moves: for a target, its group's
+      production (avg boe/day, all provinces) with its deals marked + facilities bought (up) / sold (down) per month,
+      Mark = Deals (10+) / All moves (starts on deals, or on all moves when it made none); for every operator, facilities
+      moved per month (asset transfers vs mergers) with the 8 largest moves marked. Months from 2022-01.
+    - Home: "More details" on a well's or facility's pane and on the selection pane opens `components/map/MoreDetails.js`
+      (a portal on document.body, so Home's layout can't put the top bar over it; Esc / × / outside click closes): tiles,
+      a chart with its own picks (Production by product / Gas / Water / Flared and vented / By operator (top 3 + Other) /
+      Wells reporting, as the item has data) and a range brush, operator changes marked (a facility's history; a
+      selection's changes of 10+ facilities, else all), then lists (a well's details, facilities, nearby incidents; a
+      facility's history and wells; a selection's operators, formations, largest wells, wells by status, facilities by
+      type, incidents, operator changes; listed points open their details). Backend `map_data.selection_details` /
+      `POST /map/selection/details`: per-product monthly volumes per day (the cache now keeps oil / condensate / gas /
+      water matrices as float32 next to the boe one, and each well's last-12-month boe by formation), wells reporting,
+      the top 5 operators' monthly boe/day, formation shares, top 10 wells, facilities by type, incidents (5 years) and
+      moves since 2022 (month × seller × buyer). Tests `test_selection_details_*` in test_map.py.
+    - Checked in Edge against test servers on :3001 / :8001 (the user's own app held :3000 / :8000; Playwright forwarded
+      the page's :8000 calls): deal marks and their tooltips, Hide, both timelines, Mark switch, well / facility /
+      selection windows, Esc, no overflow (1400 px and 420 px), no console errors; `CI=true` build clean; tests 213 pass,
+      2 skip (+ the known export-database test under a DATABASE_URL copy).
   - **Not done (the earlier plan's Tasks 2, 6, 7):** conformed inactive wells; BC incidents and dormant wells in the
     report evidence and summaries; their labels on the Incidents page. AB/SK wells have no coordinates yet (options:
     AER ST37 shapefile, ATS grid; SK petroleum well layer) and AB/SK production per well isn't stored (~13.7M rows).

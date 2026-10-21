@@ -8,7 +8,7 @@ import { C, ui } from "../../styles/theme";
 // POST /map/selection, each point counted once, and the export of its wells and monthly totals.
 const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits }));
 
-export default function SelectionPanel({ result, loading, error, counts, onExport, exporting, onClear }) {
+export default function SelectionPanel({ result, loading, error, counts, onExport, exporting, onClear, onMore }) {
   const sub = [counts.shapes && `${counts.shapes} area${counts.shapes > 1 ? "s" : ""}`,
                counts.points && `${counts.points} point${counts.points > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
   if (error) return <Panel title="Selection" sub={sub} onClose={onClear}><div style={ui.alert}>{error}</div></Panel>;
@@ -16,7 +16,7 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
   const t = result.totals;
   const m = result.monthly;
   return (
-    <Panel title="Selection" sub={sub} onClose={onClear}>
+    <Panel title="Selection" sub={sub} onClose={onClear} onMore={onMore}>
       <div style={{ ...s.figures, opacity: loading ? 0.5 : 1 }}>
         <Figure label="Wells" value={num(t.wells)} />
         <Figure label="Facilities" value={num(t.facilities)} />

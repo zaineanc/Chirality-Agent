@@ -10,6 +10,7 @@ export const GRID = "#1f2a39";              // hairline gridlines, one step off 
 const AXIS = "#2c3a4f";
 export const ZERO = "#4a5b72";              // the zero line (or the fitted axis's base): a step brighter than the grid
 const DEFAULT_HEIGHT = 320;
+const MARK_TOP = 28;                        // the plot's top margin when there are marks: room for their flags
 const M = { top: 14, right: 18, bottom: 40, left: 56 };
 const END_ROOM = 58;                        // right margin for the latest values at the lines' ends
 const END_GAP = 14;                         // end labels at least this far apart vertically
@@ -85,13 +86,17 @@ export const tipStyles = {
 // includeZero: changes (vs last month) always show the zero line. tickFormat(value, step): axis labels (default compact).
 // detail(seriesKey, index): an extra note for the tooltip row (e.g. the change vs last month).
 // labelEnds: the latest value at each line's end, written with formatEnd (default: the axis's compact labels).
+// marks: events drawn on the months they happened, [{ i: index into months, kind: "buy" | "sell" | "change", lines:
+// [text] }]: a dashed line with a flag at the top (gold for a purchase or an operator change, grey for a sale); the
+// hovered month's tooltip lists their lines.
 export default function TimeSeriesChart({ months, series, unit, formatValue, includeZero = false, tickFormat, detail,
-                                         height: HEIGHT = DEFAULT_HEIGHT, labelEnds = true, formatEnd }) {
+                                         height: HEIGHT = DEFAULT_HEIGHT, labelEnds = true, formatEnd, marks = [] }) {
   const { wrap, width, hover, setHover, onKey } = useChartFrame(months, 280, 800);
+  const T = marks.length ? MARK_TOP : M.top;
   const n = months.length;
   const right = labelEnds ? END_ROOM : M.right;
   const innerW = width - M.left - right;
-  const innerH = HEIGHT - M.top - M.bottom;
+  const innerH = HEIGHT - T - M.bottom;
   const x = i => M.left + (n > 1 ? (i / (n - 1)) * innerW : innerW / 2);
 
   const values = series.flatMap(s => s.values.filter(v => v != null));
@@ -105,7 +110,7 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
   const step = niceStep(hi - lo || 1);
   const yMin = Math.floor(lo / step) * step;
   const yMax = Math.max(Math.ceil(hi / step) * step, yMin + step);
-  const y = v => M.top + innerH - ((v - yMin) / (yMax - yMin || 1)) * innerH;
+  const y = v => T + innerH - ((v - yMin) / (yMax - yMin || 1)) * innerH;
   const yTicks = Array.from({ length: Math.round((yMax - yMin) / step) + 1 }, (_, i) => yMin + i * step);
   const { ticks, yearsOnly } = monthTicks(months, innerW);
 
@@ -142,17 +147,18 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
         ))}
         {ticks.map(t => (
           <g key={t.m}>
-            <line x1={x(t.i)} x2={x(t.i)} y1={M.top + innerH} y2={M.top + innerH + 4} stroke={AXIS} />
-            <text x={x(t.i)} y={M.top + innerH + 18} textAnchor="middle" style={s.tick}>
+            <line x1={x(t.i)} x2={x(t.i)} y1={T + innerH} y2={T + innerH + 4} stroke={AXIS} />
+            <text x={x(t.i)} y={T + innerH + 18} textAnchor="middle" style={s.tick}>
               {yearsOnly ? t.m.slice(0, 4) : MONTHS[t.month - 1]}
             </text>
             {!yearsOnly && (t.month === 1 || t.i === ticks[0].i) && (
-              <text x={x(t.i)} y={M.top + innerH + 32} textAnchor="middle" style={s.year}>{t.m.slice(0, 4)}</text>
+              <text x={x(t.i)} y={T + innerH + 32} textAnchor="middle" style={s.year}>{t.m.slice(0, 4)}</text>
             )}
           </g>
         ))}
+        <Marks marks={marks} x={x} top={T} bottom={T + innerH} />
         {hover !== null && (
-          <line x1={x(hover)} x2={x(hover)} y1={M.top} y2={M.top + innerH} stroke={C.muted} strokeWidth={1} pointerEvents="none" />
+          <line x1={x(hover)} x2={x(hover)} y1={T} y2={T + innerH} stroke={C.muted} strokeWidth={1} pointerEvents="none" />
         )}
         {series.map(sr => (
           <path key={sr.key} d={line(sr)} fill="none" stroke={sr.color} strokeWidth={2} strokeLinejoin="round"
@@ -169,7 +175,7 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
         ))}
       </svg>
       {hover !== null && (
-        <div style={{ ...s.tip, top: M.top, ...(tipLeft ? { right: width - x(hover) + 12 } : { left: x(hover) + 12 }) }}>
+        <div style={{ ...s.tip, top: T, ...(tipLeft ? { right: width - x(hover) + 12 } : { left: x(hover) + 12 }) }}>
           <div style={s.tipMonth}>{monthLabel(months[hover])}</div>
           {series.map(sr => (
             <div key={sr.key} style={s.tipRow}>
@@ -179,11 +185,47 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
               {detail && detail(sr.key, hover) && <span style={s.tipDetail}>{detail(sr.key, hover)}</span>}
             </div>
           ))}
+          <MarkLines marks={marks} at={hover} />
         </div>
       )}
     </div>
   );
 }
+
+// Marks on a chart: a dashed line from top to bottom on each marked month and a flag above the plot
+export function Marks({ marks, x, top, bottom }) {
+  return marks.map((m, k) => {
+    const cx = x(m.i), sold = m.kind === "sell", color = sold ? C.muted : C.gold;
+    return (
+      <g key={k} pointerEvents="none">
+        <line x1={cx} x2={cx} y1={top} y2={bottom} stroke={color} strokeWidth={1} strokeDasharray="3 3" opacity={0.75} />
+        <path d={`M${cx - 5},${top - 14} h10 v6 l-5,6 l-5,-6 Z`} fill={sold ? "none" : color} stroke={color} strokeWidth={1.25} />
+      </g>
+    );
+  });
+}
+
+// The hovered month's marks, listed under the tooltip's series
+export function MarkLines({ marks, at }) {
+  const here = marks.filter(m => m.i === at);
+  if (!here.length) return null;
+  return (
+    <div style={markStyles.list}>
+      {here.flatMap((m, k) => m.lines.map((line, j) => (
+        <div key={`${k}-${j}`} style={markStyles.line}>
+          <span aria-hidden="true" style={{ color: m.kind === "sell" ? C.muted : C.gold }}>{m.kind === "sell" ? "▽" : "▼"}</span>
+          {line}
+        </div>
+      )))}
+    </div>
+  );
+}
+
+const markStyles = {
+  list: { marginTop: 6, paddingTop: 6, borderTop: `1px solid ${C.line}`, display: "flex", flexDirection: "column", gap: 2,
+          maxWidth: 340 },
+  line: { display: "flex", gap: 6, fontSize: 12, color: C.textSoft, lineHeight: 1.45 }
+};
 
 const s = {
   tick: { fill: C.muted, fontSize: 12, fontVariantNumeric: "tabular-nums" },

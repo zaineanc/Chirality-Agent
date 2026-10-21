@@ -32,7 +32,7 @@ export default function StatTiles({ tiles }) {
 }
 
 const s = {
-  row: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 },
+  row: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 },
   tile: { background: C.raised, borderRadius: R.control + 2, padding: "11px 14px", display: "flex", flexDirection: "column",
           gap: 3, minWidth: 0 },
   label: { fontSize: 12, color: C.muted, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" },

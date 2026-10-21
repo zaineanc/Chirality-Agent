@@ -3,6 +3,7 @@ import MapView from "../components/map/MapView";
 import LayerRail from "../components/map/LayerRail";
 import DetailPanel from "../components/map/DetailPanel";
 import SelectionPanel from "../components/map/SelectionPanel";
+import MoreDetails from "../components/map/MoreDetails";
 import SearchBox from "../components/map/SearchBox";
 import OperatorSelect from "../components/common/OperatorSelect";
 import StatusPanel from "../components/home/StatusPanel";
@@ -67,6 +68,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   const [selection, setSelection] = useState(NO_SELECTION);
   const [shapes, setShapes] = useState([]);
   const [combined, setCombined] = useState({ data: null, loading: false, error: null });
+  const [more, setMore] = useState(null);                // "detail" | "selection": the More details window
   const [exporting, setExporting] = useState(false);
   const [flyTo, setFlyTo] = useState(null);
   const [layersOpen, setLayersOpen] = useState(true);
@@ -182,11 +184,13 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   );
   const side = picked ? (
     <DetailPanel detail={detail.data} loading={detail.loading} error={detail.error}
-      onOpen={(kind, id) => setPicked({ kind, id })} onClose={() => setPicked(null)} />
+      onOpen={(kind, id) => setPicked({ kind, id })} onClose={() => setPicked(null)}
+      onMore={["well", "facility"].includes(detail.data?.kind) ? () => setMore("detail") : null} />
   ) : selecting ? (
     <SelectionPanel result={combined.data} loading={combined.loading} error={combined.error}
       counts={{ shapes: shapes.length, points: selection.wells.length + selection.facilities.length }}
-      onExport={exportSelection} exporting={exporting} onClear={clear} />
+      onExport={exportSelection} exporting={exporting} onClear={clear}
+      onMore={combined.data ? () => setMore("selection") : null} />
   ) : null;
   const layers = (
     <LayerRail layers={SHOWN_LAYERS} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
@@ -205,6 +209,15 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
     </>
   );
 
+  // the More details window, over everything, for the point or the selection shown in the side panel
+  const moreWindow = more === "detail" && picked && ["well", "facility"].includes(detail.data?.kind) ? (
+    <MoreDetails kind={detail.data.kind} detail={detail.data} onClose={() => setMore(null)}
+      onOpen={(kind, id) => { setMore(null); setPicked({ kind, id }); }} />
+  ) : more === "selection" && !picked && selecting && combined.data ? (
+    <MoreDetails kind="selection" body={body} result={combined.data} onClose={() => setMore(null)}
+      onOpen={(kind, id) => { setMore(null); setPicked({ kind, id }); }} />
+  ) : null;
+
   if (phone) {
     const sheet = { status: statusPanel, layers, details: side || <div style={{ ...ui.muted, padding: 18 }}>Pick a point on the map</div> };
     return (
@@ -218,6 +231,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
           ))}
         </div>
         <div className="float-panel" style={{ margin: "0 12px 16px" }}>{sheet[tab]}</div>
+        {moreWindow}
       </div>
     );
   }
@@ -244,6 +258,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
           {layersOpen && layers}
         </aside>
       </div>
+      {moreWindow}
     </div>
   );
 }

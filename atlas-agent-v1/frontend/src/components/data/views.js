@@ -3,6 +3,7 @@ import TimeSeriesChart, { monthLabel, tickLabel } from "./TimeSeriesChart";
 import ColumnChart from "./ColumnChart";
 import BarList from "./BarList";
 import KeyFigures, { MixBars } from "./KeyFigures";
+import { dealMarks } from "../../utils/deals";
 import { C, ui } from "../../styles/theme";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, BLUE, AQUA, ORANGE, TOTAL, whole, signed, signedPct, compact, pctChange,
          boeOf, perRate, rangeRate, unitFor } from "./units";
@@ -15,10 +16,11 @@ import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, BLUE, AQUA, ORANGE, TOTAL, whol
 //     table: { columns, rows, file, newestFirst, actions } (Show as table) }
 // ctx: { rows (every month of the province picked), shown (the months in range), startAt / end (indexes of the first
 // and last month shown in rows), rate ("day" | "month"), province, opts (each view's own picks), areas, areasLoading,
-// fileFor(what, perRate), exportAll, exporting }
+// fileFor(what, perRate), exportAll, exporting, deals (the group's facility moves as namedRows: marked on the charts) }
 export const PROVINCES = { All: "All", AB: "Alberta", SK: "Saskatchewan", BC: "British Columbia" };
 const MEASURES = [["production", "Production (boe)"], ["oil", "Oil (bbl)"], ["gas", "Gas (10³m³)"], ["water", "Water produced (m³)"]];
 const COMPARE = [["value", "Values"], ["change", "Change vs last month"], ["pct", "% change vs last month"]];
+const DEAL_KEY = { label: "Deal (10+ facilities or a merger)", color: C.gold, dashed: true };
 const at = (series, i) => (i >= 0 && i < series.length ? series[i] : null);
 const ratio = v => v.toFixed(2);
 const pct2 = v => `${v.toFixed(2)}%`;
@@ -170,18 +172,20 @@ function production(ctx) {
   const months = shown.map(r => r.month);
   const suffix = mode === "value" ? "" : mode === "change" ? " change vs last month" : " % change vs last month";
   const has = shown.some(r => boeOf(r) || r.water_produced_m3);
+  const marks = opts.deals === "on" ? dealMarks(ctx.deals, months) : [];
   return {
     key: "production", label: "Production",
     rail: { value: yearChange == null ? null : signedPct(yearChange), sub: `total vs ${rows[end - 12] ? monthLabel(rows[end - 12].month) : "a year earlier"}`,
             trend: cut(totalSeries) },
     kpis: quantityTiles(ctx, QUANTITY[measure]),
     controls: [{ key: "measure", label: "Show", options: MEASURES, value: measure },
-               { key: "compare", label: "Compare", options: COMPARE, value: mode }],
-    legend: series.length > 1 ? series : null,
+               { key: "compare", label: "Compare", options: COMPARE, value: mode },
+               { key: "deals", label: "Deals", options: [["on", "Show"], ["off", "Hide"]], value: opts.deals }],
+    legend: [...(series.length > 1 ? series : []), ...(marks.length ? [DEAL_KEY] : [])],
     empty: has ? null : `No production reported${ctx.province === "All" ? "" : ` in ${PROVINCES[ctx.province]}`} in these months.`,
     render: height => (
       <TimeSeriesChart months={months} series={series} unit={mode === "pct" ? "" : full.unit} formatValue={format}
-        includeZero={mode !== "value"} tickFormat={tickFormat} detail={detail} height={height}
+        includeZero={mode !== "value"} tickFormat={tickFormat} detail={detail} height={height} marks={marks}
         formatEnd={mode === "pct" ? signedPct : mode === "change" ? v => `${v > 0 ? "+" : ""}${compact(v)}` : compact} />
     ),
     table: {
@@ -396,8 +400,10 @@ function activity(ctx) {
     ],
     controls: [{ key: "activity", label: "Show", value: show, options: [["drilling", "Wellbores spudded"],
       ["deals", "Facilities bought and sold"], ...(releases ? [["releases", "AER releases"]] : [])] }],
-    legend: show === "deals" ? [{ label: "Bought (above the line)", color: BLUE }, { label: "Sold (below)", color: ORANGE }] : null,
-    render: height => <ColumnChart months={months} height={height} series={chart} />,
+    legend: show === "deals" ? [{ label: "Bought (above the line)", color: BLUE }, { label: "Sold (below)", color: ORANGE },
+      DEAL_KEY] : null,
+    render: height => <ColumnChart months={months} height={height} series={chart}
+      marks={show === "deals" ? dealMarks(ctx.deals, months) : []} />,
     table: {
       file: ctx.fileFor("activity", false), rows: monthRows(shown), newestFirst: true,
       columns: [MONTH, count("wells_spudded", "Wellbores spudded"), count("facilities_acquired", "Facilities bought"),

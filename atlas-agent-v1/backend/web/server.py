@@ -370,6 +370,18 @@ def map_selection(body: MapSelection):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@app.post("/map/selection/details")
+def map_selection_details(body: MapSelection):
+    """The selection's "More details": volumes per product by month, operators, formations, wells, facilities,
+    incidents and operator changes (400 for a shape that isn't one)."""
+    from ..map_data import selection_details
+    try:
+        return selection_details(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses,
+                                 body.layers)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.post("/map/export")
 def map_export(body: MapSelection):
     """The selection as a zip of two CSVs (its wells, and its monthly totals)."""

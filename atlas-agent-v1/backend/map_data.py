@@ -103,19 +103,33 @@ def _build(conn):
     wells["province"] = "BC"
 
     p = bc_well_production.c
-    prod = pd.read_sql(select(p.wa_num, p.month, p.gas_e3m3, p.oil_m3, p.cond_m3), conn)
-    prod["boe"] = (prod.oil_m3.fillna(0) + prod.cond_m3.fillna(0)) * BBL_PER_M3 + prod.gas_e3m3.fillna(0) * BOE_PER_10E3M3_GAS
+    prod = pd.read_sql(select(p.wa_num, p.month, p.formation_code, p.gas_e3m3, p.oil_m3, p.cond_m3, p.water_m3), conn)
+    for k in ("gas_e3m3", "oil_m3", "cond_m3", "water_m3"):
+        prod[k] = prod[k].fillna(0)
+    prod["boe"] = (prod.oil_m3 + prod.cond_m3) * BBL_PER_M3 + prod.gas_e3m3 * BOE_PER_10E3M3_GAS
     months = sorted(prod.month.unique())
     row, col = {wa: i for i, wa in enumerate(wells.id)}, {m: j for j, m in enumerate(months)}
     matrix = np.zeros((len(wells), len(months)))
     known = prod[prod.wa_num.isin(row)]
-    np.add.at(matrix, (known.wa_num.map(row).values, known.month.map(col).values), known.boe.values)
+    at = (known.wa_num.map(row).values, known.month.map(col).values)
+    np.add.at(matrix, at, known.boe.values)
+    # each product's monthly volume per well, for a selection's details (float32: ~10 MB each)
+    products = {}
+    for k in ("oil_m3", "cond_m3", "gas_e3m3", "water_m3"):
+        products[k] = np.zeros((len(wells), len(months)), dtype=np.float32)
+        np.add.at(products[k], at, known[k].values.astype(np.float32))
     latest = months[-1] if months else None
     days = np.array([_days(m) for m in months], dtype=float)
     window = [j for j, m in enumerate(months) if latest and m > _month_back(latest, WINDOW)]
     window_days = sum(_days(_month_back(latest, k)) for k in range(WINDOW)) if latest else 1
     wells["boe_12m"] = matrix[:, window].sum(axis=1) if window else 0.0
     wells["boe_day"] = (wells.boe_12m / window_days).round(1)
+    # each well's last-12-month boe by formation (BCER's names), for a selection's formation shares
+    fort = dict(conn.execute(select(bc_codes.c.code, bc_codes.c.description).where(bc_codes.c.table_id == "FORT")).all())
+    recent = known[known.month.isin([months[j] for j in window])].dropna(subset=["formation_code"])
+    formations = recent.groupby(["wa_num", "formation_code"], as_index=False).boe.sum()
+    formations["formation"] = [fort[f].title() if f in fort else f for f in formations.formation_code]
+    formations["row"] = formations.wa_num.map(row)
 
     f = bc_facilities.c
     facilities = pd.read_sql(select(bc_facilities).where(f.status != BC_NOT_BUILT), conn)
@@ -144,7 +158,8 @@ def _build(conn):
     name_of = dict(zip(names.ba_code, names.legal_name))
     operators = {c: [name_of.get(c) or c, groups.get(c)] for c in sorted(codes)}
     dormant = dormant.merge(wells[["id", "latitude", "longitude", "operator"]], left_on="wa_num", right_on="id", how="left")
-    return {"wells": wells, "matrix": matrix, "months": months, "days": days, "latest": latest, "window": window,
+    return {"wells": wells, "matrix": matrix, "products": products, "formations": formations[["row", "formation", "boe"]],
+            "months": months, "days": days, "latest": latest, "window": window,
             "facilities": facilities, "facility_volumes": facility_vols, "moves": moves, "pipelines": pipes,
             "pipe_points": pipe_points, "incidents": incidents, "dormant": dormant, "operators": operators,
             "row": row}
@@ -285,6 +300,60 @@ def _selection(wells, facilities, shapes, codes, statuses, layers):
         "shapes": [{"wells": int(ws.sum()), "facilities": int(fs.sum()),
                     "boe_day_latest": round(float(m[ws, -1].sum() / days[-1]), 1) if latest else 0.0}
                    for ws, fs in zip(w_shapes, f_shapes)],
+    }
+
+
+TOP_WELLS = 10
+TOP_OPERATORS = 5
+
+
+def selection_details(wells, facilities, shapes, codes=None, statuses=None, layers=None):
+    """The selection's "More details": monthly volumes per product (per day: oil and condensate in bbl, gas in 10³m³,
+    water in m³, boe) and wells reporting; the largest operators' monthly boe/day; formation shares (last 12 months);
+    the largest wells; facilities by type; pipeline incidents (5 years) and operator changes since 2022 (month × seller
+    × buyer), for the same selection as `selection`."""
+    check_shapes(shapes)
+    return _plain(_selection_details(wells, facilities, shapes, codes, statuses, layers))
+
+
+def _selection_details(wells, facilities, shapes, codes, statuses, layers):
+    d = _data()
+    w_mask, f_mask, i_mask = _select(d, wells, facilities, shapes, codes, statuses, layers)[:3]
+    days, m, p = d["days"], d["matrix"], d["products"]
+    per_day = lambda k, digits: [round(float(v), digits) for v in p[k][w_mask].sum(axis=0, dtype=np.float64) / days]
+    monthly = {"months": d["months"], "boe_day": [round(float(v), 1) for v in m[w_mask].sum(axis=0) / days],
+               "oil_bbl_day": [round(float(v) * BBL_PER_M3, 1) for v in p["oil_m3"][w_mask].sum(axis=0, dtype=np.float64) / days],
+               "cond_bbl_day": [round(float(v) * BBL_PER_M3, 1) for v in p["cond_m3"][w_mask].sum(axis=0, dtype=np.float64) / days],
+               "gas_e3m3_day": per_day("gas_e3m3", 2), "water_m3_day": per_day("water_m3", 1),
+               "wells_reporting": [int(v) for v in (m[w_mask] > 0).sum(axis=0)]}
+    chosen = d["wells"][w_mask]
+    rows = np.flatnonzero(w_mask)
+    names = lambda c: d["operators"].get(c, [c])[0]
+    top_ops = chosen.groupby("operator").boe_12m.sum().sort_values(ascending=False)
+    top_ops = top_ops[top_ops > 0].head(TOP_OPERATORS)
+    operators_monthly = [{"operator": c, "name": names(c),
+                          "boe_day": [round(float(v), 1) for v in m[rows[(chosen.operator == c).values]].sum(axis=0) / days]}
+                         for c in top_ops.index]
+    f = d["formations"]
+    by_formation = f[f.row.isin(rows)].groupby("formation").boe.sum().sort_values(ascending=False)
+    total = by_formation.sum()
+    top = chosen[chosen.boe_12m > 0].sort_values("boe_12m", ascending=False).head(TOP_WELLS)
+    chosen_f = d["facilities"][f_mask]
+    since = (date.today() - timedelta(days=INCIDENT_YEARS * 365)).isoformat()
+    inc = d["incidents"][i_mask]
+    inc = inc[inc.date >= since].sort_values("date", ascending=False)
+    mv = d["moves"][d["moves"].facility_id.isin(set(chosen_f.facility_id))]
+    mv = mv.groupby(["start_month", "previous", "operator_ba"], as_index=False).facility_id.nunique()
+    return {
+        "monthly": monthly, "operators_monthly": operators_monthly,
+        "formations": [[n, round(float(v / total), 4)] for n, v in by_formation.items() if total and v > 0],
+        "top_wells": [[r.id, r.well_name, names(r.operator), r.status, float(r.boe_day)] for r in top.itertuples()],
+        "facilities_by_type": [[t, int(n)] for t, n in chosen_f.facility_type.fillna("Unknown").value_counts().items()],
+        "incidents": [{"id": r.incident_id, "date": r.date, "product": r.substance, "volume_m3": r.volume_released,
+                       "operator": r.operator_name} for r in inc.itertuples()],
+        "moves": [{"month": r.start_month, "from": r.previous, "from_name": names(r.previous), "to": r.operator_ba,
+                   "to_name": names(r.operator_ba), "facilities": int(r.facility_id)}
+                  for r in mv.sort_values("start_month").itertuples()],
     }
 
 

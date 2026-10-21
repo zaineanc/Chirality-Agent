@@ -9,17 +9,18 @@ const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(und
 const statusLabel = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
 const PRECISION = { "NTS unit": "approximate (NTS unit)", section: "approximate (section)", township: "approximate (township)" };
 
-export default function DetailPanel({ detail, loading, error, onOpen, onClose }) {
+export default function DetailPanel({ detail, loading, error, onOpen, onClose, onMore }) {
   if (loading && !detail) return <Panel onClose={onClose}><div style={ui.muted}>Loading…</div></Panel>;
   if (error) return <Panel onClose={onClose}><div style={ui.alert}>{error}</div></Panel>;
   if (!detail) return null;
-  if (detail.kind === "well") return <Well d={detail} onOpen={onOpen} onClose={onClose} />;
-  if (detail.kind === "facility") return <Facility d={detail} onOpen={onOpen} onClose={onClose} />;
+  if (detail.kind === "well") return <Well d={detail} onOpen={onOpen} onClose={onClose} onMore={onMore} />;
+  if (detail.kind === "facility") return <Facility d={detail} onOpen={onOpen} onClose={onClose} onMore={onMore} />;
   if (detail.kind === "pipeline") return <Pipeline d={detail} onClose={onClose} />;
   return <Incident d={detail} onClose={onClose} />;
 }
 
-export function Panel({ title, sub, onClose, children }) {
+// onMore: a "More details" button under the title (opens the large details window)
+export function Panel({ title, sub, onClose, onMore, children }) {
   return (
     <section style={s.panel} aria-label={title || "Details"}>
       <div style={s.head}>
@@ -29,6 +30,7 @@ export function Panel({ title, sub, onClose, children }) {
         </div>
         {onClose && <button type="button" style={s.close} onClick={onClose} aria-label="Close">×</button>}
       </div>
+      {onMore && <button type="button" style={s.more} onClick={onMore}>More details</button>}
       {children}
     </section>
   );
@@ -69,10 +71,10 @@ function Trend({ title, months, values, unit, digits = 0 }) {
   );
 }
 
-function Well({ d, onOpen, onClose }) {
+function Well({ d, onOpen, onClose, onMore }) {
   const p = d.production || {};
   return (
-    <Panel title={d.name || `Well ${d.id}`} sub={`WA ${d.id} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose}>
+    <Panel title={d.name || `Well ${d.id}`} sub={`WA ${d.id} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore}>
       <Rows rows={[["Status", `${statusLabel[d.status] || d.status}${d.fluid ? ` (${d.fluid})` : ""}`], ["Field", d.field], ["Formation", d.formations?.join(", ")],
                    ["Location", d.location], ["Company group", d.group], ["Spud", d.spud_dates?.join(", ")],
                    ["Dormant since", d.dormant?.dormancy_date],
@@ -87,11 +89,11 @@ function Well({ d, onOpen, onClose }) {
   );
 }
 
-function Facility({ d, onOpen, onClose }) {
+function Facility({ d, onOpen, onClose, onMore }) {
   const p = d.production || {};
   const gas = p.prod_gas || [];
   return (
-    <Panel title={d.name || d.id} sub={`${d.id} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose}>
+    <Panel title={d.name || d.id} sub={`${d.id} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore}>
       <Rows rows={[["Type", d.type], ["Status", d.status],
                    ["Location", d.location ? `${d.location}${PRECISION[d.precision] ? `, ${PRECISION[d.precision]}` : ""}` : null]]} />
       {gas.length > 0 && <Trend title="Gas produced" months={p.months} values={gas} unit="10³m³/month" />}
@@ -145,5 +147,6 @@ const s = {
   unit: { fontSize: 12, color: C.muted, fontWeight: 400 },
   link: { background: "none", border: "none", color: C.gold, fontFamily: "inherit", fontSize: 13, textAlign: "left",
           padding: "2px 0", cursor: "pointer" },
+  more: { ...ui.button, ...ui.buttonSecondary, padding: "6px 12px", alignSelf: "flex-start" },
   history: { display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, color: C.textSoft }
 };

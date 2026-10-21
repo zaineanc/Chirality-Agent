@@ -12,7 +12,8 @@ import StatTiles from "../components/data/StatTiles";
 import RangeBrush from "../components/data/RangeBrush";
 import { VIEWS, PROVINCES, areaTotals } from "../components/data/views";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../components/data/units";
-import { getProduction, getAreas, downloadMonthly } from "../api/client";
+import { getProduction, getAreas, getAcquisitions, downloadMonthly } from "../api/client";
+import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
 
 // Data overview: a target operator's monthly production and activity for its whole company group (as in the reports
@@ -25,7 +26,7 @@ import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
 const RATES = [["day", "Per day (average)"], ["month", "Per month (total)"]];
 // Range presets: how many of the latest months to show (null = all)
 const RANGES = [["all", "All", null], ["36", "3 years", 36], ["24", "2 years", 24], ["12", "1 year", 12], ["6", "6 months", 6]];
-const OPTIONS = { measure: "production", compare: "value", water: "volumes", flaring: "volumes", activity: "drilling" };
+const OPTIONS = { measure: "production", compare: "value", deals: "on", water: "volumes", flaring: "volumes", activity: "drilling" };
 const PHONE = "(max-width: 860px)";
 const PHONE_CHART = 320;
 
@@ -55,6 +56,7 @@ export default function DataPage({ status }) {
   const [data, setData] = useState(null);
   const [areas, setAreas] = useState(null);
   const [areasLoading, setAreasLoading] = useState(false);
+  const [moves, setMoves] = useState([]);  // the group's facility moves (/data/acquisitions), for the deal marks
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [exporting, setExporting] = useState(false);  // the operator's full monthly files are downloading
@@ -81,6 +83,10 @@ export default function DataPage({ status }) {
       .then(a => { if (current) setAreas(a); })
       .catch(() => { if (current) setAreas({ areas: [], rows: [] }); })
       .finally(() => { if (current) setAreasLoading(false); });
+    setMoves([]);
+    getAcquisitions(target)
+      .then(a => { if (current) setMoves(namedRows(a.moves)); })
+      .catch(() => { if (current) setMoves([]); });
     return () => { current = false; };
   }, [target]);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -99,6 +105,8 @@ export default function DataPage({ status }) {
   const end = shown.length ? startAt + shown.length - 1 : -1;
   const months = shown.map(r => r.month);
   const areaList = useMemo(() => areaTotals(areas, shown, province, rate), [areas, shown, province, rate]);
+  const deals = useMemo(() => (province === "All" ? moves : moves.filter(r => r.get("province") === province)),
+    [moves, province]);
 
   // Every table's CSV is named operator, what, rate, province, months
   const fileFor = (what, perDayOrMonth = true) => fileName(target, what, perDayOrMonth && `per_${rate}`,
@@ -114,9 +122,9 @@ export default function DataPage({ status }) {
       setExporting(false);
     }
   };
-  const ctx = { rows, shown, startAt, end, rate, province, opts, areaList, areasLoading, fileFor, exportAll, exporting };
+  const ctx = { rows, shown, startAt, end, rate, province, opts, areaList, areasLoading, deals, fileFor, exportAll, exporting };
   const views = useMemo(() => (shown.length ? VIEWS.map(build => build(ctx)) : []),
-    [rows, shown, rate, province, opts, areaList, areasLoading, exporting, target]);  // eslint-disable-line react-hooks/exhaustive-deps
+    [rows, shown, rate, province, opts, areaList, areasLoading, deals, exporting, target]);  // eslint-disable-line react-hooks/exhaustive-deps
   const current = views.find(v => v.key === view) || views[0];
   const brushValues = useMemo(() => rows.map(r => perRate(boeOf(r), r.days, rate)), [rows, rate]);
 
@@ -227,10 +235,11 @@ export default function DataPage({ status }) {
 
             <StatTiles tiles={current.kpis} />
 
-            {!asTable && current.legend && (
+            {!asTable && current.legend?.length > 0 && (
               <div style={s.legend}>
                 {current.legend.map(x => (
-                  <span key={x.label} style={s.legendItem}><span style={{ ...s.lineKey, background: x.color }} />{x.label}</span>
+                  <span key={x.label} style={s.legendItem}><span style={x.dashed ? { ...s.lineKey, background: "none",
+                    borderTop: `2px dashed ${x.color}`, height: 0 } : { ...s.lineKey, background: x.color }} />{x.label}</span>
                 ))}
               </div>
             )}

@@ -258,3 +258,24 @@ def test_selection_counts_pipeline_length(map_db):
     assert s["totals"]["pipeline_km"] == 0.9 and s["pipelines"] == [["Gathering", 0.9]]
     hidden = map_db.selection(wells=[], facilities=[], shapes=[SQUARE], layers=["wells"])
     assert hidden["totals"]["pipeline_km"] == 0 and hidden["pipelines"] == []
+
+
+def test_selection_details_by_product_with_lists(map_db):
+    d = map_db.selection_details(wells=[], facilities=[], shapes=[SQUARE])
+    m = d["monthly"]
+    assert m["months"] == ["2026-07", "2026-08"] and m["wells_reporting"] == [1, 2]
+    assert m["gas_e3m3_day"][-1] == round(300 / DAYS_AUG, 2) and m["oil_bbl_day"][-1] == round(31 * OIL_BOE / DAYS_AUG, 1)
+    assert m["water_m3_day"] == [0.0, 0.0] and m["boe_day"][-1] == round((300 * GAS_BOE + 31 * OIL_BOE) / DAYS_AUG, 1)
+    assert [o["operator"] for o in d["operators_monthly"]] == ["BC00010"]
+    assert [w[0] for w in d["top_wells"]] == ["00001", "00002"], "largest 12-month boe first"
+    assert d["facilities_by_type"] == [["Battery Site", 1]]
+    assert [i["id"] for i in d["incidents"]] == ["I1"], "5 years only"
+    assert d["moves"] == [{"month": "2024-05", "from": "BC00011", "from_name": "Prairie BC", "to": "BC00010",
+                           "to_name": "Northwind BC", "facilities": 1}]
+
+
+def test_selection_details_endpoint(map_client):
+    body = {"wells": ["00003"], "facilities": [], "shapes": []}
+    d = map_client.post("/map/selection/details", json=body).json()
+    assert d["top_wells"][0][0] == "00003" and d["monthly"]["gas_e3m3_day"][-1] == round(600 / DAYS_AUG, 2)
+    assert map_client.post("/map/selection/details", json={"shapes": [[[0, 0], [1, 1]]]}).status_code == 400

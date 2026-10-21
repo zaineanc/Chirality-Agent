@@ -24,6 +24,10 @@ export const getMapDetail = (kind, id) => request(`/map/detail?kind=${kind}&id=$
 export const postMapSelection = body => request("/map/selection", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
 });
+// A selection's "More details": volumes per product by month, operators, formations, wells, facilities, incidents, moves
+export const postMapSelectionDetails = body => request("/map/selection/details", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+});
 export async function downloadMapSelection(body) {
   const res = await fetch(`${API}/map/export`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
