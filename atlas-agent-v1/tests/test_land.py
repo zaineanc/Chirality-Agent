@@ -1,0 +1,138 @@
+"""BC land (petroleum and natural gas titles): the land grid in geo.py, the bc_tenure source (the tenure registry extract),
+and the map's land layer, title details and land in a selection (land_data.py)."""
+import io
+import zipfile
+import pytest
+from backend import geo
+
+
+def test_nts_unit_box_holds_its_quarter_units():
+    w, s, e, n = geo.nts_unit_box("094B16D", 45)
+    assert round((e - w) * 60, 4) == 0.75 and round((n - s) * 60, 4) == 0.5, "a unit is 45\" by 30\""
+    for quarter in "ABCD":
+        lat, lon = geo.nts_point(f"{quarter}-045-D/094-B-16")
+        assert s < lat < n and w < lon < e, quarter
+    assert geo.nts_unit_box("094B16D", 0) is None and geo.nts_unit_box("094B16Z", 5) is None and geo.nts_unit_box("", 5) is None
+
+
+def test_tract_numbers_expand_ranges():
+    assert geo.tract_numbers("71-74 81 99F 81") == [71, 72, 73, 74, 81, 99]
+    assert geo.tract_numbers(None) == [] and geo.tract_numbers("ALL") == []
+
+
+def test_dls_fit_recovers_the_grid_and_sections_share_edges():
+    # wells placed by a known model: the fit gives the model back, and a section holds its LSD centres
+    truth = {"a": 49.05, "b": 0.0145, "c": -118.0, "e": -0.0146, "offsets": {}}
+    import math
+    wells = []
+    for twp in (80, 81):
+        for rng in (14, 15):
+            for sec in range(1, 37, 5):
+                for lsd in (1, 8, 16):
+                    n, w = geo._nominal(lsd, sec, twp, rng)
+                    lat = truth["a"] + truth["b"] * n
+                    wells.append((lsd, sec, twp, rng, lat, truth["c"] + truth["e"] * w / math.cos(math.radians(lat))))
+    model = geo.fit_dls(wells)
+    assert abs(model["a"] - truth["a"]) < 1e-6 and abs(model["e"] - truth["e"]) < 1e-6
+    w, s, e, n = geo.dls_section_box(model, "08014", 1)
+    lat, lon = wells[0][4], wells[0][5]   # LSD 1 of section 1, township 80 range 14
+    assert s < lat < n and w < lon < e
+    west_neighbour = geo.dls_section_box(model, "08014", 2)   # section 2 is west of section 1
+    assert west_neighbour[2] == w, "one township's sections share their edges"
+    assert geo.fit_dls(wells[:10]) == geo.DLS_FIT, "too few wells: the stored fit"
+    assert geo.dls_section_box(model, "08014", 37) is None and geo.dls_section_box(model, "8014", 1) is None
+
+
+def test_land_shape_merges_rows_and_keeps_the_outline():
+    boxes = [geo.nts_unit_box("094B16D", u) for u in (44, 45, 54)]   # 44 and 45 side by side, 54 above 44
+    merged, outline = geo.land_shape(boxes + boxes[:1])
+    assert len(merged) == 2, "44 and 45 merge along their row; a repeated box counts once"
+    lengths = sorted(round(abs(b[0] - a[0]) * 60 / 0.75 + abs(b[1] - a[1]) * 60 / 0.5, 6) for a, b in outline)
+    assert round(sum(lengths), 3) == 8, "the L shape's perimeter is 8 unit edges"
+
+
+# ---------- the source ----------
+
+def _extract():
+    """A tiny tenure extract: titles 1 (active, Northwind 60% + Prairie 40%, NTS units, one well), 2 (active, DLS
+    sections, Northwind) and 3 (cancelled)."""
+    files = {
+        "Titles.csv": ['Title Number Id|"Title Type Code"|"Origin Number"|"Origin Type Code"|"Title Status Code"|"Issue Date"|'
+                       '"Effective Date"|"Term"|"Initial Term Expiry Date"|"Area In Hectares"|"Expiry Date"|"Bonus Paid"|'
+                       '"Dollar Per Ha"|"Fee Paid"|"Rent Paid"',
+                       '1|"PNG"|50001|"PS"|"A"|2022-03-01 12:00 AM|2022-03-01 12:00 AM|5|2027-03-01 12:00 AM|900||450000|500||',
+                       '2|"DL"|50002|"PS"|"A"|2019-01-01 12:00 AM|2019-01-01 12:00 AM|4|2023-01-01 12:00 AM|512||0|0||',
+                       '3|"PNG"|20012|"PA"|"C"|1954-05-28 12:00 AM|1954-05-28 12:00 AM|10|1964-05-28 12:00 AM|1000|1960-01-01 12:00 AM|||'],
+        "Title_Owner.csv": ['Title Number Id|"Client Code"|"Percentage Ownership"', '1|"NW"|60', '1|"PRAIRIE"|40', '2|"NW"|100', '3|""|'],
+        "Clients.csv": ['Client Code|"Client Name"|"Address Line 1"', '"NW"|"NORTHWIND RESOURCES LTD."|""', '"PRAIRIE"|"PRAIRIE GAS CORP."|""'],
+        "Title_Tract_Locations.csv": ['Title Number Id|"Tract Number"|"Land Sys"|"High Level Desc"|"Low Level Desc"',
+                                     '1|1|"NTS"|"094B16D"|"44-45 54"', '2|1|"TWP"|"08014"|"1 2"', '3|1|"NTS"|"094B16D"|"1"'],
+        "Title_Tract_Rights.csv": ['Title Number Id|"Tract Number"|"Tract Right Order"|"Include Exclude Ind"|"Tract Right Code"|'
+                                   '"Strata Zone Code"|"Standard Zone Code"|"Description"',
+                                   '1|1|1|"I"|"PNG"|"DB"|"31501"|"BASAL MONTNEY LAG-BELLOY-TAYLOR FLAT"'],
+        "Title_Wells.csv": ['Title Number Id|"Uwi"|"Wa Number"', '1|""|"00001"', '2|""|']}
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name, lines in files.items():
+            z.writestr(f"ips_extract102026/{name}", "\n".join(lines) + "\n")
+    return out.getvalue()
+
+
+@pytest.fixture
+def land_db(temp_pipeline, monkeypatch):
+    """temp_pipeline with the tiny extract loaded by the bc_tenure source (minimum row counts lowered)."""
+    from backend.pipeline import runner
+    from backend.pipeline.sources import bc_tenure
+    from backend import land_data
+    monkeypatch.setattr(bc_tenure, "fetch", lambda *a, **k: _extract())
+    monkeypatch.setattr(bc_tenure, "get_engine", lambda: temp_pipeline)
+    monkeypatch.setattr(bc_tenure, "MIN_TITLES", 1)
+    monkeypatch.setattr(bc_tenure, "MIN_ACTIVE", 1)
+    monkeypatch.setattr(land_data, "get_engine", lambda: temp_pipeline)
+    land_data._cache.clear()
+    assert runner.run_source(bc_tenure.BCTenureSource()) == "new"
+    return land_data
+
+
+def test_bc_tenure_source_builds_titles_holders_and_land(land_db, temp_pipeline):
+    import pandas as pd
+    from backend import db
+    with temp_pipeline.connect() as conn:
+        titles = pd.read_sql("select * from bc_titles order by title_id", conn)
+        owners = pd.read_sql("select * from bc_title_owners order by title_id, client_code", conn)
+        shapes = pd.read_sql("select * from bc_title_shapes order by title_id", conn)
+        links = pd.read_sql("select * from company_links where source = 'bc_tenure'", conn)
+    assert titles.status.tolist() == ["A", "A", "C"] and titles.initial_expiry_date.tolist()[:2] == ["2027-03-01", "2023-01-01"]
+    assert titles.expiry_date.isna().tolist() == [True, True, False], "only an ended title has an expiry date"
+    assert owners[["title_id", "client_name", "share"]].values.tolist() == [
+        [1, "NORTHWIND RESOURCES LTD.", 60.0], [1, "PRAIRIE GAS CORP.", 40.0], [2, "NORTHWIND RESOURCES LTD.", 100.0]]
+    assert shapes.title_id.tolist() == [1, 2], "land for active titles only"
+    assert shapes.cells.tolist() == [3, 2] and shapes.missing.tolist() == [0, 0]
+    linked = dict(zip(links.published_name, links.ba_code))
+    assert linked["NORTHWIND RESOURCES LTD."] == "T001" and pd.isna(linked["PRAIRIE GAS CORP."])
+    assert db.bc_title_shapes is not None
+
+
+def test_land_layer_detail_and_selection(land_db):
+    layer = land_db.land()
+    polys = [f for f in layer["features"] if f["geometry"]["type"] == "MultiPolygon"]
+    lines = [f for f in layer["features"] if f["geometry"]["type"] == "MultiLineString"]
+    assert sorted(f["properties"]["id"] for f in polys) == [1, 2] and len(lines) == 2
+    t1 = next(f["properties"] for f in polys if f["properties"]["id"] == 1)
+    assert t1["holder"] == "T001" and t1["holders"] == 2 and t1["wells"] == 1, "the main holder is the largest share, linked"
+    assert [f["properties"]["id"] for f in land_db.land({"NOPE"})["features"]] == []
+    d = land_db.title_detail("1")
+    assert [(h["name"], h["share"], h["ba_code"]) for h in d["holders"]] == [
+        ("NORTHWIND RESOURCES LTD.", 60.0, "T001"), ("PRAIRIE GAS CORP.", 40.0, None)]
+    assert d["rights"][0]["zone"].startswith("BASAL MONTNEY") and [w["id"] for w in d["wells"]] == ["00001"]
+    assert d["tracts"] == [{"tract": 1, "system": "NTS", "where": "094B16D", "cells": "44-45 54"}]
+    assert land_db.title_detail("3")["status"] == "C" and land_db.title_detail("999") is None
+    w, s, e, n = geo.nts_unit_box("094B16D", 44)
+    around = [(w - 0.01, s - 0.01), (e + 0.03, s - 0.01), (e + 0.03, n + 0.02), (w - 0.01, n + 0.02)]
+    from datetime import date
+    sel = land_db.land_selection([around], today=date(2026, 10, 21))
+    assert sel["titles"] == 1 and sel["area_ha"] == 900 and sel["expiring"] == 1 and sel["no_wells"] == 0, "first term ends 2027-03"
+    whole = [(-140, 40), (-100, 40), (-100, 70), (-140, 70)]
+    both = land_db.land_selection([whole], today=date(2026, 10, 21))
+    assert both["titles"] == 2 and both["expiring"] == 1 and both["no_wells"] == 1, "title 2 is past its first term"
+    assert [h[:2] for h in sel["holders"]] == [["NORTHWIND RESOURCES LTD.", 540.0], ["PRAIRIE GAS CORP.", 360.0]]

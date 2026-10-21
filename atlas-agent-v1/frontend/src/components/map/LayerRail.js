@@ -10,12 +10,14 @@ export const LAYERS = [
   ["incidents", "Pipeline incidents", { background: INCIDENT_COLOUR, borderRadius: "50%", border: "1px solid #fff" }],
   ["dormant", "Dormant wells", { border: `2px solid ${DORMANT_COLOUR}`, borderRadius: "50%" }],
   ["moves", "Operator changes", { border: `2px solid ${MOVE_COLOUR}`, borderRadius: "50%" }],
-  ["pipelines", "Pipelines", { height: 3, background: PIPELINE_COLOUR, alignSelf: "center" }]
+  ["pipelines", "Pipelines", { height: 3, background: PIPELINE_COLOUR, alignSelf: "center" }],
+  ["land", "Land (PNG titles)", { background: "rgba(57, 135, 229, 0.3)", border: "1px solid #3987e5" }]
 ];
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
 
+// landHolders: the three holders with most land shown, each with its colour (the rest are "Other")
 export default function LayerRail({ layers, counts, show, onShow, colourBy, onColourBy, statuses, onStatuses, operators,
-                                   floating = false }) {
+                                   landHolders = [], floating = false }) {
   const toggleStatus = key => {
     const next = new Set(statuses);
     if (next.has(key)) next.delete(key);
@@ -37,6 +39,16 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
             <span style={s.count}>{counts[key] != null ? counts[key].toLocaleString() : ""}</span>
           </label>
         ))}
+        {show.land && landHolders.length > 0 && (
+          <div style={s.landKey}>
+            {[...landHolders, { name: "Other holders", colour: OTHER_COLOUR }].map(h => (
+              <span key={h.name} style={s.landRow}>
+                <span style={{ ...s.swatch, background: `${h.colour}55`, border: `1px solid ${h.colour}` }} aria-hidden="true" />
+                <span style={s.name}>{h.name}</span>
+              </span>
+            ))}
+          </div>
+        )}
         {show.pipelines && (
           <div style={s.lineKey}>
             <span style={{ ...s.line, borderTop: `2px solid ${PIPELINE_COLOUR}` }} aria-hidden="true" />Active, new
@@ -72,6 +84,8 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
 }
 
 const s = {
+  landKey: { display: "flex", flexDirection: "column", gap: 4, paddingLeft: 24, fontSize: 12, color: "#d3dbe4" },
+  landRow: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 },
   rail: { display: "flex", flexDirection: "column", gap: 18, padding: 14, background: C.panel, borderRight: `1px solid ${C.border}`,
           overflowY: "auto" },
   floating: { display: "flex", flexDirection: "column", gap: 16, padding: "4px 16px 16px" },

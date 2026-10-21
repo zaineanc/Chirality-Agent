@@ -548,6 +548,78 @@ bc_pipelines = Table(
     Column("paths", Text),
 )
 
+# Silver: BC Crown petroleum and natural gas titles (bc_tenure: the Provincial Oil and Gas Tenure Registry Extract, Open
+# Government Licence - BC, monthly): one row per title, active and cancelled
+bc_titles = Table(
+    "bc_titles", metadata,
+    Column("title_id", Integer, primary_key=True),          # the title number
+    Column("title_type", String(8)),                        # PNG lease, NG, DL (drilling licence), PD, GP...
+    Column("status", String(2)),                            # A active, C cancelled
+    Column("origin_type", String(4)),
+    Column("origin_number", String(12)),
+    Column("issue_date", String(10)),
+    Column("effective_date", String(10)),
+    Column("term", Integer),                                # years
+    Column("initial_expiry_date", String(10)),
+    Column("expiry_date", String(10)),
+    Column("area_ha", Float),
+    Column("bonus_paid", Float),                            # $ paid at the Crown sale
+    Column("dollar_per_ha", Float),
+)
+
+# Silver: each title's holders and their share (bc_tenure); the holder is a client (company) name, linked to a BA code by
+# exact name (company_links source bc_tenure)
+bc_title_owners = Table(
+    "bc_title_owners", metadata,
+    Column("title_id", Integer, primary_key=True),
+    Column("client_code", String(20), primary_key=True),
+    Column("client_name", String(150)),
+    Column("share", Float),                                 # percent
+)
+
+# Silver: each title tract's location as the registry gives it (bc_tenure): NTS block + units or DLS township + sections
+bc_title_tracts = Table(
+    "bc_title_tracts", metadata,
+    Column("title_id", Integer, primary_key=True),
+    Column("tract_number", Integer, primary_key=True),
+    Column("row_number", Integer, primary_key=True),        # the location's place among the tract's rows
+    Column("land_system", String(4)),                       # NTS or TWP
+    Column("high_desc", String(12)),                        # "094H11G" (NTS block) or "08317" (township 83 range 17)
+    Column("low_desc", String(200)),                        # the units or sections: "71-74 81-84"
+)
+
+# Silver: the rights each tract grants (bc_tenure): zones and formations, included or excluded
+bc_title_rights = Table(
+    "bc_title_rights", metadata,
+    Column("title_id", Integer, primary_key=True),
+    Column("tract_number", Integer, primary_key=True),
+    Column("right_order", Integer, primary_key=True),
+    Column("include", String(1)),                           # I include, E exclude
+    Column("right_code", String(8)),                        # PNG, NG, PET...
+    Column("zone_code", String(12)),
+    Column("description", String(300)),                     # "BASAL MONTNEY LAG-BELLOY-TAYLOR FLAT"
+)
+
+# Silver: the wells on each title (bc_tenure), by BC well authorization number
+bc_title_wells = Table(
+    "bc_title_wells", metadata,
+    Column("title_id", Integer, primary_key=True),
+    Column("wa_num", String(10), primary_key=True),
+)
+
+# Silver: each active title's land for the map (bc_tenure), built by Atlas from its tract locations on the land grid
+# (geo.nts_unit_box, geo.dls_section_box): the grid boxes merged along rows, and the outline (edges no two boxes share)
+bc_title_shapes = Table(
+    "bc_title_shapes", metadata,
+    Column("title_id", Integer, primary_key=True),
+    Column("boxes", Text),                                  # JSON [[west, south, east, north], ...]
+    Column("outline", Text),                                # JSON [[[x, y], [x, y]], ...]
+    Column("latitude", Float),                              # the land's centre (mean of its box centres)
+    Column("longitude", Float),
+    Column("cells", Integer),                               # grid units and sections placed
+    Column("missing", Integer),                             # units or sections that couldn't be placed
+)
+
 # Silver: BC Energy Regulator dormant well population (bcer_registers): BC's Dormancy and Shutdown Regulation (no activity
 # for 5 years), not Alberta's Directive 013 "inactive"; one row per well, the operator a name (company_links)
 bc_dormant_wells = Table(

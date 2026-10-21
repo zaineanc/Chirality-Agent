@@ -420,6 +420,14 @@ def map_pipelines(request: Request, target: str | None = None):
     return _json(request, pipelines(_map_codes(target)))
 
 
+@app.get("/map/land")
+def map_land(request: Request, target: str | None = None):
+    """The Map page's BC land (active petroleum and natural gas titles: filled boxes and outlines) as GeoJSON, asked for
+    when the layer is switched on, gzipped; every holder or a target's company group."""
+    from ..land_data import land
+    return _json(request, land(_map_codes(target)))
+
+
 @app.get("/map/detail")
 def map_detail(kind: str, id: str):
     """One map point's details and history (kind: well, facility, incident or pipeline)."""

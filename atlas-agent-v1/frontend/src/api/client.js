@@ -21,6 +21,8 @@ export const sendErrorReport = () => request("/jobs/alert", { method: "POST" });
 // The Map page: its layers (every operator, or a target's company group), one point's details, and a selection's
 // combined numbers (`body` = {wells, facilities, shapes, target}) or its CSV zip
 export const getMapLayers = target => request(`/map/layers${target ? `?target=${encodeURIComponent(target)}` : ""}`);
+// BC land (active petroleum and natural gas titles) as GeoJSON, asked for when the Land layer is switched on
+export const getMapLand = target => request(`/map/land${target ? `?target=${encodeURIComponent(target)}` : ""}`);
 export const getMapPipelines = target => request(`/map/pipelines${target ? `?target=${encodeURIComponent(target)}` : ""}`);
 export const getMapDetail = (kind, id) => request(`/map/detail?kind=${kind}&id=${encodeURIComponent(id)}`);
 export const postMapSelection = body => request("/map/selection", {

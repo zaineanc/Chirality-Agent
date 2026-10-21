@@ -1,5 +1,6 @@
 from .bcer import BCERSource
 from .bcer_registers import BCERRegistersSource
+from .bc_tenure import BCTenureSource
 from .ghgrp import GHGRPSource
 from .grants import FederalGrantsSource
 from .petrinex_operator_history import FacilityOperatorHistorySource
@@ -12,6 +13,7 @@ from .petrinex_well_infrastructure import WellInfrastructureSource
 SOURCES = [
     BCERSource(),
     BCERRegistersSource(),  # links its names through BC volume names too, so after BCER
+    BCTenureSource(),       # the same, and its DLS grid is fitted to BCER's well locations
     GHGRPSource(),
     FederalGrantsSource(),
     FacilityOperatorHistorySource(),

@@ -11,7 +11,7 @@ import ReportComposer from "../components/run/ReportComposer";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { namedRows } from "../utils/rows";
-import { startJob, getMapLayers, getMapDetail, getMapPipelines, postMapSelection, downloadMapSelection } from "../api/client";
+import { startJob, getMapLayers, getMapDetail, getMapPipelines, getMapLand, postMapSelection, downloadMapSelection } from "../api/client";
 import { STATUS, OPERATOR_COLOURS } from "../constants/map";
 import { C, ui } from "../styles/theme";
 import { ChevronDown, ChevronUp, Lasso, Layers, MousePointer2, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
@@ -22,7 +22,7 @@ import Icon from "../components/common/Icon";
 // search and the selection tools. Right: a picked point's details or a selection's combined numbers, and the layers.
 // On a phone the map comes first and the panels sit under it as tabs. Kept mounted by App while another page shows, so
 // the job, the report choices, the map view and the selection survive a page switch.
-const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines"];
+const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "land"];
 const ALL_STATUSES = new Set(STATUS.map(([k]) => k));
 const NO_SELECTION = { wells: [], facilities: [] };
 const TABS = [["status", "Status and report"], ["layers", "Layers"], ["details", "Details"]];
@@ -61,8 +61,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [show, setShow] = useState({ wells: true, facilities: true, incidents: false, dormant: false, moves: false,
-                                     pipelines: false });
+                                     pipelines: false, land: false });
   const [pipes, setPipes] = useState({ target: null, data: null });  // asked for when the layer is first switched on
+  const [land, setLand] = useState({ target: null, data: null });    // the same for the Land layer
   const [colourBy, setColourBy] = useState("status");
   const [statuses, setStatuses] = useState(ALL_STATUSES);
   const [picked, setPicked] = useState(null);           // {kind, id}
@@ -96,6 +97,27 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
     getMapPipelines(target).then(d => { if (current) setPipes({ target, data: d }); }).catch(e => { if (current) setError(e.message); });
     return () => { current = false; };
   }, [show.pipelines, target]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!show.land || (land.data && land.target === target)) return;
+    let current = true;
+    getMapLand(target).then(d => { if (current) setLand({ target, data: d }); }).catch(e => { if (current) setError(e.message); });
+    return () => { current = false; };
+  }, [show.land, target]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const landData = land.target === target ? land.data : null;
+  // The three holders with most land shown get the operator hues; the rest are "Other holders"
+  const landHolders = useMemo(() => {
+    const area = {}, names = {};
+    (landData?.features || []).filter(f => !f.properties.line).forEach(f => {
+      const p = f.properties;
+      if (!p.holder) return;
+      area[p.holder] = (area[p.holder] || 0) + (p.area_ha || 0);
+      names[p.holder] = p.holder_name || p.holder;
+    });
+    return Object.entries(area).sort((a, b) => b[1] - a[1]).slice(0, OPERATOR_COLOURS.length)
+      .map(([holder], i) => ({ holder, name: names[holder], colour: OPERATOR_COLOURS[i] }));
+  }, [landData]);
+  const landColours = useMemo(() => Object.fromEntries(landHolders.map(h => [h.holder, h.colour])), [landHolders]);
 
   useEffect(() => {
     if (!picked) return setDetail({ data: null, loading: false, error: null });
@@ -137,10 +159,11 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
     return {
       counts: { wells: wells.length, facilities: data?.facilities.rows.length, incidents: data?.incidents.rows.length,
                 dormant: data?.dormant.rows.length, moves: data?.moves.rows.length, status: byStatus,
-                pipelines: pipes.target === target ? pipes.data?.features.length : undefined },
+                pipelines: pipes.target === target ? pipes.data?.features.length : undefined,
+                land: land.target === target ? land.data?.features.filter(f => !f.properties.line).length : undefined },
       operators: top.map(([ba], i) => ({ ba, name: data.operators[ba]?.[0] || ba, colour: OPERATOR_COLOURS[i] }))
     };
-  }, [data, pipes, target]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, pipes, land, target]);  // eslint-disable-line react-hooks/exhaustive-deps
   const operatorColours = useMemo(() => Object.fromEntries(operators.map(o => [o.ba, o.colour])), [operators]);
   const noBcData = target && data && !data.wells.rows.length && !data.facilities.rows.length;
 
@@ -149,7 +172,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
     const at = (table, kind) => namedRows(table).map(r => [`${kind}:${r.get("id")}`, { lat: r.get("lat"), lon: r.get("lon") }]);
     return new Map([...at(data?.wells, "well"), ...at(data?.facilities, "facility"), ...at(data?.incidents, "incident")]);
   }, [data]);
-  const focus = picked ? places.get(`${picked.kind}:${picked.id}`) || null : null;
+  const focus = !picked ? null : places.get(`${picked.kind}:${picked.id}`)
+    || (picked.kind === "title" && detail.data?.kind === "title" && detail.data.lat != null
+      ? { lat: detail.data.lat, lon: detail.data.lon } : null);
   // a point picked in the More details window: its details in the side panel, highlighted, the camera flying to it
   const openFromWindow = (kind, id) => {
     setMore(null);
@@ -216,11 +241,12 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   ) : null;
   const layers = (
     <LayerRail layers={SHOWN_LAYERS} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
-      onColourBy={setColourBy} statuses={statuses} onStatuses={setStatuses} operators={operators} floating />
+      onColourBy={setColourBy} statuses={statuses} onStatuses={setStatuses} operators={operators} landHolders={landHolders} floating />
   );
   const map = (
     <>
-      <MapView data={data} pipelines={pipes.target === target ? pipes.data : null} show={show} colourBy={colourBy}
+      <MapView data={data} pipelines={pipes.target === target ? pipes.data : null} land={landData} landColours={landColours}
+        show={show} colourBy={colourBy}
         operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
         onDrawCancel={() => setDrawing(false)} visible={visible}

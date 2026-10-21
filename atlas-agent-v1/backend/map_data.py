@@ -269,7 +269,14 @@ def selection(wells, facilities, shapes, codes=None, statuses=None, layers=None)
     each), of what the map shows (see _select); a point in several counts once. Production is the wells'
     (bc_well_production), never facility totals."""
     check_shapes(shapes)
-    return _plain(_selection(wells, facilities, shapes, codes, statuses, layers))
+    result = _plain(_selection(wells, facilities, shapes, codes, statuses, layers))
+    if shapes and (layers is None or "land" in layers):  # titles are picked by drawn areas only
+        from .land_data import land_selection
+        try:
+            result["land"] = land_selection(shapes, codes)
+        except Exception:  # the land tables aren't built yet (before the first update with bc_tenure)
+            result["land"] = None
+    return result
 
 
 def _selection(wells, facilities, shapes, codes, statuses, layers):
@@ -384,7 +391,11 @@ def _records(df):
 
 
 def detail(kind, item_id):
-    """One point's details and history: kind well (WA number), facility (BC + 8 digits) or incident; None if unknown."""
+    """One point's details and history: kind well (WA number), facility (BC + 8 digits), incident, pipeline or title (a
+    BC petroleum and natural gas title number, from land_data); None if unknown."""
+    if kind == "title":
+        from .land_data import title_detail
+        return title_detail(item_id)
     d = _data()
     readers = {"well": _well_detail, "facility": _facility_detail, "incident": _incident_detail,
                "pipeline": _pipeline_detail}

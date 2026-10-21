@@ -800,6 +800,26 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     without data greyed out, the From–To range tinted, ← → ↑ ↓ Enter, Esc closes only the calendar (stopPropagation).
     Used for the Filter's Month From / To. Checked on the Data overview's production table (Mar 2024 – Apr 2026 →
     26 of 56 rows); `CI=true` build clean.
+  - **BC land / acquisition footprint (2026-10-21, user asked: explore mineral and land rights, "start with BC"; branch
+    `bc-land`):** new pipeline source `bc_tenure` (`pipeline/sources/bc_tenure.py`, after `bcer_registers`): the Provincial
+    Oil and Gas Tenure Registry Extract (`ips_extract.zip`, ~40 MB, monthly, pipe-separated latin-1 CSVs in a month-named
+    folder; Open Government Licence – BC) → `bc_titles` (44,817; 11,043 active, ~5.77 M ha), `bc_title_owners`,
+    `bc_title_tracts`, `bc_title_rights`, `bc_title_wells`, `bc_title_shapes`; holders linked by exact name (`company_links`
+    source bc_tenure; 92.4% of held area). The catalogue's title/tract polygons and PNG grid are "Access Only", so land is
+    drawn from tract locations: `geo.nts_unit_box` (exact NTS units) and `geo.dls_section_box` with `geo.fit_dls` (a linear
+    fit to BC wells' DLS locations + per-township offsets; median 0.14 km, 99% within 0.38 km; `DLS_FIT` fallback), boxes
+    merged per row and the outline kept (`geo.land_shape`); drawn area ÷ registry hectares median 0.996 (p10 0.993, p90
+    1.011); 100% of 70,435 cells placed. **Expiry:** the registry's `expiry_date` is filled only for ended titles; active
+    titles' first term ends on `initial_expiry_date` (10,865 of 11,043 are past it and continue), so "expiring" = first term
+    ends within 365 days (44 on 2026-10-21). `backend/land_data.py` (cached on bc_tenure + companies loads; each layer cached
+    too): `land(codes)` GeoJSON (fill per title + outline features with `line`), `title_detail`, `land_selection`;
+    `GET /map/land[?target=]` (0.88 MB gzipped; cold 1.7 s, warm 0.36 s), `/map/detail?kind=title`, `selection()["land"]`.
+    Home: **Land (PNG titles)** layer (off by default, loaded on first switch-on, under the points), coloured by main holder
+    (top 3 by area in the operator hues + Other holders, legend in the rail), click = Title details (holders and shares,
+    rights by zone, land, wells as links), drawn areas add a Land block (titles, hectares, first term ends within a year,
+    titles without wells, hectares by holder). Data sources: "BC petroleum and natural gas tenure". Tests
+    `tests/test_land.py` (6); suite 222 pass, 2 skip (+ the known export-database test). Checked in Edge on :3001/:8001.
+    Alberta (PNG agreements) not done.
   - **Not done (the earlier plan's Tasks 2, 6, 7):** conformed inactive wells; BC incidents and dormant wells in the
     report evidence and summaries; their labels on the Incidents page. AB/SK wells have no coordinates yet (options:
     AER ST37 shapefile, ATS grid; SK petroleum well layer) and AB/SK production per well isn't stored (~13.7M rows).
