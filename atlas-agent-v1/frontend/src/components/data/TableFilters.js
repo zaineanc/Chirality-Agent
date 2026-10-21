@@ -4,6 +4,7 @@ import { C, ui } from "../../styles/theme";
 import { Check, ChevronDown, Trash2, X } from "lucide-react";
 import Icon from "../common/Icon";
 import PickList from "./PickList";
+import MonthPicker from "./MonthPicker";
 
 // The filter menu of the tables: a search box, Filter (pick a column from a searchable A–Z list, then a condition that
 // suits its values: numbers at least / at most / between / equal to, months or dates from–to, text "is one of" its own
@@ -94,7 +95,6 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
   const [picking, setPicking] = useState(!initial);  // a new filter starts by choosing its column
   const column = columns.find(c => c.key === draft.key);
   const kind = kinds[draft.key];
-  const fmt = v => (column.format ? column.format(v) : v);
 
   useEffect(() => { first.current?.focus(); }, []);
   useEffect(() => {
@@ -170,12 +170,11 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
         )}
 
         {!picking && kind.kind === "month" && ["a", "b"].map(end => (
-          <label key={end} style={s.field}>
+          <div key={end} style={s.field}>
             <span style={ui.label}>{end === "a" ? "From" : "To"}</span>
-            <select style={s.input} aria-label={end === "a" ? "From" : "To"} value={draft[end]} onChange={e => set({ [end]: e.target.value })}>
-              {kind.options.map(m => <option key={m} value={m}>{fmt(m)}</option>)}
-            </select>
-          </label>
+            <MonthPicker label={end === "a" ? "From" : "To"} value={draft[end]} options={kind.options}
+              rangeFrom={draft.a} rangeTo={draft.b} onChange={m => set({ [end]: m })} />
+          </div>
         ))}
 
         {!picking && kind.kind === "date" && ["a", "b"].map(end => (

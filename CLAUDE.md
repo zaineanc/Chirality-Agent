@@ -795,6 +795,11 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     Columns (on every table now): hide or show single columns from a searchable A–Z list, group chips toggle a whole
     group, Show all; at least one column stays; the CSV follows the columns shown. Checked on Incidents (79,594 rows,
     30 columns) and a Data overview table; `CI=true` build clean.
+  - **Month filter as a calendar (2026-10-21, user asked: not a long list):** `components/data/MonthPicker.js` = a button
+    with the month that opens the year (‹ 2025 ›, limited to the data's years) over a 3×4 grid of months: months
+    without data greyed out, the From–To range tinted, ← → ↑ ↓ Enter, Esc closes only the calendar (stopPropagation).
+    Used for the Filter's Month From / To. Checked on the Data overview's production table (Mar 2024 – Apr 2026 →
+    26 of 56 rows); `CI=true` build clean.
   - **Not done (the earlier plan's Tasks 2, 6, 7):** conformed inactive wells; BC incidents and dormant wells in the
     report evidence and summaries; their labels on the Incidents page. AB/SK wells have no coordinates yet (options:
     AER ST37 shapefile, ATS grid; SK petroleum well layer) and AB/SK production per well isn't stored (~13.7M rows).
