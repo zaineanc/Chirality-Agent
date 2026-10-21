@@ -15,6 +15,7 @@ export default function DetailPanel({ detail, loading, error, onOpen, onClose })
   if (!detail) return null;
   if (detail.kind === "well") return <Well d={detail} onOpen={onOpen} onClose={onClose} />;
   if (detail.kind === "facility") return <Facility d={detail} onOpen={onOpen} onClose={onClose} />;
+  if (detail.kind === "pipeline") return <Pipeline d={detail} onClose={onClose} />;
   return <Incident d={detail} onClose={onClose} />;
 }
 
@@ -108,6 +109,15 @@ function Facility({ d, onOpen, onClose }) {
       )}
       <Links title="Wells at this site" onOpen={onOpen}
         items={d.wells.map(w => ({ kind: "well", id: w.id, label: `${w.name || w.id} (WA ${w.id})` }))} />
+    </Panel>
+  );
+}
+
+function Pipeline({ d, onClose }) {
+  return (
+    <Panel title={`${d.type || "Pipeline"} pipeline`} sub={`${d.id} · ${d.operator_name || d.operator || ""}`} onClose={onClose}>
+      <Rows rows={[["Status", d.status], ["Length", d.length_m != null ? `${num(d.length_m / 1000, 2)} km` : null],
+                   ["Approved", d.approval_date], ["Cancelled", d.cancel_date], ["Regulator", d.authority === "CER" ? "Canada Energy Regulator" : "BC Energy Regulator"]]} />
     </Panel>
   );
 }

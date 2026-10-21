@@ -59,6 +59,13 @@ def map_db(temp_pipeline, monkeypatch):
                                                         dormancy_date="2023-12-31")])
         conn.execute(insert(db.business_associates), [dict(ba_code="BC00010", province="BC", legal_name="Northwind BC"),
                                                       dict(ba_code="BC00011", province="BC", legal_name="Prairie BC")])
+        conn.execute(insert(db.bc_pipelines), [
+            dict(segment_id="000000027-1", line_type="Gathering", status="Active", length_m=900.0, operator_name="Northwind BC",
+                 approval_date="2007-09-13", paths="[[[-121.0, 56.0], [-121.05, 56.02]]]"),
+            dict(segment_id="000000028-1", line_type="Transmission", status="Active", length_m=5000.0,
+                 operator_name="Some Utility Inc.", approval_date="1990-01-01", paths="[[[-122.0, 57.0], [-122.1, 57.1]]]")])
+        conn.execute(insert(db.company_links), [dict(source="bcer_registers", published_name="Northwind BC", ba_code="BC00010",
+                                                     method="name")])
         conn.execute(insert(db.loads), [dict(source="bcer", unit="silver", rows=1, loaded_at="2026-10-20T00:00:00")])
     return map_data
 
@@ -178,6 +185,7 @@ def test_map_endpoints(map_client):
     assert map_client.get("/map/layers", params={"target": "Nobody"}).status_code == 404
     assert map_client.get("/map/detail", params={"kind": "well", "id": "00001"}).json()["name"] == "WELL ONE"
     assert map_client.get("/map/detail", params={"kind": "well", "id": "99999"}).status_code == 404
+    assert len(map_client.get("/map/pipelines", params={"target": "BC Target"}).json()["features"]) == 1
     body = {"wells": [], "facilities": [], "shapes": [[[-121.2, 55.9], [-120.9, 55.9], [-120.9, 56.1], [-121.2, 56.1]]]}
     assert map_client.post("/map/selection", json=body).json()["totals"]["wells"] == 2
     export = map_client.post("/map/export", json=body)
@@ -227,3 +235,26 @@ def test_well_detail_names_its_formations(map_db):
         conn.execute(insert(db.bc_codes), [dict(table_id="FORT", code="5000", description="MONTNEY")])
     assert map_db.detail("well", "00001")["formations"] == ["Montney"]
     assert map_db.detail("well", "00003")["formations"] == []
+
+
+
+def test_map_pipelines_layer(map_db):
+    """Pipelines as GeoJSON lines (sent only when the layer is switched on), each with its operator's code when its name
+    links to one; an operator filter keeps its own."""
+    lines = map_db.pipelines()
+    assert lines["type"] == "FeatureCollection" and len(lines["features"]) == 2
+    one = next(f for f in lines["features"] if f["properties"]["id"] == "000000027-1")
+    assert one["geometry"] == {"type": "MultiLineString", "coordinates": [[[-121.0, 56.0], [-121.05, 56.02]]]}
+    assert (one["properties"]["operator"], one["properties"]["type"], one["properties"]["status"]) == ("BC00010", "Gathering", "Active")
+    assert [f["properties"]["id"] for f in map_db.pipelines({"BC00010"})["features"]] == ["000000027-1"]
+    d = map_db.detail("pipeline", "000000027-1")
+    assert (d["operator_name"], d["length_m"], d["approval_date"]) == ("Northwind BC", 900.0, "2007-09-13")
+
+
+def test_selection_counts_pipeline_length(map_db):
+    """A drawn area counts the pipelines with a route point inside it (their whole length), by type; only when the
+    pipeline layer is shown."""
+    s = map_db.selection(wells=[], facilities=[], shapes=[SQUARE])
+    assert s["totals"]["pipeline_km"] == 0.9 and s["pipelines"] == [["Gathering", 0.9]]
+    hidden = map_db.selection(wells=[], facilities=[], shapes=[SQUARE], layers=["wells"])
+    assert hidden["totals"]["pipeline_km"] == 0 and hidden["pipelines"] == []

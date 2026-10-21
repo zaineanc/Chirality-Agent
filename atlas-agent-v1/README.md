@@ -226,8 +226,10 @@ layers, colour wells by status, production or operator, and click a point for it
 points or **Draw area** (click the corners, double-click to close, Esc to cancel) to select several places: the panel
 then shows their combined wells, facilities, production, incidents and operators, each point counted once, and
 **Export selection** saves the selected wells and their monthly totals as CSV. Search finds a well or facility by name,
-WA number, facility code or survey location. The data comes from `backend/map_data.py` (`/map/layers`, `/map/detail`,
-`/map/selection`, `/map/export`), prepared once after each update. Alberta and Saskatchewan wells have no coordinates
+WA number, facility code or survey location. The **Pipelines** layer draws BCER's permitted pipeline routes (routes
+recorded since July 2016, which include many older pipelines; Open Government Licence – British Columbia), solid when
+active or new; selections then add pipeline kilometres by type. The data comes from `backend/map_data.py`
+(`/map/layers`, `/map/pipelines`, `/map/detail`, `/map/selection`, `/map/export`), prepared once after each update. Alberta and Saskatchewan wells have no coordinates
 in Atlas yet.
 
 ### Medallion pipeline: ECCC GHGRP, federal grants, Petrinex operator history and well infrastructure

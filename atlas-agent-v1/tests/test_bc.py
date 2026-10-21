@@ -820,22 +820,25 @@ def _incident(oid, holder, date_ms=1234224000000, volume=None):
             "geometry": {"x": -121.3356690401351, "y": 58.8109908294128}}
 
 
-def _fake_registers(monkeypatch, incidents, dormant_rows, page=2000):
-    """BCERRegistersSource answering from memory: the feature service pages `incidents` by resultOffset; the dormant CSV
-    is DORMANT_HEADER + `dormant_rows` (comma-joined lines). Returns the list of offsets asked for."""
+def _fake_registers(monkeypatch, incidents, dormant_rows, page=2000, pipelines=()):
+    """BCERRegistersSource answering from memory: the feature services page `incidents` and `pipelines` by resultOffset;
+    the dormant CSV is DORMANT_HEADER + `dormant_rows` (comma-joined lines). Returns the incident offsets asked for."""
     import json
     from backend.pipeline.sources import bcer_registers as R
     asked = []
     monkeypatch.setattr(R, "PAGE", page)
     monkeypatch.setattr(R, "MIN_INCIDENTS", 0)
     monkeypatch.setattr(R, "MIN_DORMANT", 0)
+    monkeypatch.setattr(R, "MIN_PIPELINES", 0)
 
     def fake_fetch(url, since=None, timeout=600, params=None, **kwargs):
-        if url == R.INCIDENTS_URL:
+        if url in (R.INCIDENTS_URL, R.PIPELINES_URL):
+            features = incidents if url == R.INCIDENTS_URL else list(pipelines)
             offset = params["resultOffset"]
-            asked.append(offset)
-            chunk = incidents[offset:offset + params["resultRecordCount"]]
-            more = offset + len(chunk) < len(incidents)
+            if url == R.INCIDENTS_URL:
+                asked.append(offset)
+            chunk = features[offset:offset + params["resultRecordCount"]]
+            more = offset + len(chunk) < len(features)
             return json.dumps({"features": chunk, **({"exceededTransferLimit": True} if more else {})}).encode()
         return ("\n".join([DORMANT_HEADER, *dormant_rows]) + "\n").encode()
     monkeypatch.setattr(R, "fetch", fake_fetch)
@@ -933,3 +936,34 @@ def test_conformed_tables_include_bc_rows(temp_pipeline, monkeypatch):
         "Pipeline release due to corrosion.", "Sour Natural Gas", 2.5, "m3")
     assert abs(one.latitude - 58.81099) < 1e-5
     assert pd.isna(e.loc["002-001"].operator_ba) and pd.isna(e.loc["002-001"].volume_unit)
+
+
+
+def _pipeline(oid, operator, status="Active", kind="Gathering", length=897.0, paths=((-121.0, 56.0), (-121.01, 56.01))):
+    return {"attributes": {"OBJECTID": oid, "PROJECT_NUMBER": f"{oid:09d}", "SEGMENT_NUMBER": 1, "LINE_TYPE": "GA",
+                           "LINE_TYPE_DESC": kind, "PHYSICAL_PIPE_LENGTH": length, "STATUS": status,
+                           "APPLICATION_DETERMINATION_NUM": "100061454", "ACTIVITY_APPROVAL_DATE": 1189698420000,
+                           "ACTIVITY_CANCEL_DATE": None, "LEGACY_OGC_FILE_NUMBER": "9700328", "PROPONENT": operator,
+                           "AUTHORITY_TYPE": "ERAA", "DATA_SOURCE": "SNK"},
+            "geometry": {"paths": [[list(p) for p in paths]]}}
+
+
+def test_bc_pipelines_loaded(temp_pipeline, monkeypatch):
+    """BCER's permitted pipeline segments (paged, simplified on the server): one row per project x segment, the route as
+    JSON paths in degrees, ISO dates, and the operator's name linked to its code like the other registers."""
+    import json
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    _bc_reporter(temp_pipeline)
+    _fake_registers(monkeypatch, [_incident(1, "Peace Basin Gas Ltd.")], [DORMANT_ROW], page=1,
+                    pipelines=[_pipeline(27, "Peace Basin Gas Ltd."), _pipeline(28, "Some Utility Inc.", kind="Distribution")])
+    assert runner.run_pipeline_sources(["bcer_registers"]) == []
+    p = pd.read_sql(db.bc_pipelines.select(), temp_pipeline).set_index("segment_id")
+    assert list(p.index) == ["000000027-1", "000000028-1"]
+    one = p.loc["000000027-1"]
+    assert (one.line_type, one.status, one.length_m, one.approval_date, one.operator_name) == (
+        "Gathering", "Active", 897.0, "2007-09-13", "Peace Basin Gas Ltd.")
+    assert json.loads(one.paths) == [[[-121.0, 56.0], [-121.01, 56.01]]]
+    links = pd.read_sql(db.company_links.select().where(db.company_links.c.source == "bcer_registers"), temp_pipeline)
+    assert links.set_index("published_name").ba_code.get("Peace Basin Gas Ltd.") == "BC00010"

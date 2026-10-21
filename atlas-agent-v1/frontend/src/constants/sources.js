@@ -229,7 +229,8 @@ export const SOURCES = [
       "Water and gas injection and disposal per well, with the scheme type (e.g. waterflood pressure maintenance); production by formation; completion and workover records (fracs) since 2022",
       "The facility list (every status; cancelled permits left out of counts and the map) and production per facility from facility receipts, credited to the facility's operator that month",
       "Locations: each well's surveyed coordinates; a facility takes a well's at the same site, else its NTS unit's centre or the wells in its section (shown as approximate)",
-      "Pipeline incidents (the Incidents in BC map: pipelines only) and the dormant well list (BC's dormancy rule, not Alberta's inactive list); their operators are names, linked to codes by exact name"
+      "Pipeline incidents (the Incidents in BC map: pipelines only) and the dormant well list (BC's dormancy rule, not Alberta's inactive list); their operators are names, linked to codes by exact name",
+      "Permitted pipeline routes (6,145 segments, ~21,500 km): routes recorded since July 2016, which include older pipelines whose route was recorded since; not every older pipeline. Contains information licensed under the Open Government Licence – British Columbia"
     ],
     usedFor: "British Columbia production, oil/gas weighting, water injected and disposed, flaring and venting, wells by status, producing areas, formations and drilling, fracs, facilities, pipeline incidents, dormant wells, facility moves between operators, and the Map page",
     updates: "Production is published monthly, the well and facility files about weekly; each update downloads the files that changed",
@@ -240,7 +241,9 @@ export const SOURCES = [
       { label: "Wells and drilling (drill_csv.zip)", url: "https://iris.bcogc.ca/download/drill_csv.zip" },
       { label: "Facility index (facindex.csv)", url: "https://iris.bcogc.ca/download/facindex.csv" },
       { label: "Incidents in BC (map service)", url: "https://geoweb-ags.bc-er.ca/arcgis/rest/services/OPERATIONAL/INCIDENT_LOCATION_PT/FeatureServer/0" },
-      { label: "Dormant well population (CSV)", url: "https://reports.bc-er.ca/ogc/f?p=200:81::CSV" }
+      { label: "Dormant well population (CSV)", url: "https://reports.bc-er.ca/ogc/f?p=200:81::CSV" },
+      { label: "Pipeline segments (map service)", url: "https://geoweb-ags.bc-er.ca/arcgis/rest/services/PASR/PASR_PL_SEGMENT_LN/FeatureServer/0" },
+      { label: "Open Government Licence – British Columbia", url: "https://www2.gov.bc.ca/gov/content/data/open-data/open-government-licence-bc" }
     ]
   }
 ];
@@ -253,7 +256,7 @@ export const BRIEF = [
   { key: "wells", label: "Well count", status: "covered", note: "Wells by status (producing, thermal, injection, suspended, abandoned), licences and inactive wells" },
   { key: "areas", label: "Producing areas and formations", status: "partial", note: "Areas by Petrinex field and pool (BCER area in British Columbia); Alberta formations only for single-zone wells (most producing wells are commingled); British Columbia production by formation" },
   { key: "weighting", label: "Oil vs. gas weighting", status: "covered", note: "Liquids share of production in boe" },
-  { key: "infrastructure", label: "Operated infrastructure", status: "partial", note: "Facilities by type and status; pipelines not yet" },
+  { key: "infrastructure", label: "Operated infrastructure", status: "partial", note: "Facilities by type and status; British Columbia pipeline routes on the Map page (routes recorded since 2016); Alberta and Saskatchewan pipelines not yet" },
   { key: "water", label: "Produced-water indicators", status: "covered", note: "Water produced, injected (British Columbia: injected and disposed) and from source wells; water handling facilities" },
   { key: "acquisitions", label: "Acquisition activity", status: "partial", note: "Facilities bought and sold, mergers and amalgamations; deal terms aren't in the data" },
   { key: "technology", label: "Technology initiatives", status: "partial", note: "Federally funded projects, thermal operators' AER presentations, and British Columbia fracs and injection schemes" },

@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { namedRows } from "../../utils/rows";
 import {
   BASEMAP_STYLE, BC_BOUNDS, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
-  SELECTION_COLOUR
+  SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE
 } from "../../constants/map";
 
 // The map (MapLibre GL, drawn on the graphics card): one GeoJSON source per layer, built once per data load; colour,
@@ -13,7 +13,7 @@ import {
 // the shape = onShape(polygon); Esc = onDrawCancel).
 const SOURCES = ["wells", "facilities", "incidents", "dormant", "moves"];
 const CLICKABLE = [["incidents", "incident"], ["facilities", "facility"], ["moves", "facility"], ["wells", "well"],
-                   ["dormant", "well"]];
+                   ["dormant", "well"], ["pipelines", "pipeline"], ["pipelines-old", "pipeline"]];
 
 function features(table, idField = "id") {
   return {
@@ -64,8 +64,8 @@ function squareImage(size, fill, stroke) {
   return { width: size, height: size, data };
 }
 
-export default function MapView({ data, show, colourBy, operatorColours, statuses, selected, shapes, drawing, flyTo,
-                                  onPick, onShape, onDrawCancel }) {
+export default function MapView({ data, pipelines, show, colourBy, operatorColours, statuses, selected, shapes, drawing,
+                                  flyTo, onPick, onShape, onDrawCancel }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
@@ -91,6 +91,13 @@ export default function MapView({ data, show, colourBy, operatorColours, statuse
       const r = (small, large) => ["interpolate", ["linear"], ["zoom"], 4, small, 12, large];
       m.addLayer({ id: "shapes-fill", type: "fill", source: "shapes", paint: { "fill-color": SELECTION_COLOUR, "fill-opacity": 0.08 } });
       m.addLayer({ id: "shapes-line", type: "line", source: "shapes", paint: { "line-color": SELECTION_COLOUR, "line-width": 2 } });
+      m.addSource("pipelines", { type: "geojson", data: empty });
+      const inService = ["in", ["get", "status"], ["literal", PIPELINE_IN_SERVICE]];
+      m.addLayer({ id: "pipelines", type: "line", source: "pipelines", filter: inService,
+                   paint: { "line-color": PIPELINE_COLOUR, "line-width": r(0.8, 2.5), "line-opacity": 0.8 } });
+      m.addLayer({ id: "pipelines-old", type: "line", source: "pipelines", filter: ["!", inService],
+                   paint: { "line-color": PIPELINE_COLOUR, "line-width": r(0.6, 2), "line-opacity": 0.55,
+                            "line-dasharray": [2, 2] } });
       m.addLayer({ id: "wells", type: "circle", source: "wells",
                    paint: { "circle-radius": r(1.6, 6), "circle-color": STATUS[0][2], "circle-opacity": 0.9 } });
       m.addLayer({ id: "dormant", type: "circle", source: "dormant",
@@ -125,7 +132,7 @@ export default function MapView({ data, show, colourBy, operatorColours, statuse
       const found = m.queryRenderedFeatures([[p.x - 5, p.y - 5], [p.x + 5, p.y + 5]], { layers });
       for (const [layer, kind] of CLICKABLE) {
         const f = found.find(x => x.layer.id === layer);
-        if (f) return { kind, id: layer === "moves" ? f.properties.facility_id : f.properties._id, f };
+        if (f) return { kind, id: layer === "moves" ? f.properties.facility_id : kind === "pipeline" ? f.properties.id : f.properties._id, f };
       }
       return null;
     };
@@ -170,11 +177,13 @@ export default function MapView({ data, show, colourBy, operatorColours, statuse
       m.getCanvas().style.cursor = hit ? "pointer" : "";
       if (!hit) return tip.remove();
       const p = hit.f.properties;
-      const line = hit.kind === "incident" ? `${p.date || ""} · ${p.product || "Incident"}`
+      const line = hit.kind === "pipeline"
+        ? `${p.type || "Pipeline"} · ${p.operator_name || ""} · ${((p.length_m || 0) / 1000).toFixed(1)} km${PIPELINE_IN_SERVICE.includes(p.status) ? "" : ` · ${p.status}`}`
+        : hit.kind === "incident" ? `${p.date || ""} · ${p.product || "Incident"}`
         : hit.f.layer.id === "moves" ? `${p.month}: ${p.from} → ${p.to}`
         : hit.kind === "facility" ? `${p.name || p._id} · ${p.type || ""}`
         : `${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(p.boe_day).toLocaleString()} boe/day` : ""}`;
-      tip.setLngLat(hit.f.geometry.coordinates).setText(line).addTo(m);
+      tip.setLngLat(hit.f.geometry.type === "Point" ? hit.f.geometry.coordinates : e.lngLat).setText(line).addTo(m);  // a line: at the pointer
     });
     m.getCanvas().addEventListener("mouseleave", () => tip.remove());
     const key = e => {
@@ -214,8 +223,11 @@ export default function MapView({ data, show, colourBy, operatorColours, statuse
     m.getSource("moves").setData(data ? features(data.moves, "facility_id") : empty);
   }), [data]);  // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => whenReady(m => m.getSource("pipelines").setData(pipelines || empty)), [pipelines]);  // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => whenReady(m => {
     SOURCES.forEach(id => m.setLayoutProperty(id, "visibility", show[id] ? "visible" : "none"));
+    ["pipelines", "pipelines-old"].forEach(id => m.setLayoutProperty(id, "visibility", show.pipelines ? "visible" : "none"));
     m.setLayoutProperty("selected", "visibility", show.wells ? "visible" : "none");
     m.setLayoutProperty("selected-facilities", "visibility", show.facilities ? "visible" : "none");
   }), [show]);  // eslint-disable-line react-hooks/exhaustive-deps
