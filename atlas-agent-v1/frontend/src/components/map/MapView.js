@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { namedRows } from "../../utils/rows";
 import {
   BASEMAP_STYLE, BC_BOUNDS, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
-  SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE
+  SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION
 } from "../../constants/map";
 
 // The map (MapLibre GL, drawn on the graphics card): one GeoJSON source per layer, built once per data load; colour,
@@ -27,6 +27,19 @@ function features(table, idField = "id") {
 }
 
 const empty = { type: "FeatureCollection", features: [] };
+
+// Terrain shading under the base map's roads and labels (so under every Atlas layer too); added once the points are drawn,
+// so its tiles don't compete with the page's own data. Stronger zoomed out, where the relief is subtle.
+function addTerrain(m) {
+  if (m.getSource("terrain")) return;
+  m.addSource("terrain", { type: "raster-dem", tiles: [TERRAIN_TILES], tileSize: 256, maxzoom: 15, encoding: "terrarium",
+                           attribution: TERRAIN_ATTRIBUTION });
+  const under = m.getStyle().layers.find(l => l.type === "line" || l.type === "symbol")?.id;
+  m.addLayer({ id: "terrain-shade", type: "hillshade", source: "terrain",
+               paint: { "hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"], 4, 0.8, 10, 0.55],
+                        "hillshade-shadow-color": "#000000", "hillshade-highlight-color": "rgba(255, 255, 255, 0.22)",
+                        "hillshade-accent-color": "#000000", "hillshade-illumination-direction": 315 } }, under);
+}
 export const FIT_PADDING = 24;
 
 // [[west, south], [east, north]] of a compact table's points
@@ -221,6 +234,7 @@ export default function MapView({ data, pipelines, show, colourBy, operatorColou
     m.getSource("incidents").setData(data ? features(data.incidents) : empty);
     m.getSource("dormant").setData(data ? features(data.dormant) : empty);
     m.getSource("moves").setData(data ? features(data.moves, "facility_id") : empty);
+    if (data) m.once("idle", () => addTerrain(m));
   }), [data]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => m.getSource("pipelines").setData(pipelines || empty)), [pipelines]);  // eslint-disable-line react-hooks/exhaustive-deps

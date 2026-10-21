@@ -687,6 +687,13 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     area (whole length) by type; click = pipeline details. Colour: a light neutral line (#e0e0e0; no fourth hue passes
     next to the status colours on all pairs), solid = Active/New, dashed = the rest. Fixed on the way: the hover label
     was anchored to the feature's coordinates, which throws for lines (now at the pointer).
+  - **Terrain shading (2026-10-20, user asked; branch `map-terrain`):** a hillshade layer from Terrain Tiles on AWS
+    (Terrarium PNG, `constants/map.js` TERRAIN_TILES; no key; no commercial restriction found; credit "Terrain: USGS (3DEP,
+    SRTM, GMTED2010), NOAA ETOPO1 and others" linking tilezen/joerd's attribution list, shown by MapLibre). Its docs say the
+    S3 copy is "meant for efficient networking with EC2 resources": swap the URL if that becomes an issue. Added under
+    the base map's roads and labels once the points are drawn (`addTerrain` on the first `idle` after data), so page
+    open is unchanged (measured: terrain requests start after the data is ready). Exaggeration 0.8 zoomed out → 0.55 at
+    zoom 10. Note: dev-mode React requests `/map/layers` twice (StrictMode), so dev timings overstate production.
   - **Not done (the earlier plan's Tasks 2, 6, 7):** conformed inactive wells; BC incidents and dormant wells in the
     report evidence and summaries; their labels on the Incidents page. AB/SK wells have no coordinates yet (options:
     AER ST37 shapefile, ATS grid; SK petroleum well layer) and AB/SK production per well isn't stored (~13.7M rows).

@@ -3,6 +3,13 @@
 // read 2026-10-20). MapLibre shows its attribution (OpenFreeMap, OpenMapTiles, OpenStreetMap) in the corner.
 export const BASEMAP_STYLE = "https://tiles.openfreemap.org/styles/dark";
 
+// Terrain shading: Terrain Tiles on AWS (Mapzen / Linux Foundation; no key; elevation from USGS, NOAA and other agencies,
+// credited per tilezen/joerd's attribution list; read 2026-10-20). Its docs say the S3 copy is "meant for efficient
+// networking with EC2 resources": if that ever bites, point this at another Terrarium-format source.
+export const TERRAIN_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+export const TERRAIN_ATTRIBUTION =
+  '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain: USGS (3DEP, SRTM, GMTED2010), NOAA ETOPO1 and others</a>';
+
 // What the map shows first: British Columbia's oil and gas regions
 export const BC_BOUNDS = [[-139.1, 48.2], [-114.0, 60.1]];
 
