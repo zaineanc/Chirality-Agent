@@ -14,7 +14,8 @@ export const LAYERS = [
 ];
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
 
-export default function LayerRail({ layers, counts, show, onShow, colourBy, onColourBy, statuses, onStatuses, operators }) {
+export default function LayerRail({ layers, counts, show, onShow, colourBy, onColourBy, statuses, onStatuses, operators,
+                                   floating = false }) {
   const toggleStatus = key => {
     const next = new Set(statuses);
     if (next.has(key)) next.delete(key);
@@ -25,9 +26,9 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
     ? PRODUCTION.map(([, label, c]) => [label, c])
     : colourBy === "operator" ? [...operators.map(o => [o.name, o.colour]), ["Other", OTHER_COLOUR]] : null;
   return (
-    <aside className="map-rail" style={s.rail} aria-label="Map layers">
+    <aside className={floating ? undefined : "map-rail"} style={floating ? s.floating : s.rail} aria-label="Map layers">
       <div style={s.group}>
-        <span style={ui.label}>Layers</span>
+        {!floating && <span style={ui.label}>Layers</span>}
         {LAYERS.filter(([key]) => layers.includes(key)).map(([key, label, swatch]) => (
           <label key={key} style={s.row}>
             <input type="checkbox" checked={!!show[key]} onChange={() => onShow({ ...show, [key]: !show[key] })} />
@@ -73,6 +74,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
 const s = {
   rail: { display: "flex", flexDirection: "column", gap: 18, padding: 14, background: C.panel, borderRight: `1px solid ${C.border}`,
           overflowY: "auto" },
+  floating: { display: "flex", flexDirection: "column", gap: 16, padding: "4px 16px 16px" },
   group: { display: "flex", flexDirection: "column", gap: 6 },
   row: { display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: C.text, cursor: "pointer" },
   swatch: { width: 10, height: 10, flex: "none", boxSizing: "border-box" },

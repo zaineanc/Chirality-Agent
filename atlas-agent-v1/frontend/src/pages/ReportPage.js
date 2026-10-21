@@ -47,13 +47,13 @@ export default function ReportPage({ report, job, reportRunning }) {
         <Card title="Report">
           {reportRunning ? (
             <div style={ui.statusLine}>The report is being written (started {shortDateTime(job.started_at)}). It opens here when
-              it's done; the control panel shows its progress.</div>
+              it's done; Home shows its progress.</div>
           ) : job?.status === "failed" && ["report", "update_report"].includes(job.kind) ? (
             <div style={ui.alert}>The last report stopped: {job.error_code ? `[${job.error_code}] ` : ""}{job.error}</div>
           ) : (
-            <div style={ui.statusLine}>No report yet. Choose operators and generate one on the control panel.</div>
+            <div style={ui.statusLine}>No report yet. Choose operators and write one on Home.</div>
           )}
-          <a href="#/" style={s.linkButton}>Go to the control panel</a>
+          <a href="#/" style={s.linkButton}>Go to Home</a>
         </Card>
       </div>
     );

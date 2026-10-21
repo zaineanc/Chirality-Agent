@@ -8,7 +8,8 @@ import { elapsed } from "../../utils/format";
 
 // The running or last action: status, elapsed time, failures with their error codes (and the option to email
 // the error report), and its log, which fills the card's height. With no action yet, an empty card of the same size.
-export default function JobCard({ id, job, alertConfigured, reportReady, style }) {
+export default function JobCard({ id, job, alertConfigured, reportReady, style, compact = false }) {
+  const [logOpen, setLogOpen] = useState(false);
   const [now, setNow] = useState(new Date());
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(null);  // a message after trying to email the error report
@@ -28,6 +29,7 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style }
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [job?.log.length]);
 
+  if (!job && compact) return null;
   if (!job) {
     return (
       <Card id={id} title="Activity" style={{ ...s.card, ...style }}>
@@ -55,7 +57,8 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style }
   );
 
   return (
-    <Card id={id} title={ACTION_TITLES[job.kind] || job.kind} aside={pill} style={{ ...s.card, ...style }}>
+    <Card id={id} title={ACTION_TITLES[job.kind] || job.kind} aside={pill}
+      style={{ ...s.card, ...(compact ? s.compact : {}), ...style }}>
       {job.error && <div style={{ ...ui.alert, marginTop: 0, marginBottom: 10 }}>{job.error_code ? `[${job.error_code}] ` : ""}{job.error}</div>}
       {!running && failures.length > 0 && (
         <div style={s.failures}>
@@ -70,7 +73,17 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style }
           {sent && <div style={{ ...ui.muted, marginTop: 6 }}>{sent}</div>}
         </div>
       )}
-      <pre ref={logRef} style={s.log}>{job.log.join("\n") || "Starting…"}</pre>
+      {compact && !logOpen && <div style={s.lastLine}>{job.log[job.log.length - 1] || "Starting…"}</div>}
+      {compact && (
+        <button type="button" style={{ ...ui.linkBtn, alignSelf: "flex-start", marginTop: 6 }} onClick={() => setLogOpen(o => !o)}>
+          {logOpen ? "Hide log" : "Show log"}
+        </button>
+      )}
+      {(!compact || logOpen) && (
+        <pre ref={logRef} style={{ ...s.log, ...(compact ? { flex: "none", height: 180, marginTop: 8 } : {}) }}>
+          {job.log.join("\n") || "Starting…"}
+        </pre>
+      )}
       {reportReady && <a href="#/report" style={s.openReport}>Open the report</a>}
     </Card>
   );
@@ -78,19 +91,20 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style }
 
 const s = {
   card: { display: "flex", flexDirection: "column" },
+  compact: { background: "transparent", padding: 0, borderRadius: 0 },
+  lastLine: { fontSize: 12, color: C.muted, fontFamily: "Consolas, Menlo, monospace", overflow: "hidden", textOverflow: "ellipsis",
+              whiteSpace: "nowrap" },
   empty: { flex: 1, display: "flex", alignItems: "center", justifyContent: "center", minHeight: 120, ...ui.muted },
-  pill: {
-    fontSize: 12, color: C.black, background: C.gold, borderRadius: 8, padding: "2px 10px", fontWeight: 700
-  },
-  pillDone: { background: C.green },
-  pillFailed: { background: C.red },
+  pill: { fontSize: 12, color: C.ink, background: C.gold, borderRadius: 999, padding: "2px 10px", fontWeight: 600 },
+  pillDone: { background: C.good },
+  pillFailed: { background: C.bad },
   openReport: { ...ui.button, alignSelf: "flex-start", marginTop: 14, textDecoration: "none" },
-  failures: { background: C.header, border: `1px solid ${C.border}`, borderLeft: `3px solid ${C.gold}`, borderRadius: 8,
+  failures: { background: C.raised, borderLeft: `3px solid ${C.gold}`, borderRadius: 10,
               padding: "10px 12px", marginBottom: 10 },
   failList: { margin: "0 0 10px", paddingLeft: 18, fontSize: 13, color: C.textSoft, lineHeight: 1.5 },
   // The log takes the card's remaining height (the card is as tall as the report card beside it)
   log: {
-    flex: "1 1 160px", minHeight: 160, background: C.header, border: `1px solid ${C.border}`, borderRadius: 8, color: C.textSoft,
+    flex: "1 1 160px", minHeight: 160, background: C.bg, borderRadius: 10, color: C.textSoft,
     fontFamily: "Consolas, Menlo, monospace", fontSize: 12, lineHeight: 1.5, padding: 12, margin: 0,
     overflowY: "auto", whiteSpace: "pre-wrap"
   }

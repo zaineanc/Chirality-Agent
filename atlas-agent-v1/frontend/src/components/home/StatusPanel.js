@@ -1,0 +1,84 @@
+import React, { useState } from "react";
+import JobCard from "../run/JobCard";
+import ExportsCard from "../status/ExportsCard";
+import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
+import { resetTime } from "../../utils/format";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monthName = ym => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
+
+// Home's left panel, floating over the map: the data's age, today's free requests and the dataset in one row, the next
+// report, the running or last action (condensed; its log on demand), exports on demand, and the data's credit line.
+export default function StatusPanel({ status, statusError, running, job, onUpdate, composer, reportReady }) {
+  const [exportsOpen, setExportsOpen] = useState(false);
+  const parts = status ? status.data_note.replace(/^Data: /, "").split("; ") : [];
+  const through = (parts.find(p => p.includes("volumetric")) || "").match(/to (\d{4}-\d{2})/)?.[1];
+  const warnings = status?.warnings || [];
+  const requests = status?.requests;
+  const summary = status?.summary;
+  const updating = running && job?.kind?.startsWith("update");
+  const low = requests && requests.remaining <= Math.max(3, requests.limit * 0.1);
+
+  return (
+    <div style={s.panel}>
+      {statusError && <div style={{ ...ui.alert, marginTop: 0 }}>Can't reach the backend ({statusError}). Start it with menu option 2, then refresh.</div>}
+      <div style={s.figures}>
+        <Figure label="Data" value={status ? (through ? monthName(through) : "None yet") : "…"}
+          note={warnings.length ? <span style={{ color: C.gold }} title={warnings.join("\n")}>Needs an update</span> : null}
+          dot={!status ? C.muted : warnings.length ? C.gold : C.good} />
+        <Figure label="Free requests" value={requests ? <>{requests.remaining}<span style={s.of}>/{requests.limit}</span></> : "…"}
+          note={requests ? `Resets ${resetTime()}` : null} />
+        <Figure label="Operators" value={summary ? summary.rows.toLocaleString() : "…"} />
+      </div>
+      {requests && (
+        <div style={s.meter} role="meter" aria-valuemin={0} aria-valuemax={requests.limit} aria-valuenow={requests.remaining}
+          aria-label="Free requests left">
+          <div style={{ ...s.fill, width: `${(requests.remaining / requests.limit) * 100}%`, background: low ? C.bad : C.cyan }} />
+        </div>
+      )}
+      <div style={s.quiet}>
+        <button type="button" style={s.quietBtn} disabled={running || !status} onClick={onUpdate}>
+          {updating ? "Updating data…" : "Update data"}
+        </button>
+        <button type="button" style={s.quietBtn} aria-expanded={exportsOpen} onClick={() => setExportsOpen(o => !o)}>
+          {exportsOpen ? "Hide exports" : "Exports"}
+        </button>
+      </div>
+      {exportsOpen && <ExportsCard status={status} compact />}
+
+      <div style={s.rule} />
+      {composer}
+      {job && <><div style={s.rule} /><JobCard job={job} alertConfigured={!!status?.alert_configured} compact
+        reportReady={reportReady && job?.status === "done" && job?.result?.report !== undefined} /></>}
+
+      <a href="#/sources" style={s.credit}>Data: Petrinex (© Government of Alberta), AER, BC Energy Regulator, Government of Canada</a>
+    </div>
+  );
+}
+
+function Figure({ label, value, note, dot }) {
+  return (
+    <div style={s.figure}>
+      <span style={s.label}>{dot && <span style={{ ...s.dot, background: dot }} aria-hidden="true" />}{label}</span>
+      <span style={s.value}>{value}</span>
+      {note && <span style={s.note}>{note}</span>}
+    </div>
+  );
+}
+
+const s = {
+  panel: { display: "flex", flexDirection: "column", gap: 14, padding: 18 },
+  figures: { display: "grid", gridTemplateColumns: "1.3fr 1fr 1fr", gap: 12 },
+  figure: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
+  label: { ...ui.label, display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" },
+  dot: { width: 7, height: 7, borderRadius: "50%", flex: "none" },
+  value: { fontFamily: FONT_DISPLAY, fontSize: 22, fontWeight: 700, color: C.text, lineHeight: 1.1, whiteSpace: "nowrap" },
+  of: { fontSize: 14, fontWeight: 500, color: C.muted, marginLeft: 1 },
+  note: { fontSize: 12, color: C.muted, whiteSpace: "nowrap" },
+  meter: { height: 5, background: C.raised, borderRadius: R.chip, overflow: "hidden" },
+  fill: { height: "100%", borderRadius: R.chip, transition: "width 300ms" },
+  quiet: { display: "flex", gap: 8 },
+  quietBtn: { ...ui.chip, padding: "5px 12px" },
+  rule: { height: 1, background: C.line },
+  credit: { fontSize: 11.5, color: C.muted, textDecoration: "none", lineHeight: 1.4 }
+};

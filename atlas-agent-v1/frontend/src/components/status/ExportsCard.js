@@ -8,7 +8,7 @@ import { downloadSummary, downloadMonthly } from "../../api/client";
 
 // CSV downloads of the dataset, exactly as the last update built it, in three equal panels: every operator, the
 // target list only (one row per operator = BA code, or per company group), and each target's monthly series
-export default function ExportsCard({ id, status }) {
+export default function ExportsCard({ id, status, compact = false }) {
   const [exporting, setExporting] = useState(null);  // the kind being downloaded
   const [error, setError] = useState(null);
   const [monthlyTarget, setMonthlyTarget] = useState("");  // "" = every target, as a zip
@@ -40,7 +40,7 @@ export default function ExportsCard({ id, status }) {
   const count = n => (n == null ? "…" : n.toLocaleString());
 
   return (
-    <Card id={id} title="Exports">
+    <Card id={id} title={compact ? undefined : "Exports"} style={compact ? { background: "transparent", padding: 0 } : undefined}>
       {!summary && <div style={ui.muted}>{status ? "Nothing to export yet" : "…"}</div>}
       {summary && (
         <div style={s.panels}>
@@ -84,7 +84,7 @@ export default function ExportsCard({ id, status }) {
 const s = {
   panels: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: 12 },
   panel: {
-    background: C.panelAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "12px 14px",
+    background: C.raised, borderRadius: 10, padding: "12px 14px",
     display: "flex", flexDirection: "column", gap: 4, minWidth: 0
   },
   title: { ...ui.label, color: C.text },

@@ -2,10 +2,9 @@ import React, { useState, useEffect } from "react";
 import TopNav from "./components/layout/TopNav";
 import Footer from "./components/layout/Footer";
 import ErrorBoundary from "./components/common/ErrorBoundary";
-import ControlPanel from "./pages/ControlPanel";
+import HomePage from "./pages/HomePage";
 import ReportPage from "./pages/ReportPage";
 import DataPage from "./pages/DataPage";
-import MapPage from "./pages/MapPage";
 import IncidentsPage from "./pages/IncidentsPage";
 import AcquisitionsPage from "./pages/AcquisitionsPage";
 import SourceInfo from "./pages/SourceInfo";
@@ -17,7 +16,7 @@ import { C, FONT } from "./styles/theme";
 const REPORT_KINDS = ["report", "update_report"];
 
 // Page layout: the top navigation bar, the current page and the footer. The backend status and the running or last job live
-// here, so the control panel (which starts jobs) and the report page (which shows their result) share them.
+// here, so Home (which starts jobs) and the report page (which shows their result) share them.
 export default function App() {
   const page = usePage();
   const statusState = useStatus();
@@ -42,24 +41,23 @@ export default function App() {
 
   return (
     <div style={s.shell}>
-      <TopNav active={page} badges={badges} />
+      <TopNav active={page} badges={badges} overMap={page === "home"} />
       <main style={s.main}>
         {/* Kept mounted while hidden, so a running job's log and the chosen operators survive a visit to another page */}
-        <div hidden={page !== "control-panel"}>
-          <ErrorBoundary><ControlPanel statusState={statusState} jobState={jobState} reportReady={!!lastReport} /></ErrorBoundary>
+        <div hidden={page !== "home"}>
+          <ErrorBoundary><HomePage statusState={statusState} jobState={jobState} reportReady={!!lastReport} visible={page === "home"} /></ErrorBoundary>
         </div>
-        {page !== "control-panel" && (
+        {page !== "home" && (
           <ErrorBoundary key={page}>
             {page === "report" && <ReportPage report={lastReport} job={job} reportRunning={reportRunning} />}
             {page === "data" && <DataPage status={statusState.status} />}
-            {page === "map" && <MapPage status={statusState.status} />}
             {page === "incidents" && <IncidentsPage status={statusState.status} />}
             {page === "acquisitions" && <AcquisitionsPage status={statusState.status} />}
             {page === "source-info" && <SourceInfo status={statusState.status} />}
           </ErrorBoundary>
         )}
       </main>
-      <Footer />
+      {page !== "home" && <Footer />}
     </div>
   );
 }

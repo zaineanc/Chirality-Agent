@@ -78,7 +78,7 @@ function squareImage(size, fill, stroke) {
 }
 
 export default function MapView({ data, pipelines, show, colourBy, operatorColours, statuses, selected, shapes, drawing,
-                                  flyTo, onPick, onShape, onDrawCancel }) {
+                                  flyTo, onPick, onShape, onDrawCancel, visible = true, fitPadding = FIT_PADDING }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
@@ -91,7 +91,7 @@ export default function MapView({ data, pipelines, show, colourBy, operatorColou
     // no box zoom: it takes Shift+drag and Shift+click, which add points to the selection here
     const m = new maplibregl.Map({ container: box.current, style: BASEMAP_STYLE, bounds: BC_BOUNDS, attributionControl: false,
                                    fadeDuration: 0, boxZoom: false });
-    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
     m.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
     m.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     map.current = m;
@@ -226,7 +226,7 @@ export default function MapView({ data, pipelines, show, colourBy, operatorColou
   useEffect(() => whenReady(m => {
     if (data && !framed.current && data.wells.rows.length) {
       const extent = dataExtent(data.wells);
-      m.fitBounds(extent, { padding: FIT_PADDING, duration: 0 });
+      m.fitBounds(extent, { padding: fitPadding, duration: 0 });
       framed.current = true;
     }
     m.getSource("wells").setData(data ? features(data.wells) : empty);
@@ -261,6 +261,9 @@ export default function MapView({ data, pipelines, show, colourBy, operatorColou
     if (drawing) m.doubleClickZoom.disable();
     else m.doubleClickZoom.enable();
   }), [drawing]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // kept mounted while another page shows: back on Home, the map takes its size again
+  useEffect(() => { if (visible) map.current?.resize(); }, [visible]);
 
   useEffect(() => {
     if (flyTo) whenReady(m => m.flyTo({ center: [flyTo.lon, flyTo.lat], zoom: Math.max(m.getZoom(), 11) }));

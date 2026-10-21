@@ -13,7 +13,7 @@ const UPDATE_REPORT = ACTIONS.find(a => a.kind === "update_report");
 // update). The picks and recipients last until the page is reloaded; .env keeps the default recipients.
 export default function ReportComposer({
   id, operators, defaults, selected, onChange, max, running, job, status, emailOn, onEmailChange, recipientsText,
-  onRecipientsChange, onStart, error, style
+  onRecipientsChange, onStart, error, style, compact = false
 }) {
   const [filter, setFilter] = useState("");
   const configured = !!status?.email_configured;
@@ -24,7 +24,7 @@ export default function ReportComposer({
   const canReport = selected.length > 0 && !running && !!status;
 
   return (
-    <Card id={id} title="New report" style={{ ...s.card, ...style }}
+    <Card id={id} title="New report" style={{ ...s.card, ...(compact ? s.compact : {}), ...style }}
       aside={<span style={{ ...s.count, ...(selected.length === max ? { color: C.gold } : {}) }}>{selected.length} / {max}</span>}>
       <div style={s.slots}>
         {slots.map((name, i) => name ? (
@@ -44,7 +44,7 @@ export default function ReportComposer({
         <button type="button" style={ui.linkBtn} onClick={() => onChange(defaults)} disabled={running}>Default</button>
         <button type="button" style={ui.linkBtn} onClick={() => onChange([])} disabled={running}>Clear</button>
       </div>
-      <div style={s.list} role="group" aria-label="Target operators">
+      <div style={{ ...s.list, ...(compact ? { height: 124 } : {}) }} role="group" aria-label="Target operators">
         {shown.map(op => {
           const checked = selected.includes(op.name);
           const full = !checked && selected.length >= max;
@@ -92,36 +92,32 @@ export default function ReportComposer({
 
 const s = {
   card: { display: "flex", flexDirection: "column" },
-  count: { fontSize: 13, fontWeight: 700, color: C.text },
+  compact: { background: "transparent", padding: 0, borderRadius: 0 },
+  count: { fontSize: 13, fontWeight: 600, color: C.muted },
   slots: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: 10, marginBottom: 14 },
   slot: {
-    display: "flex", alignItems: "center", gap: 10, background: C.header, border: `1px solid ${C.gold}`, borderRadius: 8,
-    padding: "12px 12px", minWidth: 0
+    display: "flex", alignItems: "center", gap: 10, background: C.raised, borderRadius: 10, padding: "10px 12px", minWidth: 0
   },
   slotEmpty: {
-    display: "flex", alignItems: "center", gap: 10, border: `1px dashed ${C.border}`, borderRadius: 8, padding: "12px 12px",
+    display: "flex", alignItems: "center", gap: 10, border: `1px dashed ${C.line}`, borderRadius: 10, padding: "10px 12px",
     color: C.muted, fontSize: 14
   },
   slotNo: {
-    width: 24, height: 24, borderRadius: "50%", background: C.panelAlt, color: C.text, fontSize: 12, fontWeight: 700,
+    width: 22, height: 22, borderRadius: "50%", background: C.gold, color: C.ink, fontSize: 12, fontWeight: 600,
     display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "none"
   },
-  slotName: { flex: 1, minWidth: 0, fontSize: 16, fontWeight: 700, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  slotName: { flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   remove: { background: "none", border: "none", color: C.muted, fontSize: 20, lineHeight: 1, cursor: "pointer", padding: "0 4px" },
   tools: { display: "flex", alignItems: "center", gap: 12, marginBottom: 8 },
   // The target list as compact toggles, several per row
   list: {
     display: "flex", flexWrap: "wrap", alignContent: "flex-start", gap: 6, height: 168, overflowY: "auto", padding: 2,
   },
-  item: {
-    display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: `1px solid ${C.border}`,
-    borderRadius: 8, padding: "5px 10px", fontFamily: "inherit", fontSize: 13, color: C.textSoft, cursor: "pointer", maxWidth: "100%"
-  },
-  itemOn: { border: `1px solid ${C.gold}`, background: C.header, color: C.text, fontWeight: 700 },
+  item: { ...ui.chip, display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%" },
+  itemOn: ui.chipOn,
   itemFull: { opacity: 0.4, cursor: "not-allowed" },
   itemName: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  delivery: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 14px", marginTop: 14, paddingTop: 14,
-              borderTop: `1px solid ${C.border}`, minHeight: 49 },
+  delivery: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 14px", marginTop: 14, minHeight: 36 },
   switchLabel: { display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: C.text },
   actions: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px 24px", marginTop: "auto", paddingTop: 14 },
   action: { display: "inline-flex", alignItems: "center", gap: 10, flexWrap: "nowrap" },
