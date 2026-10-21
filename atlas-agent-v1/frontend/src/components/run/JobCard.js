@@ -80,18 +80,17 @@ const s = {
   card: { display: "flex", flexDirection: "column" },
   empty: { flex: 1, display: "flex", alignItems: "center", justifyContent: "center", minHeight: 120, ...ui.muted },
   pill: {
-    fontSize: 12, color: C.black, background: C.gold, borderRadius: 2, padding: "2px 10px", fontWeight: 700,
-    textTransform: "uppercase", letterSpacing: "0.04em"
+    fontSize: 12, color: C.black, background: C.gold, borderRadius: 8, padding: "2px 10px", fontWeight: 700
   },
   pillDone: { background: C.green },
   pillFailed: { background: C.red },
   openReport: { ...ui.button, alignSelf: "flex-start", marginTop: 14, textDecoration: "none" },
-  failures: { background: C.header, border: `1px solid ${C.border}`, borderLeft: `3px solid ${C.gold}`, borderRadius: 2,
+  failures: { background: C.header, border: `1px solid ${C.border}`, borderLeft: `3px solid ${C.gold}`, borderRadius: 8,
               padding: "10px 12px", marginBottom: 10 },
   failList: { margin: "0 0 10px", paddingLeft: 18, fontSize: 13, color: C.textSoft, lineHeight: 1.5 },
   // The log takes the card's remaining height (the card is as tall as the report card beside it)
   log: {
-    flex: "1 1 160px", minHeight: 160, background: C.header, border: `1px solid ${C.border}`, borderRadius: 2, color: C.textSoft,
+    flex: "1 1 160px", minHeight: 160, background: C.header, border: `1px solid ${C.border}`, borderRadius: 8, color: C.textSoft,
     fontFamily: "Consolas, Menlo, monospace", fontSize: 12, lineHeight: 1.5, padding: 12, margin: 0,
     overflowY: "auto", whiteSpace: "pre-wrap"
   }

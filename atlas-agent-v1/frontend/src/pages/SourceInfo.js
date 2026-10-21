@@ -106,27 +106,26 @@ const s = {
   stats: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "14px 28px" },
   stat: { display: "flex", flexDirection: "column" },
   statValue: { fontSize: 40, fontWeight: 700, color: C.text, lineHeight: 1 },
-  statLabel: { fontSize: 12, color: C.muted, textTransform: "uppercase", letterSpacing: "0.06em", fontWeight: 700 },
+  statLabel: { fontSize: 12, color: C.muted, fontWeight: 700 },
   coverage: { display: "flex", flexDirection: "column", gap: 6, minWidth: 240 },
   // Segments separated by a 2px gap in the card colour, never a stroke
-  bar: { display: "flex", gap: 2, height: 12, borderRadius: 2, overflow: "hidden" },
+  bar: { display: "flex", gap: 2, height: 12, borderRadius: 8, overflow: "hidden" },
   segment: { flexBasis: 0 },
   barLegend: { display: "flex", flexWrap: "wrap", gap: "2px 12px" },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: C.textSoft },
-  swatch: { width: 9, height: 9, borderRadius: 2 },
+  swatch: { width: 9, height: 9, borderRadius: 8 },
   filters: { display: "flex", flexWrap: "wrap", gap: "8px 24px", marginBottom: 6 },
   chips: { display: "flex", flexWrap: "wrap", gap: 6 },
   chip: {
-    display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: `1px solid ${C.border}`,
-    borderRadius: 2, color: C.textSoft, cursor: "pointer", fontFamily: "inherit", fontSize: 13, padding: "5px 12px"
+    display: "inline-flex", alignItems: "center", gap: 6, background: C.raised, border: "1px solid transparent",
+    borderRadius: 999, color: C.textSoft, cursor: "pointer", fontFamily: "inherit", fontSize: 13, padding: "5px 12px"
   },
-  chipOn: { border: `1px solid ${C.gold}`, color: C.black, background: C.gold, fontWeight: 700 },
+  chipOn: { color: C.cyanText, background: C.cyanTint, border: "1px solid rgba(72, 184, 200, 0.35)", fontWeight: 600 },
   count: { fontSize: 11, opacity: 0.75 },
   group: { marginTop: 14 },
-  groupTitle: { display: "flex", alignItems: "center", gap: 8, margin: "0 0 2px", fontSize: 12, fontWeight: 700, color: C.gold,
-                textTransform: "uppercase", letterSpacing: "0.08em" },
+  groupTitle: { display: "flex", alignItems: "center", gap: 8, margin: "0 0 2px", fontSize: 12, fontWeight: 700, color: C.gold },
   groupCount: { fontSize: 11, color: C.black, background: C.gold, borderRadius: 10, padding: "0 7px", letterSpacing: 0 },
   gaps: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: 8 },
-  gap: { background: C.header, border: `1px dashed ${C.border}`, borderRadius: 2, padding: "6px 10px", fontSize: 13,
+  gap: { background: C.header, border: `1px dashed ${C.border}`, borderRadius: 8, padding: "6px 10px", fontSize: 13,
          color: C.text, cursor: "default" }
 };

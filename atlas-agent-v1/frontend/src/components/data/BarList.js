@@ -31,9 +31,9 @@ export default function BarList({ items, color, formatValue, unit }) {
 }
 
 const s = {
-  wrap: { background: SURFACE, borderRadius: 2, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 2 },
+  wrap: { background: SURFACE, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 2 },
   row: { display: "grid", gridTemplateColumns: "minmax(90px, 32%) 1fr", alignItems: "center", gap: 10, padding: "3px 4px",
-         borderRadius: 2, position: "relative", outline: "none" },
+         borderRadius: 8, position: "relative", outline: "none" },
   rowOn: { background: "rgba(255,255,255,0.05)" },
   label: { fontSize: 13, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   labelMuted: { color: C.muted, fontStyle: "italic" },

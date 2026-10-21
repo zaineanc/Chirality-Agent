@@ -209,7 +209,7 @@ export function ActivityPanel({ shown, province, fileFor }) {
 const s = {
   legend: { display: "flex", flexWrap: "wrap", gap: "4px 16px", marginBottom: 8 },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
-  key: { width: 14, height: 3, borderRadius: 2, flex: "none" },
+  key: { width: 14, height: 3, borderRadius: 8, flex: "none" },
   minis: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))", gap: 12, marginTop: 12 },
   mini: { display: "flex", flexDirection: "column", gap: 6, minWidth: 0 },
   miniTitle: { fontSize: 12, fontWeight: 700, color: C.textSoft },

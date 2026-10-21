@@ -78,10 +78,9 @@ const s = {
   wrap: { overflowX: "auto" },
   table: { width: "100%", borderCollapse: "collapse", minWidth: 940 },
   // The variable column stays in place while the sources scroll sideways (phones); it needs a solid background
-  corner: { textAlign: "left", verticalAlign: "bottom", padding: "0 12px 8px 0", fontSize: 11, fontWeight: 700, color: C.muted,
-            textTransform: "uppercase", letterSpacing: "0.08em", borderBottom: `1px solid ${C.border}`, width: 260,
+  corner: { textAlign: "left", verticalAlign: "bottom", padding: "0 12px 8px 0", fontSize: 12, fontWeight: 600, color: C.muted, borderBottom: `1px solid ${C.border}`, width: 260,
             position: "sticky", left: 0, background: C.panel, zIndex: 1 },
-  provider: { fontSize: 10, fontWeight: 700, color: C.gold, textTransform: "uppercase", letterSpacing: "0.08em",
+  provider: { fontSize: 12, fontWeight: 600, color: C.gold,
               padding: "0 6px 4px", textAlign: "center", borderBottom: `1px solid ${C.border}` },
   colHead: { fontSize: 12, fontWeight: 700, color: C.textSoft, padding: "6px 4px 8px", textAlign: "center", verticalAlign: "bottom",
              borderBottom: `1px solid ${C.border}`, lineHeight: 1.2, minWidth: 64 },
@@ -90,7 +89,7 @@ const s = {
              position: "sticky", left: 0, background: C.panel, zIndex: 1 },
   rowTop: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 },
   varName: { fontSize: 14, fontWeight: 700, color: C.text },
-  status: { fontSize: 11, fontWeight: 700, border: "1px solid", borderRadius: 10, padding: "1px 8px", whiteSpace: "nowrap" },
+  status: { fontSize: 12, fontWeight: 600, border: "1px solid", borderRadius: 10, padding: "1px 8px", whiteSpace: "nowrap" },
   cell: { textAlign: "center", borderBottom: `1px solid ${C.panelAlt}`, padding: 4 },
   lit: { background: "rgba(255,215,87,0.07)" },
   litSolid: { background: "#4b4840" },  // the same highlight, opaque, for the pinned column

@@ -95,7 +95,7 @@ const s = {
   table: { width: "100%", borderCollapse: "collapse", minWidth: 760 },
   th: { ...ui.label, textAlign: "right", padding: "0 12px 8px", borderBottom: `1px solid ${C.border}`, whiteSpace: "nowrap",
         verticalAlign: "bottom" },
-  badge: { marginLeft: 6, fontSize: 9, color: C.black, background: C.gold, borderRadius: 2, padding: "1px 5px", letterSpacing: "0.04em" },
+  badge: { marginLeft: 6, fontSize: 9, color: C.black, background: C.gold, borderRadius: 8, padding: "1px 5px" },
   name: { padding: "8px 12px", borderBottom: `1px solid ${C.panelAlt}`, fontSize: 14, fontWeight: 700, color: C.text,
           whiteSpace: "nowrap" },
   unit: { display: "block", fontSize: 12, fontWeight: 400, color: C.muted },
@@ -111,10 +111,10 @@ const s = {
   mixRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 14px" },
   mixLabel: { fontSize: 13, color: C.textSoft, flex: "0 0 90px" },
   // Segments touch through a 2px gap in the panel colour, never a stroke
-  mixBar: { display: "flex", gap: 2, height: 14, background: C.panel, borderRadius: 2, overflow: "hidden", flex: "1 1 220px" },
+  mixBar: { display: "flex", gap: 2, height: 14, background: C.panel, borderRadius: 8, overflow: "hidden", flex: "1 1 220px" },
   segment: { flexBasis: 0, minWidth: 2 },
   mixLegend: { display: "flex", flexWrap: "wrap", gap: "2px 14px" },
   mixItem: { display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: C.textSoft, whiteSpace: "nowrap" },
-  swatch: { width: 10, height: 10, borderRadius: 2, flex: "none" },
+  swatch: { width: 10, height: 10, borderRadius: 8, flex: "none" },
   mixPct: { color: C.text, fontVariantNumeric: "tabular-nums" }
 };

@@ -84,6 +84,6 @@ const s = {
   bottom: { marginTop: "auto", minHeight: 32, display: "flex", alignItems: "center" },
   action: { padding: "6px 14px" },
   foot: { fontSize: 13, color: C.textSoft },
-  meter: { flex: 1, height: 8, background: C.header, borderRadius: 4, overflow: "hidden" },
-  fill: { height: "100%", borderRadius: 4, transition: "width 300ms" }
+  meter: { flex: 1, height: 8, background: C.header, borderRadius: 8, overflow: "hidden" },
+  fill: { height: "100%", borderRadius: 8, transition: "width 300ms" }
 };

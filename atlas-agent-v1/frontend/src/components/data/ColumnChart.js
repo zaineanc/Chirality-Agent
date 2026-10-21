@@ -47,7 +47,7 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
   const tipLeft = hover !== null && x0(hover) > width - 200;
 
   return (
-    <div ref={wrap} style={{ position: "relative", background: SURFACE, borderRadius: 2 }} tabIndex={0} onKeyDown={onKey}
+    <div ref={wrap} style={{ position: "relative", background: SURFACE, borderRadius: 8 }} tabIndex={0} onKeyDown={onKey}
       onBlur={() => setHover(null)} aria-label={`Column chart of ${series.map(s => s.label).join(", ")} by month; arrow keys move through the months`}>
       <svg width={width} height={height} role="img" style={{ display: "block" }}
         onPointerMove={e => setHover(indexAt(e.clientX))} onPointerLeave={() => setHover(null)}>
@@ -93,8 +93,8 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
 
 const s = {
   tick: { fill: C.muted, fontSize: 11, fontVariantNumeric: "tabular-nums" },
-  year: { fill: C.textSoft, fontSize: 10, fontWeight: 700 },
+  year: { fill: C.textSoft, fontSize: 12, fontWeight: 600 },
   ...tipStyles,
   tip: { ...tipStyles.tip, minWidth: 150, zIndex: 2 },
-  key: { width: 10, height: 10, borderRadius: 2, flex: "none" }
+  key: { width: 10, height: 10, borderRadius: 8, flex: "none" }
 };

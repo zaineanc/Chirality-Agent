@@ -72,7 +72,7 @@ export function useChartFrame(months, minWidth, initialWidth) {
 // The tooltip both charts show: the month, then one row per series
 export const tipStyles = {
   tip: {
-    position: "absolute", pointerEvents: "none", background: C.nav, border: `1px solid ${C.border}`, borderRadius: 2,
+    position: "absolute", pointerEvents: "none", background: C.nav, border: `1px solid ${C.border}`, borderRadius: 8,
     padding: "8px 10px", boxShadow: "0 2px 8px rgba(0,0,0,0.35)"
   },
   tipMonth: { fontSize: 12, color: C.muted, marginBottom: 4 },
@@ -132,7 +132,7 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, onZ
   const tipLeft = hover !== null && x(hover) > width - 220;
 
   return (
-    <div ref={wrap} style={{ position: "relative", background: SURFACE, borderRadius: 2, userSelect: "none" }}
+    <div ref={wrap} style={{ position: "relative", background: SURFACE, borderRadius: 8, userSelect: "none" }}
       tabIndex={0} onKeyDown={onKey} onBlur={() => setHover(null)}
       aria-label={`Line chart of ${series.map(s => s.label).join(", ")} by month; arrow keys move through the months`}>
       <svg width={width} height={HEIGHT} role="img" style={{ display: "block", cursor: onZoom ? "crosshair" : "default", touchAction: "pan-y" }}
@@ -194,9 +194,9 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, onZ
 
 const s = {
   tick: { fill: C.muted, fontSize: 12, fontVariantNumeric: "tabular-nums" },
-  year: { fill: C.textSoft, fontSize: 11, fontWeight: 700 },
+  year: { fill: C.textSoft, fontSize: 12, fontWeight: 600 },
   ...tipStyles,
   tip: { ...tipStyles.tip, minWidth: 180 },
   tipDetail: { color: C.muted, marginLeft: "auto", paddingLeft: 10, fontVariantNumeric: "tabular-nums" },
-  key: { width: 12, height: 2, borderRadius: 1, flex: "none" }
+  key: { width: 12, height: 2, borderRadius: 8, flex: "none" }
 };

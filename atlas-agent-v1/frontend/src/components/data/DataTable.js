@@ -246,23 +246,23 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
 const s = {
   bar: { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "10px 24px", flexWrap: "wrap", marginTop: 10 },
   toolbar: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 10 },
-  search: { ...ui.input, minWidth: 0, width: 180, fontSize: 13, padding: "5px 8px" },
+  search: { ...ui.input, minWidth: 0, width: 200, fontSize: 13, padding: "6px 10px" },
   tool: {
-    background: "transparent", color: C.gold, border: `1px dashed ${C.gold}`, borderRadius: 2, padding: "5px 10px",
-    fontFamily: "inherit", fontSize: 13, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap"
+    background: C.raised, color: C.cyanText, border: "1px solid transparent", borderRadius: 999, padding: "5px 12px",
+    fontFamily: "inherit", fontSize: 13, fontWeight: 500, cursor: "pointer", whiteSpace: "nowrap"
   },
-  chip: { display: "inline-flex", alignItems: "stretch", border: `1px solid ${C.border}`, borderRadius: 2, background: C.panelAlt,
-          maxWidth: "100%" },
+  chip: { display: "inline-flex", alignItems: "stretch", border: "1px solid rgba(72, 184, 200, 0.35)", borderRadius: 999,
+          background: C.cyanTint, maxWidth: "100%" },
   chipText: {
     background: "none", border: "none", color: C.text, fontFamily: "inherit", fontSize: 13, padding: "5px 4px 5px 10px",
     cursor: "pointer", textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"
   },
   chipX: { background: "none", border: "none", color: C.muted, fontFamily: "inherit", fontSize: 16, lineHeight: 1,
            padding: "0 8px", cursor: "pointer" },
-  on: { border: `1px solid ${C.gold}` },  // the menu that is open
+  on: { border: "1px solid rgba(72, 184, 200, 0.5)" },  // the menu that is open
   count: { marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 12, fontSize: 12, color: C.muted,
            whiteSpace: "nowrap" },
-  panel: { marginTop: 8, padding: "10px 12px", background: C.header, border: `1px solid ${C.border}`, display: "flex",
+  panel: { marginTop: 8, padding: "12px 14px", background: C.raised, borderRadius: 10, display: "flex",
            flexWrap: "wrap", alignItems: "center", gap: "8px 18px" },
   panelEnd: { marginLeft: "auto", display: "inline-flex", gap: 16 },
   check: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: C.textSoft, cursor: "pointer" },
@@ -271,21 +271,21 @@ const s = {
   off: { opacity: 0.35, cursor: "default" },
   pageText: { fontSize: 12, color: C.textSoft, fontVariantNumeric: "tabular-nums" },
   exportButton: { padding: "7px 12px" },
-  wrap: { overflow: "auto", marginTop: 10, border: `1px solid ${C.border}` },
+  wrap: { overflow: "auto", marginTop: 12, borderRadius: 10, background: C.bg },
   table: { width: "100%", borderCollapse: "collapse", fontSize: 13 },
-  thead: { position: "sticky", top: 0, zIndex: 2, background: C.nav },
-  band: { background: C.header, color: C.muted, textAlign: "left", padding: "5px 10px", fontSize: 11, fontWeight: 700,
-          textTransform: "uppercase", letterSpacing: "0.06em", borderLeft: `1px solid ${C.border}`, whiteSpace: "nowrap" },
+  thead: { position: "sticky", top: 0, zIndex: 2, background: C.bg },
+  band: { background: C.bg, color: C.muted, textAlign: "left", padding: "5px 10px", fontSize: 12, fontWeight: 600, borderLeft: `1px solid ${C.border}`, whiteSpace: "nowrap" },
   bandEmpty: { borderLeft: "none" },
-  th: { background: C.nav, color: C.gold, textAlign: "left", padding: 0, fontWeight: 700, verticalAlign: "bottom" },
-  thNum: { background: C.nav, color: C.gold, textAlign: "right", padding: 0, fontWeight: 700, verticalAlign: "bottom" },
+  th: { background: C.bg, color: C.muted, textAlign: "left", padding: 0, fontWeight: 600, verticalAlign: "bottom",
+        boxShadow: `inset 0 -1px 0 ${C.line}` },
+  thNum: { background: C.bg, color: C.muted, textAlign: "right", padding: 0, fontWeight: 600, verticalAlign: "bottom",
+           boxShadow: `inset 0 -1px 0 ${C.line}` },
   sortBtn: {
     display: "flex", alignItems: "flex-end", gap: 4, width: "100%", background: "none", border: "none", color: "inherit",
     font: "inherit", padding: "6px 10px", cursor: "pointer", textAlign: "left"
   },
   sortRight: { justifyContent: "flex-end", textAlign: "right" },
   arrow: { fontSize: 9, lineHeight: "16px", flex: "none" },
-  td: { padding: "4px 10px", color: C.textSoft, borderTop: `1px solid ${C.panelAlt}`, whiteSpace: "nowrap" },
-  tdNum: { padding: "4px 10px", color: C.text, textAlign: "right", fontVariantNumeric: "tabular-nums",
-           borderTop: `1px solid ${C.panelAlt}`, whiteSpace: "nowrap" }
+  td: { padding: "7px 10px", color: C.textSoft, whiteSpace: "nowrap" },
+  tdNum: { padding: "7px 10px", color: C.text, textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }
 };

@@ -25,11 +25,11 @@ export default function OperatorTable({ rows }) {
 }
 
 const s = {
-  wrapper: { overflowX: "auto", marginTop: 8, borderRadius: 2, border: `1px solid ${C.border}` },
+  wrapper: { overflowX: "auto", marginTop: 8, borderRadius: 8, border: `1px solid ${C.border}` },
   table: { width: "100%", borderCollapse: "collapse", fontSize: 13 },
   th: {
     background: C.header, color: C.gold, fontWeight: 700, padding: "8px 12px", textAlign: "left",
-    whiteSpace: "nowrap", textTransform: "uppercase", letterSpacing: "0.04em", borderBottom: `1px solid ${C.border}`
+    whiteSpace: "nowrap", borderBottom: `1px solid ${C.border}`
   },
   td: { padding: "8px 12px", color: C.textSoft, borderBottom: `1px solid ${C.border}`, verticalAlign: "top" }
 };

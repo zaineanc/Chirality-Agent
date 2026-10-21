@@ -95,11 +95,11 @@ const s = {
   count: { fontSize: 13, fontWeight: 700, color: C.text },
   slots: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: 10, marginBottom: 14 },
   slot: {
-    display: "flex", alignItems: "center", gap: 10, background: C.header, border: `1px solid ${C.gold}`, borderRadius: 2,
+    display: "flex", alignItems: "center", gap: 10, background: C.header, border: `1px solid ${C.gold}`, borderRadius: 8,
     padding: "12px 12px", minWidth: 0
   },
   slotEmpty: {
-    display: "flex", alignItems: "center", gap: 10, border: `1px dashed ${C.border}`, borderRadius: 2, padding: "12px 12px",
+    display: "flex", alignItems: "center", gap: 10, border: `1px dashed ${C.border}`, borderRadius: 8, padding: "12px 12px",
     color: C.muted, fontSize: 14
   },
   slotNo: {
@@ -115,7 +115,7 @@ const s = {
   },
   item: {
     display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: `1px solid ${C.border}`,
-    borderRadius: 2, padding: "5px 10px", fontFamily: "inherit", fontSize: 13, color: C.textSoft, cursor: "pointer", maxWidth: "100%"
+    borderRadius: 8, padding: "5px 10px", fontFamily: "inherit", fontSize: 13, color: C.textSoft, cursor: "pointer", maxWidth: "100%"
   },
   itemOn: { border: `1px solid ${C.gold}`, background: C.header, color: C.text, fontWeight: 700 },
   itemFull: { opacity: 0.4, cursor: "not-allowed" },

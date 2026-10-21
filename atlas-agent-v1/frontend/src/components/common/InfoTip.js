@@ -48,12 +48,12 @@ const s = {
   wrap: { position: "relative", display: "inline-flex", alignItems: "center", verticalAlign: "middle" },
   icon: {
     display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, padding: 0,
-    background: "none", border: "none", color: C.muted, cursor: "help", borderRadius: 2
+    background: "none", border: "none", color: C.muted, cursor: "help", borderRadius: 8
   },
   tip: { position: "absolute", top: "100%", paddingTop: 6, zIndex: 30, width: "max-content", maxWidth: 320 },
   box: {
     display: "block", background: C.header, border: `1px solid ${C.border}`, borderLeft: `3px solid ${C.gold}`,
-    borderRadius: 2, padding: "10px 12px", fontSize: 13, lineHeight: 1.5, color: C.textSoft,
+    borderRadius: 8, padding: "10px 12px", fontSize: 13, lineHeight: 1.5, color: C.textSoft,
     textTransform: "none", letterSpacing: "normal", fontWeight: 400, boxShadow: "0 6px 18px rgba(0,0,0,0.35)",
     whiteSpace: "normal", textAlign: "left"
   }

@@ -392,16 +392,16 @@ const s = {
   chartControls: { display: "flex", flexWrap: "wrap", gap: "10px 24px", marginBottom: 12 },
   chips: { display: "flex", flexWrap: "wrap", gap: 6 },
   chip: {
-    background: "transparent", color: C.textSoft, border: `1px solid ${C.border}`, borderRadius: 2, padding: "5px 10px",
+    background: C.raised, color: C.textSoft, border: "1px solid transparent", borderRadius: 999, padding: "5px 10px",
     fontFamily: "inherit", fontSize: 13, cursor: "pointer", whiteSpace: "nowrap", flex: "none"
   },
-  chipOn: { color: C.black, background: C.gold, border: `1px solid ${C.gold}`, fontWeight: 700 },
+  chipOn: { color: C.cyanText, background: C.cyanTint, border: "1px solid rgba(72, 184, 200, 0.35)", fontWeight: 600 },
   chipOff: { color: C.muted, border: `1px dashed ${C.border}`, textDecoration: "line-through", cursor: "not-allowed", opacity: 0.7 },
   body: { display: "flex", flexDirection: "column", gap: 16, transition: "opacity 120ms" },
   panels: { display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" },
   panelColumn: { flex: "1 1 520px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 },
   legend: { display: "flex", flexWrap: "wrap", gap: "6px 18px", marginBottom: 10 },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: C.textSoft },
-  lineKey: { width: 16, height: 3, borderRadius: 2, flex: "none" },
+  lineKey: { width: 16, height: 3, borderRadius: 8, flex: "none" },
   exportButton: { padding: "7px 12px" }
 };

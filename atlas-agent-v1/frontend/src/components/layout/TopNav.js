@@ -1,16 +1,16 @@
 import React, { useEffect } from "react";
-import { C } from "../../styles/theme";
+import { C, FONT_DISPLAY, R } from "../../styles/theme";
 import { PAGES } from "../../constants/pages";
 
 // The top bar: brand, one link per page (constants/pages.js) with an optional badge (e.g. "New" on Report), logo
-export default function TopNav({ active, badges = {} }) {
+export default function TopNav({ active, badges = {}, overMap = false }) {
   useEffect(() => {  // on a phone the tabs scroll sideways: keep the current one in view
     document.querySelector(".topnav-links [aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active]);
   return (
-    <header className="topnav" style={s.bar}>
+    <header className="topnav" style={{ ...s.bar, ...(overMap ? s.overMap : {}) }}>
       <div style={s.brand}>
-        <span style={s.logo}>Atlas</span>
+        <span style={s.logo}>ATLAS</span>
         <span style={s.tagline}>by Chirality</span>
       </div>
 
@@ -33,28 +33,21 @@ export default function TopNav({ active, badges = {} }) {
 
 const s = {
   bar: {
-    zIndex: 10, display: "flex", alignItems: "stretch", gap: 32, flexWrap: "wrap",
-    padding: "0 24px", minHeight: 60, background: `linear-gradient(180deg, ${C.header} 0%, ${C.nav} 100%)`,
-    borderBottom: `1px solid ${C.border}`, boxShadow: "0 2px 6px rgba(0,0,0,0.25)"
+    zIndex: 10, display: "flex", alignItems: "stretch", gap: 28, flexWrap: "wrap",
+    padding: "0 24px", minHeight: 60, background: C.bg, borderBottom: `1px solid ${C.line}`
   },
+  // over the map on Home: translucent, the map showing through
+  overMap: { background: "rgba(18, 24, 33, 0.78)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)" },
   brand: { display: "flex", alignItems: "baseline", gap: 8, alignSelf: "center" },
-  logo: { fontWeight: 700, fontSize: 24, color: C.gold, textTransform: "uppercase", letterSpacing: "0.08em", lineHeight: 1 },
-  tagline: { fontWeight: 300, fontSize: 13, color: C.text, letterSpacing: "0.04em" },
-  nav: { display: "flex", alignItems: "stretch", gap: 4, flex: 1 },
+  logo: { fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 24, color: C.gold, letterSpacing: "0.06em", lineHeight: 1 },
+  tagline: { fontSize: 13, color: C.muted },
+  nav: { display: "flex", alignItems: "center", gap: 2, flex: 1 },
   link: {
-    display: "flex", alignItems: "center", padding: "0 14px", fontSize: 14, fontWeight: 700, color: C.muted,
-    textTransform: "uppercase", letterSpacing: "0.06em", borderBottom: "3px solid transparent", textDecoration: "none",
-    whiteSpace: "nowrap"
+    display: "flex", alignItems: "center", gap: 8, padding: "7px 12px", fontSize: 14, fontWeight: 500, color: C.muted,
+    borderRadius: R.control, textDecoration: "none", whiteSpace: "nowrap"
   },
-  linkActive: { color: C.gold, borderBottom: `3px solid ${C.gold}` },
-  navBadge: {
-    marginLeft: 8, fontSize: 10, color: C.black, background: C.gold, borderRadius: 2, padding: "1px 6px",
-    letterSpacing: "0.04em"
-  },
+  linkActive: { color: C.text, background: C.raised, boxShadow: `inset 0 -2px 0 ${C.gold}` },
+  navBadge: { fontSize: 11, fontWeight: 600, color: C.ink, background: C.gold, borderRadius: R.chip, padding: "1px 8px" },
   right: { display: "flex", alignItems: "center", gap: 16 },
-  badge: {
-    fontSize: 12, color: C.gold, border: `1px solid ${C.gold}`, borderRadius: 2, padding: "3px 10px",
-    textTransform: "uppercase", letterSpacing: "0.06em", whiteSpace: "nowrap"
-  },
-  companyLogo: { height: 28, display: "block", opacity: 0.9 }
+  companyLogo: { height: 26, display: "block", opacity: 0.85 }
 };
