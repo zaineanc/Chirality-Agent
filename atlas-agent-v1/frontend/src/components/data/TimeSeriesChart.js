@@ -6,10 +6,10 @@ import { C } from "../../styles/theme";
 // selects a range of months to zoom into (`onZoom(first, last)` with indexes into `months`). Text never takes a
 // series colour.
 //   months: ["2022-01", ...]; series: [{ key, label, color, values: [number per month] }]
-export const SURFACE = C.header;            // the chart's own darker surface: the series colours clear 3:1 on it
-export const GRID = "#454545";              // hairline gridlines, one step off the surface
-const AXIS = "#5C5C5C";
-export const ZERO = "#7a7a7a";              // the zero line (or the fitted axis's base): a step brighter than the grid
+export const SURFACE = C.bg;                // the chart's own darker surface: the series colours clear 3:1 on it
+export const GRID = "#1f2a39";              // hairline gridlines, one step off the surface
+const AXIS = "#2c3a4f";
+export const ZERO = "#4a5b72";              // the zero line (or the fitted axis's base): a step brighter than the grid
 const DEFAULT_HEIGHT = 320;
 const M = { top: 14, right: 18, bottom: 40, left: 64 };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

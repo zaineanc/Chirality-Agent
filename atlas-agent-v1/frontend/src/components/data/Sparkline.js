@@ -35,9 +35,9 @@ export default function Sparkline({ values, months = [], width = 170, height = 3
       <svg width={width} height={height} style={{ display: "block", overflow: "visible" }} onPointerMove={onMove}
         onPointerLeave={() => setHover(null)} role="img"
         aria-label={labelled ? `Trend ${months[0]} to ${months[months.length - 1]}, from ${format(ys[0])} to ${format(lv)}` : "Trend"}>
-        {zero && <line x1={pad} x2={width - pad} y1={y(0)} y2={y(0)} stroke="#5c5c5c" strokeWidth={1} />}
-        {average != null && <line x1={pad} x2={width - pad} y1={y(average)} y2={y(average)} stroke="#8c8c8c" strokeWidth={1} opacity={0.6} />}
-        <path d={d} fill="none" stroke="#a6a6a6" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+        {zero && <line x1={pad} x2={width - pad} y1={y(0)} y2={y(0)} stroke="#2c3a4f" strokeWidth={1} />}
+        {average != null && <line x1={pad} x2={width - pad} y1={y(average)} y2={y(average)} stroke="#8a98aa" strokeWidth={1} opacity={0.5} />}
+        <path d={d} fill="none" stroke="#48b8c8" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
         {hover != null && hv != null && <circle cx={x(hover)} cy={y(hv)} r={3} fill={C.text} />}
         <circle cx={x(li)} cy={y(lv)} r={3} fill={accent} stroke={C.panel} strokeWidth={1.5} />
       </svg>

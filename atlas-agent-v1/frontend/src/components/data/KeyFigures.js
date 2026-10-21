@@ -111,7 +111,7 @@ const s = {
   mixRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 14px" },
   mixLabel: { fontSize: 13, color: C.textSoft, flex: "0 0 90px" },
   // Segments touch through a 2px gap in the panel colour, never a stroke
-  mixBar: { display: "flex", gap: 2, height: 14, background: C.panel, borderRadius: 8, overflow: "hidden", flex: "1 1 220px" },
+  mixBar: { display: "flex", gap: 2, height: 12, background: C.raised, borderRadius: 999, overflow: "hidden", flex: "1 1 220px" },
   segment: { flexBasis: 0, minWidth: 2 },
   mixLegend: { display: "flex", flexWrap: "wrap", gap: "2px 14px" },
   mixItem: { display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: C.textSoft, whiteSpace: "nowrap" },
