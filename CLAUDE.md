@@ -159,7 +159,16 @@ went from ~9 s to ~1 s; a report loads the model only for an operator with in-si
    2026-10-21, user asked: reports focus on one operator; the prompt judges it against its own history, never against
    or ranked with operators not in the evidence; `PROFILE_BULLETS` 5–8 → 8–12; the panel's New report has one slot and a
    chip replaces the pick; a 1-operator request for CNRL measured 39.8k chars → max_tokens 15.5k, reasoning 8.5k; not
-   verified with a real report yet. Was the first 2 rows from 2026-09-30, the first 2 `high`-priority rows
+   verified with a real report yet. **Province reports (same day, user asked):** New report's Province = All / Alberta /
+   Saskatchewan / British Columbia (`JobRequest.province`, `run_email_report(province=)`, `check_province`): the
+   evidence keeps the group's codes of that province (`code_province`), GHGRP facilities of that province (names from the
+   whole group), company-wide grants, and leaves the Alberta-only sections (Petrinex facility list, AER, in-situ decks
+   and the AER preamble) out of SK/BC reports; SCOPE says the province only (`_scope`), the request and the email
+   subject name it, the Report page title adds "<province> only". `/status` target_operators carry `provinces`
+   (`operator_provinces`: provinces with volumes for the group's codes, plus AB for any AB code; cached on the
+   companies/volumes loads); targets without data in the chosen province are greyed out and a pick without it is dropped.
+   Proof: evidence with no province identical to the baseline for all 39 targets; e.g. CNRL 20,091 chars all, AB 16,956,
+   BC 11,586; tests 216 pass (+ the known export-database test). Was the first 2 rows from 2026-09-30, the first 2 `high`-priority rows
    until 2026-10-12, when the user removed the priority column and its badges; 5 until 2026-09-30), of
    `business_context/target_operators.csv` (or the operators picked in the web panel);
    `backend/report/evidence.py` gathers each operator's evidence in Python, **all from SQLite** (BA rows,
@@ -304,8 +313,10 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   CORS, and no `--reload`. Not planned yet.
 
 ## Current settings
-- Model: `LLM_MODEL=nvidia/nemotron-3-super-120b-a12b:free` in `.env` (code default is still
-  `nvidia/nemotron-3.5-lightning:free`). Verified with real reports:
+- Model: **`LLM_MODEL=minimax/minimax-m3.1-flash:free` in `.env` since 2026-10-21 (user asked)**; its OpenRouter endpoint
+  (Minimax) was up 100% and lists `reasoning`, `max_tokens`, `temperature`; not verified with a real report yet. Before:
+  `nvidia/nemotron-3-super-120b-a12b:free` (its Nvidia endpoint was down 2026-10-20/21: 404 "Function ... Not found",
+  E502). Code default is still `nvidia/nemotron-3.5-lightning:free`. Earlier verified reports (the Nemotron model):
   - 2026-09-27: 1 request, 20.1k tokens (~11k prompt; the rest is answer plus ~6k hidden reasoning); all 5
     operators, fields and sections present; all citations valid; ~676 words vs. the 600 limit.
   - 2026-09-28, after the move to SQLite evidence: 1 request, 64 s, 5 operators, all sections, 30 citations

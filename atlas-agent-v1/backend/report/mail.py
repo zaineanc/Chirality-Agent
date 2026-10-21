@@ -98,13 +98,13 @@ def check_recipients(recipients):
         raise ValueError(f"Reports can only be emailed to {allowed} addresses; not allowed: {', '.join(outside)}")
 
 
-def send_email(body, sources, receiver_email_list, data_note=""):
+def send_email(body, sources, receiver_email_list, data_note="", scope=""):
     if not (SENDER_EMAIL and GMAIL_APP_PASSWORD and receiver_email_list):
         raise ValueError("Set SENDER_EMAIL, GMAIL_APP_PASSWORD and EMAIL_RECIPIENTS in .env")
     check_recipients(receiver_email_list)
 
     html_body = build_email_from_body(body, sources, data_note)
-    subject = f"Operator Intelligence Report — {date.today().isoformat()}"
+    subject = f"Operator Intelligence Report — {scope + ' — ' if scope else ''}{date.today().isoformat()}"
 
     with smtplib.SMTP("smtp.gmail.com", 587) as server:
         server.starttls()

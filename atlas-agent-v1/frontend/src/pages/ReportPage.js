@@ -37,6 +37,8 @@ const Markdown = ({ children }) => (
   <div className="markdown-content"><ReactMarkdown components={markdownComponents}>{children}</ReactMarkdown></div>
 );
 
+const PROVINCE_NAMES = { AB: "Alberta", SK: "Saskatchewan", BC: "British Columbia" };
+
 // The last generated report on its own page: a header with what it covers, then the summary, the operator table,
 // each section of the report and its sources, with a bar to jump between them. Before any report, it says how to
 // get one; while one is being written, it says so.
@@ -76,7 +78,8 @@ export default function ReportPage({ report, job, reportRunning }) {
       <div style={ui.page}>
         <header style={s.header}>
           <div style={ui.label}>Operator report</div>
-          <h1 style={s.title}>{operators.length ? operators.join(" · ") : "Operator report"}</h1>
+          <h1 style={s.title}>{operators.length ? operators.join(" · ") : "Operator report"}
+            {PROVINCE_NAMES[result.province] ? ` · ${PROVINCE_NAMES[result.province]} only` : ""}</h1>
           <div style={s.meta}>
             <span>Finished {shortDateTime(report.finished_at || report.started_at)}</span>
             <span>{result.emailed ? `Emailed to ${(result.recipients || []).join(", ")}` : "Not emailed"}</span>

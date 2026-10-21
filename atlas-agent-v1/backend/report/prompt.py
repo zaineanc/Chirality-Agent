@@ -138,7 +138,7 @@ these four section headings, with three # each.
 ### SUMMARY
 3–5 sentences: whether and how to approach this operator and why, the most important findings, and where its
 normalized figures are heading (e.g. "releases per 1,000 licences down a third on the 12 months before").
-Say that volumes, wells, acquisitions and GHGRP cover Alberta, Saskatchewan and British Columbia, and AER data Alberta only.
+Say what the data covers, as the evidence's SCOPE line gives it (every province, or one province only).
 
 ### OPERATOR PROFILES
 **Operator Name**, then {PROFILE_BULLETS} bullet points with citations, covering in turn

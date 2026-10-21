@@ -33,6 +33,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   // ---- the next report (the former control panel)
   const [email, setEmail] = useState(true);
   const [chosen, setChosen] = useState(null);                 // report operators; null until the status loads
+  const [province, setProvince] = useState(null);             // the report's province; null = every province
   const [recipientsText, setRecipientsText] = useState(null);
   const [startError, setStartError] = useState(null);
   useEffect(() => {
@@ -46,7 +47,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   const start = async kind => {
     setStartError(null);
     try {
-      setJob(await startJob({ kind, email: emailOn, operators: chosen, recipients }));
+      setJob(await startJob({ kind, email: emailOn, operators: chosen, recipients, province }));
     } catch (err) {
       setStartError(err.message);
     }
@@ -176,6 +177,11 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   // ---- the pieces, placed below for a wide screen or a phone
   const composer = targets.length > 0 && chosen ? (
     <ReportComposer operators={targets} defaults={status.report_operators} selected={chosen} onChange={setChosen}
+      province={province} onProvinceChange={p => {
+        // a picked operator with no data in the new province drops out of the report
+        setProvince(p);
+        if (p) setChosen(c => (c || []).filter(n => (targets.find(t => t.name === n)?.provinces || []).includes(p)));
+      }}
       max={status?.max_operators ?? 2} running={running} job={job} status={status} emailOn={emailOn} onEmailChange={setEmail}
       recipientsText={recipientsText} onRecipientsChange={setRecipientsText} onStart={start} error={startError} compact />
   ) : <div style={ui.muted}>{status ? "No target list" : "…"}</div>;

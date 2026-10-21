@@ -57,10 +57,10 @@ export const getAcquisitions = target => request(`/data/acquisitions${target ? `
 export const getCurrentJob = () => request("/jobs/current");
 
 // Starts a menu action; the backend refuses a second one while one runs (409)
-export const startJob = ({ kind, email, operators, recipients }) => request("/jobs", {
+export const startJob = ({ kind, email, operators, recipients, province }) => request("/jobs", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ kind, email, operators, recipients })
+  body: JSON.stringify({ kind, email, operators, recipients, province: province || null })
 });
 
 // A file from the backend, handed to the viewer to save; `name(response)` picks its file name

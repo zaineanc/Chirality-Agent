@@ -14,7 +14,8 @@ from ..pipeline.bronze import records as bronze_records
 from ..pipeline.silver import loaded as silver_loaded
 from .output import split_answer
 from .business_context import load_business_context
-from .evidence import (load_report_operators, pick_operators, build_report_evidence, petrinex_retrieved,
+from ..provinces import PROVINCES
+from .evidence import (operator_provinces, load_report_operators, pick_operators, build_report_evidence, petrinex_retrieved,
                        TARGET_LIST_FILES)
 
 REPORT_OPERATORS = 1  # one operator per report (2026-10-21, user asked; was 2 from 2026-09-30, 5 before): the
@@ -115,10 +116,11 @@ def data_status(today=None):
     return "Data: " + "; ".join(parts), warnings
 
 
-def run_email_report(update_data=True, send=True, operator_names=None, recipients=None):
+def run_email_report(update_data=True, send=True, operator_names=None, recipients=None, province=None):
     """Build the operator report (optionally updating the data first) and email it unless `send` is False.
     `operator_names` picks up to REPORT_OPERATORS target-list operators (default: the first rows of the list);
-    `recipients` replaces EMAIL_RECIPIENTS for this run only.
+    `recipients` replaces EMAIL_RECIPIENTS for this run only; `province` ("AB", "SK", "BC") restricts the report to
+    that province (the operator must have data there), None = every province.
     Returns {"body", "sources", "data_note", "emailed", "raw_path"} so the web app can show the report."""
     # Checked before any update, so a bad name doesn't cost an update or a request
     operators = (pick_operators(operator_names, REPORT_OPERATORS) if operator_names
@@ -126,6 +128,8 @@ def run_email_report(update_data=True, send=True, operator_names=None, recipient
     if not operators:
         raise AtlasError("E702", "No operators to report on: mark some rows 'high' in business_context/target_operators.csv, "
                            "or pick operators in the web control panel.")
+    if province:
+        check_province(operators, province)
     recipients = recipients or EMAIL_RECIPIENTS
     if update_data:
         update_all_sources()
@@ -143,10 +147,13 @@ def run_email_report(update_data=True, send=True, operator_names=None, recipient
     with progress("Writing the report", total=3 if send else 2) as steps:
         print(f"Gathering data on {', '.join(op['name'] for op in operators)}...")
         steps.item("Gathering evidence")
-        evidence, evidence_sources = build_report_evidence(operators)
+        evidence, evidence_sources = build_report_evidence(operators, province)
         steps.advance()
         print("Querying LLM for the operator report...")
         query = EVIDENCE_QUERY.format(names=", ".join(op["name"] for op in operators))
+        if province:
+            query += (f" This report covers {PROVINCES[province]} only: judge the operator on its {PROVINCES[province]} "
+                      f"operations and say so; never present these figures as the whole company.")
         # The target list stays out of the system prompt: the report's operators carry their notes in the evidence
         business_context = load_business_context(skip=TARGET_LIST_FILES)
         with progress("Waiting for the LLM (one request; usually 1–5 min)"):
@@ -162,9 +169,19 @@ def run_email_report(update_data=True, send=True, operator_names=None, recipient
         if send:
             steps.item("Sending the email")
             print(f"Sending email to {len(recipients)} recipient(s)...")
-            send_email(body=body, sources=sources, receiver_email_list=recipients, data_note=data_note)
+            send_email(body=body, sources=sources, receiver_email_list=recipients, data_note=data_note,
+                       **({"scope": PROVINCES[province]} if province else {}))
             steps.advance()
         else:
             print("Report ready (not emailed).")
     return {"body": body, "sources": sources, "data_note": data_note, "emailed": send, "raw_path": raw_path,
-            "recipients": recipients if send else []}
+            "recipients": recipients if send else [], "province": province}
+
+
+def check_province(operators, province):
+    """Raises ValueError unless `province` is one Atlas covers and every operator has data there."""
+    if province not in PROVINCES:
+        raise ValueError(f"Unknown province '{province}' (choose {', '.join(PROVINCES)})")
+    missing = [op["name"] for op in operators if province not in operator_provinces(op)]
+    if missing:
+        raise ValueError(f"No {PROVINCES[province]} data for {', '.join(missing)}")

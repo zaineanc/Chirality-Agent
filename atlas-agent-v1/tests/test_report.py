@@ -698,3 +698,37 @@ def test_release_evidence_before_the_first_conformed_build(temp_pipeline):
         conn.execute(insert(db.loads).values(source="aer_incidents", unit="snapshot", rows=1, loaded_at="2026-10-19T13:00:00"))
     text, _ = ev_aer._aer_evidence({"aer_incidents": {"loaded_at": "2026-10-19T13:00:00"}}, {"T001"}, 1, date(2026, 10, 19))
     assert "1 AER-recorded releases since 2026" in text
+
+
+# ---------- one province ----------
+
+def test_province_report_is_checked_before_it_starts(monkeypatch):
+    """A report on one province: an unknown province, or an operator with no data there, is refused before anything
+    runs; the panel's target list says which provinces each operator has data in."""
+    from fastapi.testclient import TestClient
+    from backend.web import server
+    from backend.report.evidence import load_target_operators, operator_provinces
+    monkeypatch.setitem(server.ACTIONS, "report", lambda req: pytest.fail("must not start"))
+    monkeypatch.setattr(server, "free_requests_left", lambda: {"used": 0, "limit": 50, "remaining": 50})
+    client = TestClient(server.app)
+    targets = load_target_operators()
+    listed = {t["name"]: t["provinces"] for t in client.get("/status").json()["target_operators"]}
+    assert set(listed) == {t["name"] for t in targets} and all(set(p) <= {"AB", "SK", "BC"} for p in listed.values())
+    without_bc = next(t for t in targets if "BC" not in operator_provinces(t))
+    assert listed[without_bc["name"]] == operator_provinces(without_bc)
+    for body, message in (({"operators": [targets[0]["name"]], "province": "MB"}, "Unknown province"),
+                          ({"operators": [without_bc["name"]], "province": "BC"}, "No British Columbia data")):
+        response = client.post("/jobs", json={"kind": "report", "email": False, **body})
+        assert response.status_code == 400 and message in response.json()["detail"], body
+
+
+def test_province_evidence_keeps_that_province_only():
+    from backend.provinces import code_province
+    from backend.report.evidence import load_target_operators, operator_provinces, build_report_evidence
+    target = next(t for t in load_target_operators() if {"AB", "BC"} <= set(operator_provinces(t)))
+    everything, _ = build_report_evidence([target])
+    bc, sources = build_report_evidence([target], province="BC")
+    assert "SCOPE: this report covers BRITISH COLUMBIA ONLY" in bc and "British Columbia only, the group's" in bc
+    assert len(bc) < len(everything) and not any(k.startswith(("INCIDENTS-", "INACTIVE-", "INSITU-")) for k in sources)
+    codes = bc.split("British Columbia BA codes: ")[1].split(".")[0].split(", ")
+    assert codes and all(code_province(c) == "BC" for c in codes)

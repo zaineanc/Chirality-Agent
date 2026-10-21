@@ -5,7 +5,7 @@ import pandas as pd
 from sqlalchemy import select
 from ..targets import TARGET_LIST_FILES, load_target_operators, search_term  # noqa: F401 (used by run.py, web)
 from ..db import get_engine, loads, companies, volumes
-from ..provinces import province_name
+from ..provinces import PROVINCES, code_province, province_name
 from ..pipeline.sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record
 from ..pipeline.sources.petrinex_reference import REPORTS_BY_TITLE, BA_TITLE, FACILITY_TITLE, TABLES_SOURCE, normalize
 from ..pipeline.sources.petrinex_volumes import load_manifest, operator_names as load_operator_names
@@ -129,7 +129,50 @@ def _pipeline_preamble(ghgrp_loaded, grants_loaded, transfers_loaded=None, wells
     return text
 
 
-def _preamble(retrieved, stored, aer_loads):
+def _scope(province):
+    """The preamble's SCOPE: every province Atlas covers, or the one a report is restricted to."""
+    if not province:
+        return ("\nSCOPE: production, water, injection, flaring and venting volumes, wells and drilling, acquisitions "
+                "(facilities changing operator) and GHGRP emissions cover ALBERTA, SASKATCHEWAN AND BRITISH COLUMBIA "
+                "(Petrinex runs the first two registries, the BC Energy Regulator the third); where a company reports in "
+                "several, totals are combined and each province's part is given. British Columbia volumes are credited to "
+                "each well's current operator (BCER publishes no operator history per well). Everything else (the facility "
+                "list, AER licences, releases and inactive wells, AER presentations) covers ALBERTA ONLY; BC spills and "
+                "inactive wells aren't in the data. Manitoba and US operations are never included. Federal funding is "
+                "company-wide.")
+    name = PROVINCES[province].upper()
+    text = (f"\nSCOPE: this report covers {name} ONLY. Every figure below is for the company group's {PROVINCES[province]} "
+            f"BA codes (listed under each operator) and, for GHGRP emissions, its facilities in {PROVINCES[province]}. "
+            f"Operations in the other provinces are left out on purpose: never describe these figures as the whole "
+            f"company. Federal funding is the exception: it is company-wide (agreements have no location).")
+    if province == "AB":
+        text += " AER licences, releases, inactive wells and AER presentations are Alberta's and are included."
+    else:
+        text += (" The Petrinex facility list and AER data (licences, releases, inactive wells, presentations) cover "
+                 "Alberta only, so they aren't part of this report.")
+    if province == "BC":
+        text += (" British Columbia volumes are credited to each well's current operator (BCER publishes no operator "
+                 "history per well); BC spills and inactive wells aren't in the data.")
+    return text
+
+
+def operator_provinces(operator, operator_names=None):
+    """The provinces a target operator's company group has data in: those where its codes report volumes, plus Alberta
+    whenever the group has an Alberta code (AER data). A province report can be written for these only."""
+    if operator_names is None:
+        operator_names = load_operator_names() if load_manifest() else {}
+    codes, _ = _company_group(_operator_ba_codes(operator, search_term(operator["name"]), operator_names))
+    if not codes:
+        return []
+    with get_engine().connect() as conn:
+        reporting = {p for (p,) in conn.execute(select(volumes.c.province).distinct()
+                                                .where(volumes.c.operator_ba_id.in_(sorted(codes))))}
+    if any(code_province(c) == "AB" for c in codes):
+        reporting.add("AB")
+    return [p for p in PROVINCES if p in reporting]
+
+
+def _preamble(retrieved, stored, aer_loads, province=None):
     """What the evidence's rows and numbers are, said once instead of once per operator."""
     text = (f"Petrinex reference lists retrieved {retrieved}. Rows are cited by their code, [BA-<BA code>] or "
             f"[FAC-<facility code>], followed by the rest of the row. BA row columns: "
@@ -140,7 +183,7 @@ def _preamble(retrieved, stored, aer_loads):
                  f"3 significant figures (k = thousand, M = million). Water/oil ratio = water produced ÷ oil. "
                  f"Flared, vented and fuel gas are natural-gas volumes reported to Petrinex: indicators of emissions, "
                  f"not emissions measurements; the share = (flared + vented) ÷ gas produced.")
-    if any(aer_loads.values()):
+    if any(aer_loads.values()) and province in (None, "AB"):  # AER data is Alberta's: not in an SK or BC report
         dates = sorted(r["loaded_at"][:10] for r in aer_loads.values() if r)
         text += (f"\nAER data (retrieved {dates[0]}" + (f" to {dates[-1]}" if dates[-1] != dates[0] else "") +
                  "): counts are totals computed by us from every row for the operator's BA codes. Releases are "
@@ -149,15 +192,8 @@ def _preamble(retrieved, stored, aer_loads):
              "from our confirmed company links), every count and total covers all of the group's BA codes together, "
              "including a merged company's history before the merger (pro forma). Facilities are counted by the "
              "facility's operator code.")
-    text += ("\nSCOPE: production, water, injection, flaring and venting volumes, wells and drilling, acquisitions "
-             "(facilities changing operator) and GHGRP emissions cover ALBERTA, SASKATCHEWAN AND BRITISH COLUMBIA "
-             "(Petrinex runs the first two registries, the BC Energy Regulator the third); where a company reports in "
-             "several, totals are combined and each province's part is given. British Columbia volumes are credited to "
-             "each well's current operator (BCER publishes no operator history per well). Everything else (the facility "
-             "list, AER licences, releases and inactive wells, AER presentations) covers ALBERTA ONLY; BC spills and "
-             "inactive wells aren't in the data. Manitoba and US operations are never included. Federal funding is "
-             "company-wide."
-             "\nReading the numbers: 'Last 12 months' rows are the current picture; calendar years marked 'partial' "
+    text += _scope(province)
+    text += ("\nReading the numbers: 'Last 12 months' rows are the current picture; calendar years marked 'partial' "
              "are incomplete, so don't compare them with full years. For thermal (steam) operations most produced "
              "water is returned steam, so the steam-oil ratio says more than the water/oil ratio. Release rates per "
              "1,000 well licences compare integrity records across operators of different sizes. AER failure-type and "
@@ -166,8 +202,9 @@ def _preamble(retrieved, stored, aer_loads):
     return text
 
 
-def build_report_evidence(operators):
-    """(evidence text for the LLM, {source_id: citation info}) for the report's operators."""
+def build_report_evidence(operators, province=None):
+    """(evidence text for the LLM, {source_id: citation info}) for the report's operators; `province` ("AB", "SK" or
+    "BC") restricts it to that province's BA codes and GHGRP facilities (None = every province)."""
     retrieved = petrinex_retrieved()
     stored = load_manifest()
     operator_names = load_operator_names() if stored else {}
@@ -177,26 +214,34 @@ def build_report_evidence(operators):
     wells_loaded = _silver_loaded("petrinex_well_infrastructure")
     today = date.today()
 
-    blocks, sources = [_preamble(retrieved, stored, aer_loads)
+    blocks, sources = [_preamble(retrieved, stored, aer_loads, province)
                        + _pipeline_preamble(ghgrp_loaded, grants_loaded, transfers_loaded, wells_loaded)], {}
     for number, operator in enumerate(operators, start=1):
         term = search_term(operator["name"])
-        ba_codes, group_line = _company_group(_operator_ba_codes(operator, term, operator_names))
+        group_codes, group_line = _company_group(_operator_ba_codes(operator, term, operator_names))
+        ba_codes = {c for c in group_codes if code_province(c) == province} if province else group_codes
         sections = [f'## {operator["name"]} (searched as "{term}")']
         if group_line:
             sections.append(group_line)
+        if province:
+            sections.append(f"This report: {PROVINCES[province]} only, the group's {PROVINCES[province]} BA codes: "
+                            + (", ".join(sorted(ba_codes)) or "none") + ".")
         if operator["notes"]:
             sections.append(f"Our notes (target list, not a source): {operator['notes']}")
+        # Alberta's own sources (the Petrinex facility list, AER data, AER presentations) are left out of a
+        # Saskatchewan or British Columbia report instead of saying "none" for codes they can't have
+        alberta = province in (None, "AB")
+        skip = lambda section: ("", {}) if not alberta else section()
         for text, found in (_ba_evidence(ba_codes, term, retrieved),
-                            _facility_evidence(ba_codes, number, retrieved),
+                            skip(lambda: _facility_evidence(ba_codes, number, retrieved)),
                             _volume_evidence(stored, operator_names, ba_codes, operator, term, number),
                             _emissions_evidence(stored, operator_names, ba_codes, number),
-                            _aer_evidence(aer_loads, ba_codes, number, today),
+                            skip(lambda: _aer_evidence(aer_loads, ba_codes, number, today)),
                             _well_evidence(wells_loaded, ba_codes, number, today),
                             bc_evidence(ba_codes, number, today),
-                            _insitu_evidence(ba_codes, number),
-                            _ghgrp_evidence(ghgrp_loaded, ba_codes, number),
-                            _grant_evidence(grants_loaded, ba_codes, number),
+                            skip(lambda: _insitu_evidence(ba_codes, number)),
+                            _ghgrp_evidence(ghgrp_loaded, ba_codes, number, province=province, name_codes=group_codes),
+                            _grant_evidence(grants_loaded, group_codes, number),
                             _transfer_evidence(transfers_loaded, ba_codes, number, today)):
             if text:
                 sections.append(text)

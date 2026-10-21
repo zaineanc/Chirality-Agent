@@ -9,11 +9,14 @@ const REPORT = ACTIONS.find(a => a.kind === "report");
 const UPDATE_REPORT = ACTIONS.find(a => a.kind === "update_report");
 
 // Composing the next report, top to bottom: the operators it covers (one slot each, filled from the target list),
-// where it goes (email and this run's recipients), and the two ways to write it (from the current data, or after an
-// update). The picks and recipients last until the page is reloaded; .env keeps the default recipients.
+// the province it covers (all, or one: a target with no data there is greyed out), where it goes (email and this run's
+// recipients), and the two ways to write it (from the current data, or after an update). The picks and recipients last
+// until the page is reloaded; .env keeps the default recipients. operators: [{ name, provinces }]
+const PROVINCE_CHOICES = [[null, "All provinces"], ["AB", "Alberta"], ["SK", "Saskatchewan"], ["BC", "British Columbia"]];
+
 export default function ReportComposer({
   id, operators, defaults, selected, onChange, max, running, job, status, emailOn, onEmailChange, recipientsText,
-  onRecipientsChange, onStart, error, style, compact = false
+  onRecipientsChange, onStart, error, style, compact = false, province = null, onProvinceChange
 }) {
   const [filter, setFilter] = useState("");
   const configured = !!status?.email_configured;
@@ -24,6 +27,8 @@ export default function ReportComposer({
   const shown = sortedTargets(operators).filter(op => op.name.toLowerCase().includes(filter.toLowerCase()));  // A–Z
   const slots = Array.from({ length: max }, (_, i) => selected[i] || null);
   const canReport = selected.length > 0 && !running && !!status;
+  const has = op => !province || (op.provinces || []).includes(province);
+  const provinceName = PROVINCE_CHOICES.find(([key]) => key === province)?.[1];
 
   return (
     <Card id={id} title="New report" style={{ ...s.card, ...(compact ? s.compact : {}), ...style }}
@@ -40,19 +45,32 @@ export default function ReportComposer({
         ))}
       </div>
 
+      {onProvinceChange && (
+        <div style={s.provinces} role="group" aria-label="Province">
+          {PROVINCE_CHOICES.map(([key, label]) => (
+            <button key={label} type="button" aria-pressed={province === key} disabled={running}
+              onClick={() => onProvinceChange(key)}
+              style={{ ...ui.chip, padding: "4px 11px", ...(province === key ? ui.chipOn : {}) }}>{label}</button>
+          ))}
+        </div>
+      )}
+
       <div style={s.tools}>
         <input style={{ ...ui.input, flex: 1, minWidth: 0 }} placeholder="Search operators"
           value={filter} aria-label="Search the target list" onChange={e => setFilter(e.target.value)} />
-        <button type="button" style={ui.linkBtn} onClick={() => onChange(defaults)} disabled={running}>Default</button>
+        <button type="button" style={ui.linkBtn} disabled={running}
+          onClick={() => onChange(defaults.filter(n => has(operators.find(op => op.name === n) || {})))}>Default</button>
         <button type="button" style={ui.linkBtn} onClick={() => onChange([])} disabled={running}>Clear</button>
       </div>
       <div style={{ ...s.list, ...(compact ? { height: 124 } : {}) }} role="group" aria-label="Target operators">
         {shown.map(op => {
           const checked = selected.includes(op.name);
           const full = max > 1 && !checked && selected.length >= max;
+          const off = !has(op);  // no data in the chosen province
           return (
-            <button key={op.name} type="button" onClick={() => toggle(op.name)} disabled={full || running} aria-pressed={checked}
-              style={{ ...s.item, ...(checked ? s.itemOn : {}), ...(full ? s.itemFull : {}) }}>
+            <button key={op.name} type="button" onClick={() => toggle(op.name)} disabled={full || off || running}
+              aria-pressed={checked} title={off ? `No ${provinceName} data` : undefined}
+              style={{ ...s.item, ...(checked ? s.itemOn : {}), ...(full || off ? s.itemFull : {}) }}>
               <span style={s.itemName}>{op.name}</span>
             </button>
           );
@@ -93,6 +111,7 @@ export default function ReportComposer({
 }
 
 const s = {
+  provinces: { display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 },
   card: { display: "flex", flexDirection: "column" },
   compact: { background: "transparent", padding: 0, borderRadius: 0 },
   count: { fontSize: 13, fontWeight: 600, color: C.muted },

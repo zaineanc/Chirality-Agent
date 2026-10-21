@@ -106,27 +106,55 @@ def _target_codes(target):
     return group_name, codes
 
 
+_provinces_cache = {}
+
+
+def _target_provinces(targets):
+    """The target list for the panel, each with the provinces its group has data in (a province report can be written
+    for those only); kept until the company groups or the volumes load again."""
+    from sqlalchemy import select
+    from ..db import get_engine, loads
+    from ..report.evidence import operator_provinces
+    with get_engine().connect() as conn:
+        key = tuple(conn.execute(select(loads.c.source, loads.c.loaded_at).where(
+            loads.c.source.in_(["companies", "petrinex_volumetric", "petrinex_volumetric_sk", "bcer"]))
+            .order_by(loads.c.source, loads.c.unit)).all())
+    names = tuple(t["name"] for t in targets)
+    if _provinces_cache.get("key") != (key, names):
+        found = {}
+        for t in targets:
+            try:
+                found[t["name"]] = operator_provinces(t)
+            except Exception:  # no data yet (a fresh clone): no province choice, every report covers all
+                found[t["name"]] = []
+        _provinces_cache.clear()
+        _provinces_cache.update(key=(key, names), found=found)
+    return [{"name": t["name"], "provinces": _provinces_cache["found"].get(t["name"], [])} for t in targets]
+
+
 def _update_data():
     from ..pipeline.update import update_all_sources
     return {"failed": update_all_sources()}
 
 
-def _report(update_data, send, operators, recipients):
+def _report(update_data, send, operators, recipients, province=None):
     from ..report.run import run_email_report
     from ..report.mail import split_summary
-    result = run_email_report(update_data=update_data, send=send, operator_names=operators, recipients=recipients)
+    result = run_email_report(update_data=update_data, send=send, operator_names=operators, recipients=recipients,
+                              province=province)
     table, report = split_answer(result["body"])
     summary, report = split_summary(report)
     sources = result["sources"]
     return {"table": table.get("operators", []), "summary": link_sources(summary, sources),
             "report": link_sources(report, sources), "sources": sources,
-            "data_note": result["data_note"], "emailed": result["emailed"], "recipients": result["recipients"]}
+            "data_note": result["data_note"], "emailed": result["emailed"], "recipients": result["recipients"],
+            "province": result.get("province")}
 
 
 ACTIONS = {
     "update": lambda req: _update_data(),                                                 # menu 3
-    "report": lambda req: _report(False, req.email, req.operators, req.recipients),       # menu 4
-    "update_report": lambda req: _report(True, req.email, req.operators, req.recipients), # menu 1
+    "report": lambda req: _report(False, req.email, req.operators, req.recipients, req.province),       # menu 4
+    "update_report": lambda req: _report(True, req.email, req.operators, req.recipients, req.province), # menu 1
 }
 MAX_RECIPIENTS = 20
 _email = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$")
@@ -136,6 +164,7 @@ class JobRequest(BaseModel):
     kind: str
     email: bool = True
     operators: list[str] | None = None   # target-list names; None = the first rows of the list
+    province: str | None = None          # "AB", "SK" or "BC": a report on that province only; None = every province
     recipients: list[str] | None = None  # this run only; None = EMAIL_RECIPIENTS from .env
 
 
@@ -151,7 +180,7 @@ def status():
         "data_note": data_note,
         "warnings": warnings,
         "requests": free_requests_left(),
-        "target_operators": [{"name": op["name"]} for op in load_target_operators()],
+        "target_operators": _target_provinces(load_target_operators()),
         "report_operators": [op["name"] for op in load_report_operators(REPORT_OPERATORS)],  # the default choice
         "max_operators": REPORT_OPERATORS,
         "email_configured": bool(SENDER_EMAIL and GMAIL_APP_PASSWORD),
@@ -187,9 +216,14 @@ def start_job(req: JobRequest):
     if req.kind not in ACTIONS:
         raise HTTPException(status_code=400, detail=f"Unknown action '{req.kind}'")
     # Check the choices before starting, so a mistake is reported at once instead of after an update
-    if req.operators:
+    if req.operators or req.province:
+        from ..report.evidence import load_report_operators
+        from ..report.run import check_province
         try:
-            pick_operators(req.operators, REPORT_OPERATORS)
+            chosen = (pick_operators(req.operators, REPORT_OPERATORS) if req.operators
+                      else load_report_operators(REPORT_OPERATORS))
+            if req.province:
+                check_province(chosen, req.province)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
     if req.email and req.kind != "update":
