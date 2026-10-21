@@ -76,6 +76,8 @@ def test_map_layers_compact_and_filtered(map_db):
     wells = {r["id"]: r for r in _rows(layers["wells"])}
     assert layers["wells"]["fields"][:4] == ["id", "lat", "lon", "province"]
     assert set(wells) == {"00001", "00002", "00003"}
+    assert wells["00001"]["location"] == "A-001-A/094-A-01", "for the search box"
+    assert _rows(layers["facilities"])[0]["location"] == "A-001-A/094-A-01"
     assert (wells["00001"]["status"], wells["00002"]["status"], wells["00002"]["dormant"]) == ("producing", "suspended", 1)
     assert wells["00001"]["boe_day"] == round(2 * 300 * GAS_BOE / 365, 1), "last 12 months to the latest month"
     assert layers["latest_month"] == "2026-08" and layers["operators"]["BC00010"][0] == "Northwind BC"

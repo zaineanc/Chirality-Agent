@@ -3,6 +3,7 @@ import MapView from "../components/map/MapView";
 import LayerRail from "../components/map/LayerRail";
 import DetailPanel from "../components/map/DetailPanel";
 import SelectionPanel from "../components/map/SelectionPanel";
+import SearchBox from "../components/map/SearchBox";
 import OperatorSelect from "../components/common/OperatorSelect";
 import useRemembered from "../hooks/useRemembered";
 import { namedRows } from "../utils/rows";
@@ -13,8 +14,9 @@ import { C, ui } from "../styles/theme";
 // The Map page (BC for now): every well, facility, pipeline incident, dormant well and operator change on a base map,
 // for every operator or one target's company group (GET /map/layers). Click a point for its details on the right;
 // Shift+click adds points to a selection and Draw area adds areas; the right panel then shows their combined numbers
+// (search finds a well or facility, flies there and opens it)
 // (POST /map/selection, asked 150 ms after the last change; a reply to an older selection is ignored).
-const SHOWN_LAYERS = ["wells", "facilities"];
+const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];
 const ALL_STATUSES = new Set(STATUS.map(([k]) => k));
 const NO_SELECTION = { wells: [], facilities: [] };
 
@@ -33,6 +35,7 @@ export default function MapPage({ status }) {
   const [shapes, setShapes] = useState([]);
   const [combined, setCombined] = useState({ data: null, loading: false, error: null });
   const [exporting, setExporting] = useState(false);
+  const [flyTo, setFlyTo] = useState(null);
   const asked = useRef(0);
 
   useEffect(() => {
@@ -111,6 +114,7 @@ export default function MapPage({ status }) {
       <div className="section-nav data-filters" style={s.bar}>
         <div style={s.barInner}>
           <OperatorSelect targets={targets} value={target} onChange={setTarget} all labelClassName="filter-label" />
+          <SearchBox data={data} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} />
           <div style={s.tools} role="group" aria-label="Select">
             <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
               style={{ ...s.tool, ...(!drawing ? s.toolOn : {}) }}>Click</button>
@@ -132,7 +136,7 @@ export default function MapPage({ status }) {
           onColourBy={setColourBy} statuses={statuses} onStatuses={setStatuses} operators={operators} />
         <div className="map-main">
           <MapView data={data} show={show} colourBy={colourBy} operatorColours={operatorColours} statuses={statuses}
-            selected={selection} shapes={shapes} drawing={drawing} flyTo={null} onPick={pick}
+            selected={selection} shapes={shapes} drawing={drawing} flyTo={flyTo} onPick={pick}
             onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
             onDrawCancel={() => setDrawing(false)} />
           {!data && !error && <div style={s.loading}>Loading the map data…</div>}
