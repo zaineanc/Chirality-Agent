@@ -662,3 +662,24 @@ def test_release_evidence_does_not_depend_on_row_order(monkeypatch):
     text = texts.pop()
     assert "Since 2021: facilities/other 50%, wells 50%" in text
     assert "0 m³ of Condensate (2026-05-01, Battery)" in text
+
+
+def test_bc_section_counts_facilities(temp_pipeline):
+    """The BC section counts the group's BC facilities (cancelled permits left out) by status, active ones by type, and
+    water handling (disposal stations, water hubs)."""
+    from datetime import date
+    from sqlalchemy import insert
+    from backend import db
+    from backend.report.sections import bcer
+    _bc_section_data(temp_pipeline)
+    fac = lambda code, kind, status: dict(facility_id=code, facility_type=kind, status=status, operator_ba="BCT01")
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(db.bc_facilities), [fac("BC00000001", "Battery Site", "Active"),
+                                                fac("BC00000002", "Disposal Station", "Active"),
+                                                fac("BC00000003", "Battery Site", "Suspended"),
+                                                fac("BC00000004", "Test Facility", "Cancelled")])
+    text, sources = bcer.bc_evidence({"BCT01"}, 1, date(2026, 10, 20))
+    assert ("British Columbia facilities [BCER-1] (BCER facility list, 1 cancelled permits left out): 3 facilities; by "
+            "status: Active 2, Suspended 1; active by type: Battery Site 1, Disposal Station 1; water handling (disposal "
+            "stations, water hubs) by status: Active 1.") in text
+    assert "facility list" in sources["BCER-1"]["source"]

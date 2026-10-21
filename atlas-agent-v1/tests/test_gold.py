@@ -528,3 +528,21 @@ def test_readers_use_conformed_incidents(temp_companies, monkeypatch):
     incident_log._cache.clear()
     log = incident_log.incident_log()
     assert [r[log["fields"].index("incident_number")] for r in log["rows"]] == ["Z1"]
+
+
+def test_bc_facilities_in_summary(temp_companies):
+    """A BC code's facilities (BCER list, cancelled permits left out) fill the summary's facility counts."""
+    from datetime import date
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import operator_summary as S
+    fac = lambda code, kind, status: dict(facility_id=code, facility_type=kind, status=status, operator_ba="BC00010")
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": "BC00010", "operator_name": "NORTHWIND",
+                                           "activity_id": "PROD", "product_id": "GAS", "volume": 1.0, "province": "BC"}])
+        conn.execute(insert(db.bc_facilities), [fac("BC00000001", "Battery Site", "Active"),
+                                                fac("BC00000002", "Water Hub", "Suspended"),
+                                                fac("BC00000003", "Test Facility", "Cancelled")])
+    row = S.compute_summary(date(2026, 9, 30)).set_index("ba_code").loc["BC00010"]
+    assert (row.facilities, row.facilities_active, row.water_facilities) == (2, 1, 1)

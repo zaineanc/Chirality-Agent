@@ -653,3 +653,75 @@ def test_bc_location_checks():
     assert good["BC wells with coordinates"] == good["BC well coordinates inside BC"] == "pass"
     assert status([row("00001", 56.2, 120.8), row("00002", 55.0, -121.0)])["BC well coordinates inside BC"] == "fail"
     assert status([row("00001", None, None), row("00002", 55.0, -121.0)])["BC wells with coordinates"] == "fail"
+
+
+def test_bc_nts_point_matches_well():
+    """The NTS grid's quarter-unit centre lands within 1 km of real wells' surveyed coordinates (wells.csv), in three
+    map series, including a unit written with a letter (D-A087-...)."""
+    import math
+    from backend import geo
+    km = lambda a, b: math.hypot((a[0] - b[0]) * 111.2, (a[1] - b[1]) * 111.2 * math.cos(math.radians(a[0])))
+    for location, lat, lon in (("D-080-H/092-G-03", "49085314", "123065320"), ("A-045-D/094-B-16", "56471066", "122254894"),
+                               ("C-048-D/103-G-05", "53171412", "131575692")):
+        assert km(geo.nts_point(location), (geo.dms(lat, False), geo.dms(lon, True))) < 1.0, location
+    assert geo.nts_point("D-A087-D/094-A-13") is not None
+    assert geo.nts_point("16-12-084-14") is None and geo.nts_point("") is None
+
+
+def test_bc_facility_points_resolution():
+    """A facility at a well's surface location takes that well's coordinates; else the NTS unit's centre; else (DLS) the
+    mean of wells in its section, else its township; else none."""
+    import pandas as pd
+    from backend import geo
+    from backend.pipeline.sources.bcer import _facility_points
+    wells = pd.DataFrame([("00001", "D-080-H/092-G-03", 49.148, -123.115), ("00002", "13-11-081-17", 56.0125, -120.5545),
+                          ("00003", "05-11-081-17", 56.0100, -120.5600), ("00004", "16-30-081-17", 56.0400, -120.6000)],
+                         columns=["wa_num", "surface_location", "latitude", "longitude"])
+    facindex = pd.DataFrame({"Facility Code": ["00000001", "00000002", "00000003", "00000004", "00000005"],
+                             "Location": ["NTS D- 080-H/092-G-03", "NTS A- 045-D/094-B-16", "DLS  01-11-081-17",
+                                          "DLS  01-01-081-17", ""]})
+    p = _facility_points(facindex, wells).set_index("facility_id")
+    assert p.location_precision.tolist()[:4] == ["well site", "NTS unit", "section", "township"]
+    assert pd.isna(p.loc["BC00000005"].location_precision) and pd.isna(p.loc["BC00000005"].latitude)
+    assert (p.loc["BC00000001"].latitude, p.loc["BC00000001"].longitude) == (49.148, -123.115)
+    assert p.loc["BC00000002"].latitude == geo.nts_point("A-045-D/094-B-16")[0]
+    assert abs(p.loc["BC00000003"].latitude - 56.01125) < 1e-9, "mean of the two wells in section 11"
+    assert abs(p.loc["BC00000004"].latitude - (56.0125 + 56.0100 + 56.0400) / 3) < 1e-9, "township 081-17"
+
+
+def test_bc_facility_list_loaded(temp_pipeline, monkeypatch):
+    """facindex.csv -> bc_facilities: codes BC + 8 digits, BC operator codes, ISO dates (two-digit years before this year
+    stay in the 1900s), every status kept."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    from helpers import _bcer_facindex, _bcer_drill_zip
+    _fake_bcer(monkeypatch, _bcer_drill_zip(), facindex=_bcer_facindex(full=[
+        ("00000001", "NORTHWIND BATTERY", "Battery Site", "00010", "Northwind", "DLS  16-12-084-14", "B", "120", "Active", "",
+         "01-APR-89"),
+        ("00000002", "NORTHWIND OLD PLANT", "Gas Processing Plant", "00010", "Northwind", "NTS D- 080-H/092-G-03", "GP", "0",
+         "Removed", "31-DEC-05", "15-JUN-58"),
+        ("00000003", "NORTHWIND TEST", "Test Facility", "00011", "Prairie", "", "TF", "", "Cancelled", "", "")]))
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    f = pd.read_sql(db.bc_facilities.select(), temp_pipeline).set_index("facility_id")
+    assert list(f.index) == ["BC00000001", "BC00000002", "BC00000003"]
+    one = f.loc["BC00000001"]
+    assert (one.facility_name, one.facility_type, one.class_code, one.operator_ba, one.status, one.location,
+            one.ops_effective, one.compressor_kw) == ("NORTHWIND BATTERY", "Battery Site", "B", "BC00010", "Active",
+                                                      "16-12-084-14", "1989-04-01", 120.0)
+    assert (f.loc["BC00000002"].ops_effective, f.loc["BC00000002"].ops_terminated) == ("1958-06-15", "2005-12-31")
+    assert f.loc["BC00000003"].status == "Cancelled" and pd.isna(f.loc["BC00000003"].ops_effective)
+
+
+def test_bc_locations_missing_text():
+    """A well or facility with no location text (None / NaN) is simply not placed by it."""
+    import pandas as pd
+    from backend import geo
+    from backend.pipeline.sources.bcer import _facility_points
+    for missing in (None, float("nan"), pd.NA):
+        assert geo.nts_point(missing) is None and geo.dls_parts(missing) is None
+        assert geo.normalize_location(missing) == ""
+    wells = pd.DataFrame([("00001", None, 56.0, -120.5), ("00002", "13-11-081-17", 56.0125, -120.5545)],
+                         columns=["wa_num", "surface_location", "latitude", "longitude"])
+    p = _facility_points(pd.DataFrame({"Facility Code": ["00000001"], "Location": ["DLS  13-11-081-17"]}), wells)
+    assert p.location_precision.tolist() == ["well site"]

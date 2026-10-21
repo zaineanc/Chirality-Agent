@@ -491,6 +491,27 @@ bc_well_locations = Table(
     Index("ix_bc_well_locations_location", "surface_location"),
 )
 
+# Silver: BC Energy Regulator facility list (facindex.csv), one row per facility, every status (12,000+ "Cancelled" are
+# permits never built: counts and the map leave them out). Coordinates: a well's at the same surface location, else the
+# NTS unit's centre, else the mean of wells in the DLS section / township (`location_precision` says which).
+bc_facilities = Table(
+    "bc_facilities", metadata,
+    Column("facility_id", String(12), primary_key=True),   # "BC00000001"
+    Column("facility_name", String(150)),
+    Column("facility_type", String(60)),                   # BCER's text: "Battery Site", "Gas Processing Plant"...
+    Column("class_code", String(4)),
+    Column("operator_ba", String(10)),
+    Column("status", String(30)),                          # Active, Cancelled, Removed, Suspended, Inactive...
+    Column("location", String(40)),                        # geo.normalize_location of BCER's text
+    Column("ops_effective", String(10)),
+    Column("ops_terminated", String(10)),
+    Column("compressor_kw", Float),
+    Column("latitude", Float),
+    Column("longitude", Float),
+    Column("location_precision", String(12)),              # well site, NTS unit, section, township (None: not placed)
+    Index("ix_bc_facilities_operator", "operator_ba"),
+)
+
 # Silver: Petrinex Facility Operator History (pipeline/sources/petrinex_operator_history.py): every Alberta and
 # Saskatchewan facility's operator periods, as published nightly (SK facility IDs start SK, SK BA codes have 5 digits)
 facility_operator_history = Table(

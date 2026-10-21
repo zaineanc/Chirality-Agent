@@ -3,7 +3,8 @@
 # group with a BC code. Also completions: wells fractured per year.
 import pandas as pd
 from sqlalchemy import func, select
-from ...db import bc_codes, bc_completions, bc_well_injection, bc_well_production, get_engine
+from ...db import bc_codes, bc_completions, bc_facilities, bc_well_injection, bc_well_production, get_engine
+from ...metrics import BC_NOT_BUILT, BC_WATER_TYPES
 from ...provinces import code_province
 from .common import BBL_PER_M3, BOE_PER_10E3M3_GAS, _fmt, _month_offset_str, _silver_loaded, _span
 from .petrinex import BCER_PRODUCTION_SOURCE, BCER_SITE
@@ -15,6 +16,27 @@ def _names(conn, table_id):
     """A bc_codes list as {code: description}."""
     rows = conn.execute(select(bc_codes.c.code, bc_codes.c.description).where(bc_codes.c.table_id == table_id))
     return dict(rows.all())
+
+
+def _facility_line(conn, codes, source_id):
+    """The group's BC facilities (cancelled permits left out) by status, active ones by type, and water handling."""
+    f = bc_facilities.c
+    df = pd.read_sql(select(f.facility_type, f.status).where(f.operator_ba.in_(codes)), conn)
+    if df.empty:
+        return ""
+    cancelled = int((df.status == BC_NOT_BUILT).sum())
+    built = df[df.status != BC_NOT_BUILT].fillna("unknown")
+    if built.empty:
+        return ""
+
+    def counts(series):  # largest first, ties A–Z
+        return ", ".join(f"{k} {v:,}" for k, v in sorted(series.value_counts().items(), key=lambda kv: (-kv[1], kv[0]))) or "none"
+
+    active = built[built.status == "Active"]
+    water = built[built.facility_type.isin(BC_WATER_TYPES)]
+    return (f"British Columbia facilities [{source_id}] (BCER facility list, {cancelled:,} cancelled permits left out): "
+            f"{len(built):,} facilities; by status: {counts(built.status)}; active by type: {counts(active.facility_type)}; "
+            f"water handling (disposal stations, water hubs) by status: {counts(water.status)}.")
 
 
 def _formation_line(conn, codes, since, window, source_id):
@@ -86,10 +108,11 @@ def bc_evidence(ba_codes, number, today):
         since = _month_offset_str(latest, 12)
         months = [m for (m,) in conn.execute(select(bc_well_production.c.month).distinct()
                                               .where(bc_well_production.c.month > since).order_by(bc_well_production.c.month))]
-        lines = [line for line in (_formation_line(conn, codes, since, months, source_id),
+        facilities = _facility_line(conn, codes, source_id)
+        lines = [line for line in (facilities, _formation_line(conn, codes, since, months, source_id),
                                    _injection_line(conn, codes, since, latest, source_id),
                                    _completion_line(conn, codes, since, latest, today, source_id)) if line]
     if not lines:
         return "", {}
-    return "\n".join(lines), {source_id: {"source": BCER_PRODUCTION_SOURCE, "url": BCER_SITE,
-                                          "retrieved_at": loaded["loaded_at"][:10]}}
+    source = BCER_PRODUCTION_SOURCE + (", facility list (facindex)" if facilities else "")
+    return "\n".join(lines), {source_id: {"source": source, "url": BCER_SITE, "retrieved_at": loaded["loaded_at"][:10]}}

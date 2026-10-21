@@ -3,7 +3,8 @@ import zipfile
 from datetime import date
 import pandas as pd
 from ...db import (business_associates, well_infrastructure, bc_well_production, volumes, facility_operator_history,
-                   bc_well_injection, bc_codes, bc_completions, bc_well_locations)
+                   bc_well_injection, bc_codes, bc_completions, bc_well_locations, bc_facilities)
+from ...metrics import BC_NOT_BUILT
 from ... import geo
 from .. import quality
 from ..base import PipelineSource
@@ -66,7 +67,8 @@ MEMBERS = {
                                         "Compltn_workover_key"],
     ("drill_csv.zip", "compl_ev.csv"): ["Area_code", "Wa_num", "Drillng_event_seq", "Compltn_event_seq"],
     ("facindex.csv", None): ["Facility Code", "Facility Name", "Facility Type", "Operator Code", "Operator Name", "Location",
-                             "Date Status", "Operations Termination Date", "Operations Effective Date"],
+                             "Class Code", "Compressor Power", "Date Status", "Operations Termination Date",
+                             "Operations Effective Date"],
 }
 
 
@@ -143,6 +145,59 @@ def _well_locations(drill):
         "surface_location": wells["Well Surf Loc"].map(geo.normalize_location).replace("", None).str[:40],
         "latitude": wells["Surf Nad83 Lat"].map(lambda v: geo.dms(v, west=False)).astype(float),
         "longitude": wells["Surf Nad83 Long"].map(lambda v: geo.dms(v, west=True)).astype(float)})
+
+
+def _dmy(dates):
+    """facindex.csv's DD-MON-YY as YYYY-MM-DD (None where empty). Two-digit years: a year after this one is in the 1900s
+    ("15-JUN-58" = 1958)."""
+    parsed = pd.to_datetime(dates.str.strip().str.title(), format="%d-%b-%y", errors="coerce")
+    parsed = parsed.where(parsed.dt.year <= date.today().year, parsed - pd.DateOffset(years=100))
+    return parsed.dt.strftime("%Y-%m-%d").replace({float("nan"): None})
+
+
+def _facility_points(facindex, wells):
+    """Coordinates of each facility (facindex.csv rows) from `wells` (bc_well_locations rows): a well at the same surface
+    location (mean if several), else the NTS unit's centre, else the mean of wells in the same DLS section, else township.
+    Columns facility_id, latitude, longitude, location_precision (None when none applies)."""
+    placed = wells.dropna(subset=["latitude", "longitude"])
+    at_site = placed.groupby("surface_location")[["latitude", "longitude"]].mean()
+    parts = placed.surface_location.map(geo.dls_parts)
+    dls = placed[parts.notna()].assign(section=parts.dropna().map(lambda p: p[1:]), township=parts.dropna().map(lambda p: p[2:]))
+    by_section = dls.groupby("section")[["latitude", "longitude"]].mean()
+    by_township = dls.groupby("township")[["latitude", "longitude"]].mean()
+
+    def point(text):
+        location = geo.normalize_location(text)
+        if location in at_site.index:
+            return (*at_site.loc[location], "well site")
+        nts = geo.nts_point(location)
+        if nts:
+            return (*nts, "NTS unit")
+        p = geo.dls_parts(location)
+        for key, means, precision in ((p and p[1:], by_section, "section"), (p and p[2:], by_township, "township")):
+            if key and key in means.index:
+                return (*means.loc[[key]].iloc[0], precision)
+        return (None, None, None)
+
+    rows = [point(t) for t in facindex["Location"]]
+    return pd.DataFrame({"facility_id": "BC" + facindex["Facility Code"].str.strip().str.zfill(8),
+                         "latitude": [r[0] for r in rows], "longitude": [r[1] for r in rows],
+                         "location_precision": [r[2] for r in rows]})
+
+
+def _facilities(facindex, wells):
+    """bc_facilities: facindex.csv, one row per facility (the last copy of a repeated code), with coordinates."""
+    index = read_member(facindex)
+    index = index.assign(code=index["Facility Code"].str.strip().str.zfill(8)).drop_duplicates("code", keep="last")
+    operator = index["Operator Code"].str.strip()
+    out = pd.DataFrame({
+        "facility_id": "BC" + index.code, "facility_name": text(index["Facility Name"]).str[:150],
+        "facility_type": text(index["Facility Type"]).str[:60], "class_code": text(index["Class Code"]).str[:4],
+        "operator_ba": operator.map(bc_code).where(operator != "", None), "status": text(index["Date Status"]).str[:30],
+        "location": index["Location"].map(geo.normalize_location).replace("", None).str[:40],
+        "ops_effective": _dmy(index["Operations Effective Date"]), "ops_terminated": _dmy(index["Operations Termination Date"]),
+        "compressor_kw": number(index["Compressor Power"])})
+    return out.merge(_facility_points(index, wells), on="facility_id", how="left")
 
 
 def _production(prod, drill):
@@ -309,8 +364,8 @@ class BCERSource(PipelineSource):
     key = "bcer"
     name = "BC Energy Regulator"
     provinces = ("BC",)
-    rules_version = 10  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection;
-    # 8: completions; 9: flaring and injection capped at production's latest month; 10: well coordinates
+    rules_version = 11  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection;
+    # 8: completions; 9: flaring and injection capped at production's latest month; 10: well coordinates; 11: facility list
 
     def fetch(self, previous):
         return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=600))
@@ -339,13 +394,15 @@ class BCERSource(PipelineSource):
         flaring = _flaring(raw["drill_csv.zip"], ba)
         if last:
             injection, flaring = injection[injection.month <= last], flaring[flaring.production_month <= last]
+        locations = _well_locations(raw["drill_csv.zip"])
         codes = read_member(raw["drill_csv.zip"], "codes.csv")
         codes = pd.DataFrame({"table_id": codes["Table ID"].str.strip(), "code": codes["Code"].str.strip(),
                               "description": text(codes["Description"]).str[:80]})
         codes = codes[codes.table_id != ""].drop_duplicates(["table_id", "code"], keep="last")
         return {business_associates: ba, well_infrastructure: _wells(raw["drill_csv.zip"]),
                 bc_well_production: production, bc_well_injection: injection, bc_codes: codes,
-                bc_completions: _completions(raw["drill_csv.zip"]), bc_well_locations: _well_locations(raw["drill_csv.zip"]),
+                bc_completions: _completions(raw["drill_csv.zip"]), bc_well_locations: locations,
+                bc_facilities: _facilities(raw["facindex.csv"], locations),
                 volumes: pd.concat([_production_volumes(production, ba), flaring,
                                     _injection_volumes(injection, ba)], ignore_index=True),
                 facility_operator_history: _facility_history(raw["drill_csv.zip"], raw["facindex.csv"])}, no_links
@@ -408,6 +465,16 @@ class BCERSource(PipelineSource):
                           f"{filled:.2%} of {len(w):,}", f"at least {MIN_PLACED_SHARE:.0%} expected"),
             quality.Check("BC well coordinates inside BC", "pass" if share >= 0.99 else "fail", f"{share:.2%} of {len(placed):,}",
                           "48.2-60.1 N, 114.0-139.1 W"),
+        ] + (self.facility_checks(tables) if bc_facilities in tables else [])
+
+    def facility_checks(self, tables):
+        f = tables[bc_facilities]
+        built = f[f.status != BC_NOT_BUILT]
+        placed = float(built.latitude.notna().mean()) if len(built) else 1.0
+        return [
+            quality.unique(f, ["facility_id"], "BC facilities unique"),
+            quality.Check("BC facilities placed", "pass" if placed >= 0.95 else "warn", f"{placed:.2%} of {len(built):,}",
+                          "facilities (cancelled permits left out) with coordinates"),
         ]
 
     def checks(self, tables, links):

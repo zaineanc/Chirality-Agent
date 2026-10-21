@@ -149,9 +149,11 @@ def _prod_rows(rows):
             for wa, event, period, gas, oil, water, cond, days in rows]
 
 
-def _bcer_facindex(rows=()):
-    """BCER's facindex.csv: a "Print Date" line, the real header; `rows` = (code, name, type) of each facility."""
+def _bcer_facindex(rows=(), full=()):
+    """BCER's facindex.csv: a "Print Date" line, the real header; `rows` = (code, name, type) of each facility, `full` =
+    complete rows in the header's order."""
     header = ["Facility Code", "Facility Name", "Facility Type", "Operator Code", "Operator Name", "Location", "Class Code",
               "Compressor Power", "Date Status", "Operations Termination Date", "Operations Effective Date"]
     return _bcer_csv('"Print Date": 2026-OCT-18 02:10', header,
-                     [(code, name, kind, "", "", "", "B", "0", "Active", "", "01-APR-89") for code, name, kind in rows])
+                     [(code, name, kind, "", "", "", "B", "0", "Active", "", "01-APR-89") for code, name, kind in rows]
+                     + list(full))
