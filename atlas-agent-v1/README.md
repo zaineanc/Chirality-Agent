@@ -4,7 +4,7 @@ Atlas turns Alberta's public regulatory data into source-cited operator prospect
 from Petrinex and the Alberta Energy Regulator (AER) into a database, calculates each operator's key metrics
 in Python (production, oil/gas weighting, infrastructure, produced water, flaring and venting, wells, integrity incidents), and
 uses an LLM on OpenRouter to write the report in a single request: an operator table plus an analysis of
-which operators to approach and why, delivered by email or from the web control panel.
+which operators to approach and why, delivered by email or from the web app.
 
 How it fits together: a data pipeline and database for the facts, with the LLM as the reporting layer
 ("structured RAG": the evidence is retrieved by exact database queries, not by similarity search). The
@@ -71,7 +71,7 @@ real terminal (not in the web panel's log or when output is redirected); set `AT
 | Option | What it does |
 |---|---|
 | `1` | **Update + email.** Updates the data, then builds the report and emails it to `EMAIL_RECIPIENTS`. |
-| `2` | **Web control panel.** FastAPI on `http://localhost:8000`, React on `http://localhost:3000`. The backend starts first; the frontend starts once the backend answers (it stops with a message if the backend fails, or if port 8000 is already taken by another copy). Runs options 3, 4 and 1 from the browser (one at a time, with a live log) and shows the data's age and the free requests left; a finished report opens on its own **Report** page (`#/report`: summary, operator table, each section, sources, print or save as PDF). Pick up to 2 operators from the target list and edit the recipients for that run (`.env` stays unchanged). The **Exports** card downloads the operator and company summaries as the last update built them, all rows or just the target list's (same files as option 5). A bar under the top bar jumps between the page's sections (Overview, Run, Activity, Exports); each section's ⓘ explains it on hover. The **Data** page (`#/data`) charts a target operator's monthly production from the Petrinex volumes, for its whole
+| `2` | **Web app.** FastAPI on `http://localhost:8000`, React on `http://localhost:3000`. **Home** is the British Columbia map with the former control panel floating over it (status, New report, the running action and its log, Exports). The backend starts first; the frontend starts once the backend answers (it stops with a message if the backend fails, or if port 8000 is already taken by another copy). Runs options 3, 4 and 1 from the browser (one at a time, with a live log) and shows the data's age and the free requests left; a finished report opens on its own **Report** page (`#/report`: summary, operator table, each section, sources, print or save as PDF). Pick up to 2 operators from the target list and edit the recipients for that run (`.env` stays unchanged). The **Exports** card downloads the operator and company summaries as the last update built them, all rows or just the target list's (same files as option 5). A bar under the top bar jumps between the page's sections (Overview, Run, Activity, Exports); each section's ⓘ explains it on hover. The **Data** page (`#/data`) charts a target operator's monthly production from the Petrinex volumes, for its whole
 company group (a dropdown of the target list; province and measure buttons: production in boe/d stacked by oil,
 condensate and gas, or oil, gas or water produced in their own units), with the latest month, the change vs. a year
 earlier, the liquids share, a hover readout and a table view (`/data/production?target=`). The **Data sources** page
@@ -89,7 +89,7 @@ The report uses **one LLM request**. The operators (by default the first 2 rows 
 together; every number is calculated in code, and every fact is cited (`[BA-A5D4]`, `[FAC-ABIF0007067]`,
 `[VOLUMES-1]`...). With no operators to report on, it stops with an error before using a request. Before
 querying, the report prints how old the data is, since updates are manual. Free OpenRouter models allow 50
-requests a day, reset at 00:00 UTC; the control panel shows how many are left.
+requests a day, reset at 00:00 UTC; Home shows how many are left.
 
 The email is only sent if the LLM's answer contains an operator table. Otherwise nothing is sent and the
 raw answer is saved to `data/logs/` (every report's raw answer is saved there).

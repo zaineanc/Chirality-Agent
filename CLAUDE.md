@@ -694,6 +694,29 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     the base map's roads and labels once the points are drawn (`addTerrain` on the first `idle` after data), so page
     open is unchanged (measured: terrain requests start after the data is ready). Exaggeration 0.8 zoomed out → 0.55 at
     zoom 10. Note: dev-mode React requests `/map/layers` twice (StrictMode), so dev timings overstate production.
+  - **Basin redesign (2026-10-20, user asked: "modern, not boring, keep the branding, more colours"; first impression:
+    "the dashboard isn't cluttered"; branch `basin-redesign` (from `map-terrain`), spec
+    `docs/superpowers/specs/2026-10-20-basin-redesign-design.md`, plan `docs/superpowers/plans/2026-10-20-basin-redesign.md`):**
+    - Tokens in `styles/theme.js`: `C` = bg #121821, surface #171f2b, raised #1d2838, line #243041, text #e8edf3, muted
+      #8a98aa, gold #FFD757 (brand: main button, current page, Atlas highlights), cyan #48b8c8 (second colour: single
+      data lines, progress, selected chips; text #7fd3de on a 16% tint), good #7fd99b / bad #ff9a8f; the old palette names
+      (`header`, `panel`, `border`, `red`...) are aliases of the new values. `FONT` = IBM Plex Sans (`@fontsource/ibm-plex-sans`
+      5.3.0, bundled), `FONT_DISPLAY` = Roboto Condensed (headings, wordmark, big figures); `R` radii (floating 14, panel
+      12, control 8, chip 999); `ui.chip` / `ui.chipOn`. Every text colour >= 5.06:1 on every surface; chart series keep
+      the validated blue / aqua / orange (gold + cyan fail the chart lightness band, so they stay interface accents).
+    - No all-caps labels anywhere (no `textTransform: "uppercase"` in the app), sentence case, soft corners by
+      hierarchy, filter chips as round pills with the cyan selected state.
+    - **Home (`#/`, old `#/map` links too) is the BC map** (`pages/HomePage.js`, the former ControlPanel + MapPage,
+      both removed): left floating `components/home/StatusPanel.js` (data month, free requests with a cyan meter,
+      operators; Update data, Exports on demand; compact `ReportComposer`; compact `JobCard` with its last log line and
+      "Show log"; the data credit line, since Home has no footer), top-centre toolbar (map operator filter, search,
+      Click / Draw area / Clear), right column (details or selection, then collapsible layers). Home stays mounted
+      (App), so job, report choices, map view and selection survive page switches; MapView resizes when shown
+      (`visible`) and fits the data between the panels (`fitPadding`). Phone (<= 640 px, `hooks/useMediaQuery.js`):
+      toolbar, map (58vh), then tabs Status and report / Layers / Details. An operator with no BC data: "No British
+      Columbia data for <operator>". Top bar translucent over the map on Home.
+    - Measured in Edge (dev server): Home ready 1.77 s warm, a well's details 0.21 s; every page at 1400 / 420 px with no
+      console errors or overflow.
   - **Not done (the earlier plan's Tasks 2, 6, 7):** conformed inactive wells; BC incidents and dormant wells in the
     report evidence and summaries; their labels on the Incidents page. AB/SK wells have no coordinates yet (options:
     AER ST37 shapefile, ATS grid; SK petroleum well layer) and AB/SK production per well isn't stored (~13.7M rows).
