@@ -74,7 +74,7 @@ const s = {
   chips: { display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 4 },
   chip: { background: "transparent", color: C.textSoft, border: `1px solid ${C.border}`, borderRadius: 2, padding: "4px 9px",
           fontFamily: "inherit", fontSize: 13, cursor: "pointer" },
-  chipOn: { background: C.gold, color: C.black, borderColor: C.gold, fontWeight: 700 },
+  chipOn: { background: C.gold, color: C.black, border: `1px solid ${C.gold}`, fontWeight: 700 },
   legendRow: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, background: "none", border: "none",
                padding: "2px 0", fontFamily: "inherit", textAlign: "left", cursor: "pointer", width: "100%" },
   legendOff: { opacity: 0.4, textDecoration: "line-through" },

@@ -127,6 +127,11 @@ def _build(conn):
                     & (history.start_month >= MOVES_FROM)]
     moves = moves.merge(facilities[["facility_id", "latitude", "longitude"]], on="facility_id", how="left")
 
+    # BC facility volumes, kept here: facility_volumes' key starts with the month, so reading one facility from the
+    # table scans all of it (~0.8 s); ~50k BC rows filter in memory in milliseconds
+    v = facility_volumes.c
+    facility_vols = pd.read_sql(select(v.facility_id, v.production_month, v.activity_id, v.product_id, v.volume)
+                                .where(v.province == "BC"), conn)
     e = incident_events.c
     incidents = pd.read_sql(select(incident_events).where(e.source == "bcer"), conn)
     names = pd.read_sql(select(business_associates.c.ba_code, business_associates.c.legal_name)
@@ -138,7 +143,7 @@ def _build(conn):
     operators = {c: [name_of.get(c) or c, groups.get(c)] for c in sorted(codes)}
     dormant = dormant.merge(wells[["id", "latitude", "longitude", "operator"]], left_on="wa_num", right_on="id", how="left")
     return {"wells": wells, "matrix": matrix, "months": months, "days": days, "latest": latest, "window": window,
-            "facilities": facilities, "moves": moves, "incidents": incidents, "dormant": dormant, "operators": operators,
+            "facilities": facilities, "facility_volumes": facility_vols, "moves": moves, "incidents": incidents, "dormant": dormant, "operators": operators,
             "row": row}
 
 
@@ -346,9 +351,7 @@ def _facility_detail(conn, d, facility_id):
     h = facility_operator_history.c
     history = pd.read_sql(select(h.operator_ba, h.operator_name, h.start_month, h.end_month)
                           .where(h.facility_id == facility_id).order_by(h.start_month), conn)
-    v = facility_volumes.c
-    vols = pd.read_sql(select(v.production_month, v.activity_id, v.product_id, v.volume)
-                       .where(v.facility_id == facility_id), conn)
+    vols = d["facility_volumes"][d["facility_volumes"].facility_id == facility_id].copy()
     series = {}
     if len(vols):
         vols["key"] = vols.activity_id.str.lower() + "_" + vols.product_id.str.lower()

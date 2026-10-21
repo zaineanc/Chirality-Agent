@@ -1,18 +1,22 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import MapView from "../components/map/MapView";
 import LayerRail from "../components/map/LayerRail";
 import DetailPanel from "../components/map/DetailPanel";
+import SelectionPanel from "../components/map/SelectionPanel";
 import OperatorSelect from "../components/common/OperatorSelect";
 import useRemembered from "../hooks/useRemembered";
 import { namedRows } from "../utils/rows";
-import { getMapLayers, getMapDetail } from "../api/client";
+import { getMapLayers, getMapDetail, postMapSelection, downloadMapSelection } from "../api/client";
 import { STATUS, OPERATOR_COLOURS } from "../constants/map";
 import { C, ui } from "../styles/theme";
 
 // The Map page (BC for now): every well, facility, pipeline incident, dormant well and operator change on a base map,
-// for every operator or one target's company group (GET /map/layers). Click a point for its details on the right.
+// for every operator or one target's company group (GET /map/layers). Click a point for its details on the right;
+// Shift+click adds points to a selection and Draw area adds areas; the right panel then shows their combined numbers
+// (POST /map/selection, asked 150 ms after the last change; a reply to an older selection is ignored).
 const SHOWN_LAYERS = ["wells", "facilities"];
 const ALL_STATUSES = new Set(STATUS.map(([k]) => k));
+const NO_SELECTION = { wells: [], facilities: [] };
 
 export default function MapPage({ status }) {
   const targets = useMemo(() => status?.target_operators || [], [status]);
@@ -24,6 +28,12 @@ export default function MapPage({ status }) {
   const [statuses, setStatuses] = useState(ALL_STATUSES);
   const [picked, setPicked] = useState(null);           // {kind, id}
   const [detail, setDetail] = useState({ data: null, loading: false, error: null });
+  const [drawing, setDrawing] = useState(false);
+  const [selection, setSelection] = useState(NO_SELECTION);
+  const [shapes, setShapes] = useState([]);
+  const [combined, setCombined] = useState({ data: null, loading: false, error: null });
+  const [exporting, setExporting] = useState(false);
+  const asked = useRef(0);
 
   useEffect(() => {
     if (target && targets.length && !targets.some(t => t.name === target)) setTarget("");
@@ -46,6 +56,20 @@ export default function MapPage({ status }) {
     return () => { current = false; };
   }, [picked]);
 
+  const body = { ...selection, shapes, target: target || null };
+  const selecting = selection.wells.length + selection.facilities.length + shapes.length > 0;
+  useEffect(() => {
+    if (!selecting) return setCombined({ data: null, loading: false, error: null });
+    const n = ++asked.current;
+    setCombined(c => ({ ...c, loading: true, error: null }));
+    const timer = setTimeout(() => {
+      postMapSelection(body)
+        .then(d => { if (n === asked.current) setCombined({ data: d, loading: false, error: null }); })
+        .catch(e => { if (n === asked.current) setCombined({ data: null, loading: false, error: e.message }); });
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [selection, shapes, target]);  // eslint-disable-line react-hooks/exhaustive-deps
+
   // Colour by operator: the three operators with most wells shown, each named in the legend
   const { counts, operators } = useMemo(() => {
     const wells = namedRows(data?.wells);
@@ -64,13 +88,37 @@ export default function MapPage({ status }) {
   }, [data]);
   const operatorColours = useMemo(() => Object.fromEntries(operators.map(o => [o.ba, o.colour])), [operators]);
 
-  const pick = (kind, id) => setPicked(kind ? { kind, id } : null);
+  const pick = (kind, id, shift) => {
+    if (shift && (kind === "well" || kind === "facility")) {
+      const key = kind === "well" ? "wells" : "facilities";
+      setSelection(sel => ({ ...sel, [key]: sel[key].includes(id) ? sel[key].filter(x => x !== id) : [...sel[key], id] }));
+      return;
+    }
+    setPicked(kind ? { kind, id } : null);
+  };
+  const clear = () => {
+    setSelection(NO_SELECTION);
+    setShapes([]);
+    setDrawing(false);
+  };
+  const exportSelection = () => {
+    setExporting(true);
+    downloadMapSelection(body).catch(e => setCombined(c => ({ ...c, error: e.message }))).finally(() => setExporting(false));
+  };
 
   return (
     <div className="map-page">
       <div className="section-nav data-filters" style={s.bar}>
         <div style={s.barInner}>
           <OperatorSelect targets={targets} value={target} onChange={setTarget} all labelClassName="filter-label" />
+          <div style={s.tools} role="group" aria-label="Select">
+            <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
+              style={{ ...s.tool, ...(!drawing ? s.toolOn : {}) }}>Click</button>
+            <button type="button" aria-pressed={drawing} onClick={() => setDrawing(true)}
+              style={{ ...s.tool, ...(drawing ? s.toolOn : {}) }}>Draw area</button>
+            <button type="button" onClick={clear} disabled={!selecting && !drawing}
+              style={{ ...s.tool, ...(!selecting && !drawing ? s.toolOff : {}) }}>Clear selection</button>
+          </div>
           {data && <span className="filter-note" style={ui.muted}>
             British Columbia · production to {data.latest_month}
             {data.unplaced.wells + data.unplaced.facilities > 0 &&
@@ -84,25 +132,34 @@ export default function MapPage({ status }) {
           onColourBy={setColourBy} statuses={statuses} onStatuses={setStatuses} operators={operators} />
         <div className="map-main">
           <MapView data={data} show={show} colourBy={colourBy} operatorColours={operatorColours} statuses={statuses}
-            selected={NONE} shapes={NO_SHAPES} drawing={false} flyTo={null} onPick={pick} onShape={() => {}}
-            onDrawCancel={() => {}} />
+            selected={selection} shapes={shapes} drawing={drawing} flyTo={null} onPick={pick}
+            onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
+            onDrawCancel={() => setDrawing(false)} />
           {!data && !error && <div style={s.loading}>Loading the map data…</div>}
         </div>
         <div className="map-side" style={s.side}>
-          <DetailPanel detail={detail.data} loading={detail.loading} error={detail.error}
-            onOpen={(kind, id) => setPicked({ kind, id })} onClose={() => setPicked(null)} />
+          {picked ? (
+            <DetailPanel detail={detail.data} loading={detail.loading} error={detail.error}
+              onOpen={(kind, id) => setPicked({ kind, id })} onClose={() => setPicked(null)} />
+          ) : selecting ? (
+            <SelectionPanel result={combined.data} loading={combined.loading} error={combined.error}
+              counts={{ shapes: shapes.length, points: selection.wells.length + selection.facilities.length }}
+              onExport={exportSelection} exporting={exporting} onClear={clear} />
+          ) : null}
         </div>
       </div>
     </div>
   );
 }
 
-const NONE = { wells: [], facilities: [] };
-const NO_SHAPES = [];
-
 const s = {
   bar: { zIndex: 9, background: C.nav, borderBottom: `1px solid ${C.border}`, boxShadow: "0 2px 6px rgba(0,0,0,0.25)" },
   barInner: { padding: "8px 16px 10px", display: "flex", flexWrap: "wrap", gap: "8px 24px", alignItems: "flex-end" },
+  tools: { display: "flex", gap: 6, flexWrap: "wrap" },
+  tool: { background: "transparent", color: C.textSoft, border: `1px solid ${C.border}`, borderRadius: 2, padding: "6px 12px",
+          fontFamily: "inherit", fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" },
+  toolOn: { background: C.gold, color: C.black, border: `1px solid ${C.gold}`, fontWeight: 700 },
+  toolOff: { opacity: 0.45, cursor: "default" },
   side: { background: C.panel, borderLeft: `1px solid ${C.border}`, overflowY: "auto" },
   loading: { position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", background: C.header, color: C.text,
              padding: "6px 12px", fontSize: 13, border: `1px solid ${C.border}` }

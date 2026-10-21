@@ -75,8 +75,9 @@ export default function MapView({ data, show, colourBy, operatorColours, statuse
 
   // The map and its layers, once
   useEffect(() => {
+    // no box zoom: it takes Shift+drag and Shift+click, which add points to the selection here
     const m = new maplibregl.Map({ container: box.current, style: BASEMAP_STYLE, bounds: BC_BOUNDS, attributionControl: false,
-                                   fadeDuration: 0 });
+                                   fadeDuration: 0, boxZoom: false });
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     m.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
     m.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");

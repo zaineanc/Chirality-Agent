@@ -89,14 +89,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visibl
 .map-body { display: grid; grid-template-columns: 220px minmax(0, 1fr) 340px; height: calc(100vh - 60px - 62px); min-height: 480px; }
 .map-main { position: relative; min-width: 0; }
 .map-canvas { width: 100%; height: 100%; }  /* MapLibre makes its container position: relative */
-.map-side:empty { display: none; }
-.map-body:has(.map-side:empty) { grid-template-columns: 220px minmax(0, 1fr); }
+/* the details column keeps its width when empty: opening details never resizes the map under the pointer */
 .map-tip .maplibregl-popup-content { background: #333333; color: #ffffff; padding: 4px 8px; font: 13px 'Roboto Condensed', sans-serif; border-radius: 2px; }
 .map-tip .maplibregl-popup-tip { display: none; }
+.map-tip { pointer-events: none; }  /* the hover name must never catch the click meant for the point under it */
 .maplibregl-ctrl-attrib { font-family: 'Roboto Condensed', sans-serif; }
 @media (max-width: 900px) {
   .map-body { grid-template-columns: 1fr; grid-template-rows: auto 60vh auto; height: auto; }
-  .map-body:has(.map-side:empty) { grid-template-columns: 1fr; }
+  .map-side:empty { display: none; }
   .map-rail { border-right: none !important; border-bottom: 1px solid #5C5C5C; flex-direction: row !important; flex-wrap: wrap; }
   .map-side { border-left: none !important; border-top: 1px solid #5C5C5C; }
 }

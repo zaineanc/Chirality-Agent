@@ -124,6 +124,7 @@ def test_well_detail_history_and_nearby_incident(map_db):
     assert [i["id"] for i in d["incidents_nearby"]] == ["I1"], "0.45 km away, not the one 3.3 km away"
     f = map_db.detail("facility", "BC00000001")
     assert [p["operator"] for p in f["operators"]] == ["BC00011", "BC00010"] and f["precision"] == "well site"
+    assert f["production"] == {"months": ["2026-08"], "prod_gas": [1000.0]}
     assert map_db.detail("incident", "I1")["product"] == "Natural Gas"
     assert map_db.detail("well", "99999") is None
 
