@@ -199,15 +199,36 @@ British Columbia only (the other provinces' rows are never touched):
 | `bc_well_injection` | Water/gas injection and disposal per well and month, with the scheme type (`projects.csv`) |
 | `bc_completions` | Completion and workover records from 2022 (fracs, perforations...) |
 | `bc_codes` | BCER's code lists (formation names, scheme types) |
+| `bc_well_locations` | Each well's surveyed surface coordinates (NAD83) and survey location |
+| `bc_facilities` | The facility list (`facindex.csv`), every status, with coordinates: a well's at the same site, else the NTS unit's centre or the wells in its section (`location_precision`) |
+| `facility_volumes` / `volume_facilities` (also) | Production, flaring and venting per facility from facility receipts, under the facility's operator that month |
+
+A second source, `bcer_registers` (`backend/pipeline/sources/bcer_registers.py`), downloads BCER's pipeline incidents
+(the "Incidents in BC" map service, pipelines only, with coordinates) into `bc_incidents` and the Dormant Well
+Population report into `bc_dormant_wells` (BC's dormancy rule, not Alberta's inactive list); their operators are
+names, linked to BA codes by exact name. `backend/pipeline/conformed.py` then puts every source's incidents into
+one table, `incident_events` (the report and summaries count AER's rows only; the Incidents page shows all).
 
 BC operator codes never overlap Alberta's (4 characters) or Saskatchewan's (5 digits). A BC operator joins a company
 group when its name equals exactly one Alberta volume reporter's (relation `same company`), or, for BC-only
 operators, the single ACTIVE Alberta BA-list entry of that name. ECCC GHGRP also keeps British Columbia facilities
 (`ghgrp_emissions.province` = `BC`). Summaries gain `boe_per_day_bc`, the report cites `[BCER-n]`, and the web pages
-have BC chips. The report adds a BC section: production by formation, injection schemes and wells fractured. **Not in the data:** BC spills/incidents, inactive wells and fuel gas. **Terms:** BCER's terms don't allow
+have BC chips. The report adds a BC section: production by formation, injection schemes and wells fractured. **Not in the data:** BC spills at wells and facilities (only pipeline incidents are published by operator), inactive wells as Alberta defines them, and fuel gas. **Terms:** BCER's terms don't allow
 reproduction or redistribution without the Province of BC's permission; Atlas is an internal research tool, so
 sharing reports or the dataset outside Chirality would need that permission first. Until the first update after
 this change, the data line warns "BC Energy Regulator not downloaded yet".
+
+### The Map page (British Columbia)
+
+`#/map` shows every BC well, facility, pipeline incident, dormant well and facility that changed operator since 2022
+on a base map (MapLibre GL over OpenFreeMap's dark style: no key, no request limits). Pick an operator (or all), switch
+layers, colour wells by status, production or operator, and click a point for its details and history. Shift+click
+points or **Draw area** (click the corners, double-click to close, Esc to cancel) to select several places: the panel
+then shows their combined wells, facilities, production, incidents and operators, each point counted once, and
+**Export selection** saves the selected wells and their monthly totals as CSV. Search finds a well or facility by name,
+WA number, facility code or survey location. The data comes from `backend/map_data.py` (`/map/layers`, `/map/detail`,
+`/map/selection`, `/map/export`), prepared once after each update. Alberta and Saskatchewan wells have no coordinates
+in Atlas yet.
 
 ### Medallion pipeline: ECCC GHGRP, federal grants, Petrinex operator history and well infrastructure
 
@@ -413,7 +434,8 @@ One file per area, so one area can be run on its own (e.g. `python -m pytest tes
 | `test_report.py` | The report: answer parsing and citations, the email, the prompt, evidence, the LLM request (with a fake model), operator choice, recipients and allowed email domains |
 | `test_sources.py` | Data sources: Petrinex volumes (Alberta and Saskatchewan), the Petrinex reference lists, AER snapshots, the AER in-situ presentations in the vector DB |
 | `test_pipeline.py` | The medallion pipeline: bronze, silver, quality checks, GHGRP, federal grants, Facility Operator History and its transfers, Well Infrastructure |
-| `test_bc.py` | British Columbia: the province registry, province-scoped silver tables, the BCER source (operators, wells, production, facility history, flaring, injection, completions), BC company links, summaries, GHGRP, report evidence and the web pages' BC data |
+| `test_bc.py` | British Columbia: the province registry, province-scoped silver tables, the BCER source (operators, wells, production, facility history, flaring, injection, completions, locations, the facility list and facility volumes), the BC registers (pipeline incidents, dormant wells), BC company links, summaries, GHGRP, report evidence and the web pages' BC data |
+| `test_map.py` | The BC map: its layers, point details, selections (each point once, production from wells only), the export and the `/map/...` API |
 | `test_companies.py` | Company IDs and groups: confirmed links, candidates and the review file, Saskatchewan same-company links, the report through company groups |
 | `test_gold.py` | Gold tables and exports: operator and company summaries, target-list exports, monthly series, the export database |
 | `test_app.py` | Running Atlas: the terminal menu, the web panel's API and jobs, menu 2, the run lock, error codes and the error-report email, the database connection, the table listing |

@@ -214,27 +214,33 @@ export const SOURCES = [
   {
     name: "BC Energy Regulator data",
     short: "BC wells and volumes",
-    feeds: ["production", "wells", "areas", "weighting", "water", "acquisitions", "technology", "emissions"],
+    feeds: ["production", "wells", "areas", "weighting", "infrastructure", "water", "acquisitions", "technology", "emissions",
+            "integrity"],
     fresh: "BC volumes",
     regions: ["British Columbia"],
     provider: "BC Energy Regulator",
     site: "https://www.bcogc.ca/data-centre/",
-    summary: "Monthly production, flaring, injection, completions and the well list for British Columbia; volumes are credited to each well's current operator.",
+    summary: "Monthly production, flaring, injection, completions, the well and facility lists with their locations, pipeline incidents and dormant wells for British Columbia (the Map page).",
     contains: [
       "Production by well and month since January 2022 (oil, condensate, gas, water; no operator in the file), the well list with its current status and operator, drilling events, and each facility's operators over time",
       "BC operators get their own codes (BC + 5 digits): Atlas links each to the Alberta company with the same name, so a company's totals cover every province (split by province in reports and exports)",
       "Volumes are credited to each well's current operator (BCER publishes no per-well operator history), so a well bought recently shows its whole history under its buyer",
       "Flared and vented gas from facility receipts (mostly gas plants and compressor stations), credited to the facility's operator that month",
-      "Water and gas injection and disposal per well, with the scheme type (e.g. waterflood pressure maintenance); production by formation; completion and workover records (fracs) since 2022"
+      "Water and gas injection and disposal per well, with the scheme type (e.g. waterflood pressure maintenance); production by formation; completion and workover records (fracs) since 2022",
+      "The facility list (every status; cancelled permits left out of counts and the map) and production per facility from facility receipts, credited to the facility's operator that month",
+      "Locations: each well's surveyed coordinates; a facility takes a well's at the same site, else its NTS unit's centre or the wells in its section (shown as approximate)",
+      "Pipeline incidents (the Incidents in BC map: pipelines only) and the dormant well list (BC's dormancy rule, not Alberta's inactive list); their operators are names, linked to codes by exact name"
     ],
-    usedFor: "British Columbia production, oil/gas weighting, water injected and disposed, flaring and venting, wells by status, producing areas, formations and drilling, fracs, and facility moves between operators",
+    usedFor: "British Columbia production, oil/gas weighting, water injected and disposed, flaring and venting, wells by status, producing areas, formations and drilling, fracs, facilities, pipeline incidents, dormant wells, facility moves between operators, and the Map page",
     updates: "Production is published monthly, the well and facility files about weekly; each update downloads the files that changed",
     citedAs: ["BCER-n"],
-    notes: "Internal use only: BCER's terms say its material may not be reproduced or redistributed without the Province of British Columbia's permission. Spills and inactive wells aren't in BCER's bulk files. Fuel gas isn't loaded: some facilities report their whole throughput as fuel. Horizontal wells are recognised by their name (HZ). Facility-level production isn't published, so BC facility moves have no before/after comparison.",
+    notes: "Internal use only: BCER's terms say its material may not be reproduced or redistributed without the Province of British Columbia's permission. Spills at wells and facilities aren't published by operator (only pipeline incidents are). Fuel gas isn't loaded: some facilities report their whole throughput as fuel. Horizontal wells are recognised by their name (HZ). Facility production comes from facility receipts (about 99% of the wells' gas).",
     files: [
       { label: "Production (prod_csv.zip)", url: "https://iris.bcogc.ca/download/prod_csv.zip" },
       { label: "Wells and drilling (drill_csv.zip)", url: "https://iris.bcogc.ca/download/drill_csv.zip" },
-      { label: "Facility index (facindex.csv)", url: "https://iris.bcogc.ca/download/facindex.csv" }
+      { label: "Facility index (facindex.csv)", url: "https://iris.bcogc.ca/download/facindex.csv" },
+      { label: "Incidents in BC (map service)", url: "https://geoweb-ags.bc-er.ca/arcgis/rest/services/OPERATIONAL/INCIDENT_LOCATION_PT/FeatureServer/0" },
+      { label: "Dormant well population (CSV)", url: "https://reports.bc-er.ca/ogc/f?p=200:81::CSV" }
     ]
   }
 ];
@@ -252,7 +258,7 @@ export const BRIEF = [
   { key: "acquisitions", label: "Acquisition activity", status: "partial", note: "Facilities bought and sold, mergers and amalgamations; deal terms aren't in the data" },
   { key: "technology", label: "Technology initiatives", status: "partial", note: "Federally funded projects, thermal operators' AER presentations, and British Columbia fracs and injection schemes" },
   { key: "emissions", label: "Emissions initiatives", status: "partial", note: "Reported GHG emissions, flaring and venting (British Columbia: facility receipts, no fuel gas), federally funded projects; unfunded initiatives not yet" },
-  { key: "integrity", label: "Integrity events", status: "covered", note: "AER releases and inactive wells (Alberta only; BC spills and inactive wells aren't in BCER's bulk files)" },
+  { key: "integrity", label: "Integrity events", status: "covered", note: "AER releases and inactive wells (Alberta); BC pipeline incidents and dormant wells (on the Map page; BC spills at wells and facilities aren't published by operator)" },
   { key: "priorities", label: "Operational priorities", status: "limited", note: "Only thermal operators' AER presentations state plans; company documents would fill it" }
 ];
 
@@ -301,7 +307,7 @@ export const NOT_COVERED = [
   { variable: "Technology and emissions initiatives without federal funding", from: "Emissions Reduction Alberta projects, the Alberta Emission Offset Registry, company documents (thermal operators: AER in-situ presentations)" },
   { variable: "Formations of commingled wells (most producing wells)", from: "AER zone data (e.g. the ST37 well list)" },
   { variable: "Saskatchewan facility list and integrity records (volumes, wells and operator history are covered)", from: "Petrinex Saskatchewan infrastructure files, Saskatchewan Ministry of Energy and Resources" },
-  { variable: "BC spills and inactive wells (volumes, wells and facility operator history are covered)", from: "BCER's incident and inactive-well pages (no bulk file; login required)" },
+  { variable: "BC spills at wells and facilities (pipeline incidents and dormant wells are covered)", from: "BCER's incident records (not published by operator)" },
   { variable: "BC fuel gas", from: "BCER facility receipts, once their lease-fuel figures are checked facility by facility" },
   { variable: "Operations outside Alberta, Saskatchewan and British Columbia", from: "Manitoba and US regulators' data (not in scope)" },
   { variable: "Deal terms (price, reasons)", from: "Company press releases and announcements (the facilities moved are in the data)" },
