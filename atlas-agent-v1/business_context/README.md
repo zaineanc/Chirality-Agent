@@ -28,8 +28,8 @@ data says. Every fact in a report must still cite a source, and anything drawn f
 about relevance is labelled "Inference".
 
 **2. `target_operators.csv` also decides who the emailed report covers.** Before the LLM is
-called, the code takes the **first 2 rows, in file order** (or the operators picked in the
-web panel, up to 2), and gathers their
+called, the code takes the **first row, in file order** (or the operator picked in the
+web panel), and gathers their
 Petrinex data: BA identifier, facility counts and sample facilities, and production and water
 volumes since 2022. Only those operators are reported on, and their `notes` are sent next to
 their data. The rest of the list isn't sent with the report, which saves tokens.

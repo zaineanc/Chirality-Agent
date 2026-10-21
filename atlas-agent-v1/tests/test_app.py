@@ -40,8 +40,8 @@ def test_api_status(monkeypatch):
     data = TestClient(server.app).get("/status").json()
     assert data["data_note"].startswith("Data: ") and data["requests"]["remaining"] == 47
     from backend.report.run import REPORT_OPERATORS
-    assert len(data["report_operators"]) == REPORT_OPERATORS == 2 and "email_configured" in data
-    assert len(data["target_operators"]) >= 30 and data["max_operators"] == 2 and isinstance(data["recipients"], list)
+    assert len(data["report_operators"]) == REPORT_OPERATORS == 1 and "email_configured" in data
+    assert len(data["target_operators"]) >= 30 and data["max_operators"] == 1 and isinstance(data["recipients"], list)
 
 
 def test_api_jobs_run_one_at_a_time(monkeypatch):

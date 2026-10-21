@@ -333,9 +333,9 @@ def test_api_rejects_bad_choices(monkeypatch):
     client = TestClient(server.app)
     names = [op["name"] for op in load_target_operators()]
     cases = [({"operators": ["No Such Energy Ltd."], "email": False}, "Not on the target list"),
-             ({"operators": names[:6], "email": False}, "at most"),
-             ({"operators": names[:2], "email": True, "recipients": ["not-an-email"]}, "Not valid email"),
-             ({"operators": names[:2], "email": True, "recipients": []}, "at least one recipient")]
+             ({"operators": names[:2], "email": False}, "at most 1 operator "),
+             ({"operators": names[:1], "email": True, "recipients": ["not-an-email"]}, "Not valid email"),
+             ({"operators": names[:1], "email": True, "recipients": []}, "at least one recipient")]
     for body, message in cases:
         response = client.post("/jobs", json={"kind": "report", **body})
         assert response.status_code == 400 and message in response.json()["detail"], body
@@ -346,7 +346,7 @@ def test_report_with_chosen_operators_and_recipients(monkeypatch):
     from backend.report import run as executor, mail as writer
     from backend.report.evidence import load_target_operators
     names = [op["name"] for op in load_target_operators()]
-    chosen = [names[10], names[20]]
+    chosen = [names[10]]
     calls, sent = [], {}
     monkeypatch.setattr(L, "llm", _fake_chat_model("ok", calls))
     monkeypatch.setattr(writer, "send_email", lambda body, sources, receiver_email_list, data_note="":
@@ -355,7 +355,7 @@ def test_report_with_chosen_operators_and_recipients(monkeypatch):
     result = executor.run_email_report(update_data=False, operator_names=chosen, recipients=["a@b.com", "c@d.org"])
     user_message = calls[0][1].content
     assert len(calls) == 1 and all(f"## {n}" in user_message for n in chosen)
-    assert user_message.count("\n## ") == 2, "only the chosen operators are in the evidence"
+    assert user_message.count("\n## ") == 1, "only the chosen operator is in the evidence"
     assert sent["to"] == ["a@b.com", "c@d.org"] and result["recipients"] == ["a@b.com", "c@d.org"]
 
 

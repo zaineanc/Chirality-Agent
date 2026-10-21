@@ -17,23 +17,23 @@ from .business_context import load_business_context
 from .evidence import (load_report_operators, pick_operators, build_report_evidence, petrinex_retrieved,
                        TARGET_LIST_FILES)
 
-REPORT_OPERATORS = 2  # 2 per report (was 5 until 2026-09-30): the smaller prompt leaves the token budget to
-                      # the model's reasoning (TOKEN_BUDGET in llm.py)
+REPORT_OPERATORS = 1  # one operator per report (2026-10-21, user asked; was 2 from 2026-09-30, 5 before): the
+                      # smaller prompt leaves more of the token budget to the model's reasoning (TOKEN_BUDGET in llm.py)
 
 # The evidence is gathered in Python and the LLM answers in one request
 EVIDENCE_QUERY = (
-    "Build an operator intelligence report on these operators from our target list: {names}. "
-    "Their data is below, with our own notes on each: Petrinex BA identifier rows, facility counts by type and "
+    "Build an operator intelligence report on this operator from our target list: {names}. "
+    "Its data is below, with our own notes on it: Petrinex BA identifier rows, facility counts by type and "
     "status, sample facility rows (water source and injection/disposal facilities first), production and water "
     "volumes, flaring and venting, AER well licences, release incidents and inactive wells, reported GHG emissions "
-    "(ECCC GHGRP), federal funding agreements, facilities bought or sold (Petrinex operator history) and wells by status, field, zone and drilling year (Petrinex well infrastructure). For each, give its BA identifier and status, the facilities it "
+    "(ECCC GHGRP), federal funding agreements, facilities bought or sold (Petrinex operator history) and wells by status, field, zone and drilling year (Petrinex well infrastructure). Give its BA identifier and status, the facilities it "
     "operates (types, locations, operational status), especially water source or injection/disposal facilities, "
     "its production, oil/gas weighting and produced water and injection volumes, including how they changed, its wells, producing areas and zones and drilling, what its AER in-situ presentations (thermal operators only) say about technology, plans, water, emissions and compliance, its "
     "flaring and venting, its reported emissions and their sources, its well count and integrity record (releases "
     "and their causes, inactive wells), its federally funded technology or emissions projects, and its "
-    "acquisitions and divestitures (mergers and asset deals). Where an operator has a company group, its numbers "
-    "cover the whole group. Then compare them on the normalized figures (rates, ratios, trends over the last 12 "
-    "months) and explain which of them we should approach first, weighing both need and winnability, and why."
+    "acquisitions and divestitures (mergers and asset deals). Where it has a company group, its numbers "
+    "cover the whole group. Then judge it on the normalized figures (rates, ratios, the last 12 months against the "
+    "12 before) and explain whether and how we should approach it, weighing both need and winnability, and why."
 )
 
 # Updates are manual, so every report says how old its data is

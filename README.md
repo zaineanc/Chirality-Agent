@@ -155,7 +155,7 @@ Every menu option says what it will do and asks `Continue? [y/n]` first.
    - **After step 4 with the real target list:** all pass (122 as of 2026-10-05), 2 are skipped (they need a sample Petrinex file).
    - **After step 4 with only the example target list:** a few fail (7 when measured on 2026-10-01), because they
      assume the real list's size (30+ operators).
-4. **A report** (uses 1 of the day's 50 LLM requests): `python main.py` → **4** for the first two operators on the
+4. **A report** (uses 1 of the day's 50 LLM requests): `python main.py` → **4** for the first operator on the
    list, or use the web panel with email turned off.
 5. **Web panel**: `python main.py` → **2**, then open `http://localhost:3000`. The backend starts on port 8000
    first; stop it with Ctrl+C. Pages:
@@ -170,7 +170,7 @@ Every menu option says what it will do and asks `Continue? [y/n]` first.
 | Task | How |
 |---|---|
 | Refresh the data | Menu **3** (or **Update** in the web panel). Updates are manual. Weekly is plenty; Petrinex volumes are monthly. |
-| A report on chosen operators | Web panel: pick up to 2 operators, choose recipients, run; read it on the **Report** page. Or menu 4 for the default two. |
+| A report on chosen operators | Web panel: pick the operator, choose recipients, run; read it on the **Report** page. Or menu 4 for the default (the list's first row). |
 | Export the dataset | Menu **5**, or the panel's **Exports** card: operator and company summaries (all, or the target list) |
 | Each target month by month | Menu 5 or the Exports card's **Monthly series**: per target, the monthly totals plus breakdowns by facility type and by area |
 | Copy the monthly series to a company database | Menu **8** (or **9** to update first), with `EXPORT_DB_*` set in `.env` (see `.env.example`) |

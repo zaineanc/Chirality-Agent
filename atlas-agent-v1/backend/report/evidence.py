@@ -36,7 +36,7 @@ def pick_operators(names, limit):
     """The target-list rows for these operator names, in the order given. Raises ValueError for a name that
     isn't on the list or for more than `limit` names."""
     if len(names) > limit:
-        raise ValueError(f"Choose at most {limit} operators (got {len(names)})")
+        raise ValueError(f"Choose at most {limit} operator{'' if limit == 1 else 's'} (got {len(names)})")
     by_name = {op["name"]: op for op in load_target_operators()}
     unknown = [n for n in names if n not in by_name]
     if unknown:

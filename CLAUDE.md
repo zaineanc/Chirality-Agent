@@ -155,7 +155,11 @@ went from ~9 s to ~1 s; a report loads the model only for an operator with in-si
      and grant columns (`grants`, `grants_value`, `grants_latest_start`; relevant agreements only). When db.py's
      columns change, the table is dropped and recreated on the next build (`_schema_current`); until then
      `summary_record` returns None, so the panel says "not built yet".
-2. Menu 4/1 (`backend/report/run.py`): takes the **first 2 rows, in file order** (was the first 2 `high`-priority rows
+2. Menu 4/1 (`backend/report/run.py`): takes the **first row, in file order** (`REPORT_OPERATORS = 1` since
+   2026-10-21, user asked: reports focus on one operator; the prompt judges it against its own history, never against
+   or ranked with operators not in the evidence; `PROFILE_BULLETS` 5–8 → 8–12; the panel's New report has one slot and a
+   chip replaces the pick; a 1-operator request for CNRL measured 39.8k chars → max_tokens 15.5k, reasoning 8.5k; not
+   verified with a real report yet. Was the first 2 rows from 2026-09-30, the first 2 `high`-priority rows
    until 2026-10-12, when the user removed the priority column and its badges; 5 until 2026-09-30), of
    `business_context/target_operators.csv` (or the operators picked in the web panel);
    `backend/report/evidence.py` gathers each operator's evidence in Python, **all from SQLite** (BA rows,

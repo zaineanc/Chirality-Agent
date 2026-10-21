@@ -17,8 +17,10 @@ export default function ReportComposer({
 }) {
   const [filter, setFilter] = useState("");
   const configured = !!status?.email_configured;
+  // With room for one operator, picking another replaces it; with more, picks fill up to `max`
   const toggle = name => onChange(
-    selected.includes(name) ? selected.filter(n => n !== name) : selected.length < max ? [...selected, name] : selected);
+    selected.includes(name) ? selected.filter(n => n !== name) : max === 1 ? [name]
+      : selected.length < max ? [...selected, name] : selected);
   const shown = sortedTargets(operators).filter(op => op.name.toLowerCase().includes(filter.toLowerCase()));  // A–Z
   const slots = Array.from({ length: max }, (_, i) => selected[i] || null);
   const canReport = selected.length > 0 && !running && !!status;
@@ -47,7 +49,7 @@ export default function ReportComposer({
       <div style={{ ...s.list, ...(compact ? { height: 124 } : {}) }} role="group" aria-label="Target operators">
         {shown.map(op => {
           const checked = selected.includes(op.name);
-          const full = !checked && selected.length >= max;
+          const full = max > 1 && !checked && selected.length >= max;
           return (
             <button key={op.name} type="button" onClick={() => toggle(op.name)} disabled={full || running} aria-pressed={checked}
               style={{ ...s.item, ...(checked ? s.itemOn : {}), ...(full ? s.itemFull : {}) }}>
