@@ -113,6 +113,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visibl
 .home-toolbar select { min-width: 190px !important; }
 .home-toolbar input[type=search] { width: 210px; }
 .home-left { position: absolute; top: 76px; left: 16px; width: 360px; max-height: calc(100% - 92px); overflow-y: auto; z-index: 3; }
+.home-show { position: absolute; top: 76px; left: 16px; z-index: 3; }
 .home-right { position: absolute; top: 76px; right: 16px; width: 320px; max-height: calc(100% - 92px); z-index: 3;
   display: flex; flex-direction: column; gap: 12px; }
 .home-right > aside { overflow-y: auto; min-height: 0; }
@@ -124,6 +125,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visibl
 @media (max-width: 1180px) {
   .home-toolbar { left: 392px; right: 352px; transform: none; min-width: 0; max-width: none; }
   .home-toolbar > div { flex-wrap: wrap !important; }
+  .panel-hidden .home-toolbar { left: 170px; }
 }
 /* Phone: the map first, then the panels as tabs under it */
 .home-phone { position: relative; inset: auto; }

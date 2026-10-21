@@ -70,6 +70,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   const [exporting, setExporting] = useState(false);
   const [flyTo, setFlyTo] = useState(null);
   const [layersOpen, setLayersOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useRemembered("atlas.home.panel", true);  // the left panel, hidden for a map view
   const [tab, setTab] = useState("status");
   const asked = useRef(0);
 
@@ -221,10 +222,19 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
     );
   }
   return (
-    <div className="home-page">
+    <div className={`home-page${panelOpen ? "" : " panel-hidden"}`}>
       <div className="home-map">{map}</div>
       <div className="home-toolbar float-panel">{toolbar}</div>
-      <aside className="home-left float-panel" aria-label="Status and report">{statusPanel}</aside>
+      {panelOpen ? (
+        <aside className="home-left float-panel" aria-label="Status and report">
+          <button type="button" style={s.hide} onClick={() => setPanelOpen(false)} aria-label="Hide panel" title="Hide panel">‹</button>
+          {statusPanel}
+        </aside>
+      ) : (
+        <button type="button" className="home-show float-panel" style={s.show} onClick={() => setPanelOpen(true)}>
+          <span aria-hidden="true">›</span> Show panel
+        </button>
+      )}
       <div className="home-right">
         {side && <aside className="float-panel home-side" aria-label="Details">{side}</aside>}
         <aside className="float-panel" aria-label="Layers">
@@ -244,5 +254,9 @@ const s = {
   layersHead: { display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", background: "none",
                 border: "none", color: C.text, fontFamily: "inherit", fontSize: 14, fontWeight: 600, padding: "12px 16px",
                 cursor: "pointer" },
-  caret: { color: C.muted, fontSize: 16 }
+  caret: { color: C.muted, fontSize: 16 },
+  hide: { position: "absolute", top: 10, right: 10, width: 28, height: 28, borderRadius: "50%", border: "none",
+          background: C.raised, color: C.textSoft, fontSize: 18, lineHeight: "26px", cursor: "pointer", zIndex: 1 },
+  show: { display: "inline-flex", alignItems: "center", gap: 8, color: C.text, fontFamily: "inherit", fontSize: 14,
+          fontWeight: 500, padding: "9px 14px", cursor: "pointer" }
 };
