@@ -2,9 +2,9 @@ import gzip
 import json
 import pandas as pd
 from sqlalchemy import inspect, select
-from .db import get_engine, incidents, companies, company_identifiers, loads
+from .db import get_engine, incidents, incident_events, companies, company_identifiers, loads
 
-# The Incidents page's log: every AER release (the `incidents` table, one row per release with a licensee code) with
+# The Incidents page's log: every release in the conformed incident_events (AER's with its own extra columns) with
 # its licensee's company group (our confirmed company links; blank for codes outside them). Read-only. No heavy imports.
 # The whole log (~79k releases, ~33 MB of JSON, ~3.5 MB gzipped) is read once and kept until the releases or the company
 # links are loaded again (their `loads` times are the cache key).
@@ -32,10 +32,22 @@ def _group_names(conn):
     return {code: group.get(cid) for cid, code in zip(ids.company_id, ids.value)}
 
 
+# The log's fields that come from the conformed incident_events (every source), under the log's names; the rest are
+# AER's own columns, joined from its `incidents` table by incident number
+CORE = {"incident_number": "incident_id", "incident_date": "date", "ba_code": "operator_ba", "licensee_name": "operator_name",
+        "source": "site_type", "cause_category": "cause_category", "cause_type": "cause", "failure_type": "failure_type",
+        "substance": "substance", "volume_released": "volume_released", "volume_unit": "volume_unit", "location": "location"}
+
+
 def _read(conn):
+    e = incident_events.c
+    df = pd.read_sql(select(e.source.label("dataset"), *[e[c].label(f) for f, c in CORE.items()]), conn)
     stored = {c["name"] for c in inspect(conn).get_columns(incidents.name)}
-    cols = [incidents.c[f] for f in FIELDS if f in stored]
-    df = pd.read_sql(select(*cols).order_by(incidents.c.incident_date, incidents.c.incident_number), conn)
+    details = [f for f in FIELDS if f in stored and f not in CORE and f != "group_name"]
+    if details:
+        aer = pd.read_sql(select(incidents.c.incident_number, *[incidents.c[f] for f in details]), conn)
+        df = df.merge(aer.assign(dataset="aer"), how="left", on=["dataset", "incident_number"])
+    df = df.sort_values(["incident_date", "incident_number"], na_position="first", kind="stable")
     df["group_name"] = df.ba_code.map(_group_names(conn))
     for c in COUNTS:
         if c in df:
@@ -48,9 +60,11 @@ def _read(conn):
 
 
 def _full_log():
+    from .pipeline.conformed import ensure_built
+    ensure_built(get_engine())  # a database no update has built the conformed table in yet
     with get_engine().connect() as conn:
         key = tuple(conn.execute(select(loads.c.source, loads.c.loaded_at)
-                                 .where(loads.c.source.in_(["aer_incidents", "companies"]))
+                                 .where(loads.c.source.in_(["aer_incidents", "companies", "conformed"]))
                                  .order_by(loads.c.source)).all())
         if _cache.get("key") != key:
             _cache.clear()

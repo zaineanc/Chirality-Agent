@@ -545,3 +545,44 @@ def test_business_associates_silver():
     assert (b.loc["10001", "province"], b.loc["10001", "amalgamated_into"], b.loc["10001", "status_date"]) == ("SK", "10002", "2025-05-12")
     statuses = {c.name: c.status for c in source.checks(tables, None)}
     assert statuses["amalgamated into a listed code"] == "warn", "10002 isn't in this tiny list"
+
+
+# ---------- conformed tables (one table per kind of data, built from each source's own table) ----------
+
+def test_conformed_incidents_project_aer_rows(temp_pipeline):
+    """incident_events holds every AER release with the same values, under source "aer" and province AB."""
+    import pandas as pd
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import conformed
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(db.incidents), [
+            {"incident_number": "20260001", "incident_date": "2026-08-05", "incident_type": "Release",
+             "source": "Multiphase Pipeline", "cause_category": "Equipment Failure", "cause_type": "Corrosion",
+             "failure_type": "Corrosion Internal", "ba_code": "T001", "licensee_name": "Northwind",
+             "substance": "Crude Oil", "volume_released": 2.5, "volume_unit": "m3", "location": "06-28-001-06W4"}])
+        conn.execute(insert(db.incidents), [{"incident_number": "19990002", "incident_date": "1999-01-01", "ba_code": "T002"}])
+    conformed.build_conformed()
+    e = pd.read_sql(db.incident_events.select(), temp_pipeline).set_index("incident_id")
+    assert set(e.index) == {"19990002", "20260001"}
+    one = e.loc["20260001"]
+    assert (one.source, one.province, one.date, one.operator_ba, one.operator_name, one.site_type, one.cause_category,
+            one.cause, one.failure_type, one.substance, one.volume_released, one.volume_unit, one.location) == (
+        "aer", "AB", "2026-08-05", "T001", "Northwind", "Multiphase Pipeline", "Equipment Failure", "Corrosion",
+        "Corrosion Internal", "Crude Oil", 2.5, "m3", "06-28-001-06W4")
+    assert pd.isna(one.latitude) and pd.isna(e.loc["19990002"].site_type)
+
+
+def test_first_conformed_build_stays_in_the_readers_database(temp_summary, tmp_path, monkeypatch):
+    """A summary computed on a database with no conformed build builds it THERE, and never in another database (e.g.
+    the real one a test didn't patch)."""
+    from datetime import date
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import conformed
+    S, engine = temp_summary
+    other = db.get_engine(f"sqlite:///{(tmp_path / 'other.db').as_posix()}")
+    monkeypatch.setattr(conformed, "get_engine", lambda: other)
+    S.compute_summary(date(2026, 9, 30))
+    built = lambda e: len(pd.read_sql(db.loads.select().where(db.loads.c.source == "conformed"), e))
+    assert (built(engine), built(other)) == (1, 0)

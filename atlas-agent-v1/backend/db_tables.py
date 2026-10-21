@@ -7,7 +7,8 @@ from .config import DATA_DIR
 # Menu option 7: every table in the database, by layer, with its rows, when it was last updated and what it holds.
 # Opens the database without creating anything (make_engine, not db.get_engine) and only reads.
 
-LAYERS = ["Downloaded data", "Silver (cleaned sources)", "Companies", "Gold (built for use)", "Bookkeeping"]
+LAYERS = ["Downloaded data", "Silver (cleaned sources)", "Companies", "Conformed (one table per kind)",
+          "Gold (built for use)", "Bookkeeping"]
 
 # table: (layer, the loads sources that date it, what it holds)
 TABLES = {
@@ -36,6 +37,11 @@ TABLES = {
     "bc_well_injection": ("Silver (cleaned sources)", ["bcer"],
                           "BC Energy Regulator water/gas injection and disposal per well x month, with scheme type"),
     "bc_codes": ("Silver (cleaned sources)", ["bcer"], "BC Energy Regulator code lists: formation names, scheme types"),
+    "bc_well_locations": ("Silver (cleaned sources)", ["bcer"], "BC Energy Regulator well surface coordinates (the map)"),
+    "bc_facilities": ("Silver (cleaned sources)", ["bcer"], "BC Energy Regulator facility list, with coordinates"),
+    "bc_incidents": ("Silver (cleaned sources)", ["bcer_registers"], "BC Energy Regulator pipeline incidents (map points)"),
+    "bc_dormant_wells": ("Silver (cleaned sources)", ["bcer_registers"],
+                         "BC Energy Regulator dormant wells (BC's dormancy rule, not Alberta's inactive list)"),
     "bc_completions": ("Silver (cleaned sources)", ["bcer"],
                        "BC Energy Regulator completion and workover records from 2022 (fracs, perforations...)"),
     "business_associates": ("Silver (cleaned sources)", ["petrinex_business_associates"],
@@ -45,6 +51,8 @@ TABLES = {
     "company_identifiers": ("Companies", ["companies"], "Each company's BA codes, Business Numbers and names"),
     "facility_transfers": ("Gold (built for use)", ["facility_transfers"],
                            "Facilities changing operator, by month x seller x buyer (acquisitions)"),
+    "incident_events": ("Conformed (one table per kind)", ["conformed"],
+                        "Every release / incident, all sources: what the report, summaries and Incidents page read"),
     "operator_summary": ("Gold (built for use)", ["operator_summary"], "The dataset: one row per BA code (menu 5)"),
     "company_summary": ("Gold (built for use)", ["company_summary"], "The dataset: one row per company group (menu 5)"),
     "target_monthly": ("Gold (built for use)", ["target_monthly"],

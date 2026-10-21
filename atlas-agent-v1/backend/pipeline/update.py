@@ -7,6 +7,7 @@ from .runner import run_pipeline_sources
 from .gold import build_gold
 from .gold.monthly import build_target_monthly
 from .company_ids import build_companies
+from .conformed import build_conformed_safely
 from .company_candidates import write_candidates
 from ..documents.embeddings import get_model
 from ..documents.registry import SOURCES
@@ -110,7 +111,7 @@ def _step_count(keys):
     count = sum(1 for key in SOURCES if not keys or key in keys)
     count += sum(1 for key in ("volumetric", "volumetric_sk") if not keys or key in keys or "volumetric" in keys)
     count += (not keys or "aer" in keys) + (not keys or "pipeline" in keys)
-    return count + 4  # company groups, gold tables, monthly series, link suggestions
+    return count + 5  # company groups, conformed tables, gold tables, monthly series, link suggestions
 
 
 def _update_all(keys, steps):
@@ -157,6 +158,12 @@ def _update_all(keys, steps):
     except Exception as e:
         print(f"[companies] Rebuild failed [{alerts.record('companies', e).code}], keeping the previous tables: {e}")
         failed.append("companies")
+    steps.advance()
+
+    # Conformed tables (one per kind of data, e.g. every source's incidents) from the sources' own tables, before gold
+    steps.item("Conformed tables")
+    if not build_conformed_safely():
+        failed.append("conformed")
     steps.advance()
 
     # Last, gold from whatever is now stored (a failed source keeps its previous data, so it is still summarized)

@@ -16,6 +16,22 @@ export const getStatus = () => request("/status");
 // Emails the last job's error report (codes and messages only) to ALERT_EMAIL from .env
 export const sendErrorReport = () => request("/jobs/alert", { method: "POST" });
 
+// The Map page: its layers (every operator, or a target's company group), one point's details, and a selection's
+// combined numbers (`body` = {wells, facilities, shapes, target}) or its CSV zip
+export const getMapLayers = target => request(`/map/layers${target ? `?target=${encodeURIComponent(target)}` : ""}`);
+export const getMapDetail = (kind, id) => request(`/map/detail?kind=${kind}&id=${encodeURIComponent(id)}`);
+export const postMapSelection = body => request("/map/selection", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+});
+export async function downloadMapSelection(body) {
+  const res = await fetch(`${API}/map/export`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+  });
+  if (!res.ok) throw new Error(`backend returned ${res.status}`);
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "map_selection.zip";
+  saveBlob(name, await res.blob());
+}
+
 // A target operator's monthly production for the Data page (its company group, per month and province)
 export const getProduction = target => request(`/data/production?target=${encodeURIComponent(target)}`);
 

@@ -26,6 +26,8 @@ MCF_PER_10E3M3 = 35.3147
 BOE_PER_10E3M3_GAS = MCF_PER_10E3M3 / 6  # 6 Mcf of gas = 1 barrel of oil equivalent
 MIN_VOLUME_FOR_CHANGE = 10_000  # below this, % changes are noise (44 → 2 m³ of condensate reads as -95%)
 WATER_TYPES = ("IF", "WS")  # injection/disposal and water source facilities
+BC_WATER_TYPES = ("Disposal Station", "Water Hub")  # BCER facility types that handle water
+BC_NOT_BUILT = "Cancelled"  # a BCER facility permit never built: counts and the map leave it out
 
 
 def by_column(metrics):

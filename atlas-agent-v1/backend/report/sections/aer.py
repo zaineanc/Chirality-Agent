@@ -6,6 +6,7 @@ from collections import Counter
 from datetime import date, timedelta
 from sqlalchemy import select
 from ...db import get_engine, insitu_presentations
+from ...pipeline.conformed import incident_rows
 from ...pipeline.sources.aer import DATASETS as AER_DATASETS, operator_rows as aer_rows
 from .common import _counts, _top
 
@@ -36,31 +37,32 @@ def _aer_evidence(aer_loads, ba_codes, number, today):
                         f"Newly issued in the last 12 months (still at Issued): {len(new):,}.")
 
     if aer_loads.get("aer_incidents"):
-        rows = aer_rows("aer_incidents", ba_codes)
+        rows = incident_rows(ba_codes, "aer")
         text = f"Integrity events [{cite('aer_incidents', 'INCIDENTS')}]: {len(rows):,} AER-recorded releases"
         if len(rows):
-            years = rows["incident_date"].str[:4]
+            years = rows["date"].str[:4]
             recent_years = [str(y) for y in range(today.year - 5, today.year + 1)]
             recent = rows[years.isin(recent_years)]
             by_year = ", ".join(f"{y} {int((years == y).sum())}" for y in recent_years)
-            kinds = recent["source"].fillna("").map(
+            kinds = recent["site_type"].fillna("").map(
                 lambda s: "pipelines" if "Pipeline" in s else "wells" if "Well" in s else "facilities/other")
             this_year, elapsed = int((years == str(today.year)).sum()), (today - date(today.year, 1, 1)).days + 1
             text += (f" since {years.min()}. By year: {by_year} ({today.year} is partial: {elapsed} days to date, "
                      f"about {this_year * 365 / elapsed:.0f} for a full year at that pace).")
-            five_years = int((rows["incident_date"] >= (today - timedelta(days=5 * 365)).isoformat()).sum())
+            five_years = int((rows["date"] >= (today - timedelta(days=5 * 365)).isoformat()).sum())
             if licences_held:
                 text += (f" Releases in the last 5 years per 1,000 well licences held: "
                          f"{five_years / licences_held * 1000:.1f} ({five_years:,} ÷ {licences_held:,}).")
             if len(recent):
-                text += (f" Since {recent_years[0]}: " + ", ".join(f"{k} {v / len(recent):.0%}" for k, v in
-                                                                    kinds.value_counts().items()) +
-                         f"; top failure types: {_top(recent['failure_type'])}; top causes: {_top(recent['cause_type'])}.")
-            liquid = rows[(rows["incident_date"] >= (today - timedelta(days=365)).isoformat()) & (rows["volume_unit"] == "m3")]
+                shares = sorted(kinds.value_counts().items(), key=lambda kv: (-kv[1], kv[0]))  # ties A–Z, as _top
+                text += (f" Since {recent_years[0]}: " + ", ".join(f"{k} {v / len(recent):.0%}" for k, v in shares) +
+                         f"; top failure types: {_top(recent['failure_type'])}; top causes: {_top(recent['cause'])}.")
+            liquid = rows[(rows["date"] >= (today - timedelta(days=365)).isoformat()) & (rows["volume_unit"] == "m3")]
             if len(liquid) and liquid["volume_released"].max() > 0:
-                top = liquid.loc[liquid["volume_released"].idxmax()]
+                # ties: the latest, then the highest incident number (never the order the rows were read in)
+                top = liquid.sort_values(["volume_released", "date", "incident_id"], ascending=False).iloc[0]
                 text += (f" Largest liquid release in the last 12 months: {top['volume_released']:,.0f} m³ of "
-                         f"{top['substance']} ({top['incident_date']}, {top['source']}).")
+                         f"{top['substance']} ({top['date']}, {top['site_type']}).")
         sections.append(text + ("" if len(rows) else "."))
 
     if aer_loads.get("aer_inactive_wells"):

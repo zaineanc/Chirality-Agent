@@ -84,6 +84,23 @@ button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visibl
   .matrix-var { width: 140px !important; min-width: 140px; }
 }
 
+/* The Map page: the filter bar, then layers | map | details filling the window under the top bar (60px); on a phone
+   they stack, the map 60% of the screen high */
+.map-body { display: grid; grid-template-columns: 220px minmax(0, 1fr) 340px; height: calc(100vh - 60px - 62px); min-height: 480px; }
+.map-main { position: relative; min-width: 0; }
+.map-canvas { width: 100%; height: 100%; }  /* MapLibre makes its container position: relative */
+/* the details column keeps its width when empty: opening details never resizes the map under the pointer */
+.map-tip .maplibregl-popup-content { background: #333333; color: #ffffff; padding: 4px 8px; font: 13px 'Roboto Condensed', sans-serif; border-radius: 2px; }
+.map-tip .maplibregl-popup-tip { display: none; }
+.map-tip { pointer-events: none; }  /* the hover name must never catch the click meant for the point under it */
+.maplibregl-ctrl-attrib { font-family: 'Roboto Condensed', sans-serif; }
+@media (max-width: 900px) {
+  .map-body { grid-template-columns: 1fr; grid-template-rows: auto 60vh auto; height: auto; }
+  .map-side:empty { display: none; }
+  .map-rail { border-right: none !important; border-bottom: 1px solid #5C5C5C; flex-direction: row !important; flex-wrap: wrap; }
+  .map-side { border-left: none !important; border-top: 1px solid #5C5C5C; }
+}
+
 /* Printing the report page (or saving it as PDF): no navigation bars or buttons, dark text on white, the sources
    list as it is on screen */
 @media print {

@@ -75,7 +75,8 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
                     area=(), f_operator=(), facilities=(), f_receipt=(), wtr_inj=(), gas_inj=(), disposal=(), projects=(),
                     codes=(), compl_wo=()):
     """BCER's drill_csv.zip with the members Atlas reads: real titles and headers, rows only where given.
-    `f_receipt` = (facility code, period YYYYMM, flared, vented, lease fuel) rows; the other columns are made up.
+    `f_receipt` = (facility code, period YYYYMM, flared, vented, lease fuel[, gas, oil, water produced]) rows (gas 100,
+    oil and water 0 when left out); the other columns are made up.
     `wtr_inj` / `gas_inj` = (wa, event, period, area, formation, pool, volume, project); `disposal` = (wa, event, year, month,
     water m³, gas 10³m³); `projects` = (area, formation, pool, project, name, type); `codes` = (table, code, description);
     `compl_wo` = (wa, event, date YYYYMMDD, sub-activity, formation, workover key)."""
@@ -94,8 +95,9 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
         "facilities.csv": _bcer_csv('"FACILITIES FILE"', ["Fac Id Code", "Fac Name", "Fac Class Code"], facilities),
         "area.csv": _bcer_csv('"AREA FILE"', ["Area Code", "Area Desc"], area),
         "f_receipt.csv": _bcer_csv('"F_RECEIPT FILE"', BCER_RECEIPT_HEADER,
-                                   [(fac, "100", fuel, flared, vented) + ("0",) * 14 + ("20220215", period)
-                                    for fac, period, flared, vented, fuel in f_receipt]),
+                                   [(r[0], r[5] if len(r) > 5 else "100", r[4], r[2], r[3], "0", "0",
+                                     r[6] if len(r) > 6 else "0", r[7] if len(r) > 7 else "0") + ("0",) * 10
+                                    + ("20220215", r[1]) for r in f_receipt]),
         "wtr_inj.csv": _bcer_csv('"WTR_INJ FILE"', ["Wa num", "Compltn event seq", "Serv period", "Uwi", "Area code",
                                                     "Formtn code", "Pool seq", "Water inj vol", "Water inj days",
                                                     "Wellhd Press (kPa)", "Water inj cum", "Project Code"],
@@ -149,9 +151,11 @@ def _prod_rows(rows):
             for wa, event, period, gas, oil, water, cond, days in rows]
 
 
-def _bcer_facindex(rows=()):
-    """BCER's facindex.csv: a "Print Date" line, the real header; `rows` = (code, name, type) of each facility."""
+def _bcer_facindex(rows=(), full=()):
+    """BCER's facindex.csv: a "Print Date" line, the real header; `rows` = (code, name, type) of each facility, `full` =
+    complete rows in the header's order."""
     header = ["Facility Code", "Facility Name", "Facility Type", "Operator Code", "Operator Name", "Location", "Class Code",
               "Compressor Power", "Date Status", "Operations Termination Date", "Operations Effective Date"]
     return _bcer_csv('"Print Date": 2026-OCT-18 02:10', header,
-                     [(code, name, kind, "", "", "", "B", "0", "Active", "", "01-APR-89") for code, name, kind in rows])
+                     [(code, name, kind, "", "", "", "B", "0", "Active", "", "01-APR-89") for code, name, kind in rows]
+                     + list(full))

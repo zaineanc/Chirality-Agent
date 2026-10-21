@@ -82,6 +82,7 @@ def _fake_bcer(monkeypatch, drill, prod=None, facindex=None):
     monkeypatch.setattr(bcer, "MIN_WELLS", 0)
     monkeypatch.setattr(bcer, "MIN_PROD_ROWS", 0)
     monkeypatch.setattr(bcer, "MIN_FACILITY_PERIODS", 0)
+    monkeypatch.setattr(bcer, "MIN_PLACED_SHARE", 0)
     prod = prod or _bcer_prod_zip(new=[("00001", "00", _recent_month(), "1", "1", "1", "1", "30")])  # one current row
     files = {"prod_csv.zip": prod, "drill_csv.zip": drill, "facindex.csv": facindex or _bcer_facindex()}
     monkeypatch.setattr(bcer.BCERSource, "fetch", lambda self, previous: {n: (bcer.FILES[n], c) for n, c in files.items()})
@@ -541,7 +542,7 @@ def test_group_with_three_provinces(temp_companies):
     from datetime import date
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline import company_ids
+    from backend.pipeline import company_ids, conformed
     from backend.pipeline.gold import monthly as M
     from backend.pipeline.gold import operator_summary as S
     from helpers import pd_isna, _review
@@ -558,6 +559,7 @@ def test_group_with_three_provinces(temp_companies):
             {"month": "2026-08", "from_ba": "BC09999", "to_ba": "BCT01", "facilities": 5, "kind": "asset transfer"}])
         conn.execute(insert(db.incidents), [{"incident_number": "X1", "incident_date": "2026-08-05", "ba_code": "T001"}])
     company_ids.build_companies(_review(temp_companies / "bc3.csv", []))
+    conformed.build_conformed()  # as the update does: the readers use the conformed tables
     S.build_operator_summary()
     rows = S.compute_summary(date(2026, 9, 30))
     groups = S.compute_company_summary(rows, date(2026, 9, 30)).set_index("main_ba_code")
@@ -607,3 +609,327 @@ def test_stored_company_summary_from_before_boe_per_day_bc_still_reads(temp_comp
     groups = S.stored_summary("company")
     assert "boe_per_day_bc" in groups.columns and groups.boe_per_day_bc.isna().all() and len(groups) > 0
     assert S.summary_record("company") is None, "still reported as not rebuilt"
+
+
+# ---------- locations (the BC map) ----------
+
+def test_geo_dms_and_locations():
+    from backend import geo
+    assert abs(geo.dms("49085314", west=False) - (49 + 8 / 60 + 53.14 / 3600)) < 1e-9
+    assert abs(geo.dms("123065320", west=True) + (123 + 6 / 60 + 53.20 / 3600)) < 1e-9
+    assert geo.dms("", west=False) is None and geo.dms("abc", west=True) is None
+    assert geo.normalize_location("NTS B- 038-J/094-H-02") == "B-038-J/094-H-02"
+    assert geo.normalize_location("DLS  16-12-084-14") == "16-12-084-14"
+
+
+def test_bc_well_locations_loaded(temp_pipeline, monkeypatch):
+    """wells.csv's NAD83 surface coordinates (DDMMSSss) are stored in degrees, longitude west negative; a well without
+    them is kept with none."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    from helpers import _bcer_drill_zip
+    _fake_bcer(monkeypatch, _bcer_drill_zip(wells=[
+        ("D- 080-H/092-G-03", "ROYAL CITY NO. 1", "00001", "49085314", "123065320", "N", "00010", "X"),
+        ("16-12-084-14", "NORTHWIND 16-12", "00002", "56175000", "120102500", "N", "00010", "X"),
+        ("", "NORTHWIND 3", "00003", "", "", "N", "00010", "X")]))
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    w = pd.read_sql(db.bc_well_locations.select(), temp_pipeline).set_index("wa_num")
+    assert set(w.index) == {"00001", "00002", "00003"}
+    assert (w.loc["00001"].well_name, w.loc["00001"].surface_location) == ("ROYAL CITY NO. 1", "D-080-H/092-G-03")
+    assert abs(w.loc["00001"].latitude - 49.14809) < 1e-5 and abs(w.loc["00001"].longitude + 123.11478) < 1e-5
+    assert w.loc["00002"].surface_location == "16-12-084-14" and w.loc["00002"].longitude < 0
+    assert pd.isna(w.loc["00003"].latitude) and pd.isna(w.loc["00003"].longitude)
+
+
+def test_bc_location_checks():
+    """Coordinates outside BC, or too few wells with any, fail the load (the previous rows stay)."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline.sources.bcer import BCERSource
+    status = lambda rows: {c.name: c.status for c in BCERSource().location_checks({db.bc_well_locations: pd.DataFrame(rows)})}
+    row = lambda wa, lat, lon: {"wa_num": wa, "latitude": lat, "longitude": lon}
+    good = status([row("00001", 56.2, -120.8), row("00002", 55.0, -121.0)])
+    assert good["BC wells with coordinates"] == good["BC well coordinates inside BC"] == "pass"
+    assert status([row("00001", 56.2, 120.8), row("00002", 55.0, -121.0)])["BC well coordinates inside BC"] == "fail"
+    assert status([row("00001", None, None), row("00002", 55.0, -121.0)])["BC wells with coordinates"] == "fail"
+
+
+def test_bc_nts_point_matches_well():
+    """The NTS grid's quarter-unit centre lands within 1 km of real wells' surveyed coordinates (wells.csv), in three
+    map series, including a unit written with a letter (D-A087-...)."""
+    import math
+    from backend import geo
+    km = lambda a, b: math.hypot((a[0] - b[0]) * 111.2, (a[1] - b[1]) * 111.2 * math.cos(math.radians(a[0])))
+    for location, lat, lon in (("D-080-H/092-G-03", "49085314", "123065320"), ("A-045-D/094-B-16", "56471066", "122254894"),
+                               ("C-048-D/103-G-05", "53171412", "131575692")):
+        assert km(geo.nts_point(location), (geo.dms(lat, False), geo.dms(lon, True))) < 1.0, location
+    assert geo.nts_point("D-A087-D/094-A-13") is not None
+    assert geo.nts_point("16-12-084-14") is None and geo.nts_point("") is None
+
+
+def test_bc_facility_points_resolution():
+    """A facility at a well's surface location takes that well's coordinates; else the NTS unit's centre; else (DLS) the
+    mean of wells in its section, else its township; else none."""
+    import pandas as pd
+    from backend import geo
+    from backend.pipeline.sources.bcer import _facility_points
+    wells = pd.DataFrame([("00001", "D-080-H/092-G-03", 49.148, -123.115), ("00002", "13-11-081-17", 56.0125, -120.5545),
+                          ("00003", "05-11-081-17", 56.0100, -120.5600), ("00004", "16-30-081-17", 56.0400, -120.6000)],
+                         columns=["wa_num", "surface_location", "latitude", "longitude"])
+    facindex = pd.DataFrame({"Facility Code": ["00000001", "00000002", "00000003", "00000004", "00000005"],
+                             "Location": ["NTS D- 080-H/092-G-03", "NTS A- 045-D/094-B-16", "DLS  01-11-081-17",
+                                          "DLS  01-01-081-17", ""]})
+    p = _facility_points(facindex, wells).set_index("facility_id")
+    assert p.location_precision.tolist()[:4] == ["well site", "NTS unit", "section", "township"]
+    assert pd.isna(p.loc["BC00000005"].location_precision) and pd.isna(p.loc["BC00000005"].latitude)
+    assert (p.loc["BC00000001"].latitude, p.loc["BC00000001"].longitude) == (49.148, -123.115)
+    assert p.loc["BC00000002"].latitude == geo.nts_point("A-045-D/094-B-16")[0]
+    assert abs(p.loc["BC00000003"].latitude - 56.01125) < 1e-9, "mean of the two wells in section 11"
+    assert abs(p.loc["BC00000004"].latitude - (56.0125 + 56.0100 + 56.0400) / 3) < 1e-9, "township 081-17"
+
+
+def test_bc_facility_list_loaded(temp_pipeline, monkeypatch):
+    """facindex.csv -> bc_facilities: codes BC + 8 digits, BC operator codes, ISO dates (two-digit years before this year
+    stay in the 1900s), every status kept."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    from helpers import _bcer_facindex, _bcer_drill_zip
+    _fake_bcer(monkeypatch, _bcer_drill_zip(), facindex=_bcer_facindex(full=[
+        ("00000001", "NORTHWIND BATTERY", "Battery Site", "00010", "Northwind", "DLS  16-12-084-14", "B", "120", "Active", "",
+         "01-APR-89"),
+        ("00000002", "NORTHWIND OLD PLANT", "Gas Processing Plant", "00010", "Northwind", "NTS D- 080-H/092-G-03", "GP", "0",
+         "Removed", "31-DEC-05", "15-JUN-58"),
+        ("00000003", "NORTHWIND TEST", "Test Facility", "00011", "Prairie", "", "TF", "", "Cancelled", "", "")]))
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    f = pd.read_sql(db.bc_facilities.select(), temp_pipeline).set_index("facility_id")
+    assert list(f.index) == ["BC00000001", "BC00000002", "BC00000003"]
+    one = f.loc["BC00000001"]
+    assert (one.facility_name, one.facility_type, one.class_code, one.operator_ba, one.status, one.location,
+            one.ops_effective, one.compressor_kw) == ("NORTHWIND BATTERY", "Battery Site", "B", "BC00010", "Active",
+                                                      "16-12-084-14", "1989-04-01", 120.0)
+    assert (f.loc["BC00000002"].ops_effective, f.loc["BC00000002"].ops_terminated) == ("1958-06-15", "2005-12-31")
+    assert f.loc["BC00000003"].status == "Cancelled" and pd.isna(f.loc["BC00000003"].ops_effective)
+
+
+def test_bc_locations_missing_text():
+    """A well or facility with no location text (None / NaN) is simply not placed by it."""
+    import pandas as pd
+    from backend import geo
+    from backend.pipeline.sources.bcer import _facility_points
+    for missing in (None, float("nan"), pd.NA):
+        assert geo.nts_point(missing) is None and geo.dls_parts(missing) is None
+        assert geo.normalize_location(missing) == ""
+    wells = pd.DataFrame([("00001", None, 56.0, -120.5), ("00002", "13-11-081-17", 56.0125, -120.5545)],
+                         columns=["wa_num", "surface_location", "latitude", "longitude"])
+    p = _facility_points(pd.DataFrame({"Facility Code": ["00000001"], "Location": ["DLS  13-11-081-17"]}), wells)
+    assert p.location_precision.tolist() == ["well site"]
+
+
+def _bc_facility_volumes(engine, monkeypatch):
+    """Facility 1 (Northwind until 2022-07, then Prairie) with gas, oil, water, flaring and venting in 2022-03 and 2022-07,
+    a 2021 month left out; its facindex row has a DLS location. Returns facility_volumes and volume_facilities (BC)."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    from helpers import _bcer_drill_zip, _bcer_facindex
+    drill = _bcer_drill_zip(f_operator=[("00000001", "00010", "202201", "202207"), ("00000001", "00011", "202207", "")],
+                            f_receipt=[("00000001", "202112", "9", "9", "9", "9", "9", "9"),
+                                       ("00000001", "202203", "5", "1", "9", "100", "10", "0"),
+                                       ("00000001", "202207", "7", "0", "9", "50", "0", "3")])
+    facindex = _bcer_facindex(full=[("00000001", "NORTHWIND BATTERY", "Battery Site", "00011", "Prairie",
+                                     "DLS  16-12-084-14", "B", "0", "Active", "", "01-APR-89")])
+    _fake_bcer(monkeypatch, drill, facindex=facindex)
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    return (pd.read_sql(db.facility_volumes.select().where(db.facility_volumes.c.province == "BC"), engine),
+            pd.read_sql(db.volume_facilities.select().where(db.volume_facilities.c.province == "BC"), engine))
+
+
+def test_bc_facility_volumes_by_operator_of_the_month(temp_pipeline, monkeypatch):
+    """f_receipt.csv -> facility_volumes: produced gas, oil and water, flared and vented gas per facility x month, under
+    that month's operator; nothing before 2022, no fuel, no zeros. volume_facilities describes the facility."""
+    fv, vf = _bc_facility_volumes(temp_pipeline, monkeypatch)
+    rows = sorted(fv[["production_month", "facility_id", "operator_ba_id", "activity_id", "product_id", "volume"]]
+                  .itertuples(index=False, name=None))
+    assert rows == [("2022-03", "BC00000001", "BC00010", "FLARE", "GAS", 5.0), ("2022-03", "BC00000001", "BC00010", "PROD", "GAS", 100.0),
+                    ("2022-03", "BC00000001", "BC00010", "PROD", "OIL", 10.0), ("2022-03", "BC00000001", "BC00010", "VENT", "GAS", 1.0),
+                    ("2022-07", "BC00000001", "BC00011", "FLARE", "GAS", 7.0), ("2022-07", "BC00000001", "BC00011", "PROD", "GAS", 50.0),
+                    ("2022-07", "BC00000001", "BC00011", "PROD", "WATER", 3.0)]
+    one = vf.set_index("facility_id").loc["BC00000001"]
+    assert (one.subtype_desc, one.facility_name, one.location, one.township, one.range_number, one.meridian, one.last_month) == (
+        "Battery Site", "NORTHWIND BATTERY", "16-12-084-14W6", "84", "14", "6", "2022-07")
+
+
+def test_bc_facility_volumes_survive_a_petrinex_month(temp_pipeline, monkeypatch):
+    """Saving an Alberta month (facility totals and details) after the BC load leaves the BC rows alone."""
+    import pandas as pd
+    from backend.pipeline.sources import petrinex_volumes as V
+    before = _bc_facility_volumes(temp_pipeline, monkeypatch)
+    monkeypatch.setattr(V, "get_engine", lambda: temp_pipeline)
+    summary = pd.DataFrame({"ProductionMonth": ["2022-03"], "OperatorBAID": ["A001"], "OperatorName": ["A"],
+                            "ActivityID": ["PROD"], "ProductID": ["OIL"], "Volume": [1.0]})
+    facilities = pd.DataFrame({"facility_id": ["ABBT0000001"], "operator_ba_id": ["A001"], "activity_id": ["PROD"],
+                               "product_id": ["OIL"], "volume": [1.0]})
+    details = pd.DataFrame({"facility_id": ["ABBT0000001"], "facility_type": ["BT"], "subtype": ["311"],
+                            "subtype_desc": ["BATTERY"], "facility_name": ["X"], "location": ["01-01-001-01W4"],
+                            "township": ["1"], "range_number": ["1"], "meridian": ["4"]})
+    V.save_month("2022-03", summary, "sha", province="AB", facilities=facilities, details=details)
+    after = (pd.read_sql("select * from facility_volumes where province = 'BC'", temp_pipeline),
+             pd.read_sql("select * from volume_facilities where province = 'BC'", temp_pipeline))
+    assert len(after[0]) == len(before[0]) == 7 and len(after[1]) == len(before[1]) == 1
+
+
+def test_bc_facility_area_from_wells_at_the_site(temp_pipeline):
+    """The area breakdown names a BC facility's area after the BC area (field) of the wells at its surface location."""
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline.gold import monthly as M
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(db.bc_facilities), [dict(facility_id="BC00000001", location="16-12-084-14", status="Active"),
+                                                dict(facility_id="BC00000002", location="A-001-H/094-B-16", status="Active"),
+                                                dict(facility_id="BC00000003", location="A-001-A/094-B-16", status="Active")])
+        conn.execute(insert(db.bc_well_locations), [dict(wa_num="00001", surface_location="16-12-084-14", latitude=56.3,
+                                                         longitude=-120.1),
+                                                    dict(wa_num="00002", surface_location="D-080-H/094-B-16", latitude=56.9,
+                                                         longitude=-122.1)])
+        conn.execute(insert(db.well_infrastructure), [dict(well_id="BCWI00001000", province="BC", licence_number="00001",
+                                                           field_name="ADSETT"),
+                                                      dict(well_id="BCWI00002000", province="BC", licence_number="00002",
+                                                           field_name="BLAIR")])
+        # facility 2 has no well at its site: the wells in its NTS block (H/094-B-16); facility 3's block has none
+        assert M._facility_areas(conn) == {"BC00000001": "Adsett", "BC00000002": "Blair"}
+
+
+# ---------- BC registers: pipeline incidents and dormant wells ----------
+
+DORMANT_HEADER = ("WA Number,Operator Name,Well Name,Well Surface Location,Current Status,Ops Type,Fluid Type,Field,"
+                  "Last Spud Date,Last Rig Release Date,Last Completion Date,Last Active Production Year,"
+                  "Last Active Inj/Disp Year,Abandonment Date,Priority Site Designation Date,"
+                  "Canc With Surface Disturbance Indicator,Former Site Indicator,Shared Pad?,Site Dormancy Status,"
+                  "Site Dormancy Year,Site Dormancy Type,Site Dormancy Date,Well Dormancy Date,"
+                  "Decommissioning Stage Gate Complete,Assessment Stage Gate Complete,Restoration Stage Gate Complete,"
+                  "COR Flag,COR Issue Date,Decommissioned Prior to Dormancy")
+
+
+def _incident(oid, holder, date_ms=1234224000000, volume=None):
+    return {"attributes": {"OBJECTID": oid, "INCIDENT_ID": f"00{oid}-001", "SITE_TYPE": "Pipeline", "PERMIT_HOLDER": holder,
+                           "INCIDENT_DATE": date_ms, "SPILL_FLAG": "Yes", "SPILL_PRODUCT": "Sour Natural Gas",
+                           "SPILL_VOLUME_M3": volume, "SPILL_VOLUME_STATUS": "Historical No Data", "CAUSE": "Metal Loss",
+                           "CAUSE_DESCRIPTION": "Pipeline release due to corrosion."},
+            "geometry": {"x": -121.3356690401351, "y": 58.8109908294128}}
+
+
+def _fake_registers(monkeypatch, incidents, dormant_rows, page=2000):
+    """BCERRegistersSource answering from memory: the feature service pages `incidents` by resultOffset; the dormant CSV
+    is DORMANT_HEADER + `dormant_rows` (comma-joined lines). Returns the list of offsets asked for."""
+    import json
+    from backend.pipeline.sources import bcer_registers as R
+    asked = []
+    monkeypatch.setattr(R, "PAGE", page)
+    monkeypatch.setattr(R, "MIN_INCIDENTS", 0)
+    monkeypatch.setattr(R, "MIN_DORMANT", 0)
+
+    def fake_fetch(url, since=None, timeout=600, params=None, **kwargs):
+        if url == R.INCIDENTS_URL:
+            offset = params["resultOffset"]
+            asked.append(offset)
+            chunk = incidents[offset:offset + params["resultRecordCount"]]
+            more = offset + len(chunk) < len(incidents)
+            return json.dumps({"features": chunk, **({"exceededTransferLimit": True} if more else {})}).encode()
+        return ("\n".join([DORMANT_HEADER, *dormant_rows]) + "\n").encode()
+    monkeypatch.setattr(R, "fetch", fake_fetch)
+    return asked
+
+
+DORMANT_ROW = ("12554,Peace Basin Gas Ltd.,NW BISSETTE B- 047-F/093-P-09,B- 047-F/093-P-09,SUSP,PROD,GAS,HERITAGE,"
+               "22-DEC-1999,29-JAN-2000,19-FEB-2000,31-DEC-2018,,,,,N,N,Dormant,2023,B,31-DEC-2023,31-DEC-2023,Y,N,N,N,,N")
+
+
+def test_bc_incidents_follow_pages(temp_pipeline, monkeypatch):
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    asked = _fake_registers(monkeypatch, [_incident(i, "Peace Basin Gas Ltd.") for i in range(1, 6)], [DORMANT_ROW], page=2)
+    assert runner.run_pipeline_sources(["bcer_registers"]) == []
+    assert asked == [0, 2, 4]
+    assert len(pd.read_sql(db.bc_incidents.select(), temp_pipeline)) == 5
+
+
+def test_bc_registers_dates(temp_pipeline, monkeypatch):
+    """Epoch milliseconds (UTC) and DD-MON-YYYY both become YYYY-MM-DD; empty stays None; coordinates in degrees."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    _fake_registers(monkeypatch, [_incident(1, "Peace Basin Gas Ltd.", volume=2.5)], [DORMANT_ROW])
+    assert runner.run_pipeline_sources(["bcer_registers"]) == []
+    i = pd.read_sql(db.bc_incidents.select(), temp_pipeline).iloc[0]
+    assert (i.incident_id, i.date, i.site_type, i.permit_holder, i["product"], i.volume_m3, i.cause) == (
+        "001-001", "2009-02-10", "Pipeline", "Peace Basin Gas Ltd.", "Sour Natural Gas", 2.5, "Metal Loss")
+    assert abs(i.latitude - 58.81099) < 1e-5 and abs(i.longitude + 121.33567) < 1e-5
+    d = pd.read_sql(db.bc_dormant_wells.select(), temp_pipeline).iloc[0]
+    assert (d.wa_num, d.operator_name, d.status, d.field, d.last_production_date, d.dormancy_status, d.dormancy_type,
+            d.dormancy_date, d.well_dormancy_date, d.decommissioned, d.assessed, d.restored) == (
+        "12554", "Peace Basin Gas Ltd.", "SUSP", "HERITAGE", "2018-12-31", "Dormant", "B", "2023-12-31", "2023-12-31",
+        "Y", "N", "N")
+    assert d.priority_site_date is None or pd.isna(d.priority_site_date)
+
+
+def _bc_reporter(engine):
+    """BC00010 reports BC volumes as Peace Basin Gas Ltd. (the name the registers link to)."""
+    from sqlalchemy import insert
+    from backend import db
+    with engine.begin() as conn:
+        conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": "BC00010",
+                                           "operator_name": "Peace Basin Gas Ltd.", "activity_id": "PROD",
+                                           "product_id": "GAS", "volume": 1.0, "province": "BC"}])
+
+
+def test_bc_registers_link_names_to_bc_codes(temp_pipeline, monkeypatch):
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    _bc_reporter(temp_pipeline)
+    _fake_registers(monkeypatch, [_incident(1, "Peace Basin Gas Ltd.")], [DORMANT_ROW])
+    assert runner.run_pipeline_sources(["bcer_registers"]) == []
+    links = pd.read_sql(db.company_links.select().where(db.company_links.c.source == "bcer_registers"), temp_pipeline)
+    assert links.set_index("published_name").ba_code.to_dict() == {"Peace Basin Gas Ltd.": "BC00010"}
+
+
+def test_bc_registers_keep_unlinked_names(temp_pipeline, monkeypatch):
+    """A permit holder with no exact BA-code match stays in the table, unlinked, and the linked-share check warns."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    from backend.pipeline.sources.bcer_registers import BCERRegistersSource
+    _bc_reporter(temp_pipeline)
+    _fake_registers(monkeypatch, [_incident(1, "Peace Basin Gas Ltd."), _incident(2, "Someone Unknown Inc."),
+                                  _incident(3, "Someone Unknown Inc.")], [DORMANT_ROW])
+    assert runner.run_pipeline_sources(["bcer_registers"]) == []
+    assert len(pd.read_sql(db.bc_incidents.select(), temp_pipeline)) == 3
+    links = pd.read_sql(db.company_links.select().where(db.company_links.c.source == "bcer_registers"), temp_pipeline)
+    assert pd.isna(links.set_index("published_name").loc["Someone Unknown Inc."].ba_code)
+    tables = {db.bc_incidents: pd.read_sql(db.bc_incidents.select(), temp_pipeline),
+              db.bc_dormant_wells: pd.read_sql(db.bc_dormant_wells.select(), temp_pipeline)}
+    statuses = {c.name: c.status for c in BCERRegistersSource().checks(tables, links)}
+    assert statuses["BC registers rows linked to a BA code"] == "warn"
+
+
+def test_conformed_tables_include_bc_rows(temp_pipeline, monkeypatch):
+    """build_conformed adds BC pipeline incidents to incident_events (source bcer, province BC, the linked code)."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner, conformed
+    _bc_reporter(temp_pipeline)
+    _fake_registers(monkeypatch, [_incident(1, "Peace Basin Gas Ltd.", volume=2.5), _incident(2, "Someone Unknown Inc.")],
+                    [DORMANT_ROW])
+    assert runner.run_pipeline_sources(["bcer_registers"]) == []
+    conformed.build_conformed()
+    e = pd.read_sql(db.incident_events.select(), temp_pipeline).set_index("incident_id")
+    one = e.loc["001-001"]
+    assert (one.source, one.province, one.date, one.operator_ba, one.operator_name, one.site_type, one.cause_category,
+            one.cause, one.substance, one.volume_released, one.volume_unit) == (
+        "bcer", "BC", "2009-02-10", "BC00010", "Peace Basin Gas Ltd.", "Pipeline", "Metal Loss",
+        "Pipeline release due to corrosion.", "Sour Natural Gas", 2.5, "m3")
+    assert abs(one.latitude - 58.81099) < 1e-5
+    assert pd.isna(e.loc["002-001"].operator_ba) and pd.isna(e.loc["002-001"].volume_unit)

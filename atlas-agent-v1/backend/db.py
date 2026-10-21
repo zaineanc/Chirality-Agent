@@ -103,6 +103,30 @@ inactive_wells = Table(
     Index("ix_inactive_wells_ba", "ba_code"),
 )
 
+# Conformed (backend/pipeline/conformed.py): one table per kind of data, rebuilt from each source's own table after the
+# sources and company groups load (before gold). Readers use these, so none branches by province or source; columns
+# only one source has stay in its own table (AER's `incidents`). `source` = the dataset ("aer", ...).
+incident_events = Table(
+    "incident_events", metadata,
+    Column("source", String(20), primary_key=True),
+    Column("incident_id", String(30), primary_key=True),   # AER incident number
+    Column("province", String(2), nullable=False),
+    Column("date", String(10)),
+    Column("operator_ba", String(10)),                     # the licensee's BA code (None: a name not linked to one)
+    Column("operator_name", String(200)),
+    Column("site_type", String(60)),                       # AER "source": "Multiphase Pipeline", "Oil Well"...
+    Column("cause_category", String(60)),
+    Column("cause", String(400)),                          # AER cause type
+    Column("failure_type", String(60)),
+    Column("substance", String(60)),                       # the first substance released
+    Column("volume_released", Float),
+    Column("volume_unit", String(20)),                     # m3 or 103m3: never add the two together
+    Column("latitude", Float),
+    Column("longitude", Float),
+    Column("location", String(30)),
+    Index("ix_incident_events_operator", "operator_ba"),
+)
+
 # The operator dataset (backend/operator_summary.py): one row per operator, with totals computed from the tables
 # above. Rebuilt whole at the end of every update; menu option 5 exports it to CSV.
 operator_summary = Table(
@@ -452,6 +476,80 @@ bc_codes = Table(
     Column("table_id", String(8), primary_key=True),
     Column("code", String(10), primary_key=True),
     Column("description", String(80)),
+)
+
+# Silver: BC Energy Regulator well surface coordinates (wells.csv, NAD83), one row per well, for the map.
+# `surface_location` = geo.normalize_location of BCER's text ("D-080-H/092-G-03", "16-12-084-14"): facilities at the
+# same location take the well's coordinates.
+bc_well_locations = Table(
+    "bc_well_locations", metadata,
+    Column("wa_num", String(10), primary_key=True),        # "00001", as well_infrastructure.licence_number
+    Column("well_name", String(100)),
+    Column("surface_location", String(40)),
+    Column("latitude", Float),
+    Column("longitude", Float),                            # west negative
+    Index("ix_bc_well_locations_location", "surface_location"),
+)
+
+# Silver: BC Energy Regulator facility list (facindex.csv), one row per facility, every status (12,000+ "Cancelled" are
+# permits never built: counts and the map leave them out). Coordinates: a well's at the same surface location, else the
+# NTS unit's centre, else the mean of wells in the DLS section / township (`location_precision` says which).
+bc_facilities = Table(
+    "bc_facilities", metadata,
+    Column("facility_id", String(12), primary_key=True),   # "BC00000001"
+    Column("facility_name", String(150)),
+    Column("facility_type", String(60)),                   # BCER's text: "Battery Site", "Gas Processing Plant"...
+    Column("class_code", String(4)),
+    Column("operator_ba", String(10)),
+    Column("status", String(30)),                          # Active, Cancelled, Removed, Suspended, Inactive...
+    Column("location", String(40)),                        # geo.normalize_location of BCER's text
+    Column("ops_effective", String(10)),
+    Column("ops_terminated", String(10)),
+    Column("compressor_kw", Float),
+    Column("latitude", Float),
+    Column("longitude", Float),
+    Column("location_precision", String(12)),              # well site, NTS unit, section, township (None: not placed)
+    Index("ix_bc_facilities_operator", "operator_ba"),
+)
+
+# Silver: BC Energy Regulator pipeline incidents (pipeline/sources/bcer_registers.py: the "Incidents in BC" map service,
+# pipelines only), one row per incident; the permit holder is a name (company_links source bcer_registers)
+bc_incidents = Table(
+    "bc_incidents", metadata,
+    Column("incident_id", String(20), primary_key=True),   # "005731106-001"
+    Column("date", String(10)),
+    Column("site_type", String(60)),
+    Column("permit_holder", String(150)),
+    Column("spill", String(3)),                            # Yes / No
+    Column("product", String(60)),
+    Column("volume_m3", Float),
+    Column("volume_status", String(40)),
+    Column("cause", String(60)),
+    Column("cause_description", String(1000)),
+    Column("latitude", Float),
+    Column("longitude", Float),
+)
+
+# Silver: BC Energy Regulator dormant well population (bcer_registers): BC's Dormancy and Shutdown Regulation (no activity
+# for 5 years), not Alberta's Directive 013 "inactive"; one row per well, the operator a name (company_links)
+bc_dormant_wells = Table(
+    "bc_dormant_wells", metadata,
+    Column("wa_num", String(10), primary_key=True),
+    Column("operator_name", String(150)),
+    Column("well_name", String(100)),
+    Column("status", String(8)),                           # ABAN, SUSP, ACT...
+    Column("ops_type", String(8)),
+    Column("fluid_type", String(8)),
+    Column("field", String(60)),
+    Column("last_production_date", String(10)),
+    Column("dormancy_status", String(20)),                 # Dormant, Reactivated...
+    Column("dormancy_type", String(4)),
+    Column("dormancy_date", String(10)),
+    Column("well_dormancy_date", String(10)),
+    Column("decommissioned", String(1)),                   # the three stage gates, Y / N
+    Column("assessed", String(1)),
+    Column("restored", String(1)),
+    Column("priority_site_date", String(10)),
 )
 
 # Silver: Petrinex Facility Operator History (pipeline/sources/petrinex_operator_history.py): every Alberta and

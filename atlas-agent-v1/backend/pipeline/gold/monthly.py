@@ -5,9 +5,11 @@ import zipfile
 from datetime import date, datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert, inspect
-from ...db import (get_engine, volumes, well_infrastructure, facility_transfers, incidents, target_monthly, loads,
+from ...db import (get_engine, volumes, well_infrastructure, facility_transfers, incident_events, target_monthly, loads,
+                   bc_facilities, bc_well_locations,
                    facility_volumes, volume_facilities)
 from ...provinces import PROVINCES, code_province
+from ... import geo
 from .operator_summary import (EXPORT_DIR, VOLUME_METRICS, EMISSION_METRICS, BBL_PER_M3, BOE_PER_10E3M3_GAS,
                                target_summaries, summary_csv)
 
@@ -60,9 +62,9 @@ def _events(conn, codes, months):
     inside = moves.from_ba.isin(codes) & moves.to_ba.isin(codes)
     moves = moves[~inside | (moves.kind == "merger")]  # moves between the group's own codes aren't deals
     moves = moves.assign(province=moves.from_ba.map(code_province))  # a facility moves within one province
-    i = incidents.c
-    releases = pd.read_sql(select(i.incident_date).where(i.ba_code.in_(codes) & (i.incident_date >= first)), conn)
-    releases = releases.assign(month=releases.incident_date.str[:7])
+    i = incident_events.c
+    releases = pd.read_sql(select(i.date).where((i.source == "aer") & i.operator_ba.in_(codes) & (i.date >= first)), conn)
+    releases = releases.assign(month=releases.date.str[:7])
 
     def counts(province):
         mine = (lambda df: df) if province == "All" else (lambda df: df[df.province == province])
@@ -96,6 +98,8 @@ def _series(rows, months):
 def compute_monthly(targets):
     """The monthly series of every target, one DataFrame (columns as COLUMNS), in the target list's order. A target
     whose name and code match no BA code is left out."""
+    from ..conformed import ensure_built
+    ensure_built(get_engine())  # releases come from the conformed incident_events
     groups = target_groups(targets)
     every_code = sorted({c for _, _, codes in groups for c in codes})
     activities = {activity for _, activity, _ in METRICS}
@@ -138,12 +142,34 @@ BREAKDOWN_COLUMNS = (["target_name", "month", "year", "province", "{kind}", "fac
                      + ["boe_per_day"])
 
 
+def _bc_facility_wells(conn):
+    """BC wells aren't linked to facilities: a BC facility's wells are those at its surface location, else those in its
+    NTS block or DLS section (geo.area_key). Rows linked_facility_id, province, field_name, pool_name."""
+    w, f, loc = well_infrastructure.c, bc_facilities.c, bc_well_locations.c
+    facilities = pd.read_sql(select(f.facility_id, f.location).where(f.location.isnot(None)), conn)
+    wells = pd.read_sql(select(loc.surface_location, w.field_name)
+                        .select_from(bc_well_locations.join(well_infrastructure,
+                                                            (w.licence_number == loc.wa_num) & (w.province == "BC")))
+                        .where(w.field_name.isnot(None)), conn)
+    if facilities.empty or wells.empty:
+        return pd.DataFrame(columns=["linked_facility_id", "province", "field_name", "pool_name"])
+    at_site = facilities.merge(wells, left_on="location", right_on="surface_location")
+    rest = facilities[~facilities.facility_id.isin(at_site.facility_id)]
+    near = rest.assign(key=rest.location.map(geo.area_key)).merge(
+        wells.assign(key=wells.surface_location.map(geo.area_key)).dropna(subset=["key"]), on="key")
+    both = pd.concat([at_site, near], ignore_index=True)
+    return pd.DataFrame({"linked_facility_id": both.facility_id, "province": "BC", "field_name": both.field_name,
+                         "pool_name": None})
+
+
 def _facility_areas(conn):
-    """{facility ID: area}: the Petrinex field (Alberta) or pool (Saskatchewan) most of its linked wells are in."""
+    """{facility ID: area}: the Petrinex field (Alberta) or pool (Saskatchewan), or BCER area (BC), most of its linked
+    wells are in."""
     w = well_infrastructure.c
     wells = pd.read_sql(select(w.linked_facility_id, w.province, w.field_name, w.pool_name)
                         .where(w.linked_facility_id.isnot(None)), conn)
-    wells["area"] = wells.field_name.where(wells.province == "AB", wells.pool_name)
+    wells = pd.concat([wells, _bc_facility_wells(conn)], ignore_index=True)
+    wells["area"] = wells.field_name.where(wells.province.isin(["AB", "BC"]), wells.pool_name)
     wells = wells.dropna(subset=["area"])
     wells = wells[~wells.area.isin(["UNDEFINED", "***"])]
     if wells.empty:

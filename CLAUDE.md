@@ -67,8 +67,9 @@ studies). **Scope: Alberta, plus Saskatchewan volumes, wells, facility operator 
 regulator data (releases, inactive wells) not yet. **British Columbia added 2026-10-20 (user asked):** BCER well
 production (volumes), wells and drilling, facility operator history (acquisitions) and ECCC GHGRP facilities; then
 (2026-10-20, branch `bc-brief-extras`) BC flaring/venting, water injection and disposal with schemes, production by
-formation and completions/fracs; BC spills/incidents, inactive wells and fuel gas are not in the data, nor is a BC facility
-list (see "British Columbia (BCER)").
+formation and completions/fracs; then (2026-10-20, branch `bc-registers`) the BC facility list, production per facility,
+pipeline incidents, dormant wells and the **BC Map page** (see "BC Map"); BC spills at wells and facilities, inactive
+wells as Alberta defines them and fuel gas are not in the data (see "British Columbia (BCER)").
 LinkedIn is out of scope** (removed from the brief 2026-09-28).
 
 Status: production, oil/gas weighting, infrastructure, produced-water indicators and emissions
@@ -635,6 +636,48 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     records. (6) BC releases (spills) and inactive wells: no source yet, so BC rows of the releases/inactive columns stay
     blank. (7) Deferred minors: `transfers.py` sorts by facility and start month only (409 pre-2022 BC ties make old BC
     moves order-nondeterministic).
+- **BC Map (2026-10-20, user asked: Atlas towards a data integration tool with spatial analysis; BC first, the boss's
+  deadline end of October; branch `bc-registers`, spec `docs/superpowers/specs/2026-10-20-bc-map-design.md`, plan
+  `docs/superpowers/plans/2026-10-20-bc-map.md`; built and checked on the DB copy only):**
+  - **Conformed tables** (`backend/pipeline/conformed.py`, `build_conformed` after company groups, before gold):
+    `incident_events` = every source's incidents (AER's projected unchanged, BC's from `bc_incidents`, `source`
+    aer/bcer); the report, summaries and monthly series count `source = "aer"` only, the Incidents page shows all (BC
+    rows with AER-only columns blank). `inactive_well_events` (the earlier plan's Task 2) is NOT built yet.
+  - **BCER additions** (`bcer.py`, rules 10–12): `bc_well_locations` (wells.csv NAD83 lat/long, packed DDMMSSss, west
+    negative; 39,817 of 39,907 placed), `bc_facilities` (facindex.csv, every status; coordinates: a well at the same
+    surface location (22,855), else the NTS quarter unit's centre (`geo.nts_point`, checked on 26,379 wells: median
+    0.17 km, 99% within 0.35 km; units run east→west on every row, a unit may carry a letter), else the mean of wells in
+    the DLS section / township; `location_precision` says which), and BC facility volumes in `facility_volumes` /
+    `volume_facilities` from facility receipts (PROD gas/oil/water, FLARE, VENT; operator of the month; 2025-08 facility
+    gas 99.7% of well gas). "Cancelled" BC facilities (12,162 permits never built; `metrics.BC_NOT_BUILT`) are left out
+    of counts and the map. The report's BC section adds a facilities line; summary facility counts include BC codes.
+  - **New source `bcer_registers`** (after BCER): the "Incidents in BC" map service (pipelines only, 484, `outSR=4326`,
+    paged) → `bc_incidents`; the Dormant Well Population CSV (10,523; BC's dormancy rule, NOT Alberta's inactive) →
+    `bc_dormant_wells`; names linked by exact name (`company_links` source bcer_registers: 81.6% of incidents, 98.9% of
+    dormant wells; unlinked are mostly pipeline companies and merged predecessors: candidates for the company review).
+  - **`backend/map_data.py`** (no heavy imports): layers (compact tables), `detail(kind, id)`, `selection(wells,
+    facilities, shapes, codes)` (listed IDs ∪ points inside any shape, each once; production = wells only; incidents =
+    inside shapes, 5 years) and `export_zip`; cached on the `loads` times of bcer, bcer_registers, companies and
+    conformed; each well's monthly boe is a numpy matrix row; BC facility volumes held in the cache (facility_volumes'
+    key starts with the month, so a per-facility read scanned 4.9M rows). All outputs are plain JSON (NaN → null).
+    Endpoints `GET /map/layers[?target=]` (gzipped), `GET /map/detail`, `POST /map/selection`, `POST /map/export`
+    (400 for a shape under 3 points or off the globe); layers warmed at backend start.
+  - **Map page** (`#/map`, after Data overview; `pages/MapPage.js`, `components/map/`): MapLibre GL **4.7.1** over
+    **OpenFreeMap's dark style** (`constants/map.js`; no key, no request limits, commercial use allowed per
+    openfreemap.org/tos, read 2026-10-20; attribution OpenFreeMap / OpenMapTiles / OpenStreetMap shown by MapLibre).
+    Layers: wells (colour by status / production / operator), facilities (gold squares), pipeline incidents, dormant
+    wells, operator changes since 2022; click = details; Shift+click / Draw area = selection with combined numbers and
+    Export; search by name, WA number, facility code or survey location. Colours validated with the dataviz validator
+    on the map surface #0c0c0c (status: 3 hues all-pairs + greys; production: one blue ramp; operators: top 3 + Other).
+    Gotchas found: MapLibre's CSS makes its container `position: relative` (size it with width/height); the details
+    column keeps its width (resizing the map moved points under the pointer); box zoom is off (it took Shift+click);
+    the hover name has `pointer-events: none`.
+  - **Measured in Edge on the DB copy:** page ready 1.8–1.9 s (1400 / 420 px), longest task while panning ≤ 67 ms, a
+    well's details 0.27–0.30 s, a facility's 0.14 s, a whole-map selection 0.41 s end to end; layers cold 2.4 s, warm
+    0.06 s, 1.2 MB gzipped (before the location field). Tests `tests/test_map.py`.
+  - **Not done (the earlier plan's Tasks 2, 6, 7):** conformed inactive wells; BC incidents and dormant wells in the
+    report evidence and summaries; their labels on the Incidents page. AB/SK wells have no coordinates yet (options:
+    AER ST37 shapefile, ATS grid; SK petroleum well layer) and AB/SK production per well isn't stored (~13.7M rows).
 - **Terminal progress display (2026-10-05, user asked):** `backend/progress.py` `progress(label, total=None)`, a
   context manager: `.item(text)`, `.advance(n)`; no total = a spinner with elapsed time. One redrawn bottom line;
   nested displays share it (outer step › inner bar; outer shrinks to `3/11` when the line is too long); while

@@ -5,13 +5,13 @@ import pandas as pd
 from sqlalchemy import select, func, delete, insert, inspect, Integer, Float
 from ...config import DATA_DIR
 from ...metrics import (VOLUMES, EMISSIONS, BBL_PER_M3, BOE_PER_10E3M3_GAS, MIN_VOLUME_FOR_CHANGE, WATER_TYPES,  # noqa: F401
-                       by_column)
+                       BC_WATER_TYPES, BC_NOT_BUILT, by_column)
 from ...provinces import PROVINCES
 from ...targets import normalize, search_term
 from ...db import (get_engine, loads, operator_summary, volumes, petrinex_ba, petrinex_facilities, well_licences,
-                 incidents, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants,
+                 incident_events, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants,
                  companies, company_identifiers, company_summary, operator_numbers, facility_transfers,
-                 well_infrastructure)
+                 well_infrastructure, bc_facilities)
 
 # The operator dataset: one row per operator (BA code), with totals from every table in the database.
 # The source tables hold many rows per operator at different grains (months, facilities, wells, incidents), so
@@ -137,6 +137,15 @@ def _facility_columns(conn, today):
                         "water_facilities": by_code(counts[counts["facility_type"].isin(WATER_TYPES)])})
     for facility_type, column in ACTIVE_FACILITY_TYPES.items():
         out[column] = by_code(active[active["facility_type"] == facility_type])
+    # BC codes: BCER's facility list (its types are text, not Petrinex's codes, so the by-type columns stay blank)
+    b = bc_facilities.c
+    bc = pd.read_sql(select(b.operator_ba.label("ba_code"), b.facility_type, b.status, func.count().label("n"))
+                     .where(b.operator_ba.isnot(None), b.status != BC_NOT_BUILT)
+                     .group_by(b.operator_ba, b.facility_type, b.status), conn)
+    if len(bc):
+        extra = pd.DataFrame({"facilities": by_code(bc), "facilities_active": by_code(bc[bc["status"] == "Active"]),
+                              "water_facilities": by_code(bc[bc["facility_type"].isin(BC_WATER_TYPES)])})
+        out = pd.concat([out, extra.loc[extra.index.difference(out.index)]])
     return out
 
 
@@ -156,12 +165,14 @@ def _licence_columns(conn, today):
 
 
 def _incident_columns(conn, today):
-    """AER releases: all, last 5 years, last 12 months, and the most common failure type and cause in 5 years."""
-    i = incidents.c
+    """AER releases: all, last 5 years, last 12 months, and the most common failure type and cause in 5 years (the
+    conformed incident_events' AER rows)."""
+    i = incident_events.c
+    aer = i.source == "aer"
     five_years, year = (today - timedelta(days=5 * 365)).isoformat(), (today - timedelta(days=365)).isoformat()
-    out = pd.DataFrame({"incidents": _count_by(conn, i.ba_code),
-                        "incidents_5y": _count_by(conn, i.ba_code, i.incident_date >= five_years),
-                        "incidents_12m": _count_by(conn, i.ba_code, i.incident_date >= year)})
+    out = pd.DataFrame({"incidents": _count_by(conn, i.operator_ba, aer),
+                        "incidents_5y": _count_by(conn, i.operator_ba, aer, i.date >= five_years),
+                        "incidents_12m": _count_by(conn, i.operator_ba, aer, i.date >= year)})
     for column, counts in _release_counts(conn, five_years):
         top = counts.sort_values(["n", "value"], ascending=[False, True]).drop_duplicates("ba_code")  # ties: A–Z
         out[column] = top.set_index("ba_code")["value"]
@@ -170,11 +181,11 @@ def _incident_columns(conn, today):
 
 def _release_counts(conn, since):
     """[(column, releases per BA code × value since `since`)] for the most-common failure type and cause columns."""
-    i = incidents.c
-    return [(column, pd.read_sql(select(i.ba_code, field.label("value"), func.count().label("n"))
-                                 .where(i.incident_date >= since, field.isnot(None), field != "")
-                                 .group_by(i.ba_code, field), conn))
-            for column, field in (("top_failure_type_5y", i.failure_type), ("top_cause_type_5y", i.cause_type))]
+    i = incident_events.c
+    return [(column, pd.read_sql(select(i.operator_ba.label("ba_code"), field.label("value"), func.count().label("n"))
+                                 .where(i.source == "aer", i.date >= since, field.isnot(None), field != "")
+                                 .group_by(i.operator_ba, field), conn))
+            for column, field in (("top_failure_type_5y", i.failure_type), ("top_cause_type_5y", i.cause))]
 
 
 def _inactive_columns(conn, today):
@@ -347,6 +358,8 @@ def _add_parts(df, conn, today):
 def compute_summary(today=None):
     """The operator summary as a DataFrame (one row per BA code, columns as in the table), without saving it.
     Counts are 0 for an operator with no rows in a dataset, and empty where the dataset isn't downloaded yet."""
+    from ..conformed import ensure_built
+    ensure_built(get_engine())  # the release columns read the conformed incident_events
     today = today or date.today()
     with get_engine().connect() as conn:
         df = _volume_columns(conn, today)

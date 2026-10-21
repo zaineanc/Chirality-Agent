@@ -212,7 +212,7 @@ def test_monthly_series_per_target(temp_companies, monkeypatch):
     from sqlalchemy import insert
     from fastapi.testclient import TestClient
     from backend import db, targets
-    from backend.pipeline import company_ids
+    from backend.pipeline import company_ids, conformed
     from backend.pipeline.gold import monthly as M
     from backend.pipeline.gold import operator_summary as S
     from backend.web import server
@@ -238,6 +238,7 @@ def test_monthly_series_per_target(temp_companies, monkeypatch):
             {"incident_number": "X2", "incident_date": "2026-08-20", "ba_code": "T002"}])
     company_ids.build_companies(_review(temp_companies / "monthly.csv", [
         {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"}]))
+    conformed.build_conformed()  # as the update does: the readers use the conformed tables
     S.build_operator_summary()
 
     df = M.compute_monthly(TARGETS)
@@ -412,7 +413,7 @@ def test_incident_log_for_all_operators_and_one_target(temp_companies, monkeypat
     from sqlalchemy import insert
     from fastapi.testclient import TestClient
     from backend import db, targets, incident_log
-    from backend.pipeline import company_ids
+    from backend.pipeline import company_ids, conformed
     from backend.pipeline.gold import operator_summary as S
     from backend.web import server
     with company_ids.get_engine().begin() as conn:
@@ -425,6 +426,7 @@ def test_incident_log_for_all_operators_and_one_target(temp_companies, monkeypat
         conn.execute(insert(db.loads).values(source="aer_incidents", unit="snapshot", rows=3,
                                              loaded_at="2026-10-19T13:00:00"))
     company_ids.build_companies(_review(temp_companies / "incidents.csv", []))
+    conformed.build_conformed()  # as the update does: the readers use the conformed tables
     S.build_operator_summary()  # target groups come from the summaries
     monkeypatch.setattr(incident_log, "get_engine", company_ids.get_engine)
     monkeypatch.setattr(targets, "load_target_operators", lambda: TARGETS)
@@ -499,3 +501,48 @@ def test_acquisitions_compare_moved_facilities_with_typical(tmp_path, monkeypatc
     assert page["summary"]["moves"] == 1 and page["target"] is None
     assert client.get("/data/acquisitions", params={"target": "Someone Else"}).status_code == 404
     A._cache.clear()
+
+
+def test_readers_use_conformed_incidents(temp_companies, monkeypatch):
+    """A release only in incident_events (not in AER's own table) reaches the summary, the report's evidence and the
+    Incidents page's log: they all read the conformed table."""
+    from datetime import date
+    from sqlalchemy import insert
+    from backend import db, incident_log
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import operator_summary as S
+    from backend.report import evidence
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.incident_events), [{
+            "source": "aer", "incident_id": "Z1", "province": "AB", "date": "2026-08-01", "operator_ba": "T001",
+            "operator_name": "Northwind", "site_type": "Oil Well", "cause": "Corrosion", "failure_type": "Corrosion Internal",
+            "substance": "Crude Oil", "volume_released": 4.0, "volume_unit": "m3"}])
+        conn.execute(insert(db.loads).values(source="aer_incidents", unit="snapshot", rows=1, loaded_at="2026-10-19T13:00:00"))
+    company_ids.build_companies(_review(temp_companies / "conformed.csv", []))
+    S.build_operator_summary(today=date(2026, 10, 19))
+    row = S.stored_summary("operator").set_index("ba_code").loc["T001"]
+    assert (row.incidents, row.incidents_5y, row.top_failure_type_5y) == (1, 1, "Corrosion Internal")
+    text, _ = evidence._aer_evidence({"aer_incidents": {"loaded_at": "2026-10-19T13:00:00"}}, {"T001"}, 1, date(2026, 10, 19))
+    assert "Integrity events [INCIDENTS-1]: 1 AER-recorded releases since 2026" in text
+    monkeypatch.setattr(incident_log, "get_engine", company_ids.get_engine)
+    incident_log._cache.clear()
+    log = incident_log.incident_log()
+    assert [r[log["fields"].index("incident_number")] for r in log["rows"]] == ["Z1"]
+
+
+def test_bc_facilities_in_summary(temp_companies):
+    """A BC code's facilities (BCER list, cancelled permits left out) fill the summary's facility counts."""
+    from datetime import date
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline import company_ids
+    from backend.pipeline.gold import operator_summary as S
+    fac = lambda code, kind, status: dict(facility_id=code, facility_type=kind, status=status, operator_ba="BC00010")
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": "BC00010", "operator_name": "NORTHWIND",
+                                           "activity_id": "PROD", "product_id": "GAS", "volume": 1.0, "province": "BC"}])
+        conn.execute(insert(db.bc_facilities), [fac("BC00000001", "Battery Site", "Active"),
+                                                fac("BC00000002", "Water Hub", "Suspended"),
+                                                fac("BC00000003", "Test Facility", "Cancelled")])
+    row = S.compute_summary(date(2026, 9, 30)).set_index("ba_code").loc["BC00010"]
+    assert (row.facilities, row.facilities_active, row.water_facilities) == (2, 1, 1)
