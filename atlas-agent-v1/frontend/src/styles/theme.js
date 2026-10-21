@@ -52,7 +52,10 @@ export const ui = {
     background: C.raised, border: `1px solid transparent`, borderRadius: R.control, color: C.text, fontFamily: FONT,
     fontSize: 14, padding: "7px 11px", minWidth: 220
   },
+  // Buttons, link buttons and chips lay out an icon (components/common/Icon.js) and their text in a row
+  iconRow: { display: "inline-flex", alignItems: "center", gap: 6 },
   button: {
+    display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
     background: C.gold, color: C.ink, border: `1px solid ${C.gold}`, borderRadius: R.control, padding: "8px 18px",
     fontFamily: FONT, fontSize: 14, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap"
   },
@@ -60,10 +63,12 @@ export const ui = {
   buttonSecondary: { background: "transparent", color: C.text, border: `1px solid ${C.line}` },
   buttonDisabled: { opacity: 0.4, cursor: "not-allowed" },
   linkBtn: {
+    display: "inline-flex", alignItems: "center", gap: 5,
     background: "none", border: "none", color: C.cyanText, fontFamily: FONT, cursor: "pointer", fontSize: 13,
     padding: 0, fontWeight: 500
   },
   chip: {
+    display: "inline-flex", alignItems: "center", gap: 6,
     background: C.raised, color: C.textSoft, border: "1px solid transparent", borderRadius: R.chip, padding: "5px 12px",
     fontFamily: FONT, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap"
   },

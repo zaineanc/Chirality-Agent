@@ -2,6 +2,8 @@ import React from "react";
 import Sparkline from "../data/Sparkline";
 import { STATUS } from "../../constants/map";
 import { C, ui } from "../../styles/theme";
+import { Maximize2, X } from "lucide-react";
+import Icon from "../common/Icon";
 
 // The right-hand panel for one clicked point: a well, a facility or a pipeline incident (GET /map/detail). Related points
 // (a well's facilities and nearby incidents, a facility's wells) are links that open their own details.
@@ -28,9 +30,9 @@ export function Panel({ title, sub, onClose, onMore, children }) {
           {title && <h2 style={s.title}>{title}</h2>}
           {sub && <div style={ui.muted}>{sub}</div>}
         </div>
-        {onClose && <button type="button" style={s.close} onClick={onClose} aria-label="Close">×</button>}
+        {onClose && <button type="button" style={s.close} onClick={onClose} aria-label="Close"><Icon as={X} size={18} /></button>}
       </div>
-      {onMore && <button type="button" style={s.more} onClick={onMore}>More details</button>}
+      {onMore && <button type="button" style={s.more} onClick={onMore}><Icon as={Maximize2} />More details</button>}
       {children}
     </section>
   );

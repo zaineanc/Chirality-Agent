@@ -5,6 +5,8 @@ import { sendErrorReport } from "../../api/client";
 import { C, ui } from "../../styles/theme";
 import { ACTION_TITLES } from "../../constants/actions";
 import { elapsed } from "../../utils/format";
+import { Mail, ScrollText } from "lucide-react";
+import Icon from "../common/Icon";
 
 // The running or last action: status, elapsed time, failures with their error codes (and the option to email
 // the error report), and its log, which fills the card's height. With no action yet, an empty card of the same size.
@@ -67,7 +69,7 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style, 
           </ul>
           {alertConfigured && (
             <Button variant="secondary" disabled={sending || !!sent} onClick={emailReport}>
-              {sending ? "Sending…" : "Email error report"}
+              <Icon as={Mail} />{sending ? "Sending…" : "Email error report"}
             </Button>
           )}
           {sent && <div style={{ ...ui.muted, marginTop: 6 }}>{sent}</div>}
@@ -76,7 +78,7 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style, 
       {compact && !logOpen && <div style={s.lastLine}>{job.log[job.log.length - 1] || "Starting…"}</div>}
       {compact && (
         <button type="button" style={{ ...ui.linkBtn, alignSelf: "flex-start", marginTop: 6 }} onClick={() => setLogOpen(o => !o)}>
-          {logOpen ? "Hide log" : "Show log"}
+          <Icon as={ScrollText} />{logOpen ? "Hide log" : "Show log"}
         </button>
       )}
       {(!compact || logOpen) && (

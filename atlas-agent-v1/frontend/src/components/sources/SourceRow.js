@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { C, ui } from "../../styles/theme";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import Icon from "../common/Icon";
 
 // One data source as a row: name, provinces, how fresh it is, what it is and how reports cite it, with its links.
 // (Which brief variables it feeds is in the coverage matrix above.)
@@ -33,7 +35,7 @@ export default function SourceRow({ source, freshness }) {
           <a key={file.url} href={file.url} target="_blank" rel="noreferrer" style={s.file}>{file.label}</a>
         ))}
         <button type="button" style={{ ...ui.linkBtn, marginTop: "auto" }} onClick={() => setOpen(v => !v)} aria-expanded={open}>
-          {open ? "▾ Less" : "▸ Details"}
+          <Icon as={open ? ChevronDown : ChevronRight} />{open ? "Less" : "Details"}
         </button>
       </div>
     </article>

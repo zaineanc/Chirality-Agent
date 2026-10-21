@@ -3,6 +3,8 @@ import Sparkline from "../data/Sparkline";
 import { Panel } from "./DetailPanel";
 import { STATUS } from "../../constants/map";
 import { C, ui } from "../../styles/theme";
+import { Download } from "lucide-react";
+import Icon from "../common/Icon";
 
 // The right-hand panel for a selection (several clicked points and/or drawn areas): their combined numbers from
 // POST /map/selection, each point counted once, and the export of its wells and monthly totals.
@@ -75,7 +77,7 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
         </div>
       )}
       <button type="button" style={{ ...ui.button, ...ui.buttonSecondary, ...(exporting ? ui.buttonDisabled : {}) }}
-        disabled={exporting} onClick={onExport}>{exporting ? "Exporting…" : "Export selection (CSV)"}</button>
+        disabled={exporting} onClick={onExport}><Icon as={Download} />{exporting ? "Exporting…" : "Export selection (CSV)"}</button>
     </Panel>
   );
 }

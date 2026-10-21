@@ -4,6 +4,8 @@ import DownloadIcon from "../common/DownloadIcon";
 import { FilterEditor, columnKinds, filterTest, describe } from "./TableFilters";
 import { saveBlob } from "../../utils/saveFile";
 import { C, ui } from "../../styles/theme";
+import { Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, Eye, ListFilter, Table2, X } from "lucide-react";
+import Icon from "../common/Icon";
 
 // "Show as table" under a chart or panel of the Data overview, or a page's main table: the rows with a search box,
 // filters (TableFilters.js), sorting (click a header: largest / A–Z first, again to reverse, a third time for the
@@ -125,7 +127,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
       {collapsible && (
         <div style={s.bar}>
           <button type="button" style={ui.linkBtn} onClick={() => setOpen(v => !v)} aria-expanded={open}>
-            {open ? "▾ Hide table" : "▸ Show as table"}
+            <Icon as={Table2} />{open ? "Hide table" : "Show as table"}
           </button>
         </div>
       )}
@@ -134,12 +136,13 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
           <div style={s.toolbar}>
             <input type="search" style={s.search} value={search} placeholder="Search"
               onChange={e => { setSearch(e.target.value); setPage(0); }} aria-label="Search the table" />
-            <button type="button" data-filter-trigger style={{ ...s.tool, ...(editing === "new" ? s.on : {}) }}
-              onClick={() => setEditing(editing === "new" ? null : "new")} aria-expanded={editing === "new"}>+ Filter</button>
+            <button type="button" data-filter-trigger style={{ ...s.tool, ...ui.iconRow, ...(editing === "new" ? s.on : {}) }}
+              onClick={() => setEditing(editing === "new" ? null : "new")} aria-expanded={editing === "new"}>
+              <Icon as={ListFilter} />Filter</button>
             {groups.length > 1 && (
-              <button type="button" style={{ ...s.tool, ...(editing === "columns" ? s.on : {}) }}
+              <button type="button" style={{ ...s.tool, ...ui.iconRow, ...(editing === "columns" ? s.on : {}) }}
                 onClick={() => setEditing(editing === "columns" ? null : "columns")} aria-expanded={editing === "columns"}>
-                Columns{hidden.length ? ` (${groups.length - hidden.length} of ${groups.length})` : ""}
+                <Icon as={Columns3} />Columns{hidden.length ? ` (${groups.length - hidden.length} of ${groups.length})` : ""}
               </button>
             )}
             {live.map(f => (
@@ -148,12 +151,12 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
                   onClick={() => setEditing(editing === f.id ? null : f.id)}>
                   {describe(f, tableColumns.find(c => c.key === f.key))}
                 </button>
-                <button type="button" style={s.chipX} onClick={() => remove(f.id)} aria-label="Remove filter">×</button>
+                <button type="button" style={s.chipX} onClick={() => remove(f.id)} aria-label="Remove filter"><Icon as={X} size={12} /></button>
               </span>
             ))}
             <span style={s.count}>
               {narrowed ? `${kept.length.toLocaleString()} of ${rows.length.toLocaleString()} rows` : `${rows.length.toLocaleString()} rows`}
-              {narrowed && <button type="button" style={ui.linkBtn} onClick={clearAll}>Clear all</button>}
+              {narrowed && <button type="button" style={ui.linkBtn} onClick={clearAll}><Icon as={X} />Clear all</button>}
             </span>
           </div>
           {editing === "columns" && (
@@ -165,8 +168,8 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
                 </label>
               ))}
               <span style={s.panelEnd}>
-                {hidden.length > 0 && <button type="button" style={ui.linkBtn} onClick={() => setHidden([])}>Show all</button>}
-                <button type="button" style={ui.linkBtn} onClick={() => setEditing(null)}>Done</button>
+                {hidden.length > 0 && <button type="button" style={ui.linkBtn} onClick={() => setHidden([])}><Icon as={Eye} />Show all</button>}
+                <button type="button" style={ui.linkBtn} onClick={() => setEditing(null)}><Icon as={Check} />Done</button>
               </span>
             </div>
           )}
@@ -220,14 +223,14 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
           <div style={s.bar}>
             {pages > 1 && (
               <span style={s.pager} role="navigation" aria-label="Table pages">
-                {pageButton("«", 0, current === 0, "First page")}
-                {pageButton("‹ Prev", current - 1, current === 0)}
+                {pageButton(<Icon as={ChevronsLeft} />, 0, current === 0, "First page")}
+                {pageButton(<><Icon as={ChevronLeft} />Prev</>, current - 1, current === 0, "Previous page")}
                 <span style={s.pageText}>
                   {(current * PAGE_SIZE + 1).toLocaleString()}–{(current * PAGE_SIZE + pageRows.length).toLocaleString()} of{" "}
                   {ordered.length.toLocaleString()} · page {current + 1} of {pages}
                 </span>
-                {pageButton("Next ›", current + 1, current === pages - 1)}
-                {pageButton("»", pages - 1, current === pages - 1, "Last page")}
+                {pageButton(<>Next<Icon as={ChevronRight} /></>, current + 1, current === pages - 1, "Next page")}
+                {pageButton(<Icon as={ChevronsRight} />, pages - 1, current === pages - 1, "Last page")}
               </span>
             )}
             <span style={s.actions}>

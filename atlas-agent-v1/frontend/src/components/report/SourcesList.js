@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { C, ui } from "../../styles/theme";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import Icon from "../common/Icon";
 
 // The report's cited sources, collapsed until clicked
 export default function SourcesList({ sources }) {
@@ -8,7 +10,7 @@ export default function SourcesList({ sources }) {
   return (
     <div style={s.box}>
       <button style={ui.linkBtn} onClick={() => setOpen(v => !v)}>
-        {open ? "▾" : "▸"} {entries.length} sources
+        <Icon as={open ? ChevronDown : ChevronRight} />{entries.length} sources
       </button>
       {open && (
         <ul style={s.list}>

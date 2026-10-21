@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import Button from "../common/Button";
 import { C, ui } from "../../styles/theme";
+import { Check, Trash2, X } from "lucide-react";
+import Icon from "../common/Icon";
 
 // The filter menu of the Data overview's tables: a search box, "+ Filter" (pick a column, then a condition that suits
 // its values: numbers at least / at most / between / equal to, months or dates from–to, a short list as checkboxes, other text
@@ -193,9 +195,9 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
       </div>
 
       <div style={s.buttons}>
-        {initial && <button type="button" style={{ ...ui.linkBtn, marginRight: "auto" }} onClick={onRemove}>Remove filter</button>}
-        <button type="button" style={ui.linkBtn} onClick={onCancel}>Cancel</button>
-        <Button type="submit" style={s.apply} disabled={!ready}>{initial ? "Update" : "Apply"}</Button>
+        {initial && <button type="button" style={{ ...ui.linkBtn, marginRight: "auto" }} onClick={onRemove}><Icon as={Trash2} />Remove filter</button>}
+        <button type="button" style={ui.linkBtn} onClick={onCancel}><Icon as={X} />Cancel</button>
+        <Button type="submit" style={s.apply} disabled={!ready}><Icon as={Check} />{initial ? "Update" : "Apply"}</Button>
       </div>
     </form>
   );

@@ -7,6 +7,8 @@ import OperatorTable from "../components/report/OperatorTable";
 import SourcesList from "../components/report/SourcesList";
 import { C, ui } from "../styles/theme";
 import { shortDateTime } from "../utils/format";
+import { Printer } from "lucide-react";
+import Icon from "../components/common/Icon";
 
 // Links in the report open in a new tab
 const markdownComponents = {
@@ -87,7 +89,7 @@ export default function ReportPage({ report, job, reportRunning }) {
           {result.data_note && <div style={s.dataNote}>{result.data_note}</div>}
           {reportRunning && <div style={ui.warning}>A new report is being written; it replaces this one when it's done.</div>}
           <div className="no-print" style={s.actions}>
-            <Button variant="secondary" onClick={() => window.print()}>Print or save as PDF</Button>
+            <Button variant="secondary" onClick={() => window.print()}><Icon as={Printer} />Print or save as PDF</Button>
           </div>
         </header>
 

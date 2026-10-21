@@ -7,6 +7,8 @@ import { dealMarks } from "../../utils/deals";
 import { C, ui } from "../../styles/theme";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, BLUE, AQUA, ORANGE, TOTAL, whole, signed, signedPct, compact, pctChange,
          boeOf, perRate, rangeRate, unitFor } from "./units";
+import { FileArchive } from "lucide-react";
+import Icon from "../common/Icon";
 
 // The Data overview's views. Each is built from the page's picks (ctx) and gives the page what it shows:
 //   { key, label, rail: { value, sub, trend }, kpis: [StatTiles tiles], controls: [{ key, label, options, value }],
@@ -198,7 +200,7 @@ function production(ctx) {
       ],
       actions: (
         <button type="button" style={ui.linkBtn} disabled={ctx.exporting} onClick={ctx.exportAll}>
-          {ctx.exporting ? "Exporting…" : "All monthly columns (zip)"}
+          <Icon as={FileArchive} />{ctx.exporting ? "Exporting…" : "All monthly columns (zip)"}
         </button>
       )
     }

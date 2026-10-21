@@ -4,6 +4,8 @@ import Card from "../common/Card";
 import Button from "../common/Button";
 import { C, ui } from "../../styles/theme";
 import { ACTIONS } from "../../constants/actions";
+import { FileText, RefreshCw, RotateCcw, X } from "lucide-react";
+import Icon from "../common/Icon";
 
 const REPORT = ACTIONS.find(a => a.kind === "report");
 const UPDATE_REPORT = ACTIONS.find(a => a.kind === "update_report");
@@ -38,7 +40,7 @@ export default function ReportComposer({
           <div key={name} style={s.slot}>
             <span style={s.slotNo}>{i + 1}</span>
             <span style={s.slotName} title={name}>{name}</span>
-            <button type="button" style={s.remove} onClick={() => toggle(name)} disabled={running} aria-label={`Remove ${name}`}>×</button>
+            <button type="button" style={s.remove} onClick={() => toggle(name)} disabled={running} aria-label={`Remove ${name}`}><Icon as={X} /></button>
           </div>
         ) : (
           <div key={`empty-${i}`} style={s.slotEmpty}><span style={s.slotNo}>{i + 1}</span>Empty</div>
@@ -59,8 +61,8 @@ export default function ReportComposer({
         <input style={{ ...ui.input, flex: 1, minWidth: 0 }} placeholder="Search operators"
           value={filter} aria-label="Search the target list" onChange={e => setFilter(e.target.value)} />
         <button type="button" style={ui.linkBtn} disabled={running}
-          onClick={() => onChange(defaults.filter(n => has(operators.find(op => op.name === n) || {})))}>Default</button>
-        <button type="button" style={ui.linkBtn} onClick={() => onChange([])} disabled={running}>Clear</button>
+          onClick={() => onChange(defaults.filter(n => has(operators.find(op => op.name === n) || {})))}><Icon as={RotateCcw} />Default</button>
+        <button type="button" style={ui.linkBtn} onClick={() => onChange([])} disabled={running}><Icon as={X} />Clear</button>
       </div>
       <div style={{ ...s.list, ...(compact ? { height: 124 } : {}) }} role="group" aria-label="Target operators">
         {shown.map(op => {
@@ -94,13 +96,13 @@ export default function ReportComposer({
       <div style={s.actions}>
         <span style={s.action}>
           <Button disabled={!canReport} onClick={() => onStart("report")} style={s.primary}>
-            {running && job?.kind === "report" ? "Writing…" : "Write report"}
+            <Icon as={FileText} />{running && job?.kind === "report" ? "Writing…" : "Write report"}
           </Button>
           <span style={s.cost}>{REPORT.cost}</span>
         </span>
         <span style={s.action}>
           <Button variant="secondary" disabled={!canReport} onClick={() => onStart("update_report")} style={s.secondary}>
-            {running && job?.kind === "update_report" ? "Running…" : "Update + Report"}
+            <Icon as={RefreshCw} />{running && job?.kind === "update_report" ? "Running…" : "Update + Report"}
           </Button>
           <span style={s.cost}>{UPDATE_REPORT.cost}</span>
         </span>

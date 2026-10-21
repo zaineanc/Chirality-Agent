@@ -2,6 +2,8 @@ import React from "react";
 import Button from "../common/Button";
 import { C, ui } from "../../styles/theme";
 import { resetTime, shortDateTime } from "../../utils/format";
+import { RefreshCw } from "lucide-react";
+import Icon from "../common/Icon";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monthName = ym => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
@@ -26,7 +28,7 @@ export default function StatusBand({ status, running, job, onUpdate }) {
           ? <span style={{ color: C.gold }} title={warnings.join("\n")}>Needs an update</span>
           : summary ? `Built ${shortDateTime(summary.built_at)}` : ""}>
         <Button variant="secondary" style={s.action} disabled={running || !status} onClick={onUpdate}>
-          {updating ? "Updating…" : "Update data"}
+          <Icon as={RefreshCw} />{updating ? "Updating…" : "Update data"}
         </Button>
       </Part>
 

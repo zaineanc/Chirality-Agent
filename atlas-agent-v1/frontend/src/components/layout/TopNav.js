@@ -1,6 +1,12 @@
 import React, { useEffect } from "react";
 import { C, FONT_DISPLAY, R } from "../../styles/theme";
 import { PAGES } from "../../constants/pages";
+import { ArrowLeftRight, ChartLine, Database, FileText, Map as MapIcon, TriangleAlert } from "lucide-react";
+import Icon from "../common/Icon";
+
+// Each page's icon in the top bar (lucide-react)
+const NAV_ICONS = { home: MapIcon, report: FileText, data: ChartLine, incidents: TriangleAlert, acquisitions: ArrowLeftRight,
+                    "source-info": Database };
 
 // The top bar: brand, one link per page (constants/pages.js) with an optional badge (e.g. "New" on Report), logo
 export default function TopNav({ active, badges = {}, overMap = false }) {
@@ -18,7 +24,7 @@ export default function TopNav({ active, badges = {}, overMap = false }) {
         {PAGES.map(page => (
           <a key={page.key} href={`#/${page.path}`} style={{ ...s.link, ...(page.key === active ? s.linkActive : {}) }}
             aria-current={page.key === active ? "page" : undefined}>
-            {page.label}
+            {NAV_ICONS[page.key] && <Icon as={NAV_ICONS[page.key]} />}{page.label}
             {badges[page.key] && <span style={s.navBadge}>{badges[page.key]}</span>}
           </a>
         ))}

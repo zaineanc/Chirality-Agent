@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { PRODUCTION_COVERAGE } from "../../constants/sources";
 import { C, ui } from "../../styles/theme";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import Icon from "../common/Icon";
 
 // What the production numbers cover: a one-line summary that is always shown, and the details with their sources
 // (included / not included / how to read them) behind a toggle. `open` starts it expanded (the Source info page).
@@ -14,7 +16,7 @@ export default function CoverageNote({ open: startOpen = false }) {
           {PRODUCTION_COVERAGE.summary.map(line => <li key={line} style={s.summaryItem}>{line}</li>)}
         </ul>
         <button type="button" style={{ ...ui.linkBtn, marginLeft: "auto" }} onClick={() => setOpen(v => !v)} aria-expanded={open}>
-          {open ? "▾ Hide details" : "▸ Details and sources"}
+          <Icon as={open ? ChevronDown : ChevronRight} />{open ? "Hide details" : "Details and sources"}
         </button>
       </div>
       {open && (

@@ -1,6 +1,8 @@
 import React from "react";
 import { sortedTargets } from "../../utils/targets";
 import { C, ui } from "../../styles/theme";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import Icon from "./Icon";
 
 // The operator dropdown of the Data overview, Incidents and Acquisitions pages: the target list A–Z ("All operators"
 // first when `all`), with ‹ › to step to the previous / next operator. value = a target's name ("" = All operators).
@@ -15,7 +17,7 @@ export default function OperatorSelect({ targets, value, onChange, all = false, 
     const off = at < 0 || names[at + d] === undefined;
     return (
       <button type="button" style={{ ...s.step, ...(off ? s.off : {}) }} disabled={off} onClick={() => step(d)}
-        aria-label={label} title={off ? undefined : names[at + d] || "All operators"}>{d < 0 ? "‹" : "›"}</button>
+        aria-label={label} title={off ? undefined : names[at + d] || "All operators"}><Icon as={d < 0 ? ChevronLeft : ChevronRight} /></button>
     );
   };
   return (

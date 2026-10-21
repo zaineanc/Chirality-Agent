@@ -14,6 +14,8 @@ import { namedRows } from "../utils/rows";
 import { startJob, getMapLayers, getMapDetail, getMapPipelines, postMapSelection, downloadMapSelection } from "../api/client";
 import { STATUS, OPERATOR_COLOURS } from "../constants/map";
 import { C, ui } from "../styles/theme";
+import { ChevronDown, ChevronUp, Lasso, Layers, MousePointer2, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import Icon from "../components/common/Icon";
 
 // Home: the British Columbia map filling the window, with Atlas's controls floating over it. Left: the status, the next
 // report, the running or last action and exports (the former control panel). Top centre: the map's operator filter,
@@ -195,10 +197,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
       <SearchBox data={data} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} />
       <div style={s.tools} role="group" aria-label="Select">
         <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
-          style={{ ...ui.chip, ...(!drawing ? ui.chipOn : {}) }}>Click</button>
+          style={{ ...ui.chip, ...(!drawing ? ui.chipOn : {}) }}><Icon as={MousePointer2} />Click</button>
         <button type="button" aria-pressed={drawing} onClick={() => setDrawing(true)}
-          style={{ ...ui.chip, ...(drawing ? ui.chipOn : {}) }}>Draw area</button>
-        {(selecting || drawing) && <button type="button" onClick={clear} style={ui.chip}>Clear</button>}
+          style={{ ...ui.chip, ...(drawing ? ui.chipOn : {}) }}><Icon as={Lasso} />Draw area</button>
+        {(selecting || drawing) && <button type="button" onClick={clear} style={ui.chip}><Icon as={X} />Clear</button>}
       </div>
     </div>
   );
@@ -261,19 +263,20 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
       <div className="home-toolbar float-panel">{toolbar}</div>
       {panelOpen ? (
         <aside className="home-left float-panel" aria-label="Status and report">
-          <button type="button" style={s.hide} onClick={() => setPanelOpen(false)} aria-label="Hide panel" title="Hide panel">‹</button>
+          <button type="button" style={s.hide} onClick={() => setPanelOpen(false)} aria-label="Hide panel" title="Hide panel"><Icon as={PanelLeftClose} size={16} /></button>
           {statusPanel}
         </aside>
       ) : (
         <button type="button" className="home-show float-panel" style={s.show} onClick={() => setPanelOpen(true)}>
-          <span aria-hidden="true">›</span> Show panel
+          <Icon as={PanelLeftOpen} size={16} />Show panel
         </button>
       )}
       <div className="home-right">
         {side && <aside className="float-panel home-side" aria-label="Details">{side}</aside>}
         <aside className="float-panel" aria-label="Layers">
           <button type="button" style={s.layersHead} aria-expanded={layersOpen} onClick={() => setLayersOpen(o => !o)}>
-            Layers<span style={s.caret} aria-hidden="true">{layersOpen ? "−" : "+"}</span>
+            <span style={ui.iconRow}><Icon as={Layers} />Layers</span>
+            <span style={s.caret}><Icon as={layersOpen ? ChevronUp : ChevronDown} size={16} /></span>
           </button>
           {layersOpen && layers}
         </aside>
@@ -291,6 +294,7 @@ const s = {
                 cursor: "pointer" },
   caret: { color: C.muted, fontSize: 16 },
   hide: { position: "absolute", top: 10, right: 10, width: 28, height: 28, borderRadius: "50%", border: "none",
+          display: "flex", alignItems: "center", justifyContent: "center",
           background: C.raised, color: C.textSoft, fontSize: 18, lineHeight: "26px", cursor: "pointer", zIndex: 1 },
   show: { display: "inline-flex", alignItems: "center", gap: 8, color: C.text, fontFamily: "inherit", fontSize: 14,
           fontWeight: 500, padding: "9px 14px", cursor: "pointer" }

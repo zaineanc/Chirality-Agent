@@ -15,6 +15,8 @@ import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../compo
 import { getProduction, getAreas, getAcquisitions, downloadMonthly } from "../api/client";
 import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
+import { ChartLine, Table2 } from "lucide-react";
+import Icon from "../components/common/Icon";
 
 // Data overview: a target operator's monthly production and activity for its whole company group (as in the reports
 // and the monthly export), on one screen that doesn't scroll. The bar on top picks the operator, province and rate; the
@@ -227,7 +229,8 @@ export default function DataPage({ status }) {
                   <div style={s.segmented} role="group" aria-label="Show as">
                     {[[false, "Chart"], [true, "Table"]].map(([table, label]) => (
                       <button key={label} type="button" aria-pressed={asTable === table} onClick={() => setAsTable(table)}
-                        style={{ ...s.segment, ...(asTable === table ? s.segmentOn : {}) }}>{label}</button>
+                        style={{ ...s.segment, ...ui.iconRow, ...(asTable === table ? s.segmentOn : {}) }}>
+                        <Icon as={table ? Table2 : ChartLine} />{label}</button>
                     ))}
                   </div>
               )}

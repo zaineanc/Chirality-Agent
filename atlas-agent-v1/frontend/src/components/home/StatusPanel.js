@@ -3,6 +3,8 @@ import JobCard from "../run/JobCard";
 import ExportsCard from "../status/ExportsCard";
 import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
 import { resetTime } from "../../utils/format";
+import { Download, RefreshCw } from "lucide-react";
+import Icon from "../common/Icon";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monthName = ym => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
@@ -43,11 +45,11 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
         </div>
       )}
       <div style={s.quiet}>
-        <button type="button" style={s.quietBtn} disabled={running || !status} onClick={onUpdate}>
-          {updating ? "Updating data…" : "Update data"}
+        <button type="button" style={{ ...s.quietBtn, ...ui.iconRow }} disabled={running || !status} onClick={onUpdate}>
+          <Icon as={RefreshCw} />{updating ? "Updating data…" : "Update data"}
         </button>
-        <button type="button" style={s.quietBtn} aria-expanded={exportsOpen} onClick={() => setExportsOpen(o => !o)}>
-          {exportsOpen ? "Hide exports" : "Exports"}
+        <button type="button" style={{ ...s.quietBtn, ...ui.iconRow }} aria-expanded={exportsOpen} onClick={() => setExportsOpen(o => !o)}>
+          <Icon as={Download} />{exportsOpen ? "Hide exports" : "Exports"}
         </button>
       </div>
       {exportsOpen && <ExportsCard status={status} compact />}

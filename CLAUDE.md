@@ -778,6 +778,14 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       the page's :8000 calls): deal marks and their tooltips, Hide, both timelines, Mark switch, well / facility /
       selection windows, Esc, no overflow (1400 px and 420 px), no console errors; `CI=true` build clean; tests 213 pass,
       2 skip (+ the known export-database test under a DATABASE_URL copy).
+  - **Button icons (2026-10-21, user asked: small, relevant icons on the buttons across the site):** lucide-react
+    **1.52.0** (ISC licence, exact pin, tree-shaken). `components/common/Icon.js` = `<Icon as={Glyph} size={14} />`
+    (decorative, aria-hidden: the button's text names the action); `ui.button`, `ui.linkBtn` and `ui.chip` lay icon and text
+    out in a row (inline-flex, gap), `ui.iconRow` for custom-styled buttons; `DownloadIcon` now draws Lucide's Download.
+    Icons on actions (write/update report, update data, exports, print, email, more details, close, filter, columns,
+    pages, show/hide, click/draw/clear on the map, hide/show panel, chart/table) and on the top bar's page tabs;
+    choice chips (provinces, measures, ranges, colour modes) stay text only. Checked every page at 1400 / 420 px: no
+    sideways overflow, no page errors; `CI=true` build clean.
   - **Not done (the earlier plan's Tasks 2, 6, 7):** conformed inactive wells; BC incidents and dormant wells in the
     report evidence and summaries; their labels on the Incidents page. AB/SK wells have no coordinates yet (options:
     AER ST37 shapefile, ATS grid; SK petroleum well layer) and AB/SK production per well isn't stored (~13.7M rows).

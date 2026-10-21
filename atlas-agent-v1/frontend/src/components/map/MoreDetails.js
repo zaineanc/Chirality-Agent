@@ -10,6 +10,8 @@ import { STATUS } from "../../constants/map";
 import { postMapSelectionDetails } from "../../api/client";
 import { DEAL_FACILITIES } from "../../utils/deals";
 import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
+import { RotateCcw, X } from "lucide-react";
+import Icon from "../common/Icon";
 
 // "More details" on Home: a large window over the map for the clicked well or facility (from its /map/detail, already
 // loaded) or the selection (POST /map/selection/details): KPI tiles, a production chart with its own picks and a range
@@ -53,7 +55,7 @@ export default function MoreDetails({ kind, detail, body, result, onOpen, onClos
             <h2 style={s.title}>{title}</h2>
             {sub && <div style={ui.muted}>{sub}</div>}
           </div>
-          <button type="button" style={s.close} onClick={onClose} aria-label="Close">×</button>
+          <button type="button" style={s.close} onClick={onClose} aria-label="Close"><Icon as={X} size={20} /></button>
         </div>
         <div style={s.body}>
           {extra.error && <div style={ui.alert}>{extra.error}</div>}
@@ -125,7 +127,7 @@ function ChartCard({ charts, marks }) {
           <RangeBrush months={chart.months} values={total} from={from} to={to}
             onChange={(a, b) => setRange(a === 0 && b === n - 1 ? null : [a, b])} />
           <span style={s.rangeText}>{monthLabel(months[0])} – {monthLabel(months[months.length - 1])}</span>
-          {range && <button type="button" style={ui.linkBtn} onClick={() => setRange(null)}>All months</button>}
+          {range && <button type="button" style={ui.linkBtn} onClick={() => setRange(null)}><Icon as={RotateCcw} />All months</button>}
         </div>
       )}
     </section>
