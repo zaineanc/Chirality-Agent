@@ -5,6 +5,10 @@ import ReactDOM from 'react-dom/client';
 import '@fontsource/roboto-condensed/300.css';
 import '@fontsource/roboto-condensed/400.css';
 import '@fontsource/roboto-condensed/700.css';
+// IBM Plex Sans: the interface and reading face (bundled too)
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ibm-plex-sans/600.css';
 import './styles/global.css';
 import App from './App';
 

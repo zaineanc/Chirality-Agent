@@ -1,57 +1,71 @@
-// Palette from chiralityresearch.org: grey background, gold accents, white text, square corners
+// "Basin": deep blue-graphite surfaces, Chirality's gold for the brand and the main action, cyan as the second colour.
+// Text colours clear 4.5:1 on every surface (checked 2026-10-20: muted #8a98aa is 5.1:1 on raised, the lowest).
 export const C = {
-  bg: "#525252",          // page background (site hero)
-  header: "#333333",      // darker grey the site header fades from
-  nav: "#3A3A3A",
-  panel: "#454545",       // cards, table rows
-  panelAlt: "#4D4D4D",
-  border: "#5C5C5C",
-  text: "#FFFFFF",
-  textSoft: "#F2F2F2",
-  muted: "#B4B5B5",       // site secondary grey
-  gold: "#FFD757",        // site primary accent
-  red: "#FF8A80",
-  green: "#9BE39B",
-  black: "#000000"
+  bg: "#121821",          // page background
+  surface: "#171f2b",     // panels
+  raised: "#1d2838",      // inputs, chips, hovered rows, slots
+  line: "#243041",        // hairlines between groups (used sparingly)
+  text: "#e8edf3",
+  textSoft: "#d3dbe4",
+  muted: "#8a98aa",
+  gold: "#FFD757",        // brand: the main button, the current page, Atlas's own highlights
+  cyan: "#48b8c8",        // second colour: single data lines, progress, selection
+  cyanText: "#7fd3de",    // cyan text on a cyan tint
+  cyanTint: "rgba(72, 184, 200, 0.16)",
+  good: "#7fd99b",        // a change in the operator's favour
+  bad: "#ff9a8f",         // a change against it
+  ink: "#121821",         // text on gold
+  // Names the components used before the Basin palette, kept so every component reads the new colours
+  header: "#121821", nav: "#121821", panel: "#171f2b", panelAlt: "#1d2838", border: "#243041",
+  red: "#ff9a8f", green: "#7fd99b", black: "#121821"
 };
 
-// Roboto Condensed: a free stand-in for the site's licensed Univers Condensed (bundled in index.js)
-export const FONT = "'Roboto Condensed', 'Arial Narrow', sans-serif";
+// IBM Plex Sans for reading and the interface; Roboto Condensed (a free stand-in for the Univers Condensed used on
+// chiralityresearch.org) for headings, the wordmark and large figures. Both bundled in index.js.
+export const FONT = "'IBM Plex Sans', 'Segoe UI', sans-serif";
+export const FONT_DISPLAY = "'Roboto Condensed', 'Arial Narrow', sans-serif";
+
+// Corners by what a thing is: floating panels over the map, panels, controls, chips
+export const R = { float: 14, panel: 12, control: 8, chip: 999 };
 
 // Styles shared by several components; each component keeps its own styles next to it
 export const ui = {
-  page: { maxWidth: 1320, margin: "0 auto", padding: "20px 24px 40px", display: "flex", flexDirection: "column", gap: 16 },
-  card: { background: C.panel, border: `1px solid ${C.border}`, borderRadius: 2, padding: "16px 18px" },
+  page: { maxWidth: 1320, margin: "0 auto", padding: "28px 28px 48px", display: "flex", flexDirection: "column", gap: 20 },
+  card: { background: C.surface, borderRadius: R.panel, padding: "18px 20px" },
   cardHeader: {
-    display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12
+    display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14
   },
   cardTitle: {
-    display: "inline-flex", alignItems: "center", gap: 6, margin: 0, fontSize: 14, fontWeight: 700, color: C.gold,
-    textTransform: "uppercase", letterSpacing: "0.07em"
+    display: "inline-flex", alignItems: "center", gap: 6, margin: 0, fontFamily: FONT_DISPLAY, fontSize: 18,
+    fontWeight: 700, color: C.text
   },
-  label: { fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.08em" },
+  label: { fontSize: 12, fontWeight: 500, color: C.muted },
   statusLine: { fontSize: 14, color: C.text, padding: "2px 0" },
   muted: { fontSize: 13, color: C.muted },
-  ok: { fontSize: 13, color: C.green, marginTop: 6 },
+  ok: { fontSize: 13, color: C.good, marginTop: 6 },
   warning: { fontSize: 13, color: C.gold, marginTop: 6 },
   alert: {
-    background: C.header, border: `1px solid ${C.red}`, borderRadius: 2, color: C.red,
-    padding: "10px 14px", fontSize: 14, marginTop: 8
+    background: "rgba(255, 154, 143, 0.08)", border: `1px solid rgba(255, 154, 143, 0.35)`, borderRadius: R.control,
+    color: C.bad, padding: "10px 14px", fontSize: 14, marginTop: 8
   },
   input: {
-    background: C.header, border: `1px solid ${C.border}`, borderRadius: 2, color: C.text, fontFamily: FONT,
-    fontSize: 14, padding: "6px 10px", outline: "none", minWidth: 220
+    background: C.raised, border: `1px solid transparent`, borderRadius: R.control, color: C.text, fontFamily: FONT,
+    fontSize: 14, padding: "7px 11px", outline: "none", minWidth: 220
   },
   button: {
-    background: C.gold, color: C.black, border: `1px solid ${C.gold}`, borderRadius: 2, padding: "7px 18px",
-    fontFamily: FONT, fontSize: 14, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em",
-    cursor: "pointer", whiteSpace: "nowrap"
+    background: C.gold, color: C.ink, border: `1px solid ${C.gold}`, borderRadius: R.control, padding: "8px 18px",
+    fontFamily: FONT, fontSize: 14, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap"
   },
-  // The quieter button: gold outline (exports, secondary actions)
-  buttonSecondary: { background: "transparent", color: C.gold },
+  // The quieter button: outlined (exports, secondary actions)
+  buttonSecondary: { background: "transparent", color: C.text, border: `1px solid ${C.line}` },
   buttonDisabled: { opacity: 0.4, cursor: "not-allowed" },
   linkBtn: {
-    background: "none", border: "none", color: C.gold, fontFamily: FONT, cursor: "pointer", fontSize: 13,
-    padding: 0, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em"
-  }
+    background: "none", border: "none", color: C.cyanText, fontFamily: FONT, cursor: "pointer", fontSize: 13,
+    padding: 0, fontWeight: 500
+  },
+  chip: {
+    background: C.raised, color: C.textSoft, border: "1px solid transparent", borderRadius: R.chip, padding: "5px 12px",
+    fontFamily: FONT, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap"
+  },
+  chipOn: { background: C.cyanTint, color: C.cyanText, border: `1px solid rgba(72, 184, 200, 0.35)` }
 };
