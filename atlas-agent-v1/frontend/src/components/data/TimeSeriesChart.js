@@ -1,17 +1,18 @@
 import React, { useEffect, useRef, useState } from "react";
 import { C } from "../../styles/theme";
 
-// A monthly line chart in plain SVG: one or more lines with a marker on every month, one y-axis. Hovering (or arrow
-// keys, once focused) moves a crosshair to the nearest month and lists every series there. Dragging across the plot
-// selects a range of months to zoom into (`onZoom(first, last)` with indexes into `months`). Text never takes a
-// series colour.
+// A monthly line chart in plain SVG: one or more 2px lines, one y-axis, no box behind it (it sits on the panel). Each
+// line ends in a dot with its latest value beside it (labelEnds); hovering (or arrow keys, once focused) moves a
+// crosshair to the nearest month, marks every line there and lists every series. Text never takes a series colour.
 //   months: ["2022-01", ...]; series: [{ key, label, color, values: [number per month] }]
-export const SURFACE = C.bg;                // the chart's own darker surface: the series colours clear 3:1 on it
+export const SURFACE = C.surface;           // the panel the charts sit on: the series colours clear 3:1 on it
 export const GRID = "#1f2a39";              // hairline gridlines, one step off the surface
 const AXIS = "#2c3a4f";
 export const ZERO = "#4a5b72";              // the zero line (or the fitted axis's base): a step brighter than the grid
 const DEFAULT_HEIGHT = 320;
-const M = { top: 14, right: 18, bottom: 40, left: 64 };
+const M = { top: 14, right: 18, bottom: 40, left: 56 };
+const END_ROOM = 58;                        // right margin for the latest values at the lines' ends
+const END_GAP = 14;                         // end labels at least this far apart vertically
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export const monthLabel = m => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
@@ -83,12 +84,13 @@ export const tipStyles = {
 
 // includeZero: changes (vs last month) always show the zero line. tickFormat(value, step): axis labels (default compact).
 // detail(seriesKey, index): an extra note for the tooltip row (e.g. the change vs last month).
-export default function TimeSeriesChart({ months, series, unit, formatValue, onZoom, includeZero = false, tickFormat, detail,
-                                         height: HEIGHT = DEFAULT_HEIGHT }) {
+// labelEnds: the latest value at each line's end, written with formatEnd (default: the axis's compact labels).
+export default function TimeSeriesChart({ months, series, unit, formatValue, includeZero = false, tickFormat, detail,
+                                         height: HEIGHT = DEFAULT_HEIGHT, labelEnds = true, formatEnd }) {
   const { wrap, width, hover, setHover, onKey } = useChartFrame(months, 280, 800);
-  const [drag, setDrag] = useState(null);     // {from, to} while selecting a range to zoom into
   const n = months.length;
-  const innerW = width - M.left - M.right;
+  const right = labelEnds ? END_ROOM : M.right;
+  const innerW = width - M.left - right;
   const innerH = HEIGHT - M.top - M.bottom;
   const x = i => M.left + (n > 1 ? (i / (n - 1)) * innerW : innerW / 2);
 
@@ -106,41 +108,32 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, onZ
   const y = v => M.top + innerH - ((v - yMin) / (yMax - yMin || 1)) * innerH;
   const yTicks = Array.from({ length: Math.round((yMax - yMin) / step) + 1 }, (_, i) => yMin + i * step);
   const { ticks, yearsOnly } = monthTicks(months, innerW);
-  const markerR = n > 60 ? 3 : 4;  // markers stay >= 6px even on a long range
 
   const indexAt = clientX => {
     const box = wrap.current.getBoundingClientRect();
     return Math.min(n - 1, Math.max(0, Math.round(((clientX - box.left - M.left) / innerW) * (n - 1))));
   };
-  const onDown = e => {
-    if (!onZoom || n < 3) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    const i = indexAt(e.clientX);
-    setDrag({ from: i, to: i });
-  };
-  const onMove = e => {
-    const i = indexAt(e.clientX);
-    setHover(i);
-    if (drag) setDrag(d => ({ ...d, to: i }));
-  };
-  const onUp = () => {
-    if (drag && Math.abs(drag.to - drag.from) >= 1) onZoom(Math.min(drag.from, drag.to), Math.max(drag.from, drag.to));
-    setDrag(null);
-  };
+  // Each line's last value, labelled at its end; labels pushed apart (top to bottom) so they never overlap
+  const ends = labelEnds ? series.map(sr => {
+    let i = sr.values.length - 1;
+    while (i >= 0 && sr.values[i] == null) i--;
+    return i < 0 ? null : { key: sr.key, i, v: sr.values[i], color: sr.color, at: y(sr.values[i]) };
+  }).filter(Boolean).sort((a, b) => a.at - b.at) : [];
+  ends.forEach((e, k) => { if (k && e.at - ends[k - 1].at < END_GAP) e.at = ends[k - 1].at + END_GAP; });
+  const endText = v => (formatEnd ? formatEnd(v) : tickFormat ? tickFormat(v, step / 10) : tickLabel(v, step / 10));
   const line = s => s.values.map((v, i) => (v == null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`))
     .reduce((d, p, i, all) => (p === null ? d : d + (i && all[i - 1] !== null ? "L" : "M") + p), "");
   const tipLeft = hover !== null && x(hover) > width - 220;
 
   return (
-    <div ref={wrap} style={{ position: "relative", background: SURFACE, borderRadius: 8, userSelect: "none" }}
+    <div ref={wrap} style={{ position: "relative", userSelect: "none" }}
       tabIndex={0} onKeyDown={onKey} onBlur={() => setHover(null)}
       aria-label={`Line chart of ${series.map(s => s.label).join(", ")} by month; arrow keys move through the months`}>
-      <svg width={width} height={HEIGHT} role="img" style={{ display: "block", cursor: onZoom ? "crosshair" : "default", touchAction: "pan-y" }}
-        onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
-        onPointerLeave={() => { setHover(null); setDrag(null); }}>
+      <svg width={width} height={HEIGHT} role="img" style={{ display: "block", touchAction: "pan-y" }}
+        onPointerMove={e => setHover(indexAt(e.clientX))} onPointerLeave={() => setHover(null)}>
         {yTicks.map(t => (
           <g key={t}>
-            <line x1={M.left} x2={width - M.right} y1={y(t)} y2={y(t)}
+            <line x1={M.left} x2={width - right} y1={y(t)} y2={y(t)}
               stroke={t === 0 || (t === yMin && yMin > 0) ? ZERO : GRID} strokeWidth={t === 0 && yMin < 0 ? 1.5 : 1} />
             <text x={M.left - 8} y={y(t)} dy="0.32em" textAnchor="end" style={s.tick}>
               {tickFormat ? tickFormat(t, step) : tickLabel(t, step)}
@@ -158,24 +151,24 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, onZ
             )}
           </g>
         ))}
-        {drag && drag.to !== drag.from && (
-          <rect x={Math.min(x(drag.from), x(drag.to))} y={M.top} width={Math.abs(x(drag.to) - x(drag.from))} height={innerH}
-            fill={C.gold} fillOpacity={0.12} stroke={C.gold} strokeOpacity={0.5} />
-        )}
-        {series.map(sr => (
-          <g key={sr.key}>
-            <path d={line(sr)} fill="none" stroke={sr.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-            {sr.values.map((v, i) => v == null ? null : (
-              <circle key={i} cx={x(i)} cy={y(v)} r={hover === i ? markerR + 1.5 : markerR} fill={sr.color}
-                stroke={SURFACE} strokeWidth={2} />
-            ))}
-          </g>
-        ))}
-        {hover !== null && !drag && (
+        {hover !== null && (
           <line x1={x(hover)} x2={x(hover)} y1={M.top} y2={M.top + innerH} stroke={C.muted} strokeWidth={1} pointerEvents="none" />
         )}
+        {series.map(sr => (
+          <path key={sr.key} d={line(sr)} fill="none" stroke={sr.color} strokeWidth={2} strokeLinejoin="round"
+            strokeLinecap="round" />
+        ))}
+        {ends.map(e => (
+          <g key={e.key}>
+            <circle cx={x(e.i)} cy={y(e.v)} r={4} fill={e.color} stroke={SURFACE} strokeWidth={2} />
+            <text x={x(e.i) + 9} y={e.at} dy="0.32em" style={s.end}>{endText(e.v)}</text>
+          </g>
+        ))}
+        {hover !== null && series.map(sr => sr.values[hover] == null ? null : (
+          <circle key={sr.key} cx={x(hover)} cy={y(sr.values[hover])} r={4.5} fill={sr.color} stroke={SURFACE} strokeWidth={2} />
+        ))}
       </svg>
-      {hover !== null && !drag && (
+      {hover !== null && (
         <div style={{ ...s.tip, top: M.top, ...(tipLeft ? { right: width - x(hover) + 12 } : { left: x(hover) + 12 }) }}>
           <div style={s.tipMonth}>{monthLabel(months[hover])}</div>
           {series.map(sr => (
@@ -195,6 +188,7 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, onZ
 const s = {
   tick: { fill: C.muted, fontSize: 12, fontVariantNumeric: "tabular-nums" },
   year: { fill: C.textSoft, fontSize: 12, fontWeight: 600 },
+  end: { fill: C.textSoft, fontSize: 12, fontWeight: 600, fontVariantNumeric: "tabular-nums" },
   ...tipStyles,
   tip: { ...tipStyles.tip, minWidth: 180 },
   tipDetail: { color: C.muted, marginLeft: "auto", paddingLeft: 10, fontVariantNumeric: "tabular-nums" },

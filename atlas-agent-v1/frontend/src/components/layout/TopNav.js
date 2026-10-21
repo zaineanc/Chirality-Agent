@@ -46,7 +46,7 @@ const s = {
     display: "flex", alignItems: "center", gap: 8, padding: "7px 12px", fontSize: 14, fontWeight: 500, color: C.muted,
     borderRadius: R.control, textDecoration: "none", whiteSpace: "nowrap"
   },
-  linkActive: { color: C.text, background: C.raised, boxShadow: `inset 0 -2px 0 ${C.gold}` },
+  linkActive: { color: C.text, background: C.raised },
   navBadge: { fontSize: 11, fontWeight: 600, color: C.ink, background: C.gold, borderRadius: R.chip, padding: "1px 8px" },
   right: { display: "flex", alignItems: "center", gap: 16 },
   companyLogo: { height: 26, display: "block", opacity: 0.85 }

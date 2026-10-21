@@ -717,6 +717,23 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       Columbia data for <operator>". Top bar translucent over the map on Home.
     - Measured in Edge (dev server): Home ready 1.77 s warm, a well's details 0.21 s; every page at 1400 / 420 px with no
       console errors or overflow.
+  - **Data overview as one screen (2026-10-21, user asked: "I don't want the page to scroll, the person selects which
+    visualization to see, each with relevant KPIs"; zoom more intuitive; cleaner charts):** `pages/DataPage.js` = a bar
+    (operator, province, rate, Export CSV), a list of views on the left (`components/data/ViewList.js`: each view's headline
+    figure + small trend; ↑ ↓ move) and the stage (`#data-stage`: the view's own picks, Chart / Table, `StatTiles` KPIs, the
+    chart filling the rest, then the range row). Views in `components/data/views.js` (replaces OverviewPanels.js and
+    OverviewHeader.js): Summary (key figures + mix), Production (Show / Compare), Where it's produced (bars fitted to the
+    height; KPIs areas, largest, top 3, facilities), Water (Volumes / Water per boe / Steam-oil ratio), Flaring and venting
+    (Volumes / Share of gas), Activity (Wellbores spudded / Facilities bought and sold / AER releases); each returns rail,
+    kpis, controls, legend, render(height), table. Zoom = presets (All, 3 / 2 / 1 years, 6 months) + `RangeBrush.js` (the
+    whole series; drag the window, drag a handle, draw a new window, click to centre it; ← → Shift+← → Home End), shared
+    by every view; drag-on-chart zoom removed. Charts: no box, no dot per month, the latest value at each line's end
+    (`labelEnds`, `formatEnd`, `units.compact`), hover marks every line. On a wide screen App fixes the shell to 100vh and
+    hides the footer (the credit sits under the view list); at <= 860 px the views are a row of tabs and the page scrolls.
+    Palette re-validated on the panel #171f2b (all pass). Also: the gold left bar of the old header card and the gold
+    underline of the active top-bar tab removed; Home's job log wraps long URLs (it was the only panel scrolling sideways).
+    Checked in Edge at 1400×900, 1280×720, 1100×700, 420×860: no page scroll on wide screens, no sideways overflow, no
+    console errors; `CI=true` build clean.
   - **Not done (the earlier plan's Tasks 2, 6, 7):** conformed inactive wells; BC incidents and dormant wells in the
     report evidence and summaries; their labels on the Incidents page. AB/SK wells have no coordinates yet (options:
     AER ST37 shapefile, ATS grid; SK petroleum well layer) and AB/SK production per well isn't stored (~13.7M rows).

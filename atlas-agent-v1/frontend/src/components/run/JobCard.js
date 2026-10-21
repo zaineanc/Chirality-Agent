@@ -106,6 +106,6 @@ const s = {
   log: {
     flex: "1 1 160px", minHeight: 160, background: C.bg, borderRadius: 10, color: C.textSoft,
     fontFamily: "Consolas, Menlo, monospace", fontSize: 12, lineHeight: 1.5, padding: 12, margin: 0,
-    overflowY: "auto", whiteSpace: "pre-wrap"
+    overflowY: "auto", overflowX: "hidden", whiteSpace: "pre-wrap", overflowWrap: "anywhere"  // long URLs wrap too
   }
 };

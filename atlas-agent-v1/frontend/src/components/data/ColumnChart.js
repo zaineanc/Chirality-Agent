@@ -1,6 +1,6 @@
 import React from "react";
 import { C } from "../../styles/theme";
-import { SURFACE, GRID, ZERO, monthLabel, monthTicks, tickLabel, niceStep, useChartFrame, tipStyles } from "./TimeSeriesChart";
+import { GRID, ZERO, monthLabel, monthTicks, tickLabel, niceStep, useChartFrame, tipStyles } from "./TimeSeriesChart";
 
 // Monthly columns in plain SVG, for counts (wells spudded, releases, facilities bought and sold). A series with
 // `down: true` hangs below the zero line (e.g. facilities sold under facilities bought), so the two read as opposites
@@ -47,7 +47,7 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
   const tipLeft = hover !== null && x0(hover) > width - 200;
 
   return (
-    <div ref={wrap} style={{ position: "relative", background: SURFACE, borderRadius: 8 }} tabIndex={0} onKeyDown={onKey}
+    <div ref={wrap} style={{ position: "relative" }} tabIndex={0} onKeyDown={onKey}
       onBlur={() => setHover(null)} aria-label={`Column chart of ${series.map(s => s.label).join(", ")} by month; arrow keys move through the months`}>
       <svg width={width} height={height} role="img" style={{ display: "block" }}
         onPointerMove={e => setHover(indexAt(e.clientX))} onPointerLeave={() => setHover(null)}>

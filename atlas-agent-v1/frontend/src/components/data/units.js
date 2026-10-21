@@ -13,7 +13,15 @@ export const whole = v => Math.round(v).toLocaleString();
 const sign = r => (r > 0 ? "+" : r < 0 ? "−" : "");
 export const signed = v => { const r = Math.round(v); return `${sign(r)}${Math.abs(r).toLocaleString()}`; };
 export const signedPct = v => { const r = Number(v.toFixed(1)); return `${sign(r)}${Math.abs(r).toFixed(1)}%`; };
-export const pctChange = (a, b) => (a != null && b ? (a / b - 1) * 100 : null);
+// Short enough for a label at a line's end: 1.06M, 523k, 4.5k, 912
+export const compact = v => {
+  const a = Math.abs(v), sgn = v < 0 ? "−" : "";
+  if (a >= 1e6) return `${sgn}${(a / 1e6).toFixed(a >= 1e7 ? 1 : 2)}M`;
+  if (a >= 1e4) return `${sgn}${Math.round(a / 1e3)}k`;
+  if (a >= 1e3) return `${sgn}${(a / 1e3).toFixed(1)}k`;
+  return `${sgn}${a.toFixed(a < 10 ? 1 : 0)}`;
+};
+export const pctChange =(a, b) => (a != null && b ? (a / b - 1) * 100 : null);
 
 // A month's production in boe: oil and condensate in barrels plus gas at 6 Mcf per barrel
 export const boeOf = r => (r.oil_m3 + r.condensate_m3) * BBL_PER_M3 + r.gas_e3m3 * BOE_PER_E3M3;

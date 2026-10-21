@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import { C } from "../../styles/theme";
-import { SURFACE } from "./TimeSeriesChart";
 
 // Ranked horizontal bars: one per item, longest first, the value and share at each bar's tip (one magnitude, so one
 // hue). Hovering a row shows its details. items: [{ key, label, value, share, detail?, muted? }]; a muted item
@@ -31,7 +30,7 @@ export default function BarList({ items, color, formatValue, unit }) {
 }
 
 const s = {
-  wrap: { background: SURFACE, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 2 },
+  wrap: { display: "flex", flexDirection: "column", gap: 2 },
   row: { display: "grid", gridTemplateColumns: "minmax(90px, 32%) 1fr", alignItems: "center", gap: 10, padding: "3px 4px",
          borderRadius: 8, position: "relative", outline: "none" },
   rowOn: { background: "rgba(255,255,255,0.05)" },

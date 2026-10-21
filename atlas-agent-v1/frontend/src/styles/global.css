@@ -68,6 +68,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* The top bar and the control panel's section bar stay in view; on narrow screens only the section bar does,
    and the company logo is hidden so the brand and page tabs fit */
 .topnav { position: sticky; top: 0; }
+/* The Data overview's phone layout (DataPage PHONE): the view header is the title and Chart / Table, then the view's
+   picks on their own full rows, each row of chips scrolling sideways */
+@media (max-width: 860px) {
+  .stage-head { flex-wrap: wrap; }
+  .stage-controls { order: 3; flex: 1 1 100% !important; flex-direction: column; align-items: stretch !important; }
+  .stage-controls .filter-chips { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; min-width: 0; max-width: 100%; }
+}
 .section-nav { position: sticky; top: 60px; }
 @media (max-width: 640px) {
   .topnav { position: static; }

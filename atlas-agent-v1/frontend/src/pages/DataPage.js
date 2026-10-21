@@ -1,98 +1,57 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Card from "../components/common/Card";
 import OperatorSelect from "../components/common/OperatorSelect";
 import useRemembered from "../hooks/useRemembered";
+import useMediaQuery from "../hooks/useMediaQuery";
 import Button from "../components/common/Button";
 import DownloadIcon from "../components/common/DownloadIcon";
-import TimeSeriesChart, { monthLabel, tickLabel } from "../components/data/TimeSeriesChart";
-import OverviewHeader from "../components/data/OverviewHeader";
-import KeyFigures, { MixBars } from "../components/data/KeyFigures";
+import { monthLabel } from "../components/data/TimeSeriesChart";
 import DataTable, { saveCsv, fileName } from "../components/data/DataTable";
-import { AreaPanel, WaterPanel, FlaringPanel, ActivityPanel } from "../components/data/OverviewPanels";
-import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, BLUE, AQUA, ORANGE, TOTAL, whole, signed, signedPct, pctChange, boeOf,
-         perRate, rangeRate, unitFor } from "../components/data/units";
+import ViewList from "../components/data/ViewList";
+import StatTiles from "../components/data/StatTiles";
+import RangeBrush from "../components/data/RangeBrush";
+import { VIEWS, PROVINCES, areaTotals } from "../components/data/views";
+import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../components/data/units";
 import { getProduction, getAreas, downloadMonthly } from "../api/client";
-import { C, ui } from "../styles/theme";
+import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
 
-// Data overview: a target operator's monthly production from the Petrinex volumetric data, for its whole company
-// group (as in the reports and the monthly export). Pick the operator, the province, what to plot and the range; drag
-// across the chart to zoom into a few months. Top to bottom: who it is and its headline figure, the key figures as a
-// table with trend lines and the production mix, the production chart, then where it produces, water, activity and
-// flaring. Everything follows the picks.
-const MEASURES = [
-  { key: "production", label: "Production (boe)" },
-  { key: "oil", label: "Oil (bbl)" },
-  { key: "gas", label: "Gas (10³m³)" },
-  { key: "water", label: "Water produced (m³)" }
-];
+// Data overview: a target operator's monthly production and activity for its whole company group (as in the reports
+// and the monthly export), on one screen that doesn't scroll. The bar on top picks the operator, province and rate; the
+// list on the left picks a view (components/data/views.js), shown beside it with its KPIs, its chart (or its table) and
+// the range: preset buttons and a brush over the whole series, shared by every view. On a phone the views are a row of
+// tabs and the page scrolls.
 // Every measure per day or per month. Petrinex reports monthly totals only, so per day is the month's average daily
 // rate (its total ÷ its days, so months compare evenly), not a daily reading
 const RATES = [["day", "Per day (average)"], ["month", "Per month (total)"]];
 // Range presets: how many of the latest months to show (null = all)
-const RANGES = [["all", "All", null], ["36", "3 years", 36], ["24", "2 years", 24], ["12", "1 year", 12], ["6", "6 months", 6],
-                ["3", "3 months", 3]];
-// What the chart plots: the values, or each month compared with the month before
-const COMPARE = [["value", "Values"], ["change", "Change vs last month"], ["pct", "% change vs last month"]];
-const PROVINCES = { All: "All", AB: "Alberta", SK: "Saskatchewan", BC: "British Columbia" };
+const RANGES = [["all", "All", null], ["36", "3 years", 36], ["24", "2 years", 24], ["12", "1 year", 12], ["6", "6 months", 6]];
+const OPTIONS = { measure: "production", compare: "value", water: "volumes", flaring: "volumes", activity: "drilling" };
+const PHONE = "(max-width: 860px)";
+const PHONE_CHART = 320;
 
-const waterCut = r => {  // water ÷ (water + oil + condensate), by volume, in one month
-  const w = r.water_produced_m3, l = r.oil_m3 + r.condensate_m3;
-  return w + l > 0 ? `water cut ${((w / (w + l)) * 100).toFixed(0)}%` : null;
-};
-// The key figures' rows: each product's monthly total from a row (water in barrels like oil, so the two compare)
-const PRODUCTS = [
-  { key: "total", label: "Total production", unit: "boe", of: boeOf },
-  { key: "oil", label: "Oil", unit: "bbl", of: r => r.oil_m3 * BBL_PER_M3 },
-  { key: "cond", label: "Condensate", unit: "bbl", of: r => r.condensate_m3 * BBL_PER_M3, cond: true },
-  { key: "gas", label: "Gas", unit: "10³m³", of: r => r.gas_e3m3, sub: (v, rate) => `≈ ${whole(v * MCF_PER_E3M3 / 1000)} MMcf/${rate}` },
-  { key: "water", label: "Water produced", unit: "bbl", of: r => r.water_produced_m3 * BBL_PER_M3, upIsGood: false,
-    sub: (v, rate, row) => waterCut(row) }
-];
-
-// Each month against the month before (the first month of the data has none)
-const vsLastMonth = (values, mode) => values.map((v, i) => {
-  if (i === 0 || v == null || values[i - 1] == null) return null;
-  if (mode === "change") return v - values[i - 1];
-  return values[i - 1] ? ((v - values[i - 1]) / values[i - 1]) * 100 : null;
-});
-
-// The chart's title, unit and lines for a measure, per day or per month
-function chartFor(measure, rows, rate) {
-  const per = rate === "month" ? "month" : "day";
-  const scale = (v, r) => perRate(v, r.days, per);
-  // Per day is always an average (Petrinex reports monthly totals), so every per-day unit says so: "average bbl/day"
-  const u = unit => unitFor(unit, per);
-  const one = (title, unit, label, value) => ({
-    title: `${title} (${u(unit)})`, unit: u(unit), short: u(unit), name: title,
-    series: [{ key: measure, label, color: BLUE, values: rows.map(r => scale(value(r), r)) }]
-  });
-  switch (measure) {
-    case "oil":  // barrels: Petrinex reports m³; 1 m³ = 6.2898 bbl
-      return one("Oil", "bbl", "Oil", r => r.oil_m3 * BBL_PER_M3);
-    case "gas":
-      return one("Gas", "10³m³", "Gas", r => r.gas_e3m3);
-    case "water":
-      return one("Water produced", "m³", "Water produced", r => r.water_produced_m3);
-    default: {
-      const oil = r => r.oil_m3 * BBL_PER_M3, cond = r => r.condensate_m3 * BBL_PER_M3, gas = r => r.gas_e3m3 * BOE_PER_E3M3;
-      return { title: `Production (${u("boe")})`, unit: `per ${per}`, short: u("boe"), name: "Total production", series: [
-        { key: "total", label: `Total (${u("boe")})`, color: TOTAL, values: rows.map(r => scale(oil(r) + cond(r) + gas(r), r)) },
-        { key: "oil", label: `Oil (${u("bbl")})`, color: BLUE, values: rows.map(r => scale(oil(r), r)) },
-        { key: "cond", label: `Condensate (${u("bbl")})`, color: AQUA, values: rows.map(r => scale(cond(r), r)) },
-        { key: "gas", label: `Gas (BOE, ${u("boe")})`, color: ORANGE, values: rows.map(r => scale(gas(r), r)) }
-      ] };
-    }
-  }
+// The height of an element, following its size (the chart fills the room the stage leaves it)
+function useHeight() {
+  const [height, setHeight] = useState(0);
+  const observer = useRef(null);
+  const ref = useCallback(node => {
+    observer.current?.disconnect();
+    if (!node) return;
+    observer.current = new ResizeObserver(([entry]) => setHeight(Math.floor(entry.contentRect.height)));
+    observer.current.observe(node);
+  }, []);
+  return [ref, height];
 }
 
 export default function DataPage({ status }) {
   const targets = useMemo(() => status?.target_operators || [], [status]);
+  const phone = useMediaQuery(PHONE);
   const [target, setTarget] = useRemembered("atlas.data.operator", "");
+  const [view, setView] = useRemembered("atlas.data.view", "summary");
   const [province, setProvince] = useState("All");
-  const [measure, setMeasure] = useState("production");
   const [rate, setRate] = useState("day");
-  const [range, setRange] = useState({ preset: "all" });  // a preset, or {first, last} months picked by dragging
-  const [compare, setCompare] = useState("value");
+  const [range, setRange] = useState({ preset: "all" });  // a preset, or {first, last} months picked with the brush
+  const [opts, setOpts] = useState(OPTIONS);              // each view's own picks (what it shows)
+  const [asTable, setAsTable] = useState(false);
   const [data, setData] = useState(null);
   const [areas, setAreas] = useState(null);
   const [areasLoading, setAreasLoading] = useState(false);
@@ -100,6 +59,7 @@ export default function DataPage({ status }) {
   const [error, setError] = useState(null);
   const [exporting, setExporting] = useState(false);  // the operator's full monthly files are downloading
   const [exportError, setExportError] = useState(null);
+  const [canvasRef, canvasHeight] = useHeight();
 
   useEffect(() => {  // start on the target list's first row (or the last pick, while it is still on the list)
     if (targets.length && !targets.some(t => t.name === target)) setTarget(targets[0].name);
@@ -125,100 +85,41 @@ export default function DataPage({ status }) {
   }, [target]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows = useMemo(() => (data?.rows || []).filter(r => r.province === province), [data, province]);
-  // The months on show: a preset (the latest N), or the months picked by dragging (kept across operators by month)
+  // The months on show: a preset (the latest N), or the months picked with the brush (kept across operators by month;
+  // all of them when none of those months exist for this operator)
   const shown = useMemo(() => {
-    if (range.first) return rows.filter(r => r.month >= range.first && r.month <= range.last);
+    if (range.first) {
+      const picked = rows.filter(r => r.month >= range.first && r.month <= range.last);
+      if (picked.length) return picked;
+    }
     const count = RANGES.find(([key]) => key === range.preset)?.[2];
     return count ? rows.slice(-count) : rows;
   }, [rows, range]);
-  // Worked out on every month, then cut to the range, so the first month shown still has its previous month
-  const full = useMemo(() => chartFor(measure, rows, rate), [measure, rows, rate]);
   const startAt = shown.length ? rows.indexOf(shown[0]) : 0;
-  const cut = values => values.slice(startAt, startAt + shown.length);
-  const chart = useMemo(() => ({
-    ...full,
-    series: full.series.map(x => ({ ...x, values: cut(compare === "value" ? x.values : vsLastMonth(x.values, compare)) }))
-  }), [full, compare, startAt, shown.length]);  // eslint-disable-line react-hooks/exhaustive-deps
-  const changes = useMemo(() => Object.fromEntries(full.series.map(x => [x.key, {
-    values: cut(x.values), pct: cut(vsLastMonth(x.values, "pct"))
-  }])), [full, startAt, shown.length]);  // eslint-disable-line react-hooks/exhaustive-deps
-  const format = compare === "value" ? whole : compare === "change" ? signed : signedPct;
-  const tickFormat = compare === "pct" ? (v, step) => `${v > 0 ? "+" : ""}${v.toFixed(step < 1 ? 1 : 0)}%`
-    : compare === "change" ? (v, step) => `${v > 0 ? "+" : ""}${tickLabel(v, step)}` : undefined;
-  // The tooltip's extra column: the change vs last month next to a value, or the value next to a change
-  const detail = (key, i) => {
-    const c = changes[key];
-    if (!c) return null;
-    if (compare === "value") return c.pct[i] == null ? null : `${signedPct(c.pct[i])} vs last month`;
-    return c.values[i] == null ? null : `of ${whole(c.values[i])}`;
-  };
+  const end = shown.length ? startAt + shown.length - 1 : -1;
   const months = shown.map(r => r.month);
+  const areaList = useMemo(() => areaTotals(areas, shown, province, rate), [areas, shown, province, rate]);
 
-  // The figures follow the picks (operator, province, rate, range): the last month shown, against the month before and
-  // the same month a year earlier (looked up in every month, so they work at the start of a range), and the range's
-  // average (its total ÷ its days per day, ÷ its months per month)
-  const end = shown.length ? startAt + shown.length - 1 : -1;  // the last month shown, as an index into rows
-  const endRow = rows[end], prevRow = rows[end - 1], yearRow = rows[end - 12];
-  const preliminary = end >= rows.length - 2;  // the latest month or two: operators still amend them
-  const hasCond = shown.some(r => r.condensate_m3 > 0);
-  const figures = PRODUCTS.filter(p => !p.cond || hasCond).map(p => {
-    const series = rows.map(r => perRate(p.of(r), r.days, rate));
-    const at = i => (i >= 0 && i < series.length ? series[i] : null);
-    const change = (a, b) => (a != null && b != null ? { pct: pctChange(a, b), abs: a - b } : null);
-    const range = shown.length ? rangeRate(shown.reduce((t, r) => t + p.of(r), 0), shown, rate) : null;
-    return {
-      key: p.key, label: p.label, unit: unitFor(p.unit, rate),
-      latest: at(end), latestSub: p.sub && endRow ? p.sub(at(end), rate, endRow) : null,
-      vsMonth: change(at(end), at(end - 1)), vsYear: change(at(end), at(end - 12)),
-      range, trend: cut(series), trendMonths: months, upIsGood: p.upIsGood !== false
-    };
-  });
-  const total = figures[0];
-  const mixOf = (label, oil, cond, gas) => ({ label, parts: [
-    { key: "oil", label: "Oil", value: oil, color: BLUE }, { key: "cond", label: "Condensate", value: cond, color: AQUA },
-    { key: "gas", label: "Gas (BOE)", value: gas, color: ORANGE }] });
-  const sumOf = f => shown.reduce((t, r) => t + f(r), 0);
-  const mix = endRow ? [
-    mixOf(monthLabel(endRow.month), endRow.oil_m3 * BBL_PER_M3, endRow.condensate_m3 * BBL_PER_M3, endRow.gas_e3m3 * BOE_PER_E3M3),
-    mixOf("Range", sumOf(r => r.oil_m3) * BBL_PER_M3, sumOf(r => r.condensate_m3) * BBL_PER_M3, sumOf(r => r.gas_e3m3) * BOE_PER_E3M3)
-  ] : [];
-  const hero = endRow ? {
-    caption: `Total production${province === "All" ? "" : ` · ${PROVINCES[province]}`} · ${monthLabel(endRow.month)}`,
-    value: total.latest, unit: unitFor("boe", rate),
-    changes: [{ label: `vs ${prevRow ? monthLabel(prevRow.month) : "last month"}`, value: total.vsMonth?.pct },
-              { label: `vs ${yearRow ? monthLabel(yearRow.month) : "a year earlier"}`, value: total.vsYear?.pct }],
-    trend: rows.slice(Math.max(0, end - 11), end + 1).map(r => perRate(boeOf(r), r.days, rate))
-  } : null;
-  const hasData = shown.some(r => r.boe_per_day || r.water_produced_m3);
-  const zoom = (first, lastIndex) => setRange({ first: months[first], last: months[lastIndex] });
-
-  // Every chart and panel has a table of what it draws, with its own CSV named operator, what, rate, province, months
+  // Every table's CSV is named operator, what, rate, province, months
   const fileFor = (what, perDayOrMonth = true) => fileName(target, what, perDayOrMonth && `per_${rate}`,
     province === "All" ? null : province, months[0], months[months.length - 1]);
-  // The production chart's table: the months in range, the measure and comparison picked (newest month first on screen)
-  const suffix = compare === "value" ? "" : compare === "change" ? " change vs last month" : " % change vs last month";
-  const chartColumns = [
-    { key: "month", label: "Month", value: ({ r }) => r.month, format: monthLabel },
-    { key: "province", label: "Province", value: () => PROVINCES[province], csvOnly: true },
-    ...chart.series.map(x => ({
-      key: x.key, label: `${x.label}${chart.series.length === 1 ? ` (${chart.unit})` : ""}${suffix}`,
-      value: ({ i }) => x.values[i], format, digits: compare === "pct" ? 2 : 1
-    }))
-  ];
-  // The production mix as numbers: each product's boe in the last month shown and over the range, and its share
-  const mixRows = mix.length ? [
-    ...mix[0].parts.map((part, k) => ({ label: part.label, values: mix.map(bar => bar.parts[k].value) })),
-    { label: "Total", values: mix.map(bar => bar.parts.reduce((t, p) => t + p.value, 0)) }
-  ].filter(row => row.values.some(v => v > 0)).map((row, _, all) => ({
-    ...row, shares: row.values.map((v, b) => { const sum = all[all.length - 1].values[b]; return sum > 0 ? (v / sum) * 100 : null; })
-  })) : [];
-  const mixColumns = [
-    { key: "product", label: "Product", value: row => row.label },
-    ...mix.flatMap((bar, b) => [
-      { key: `boe${b}`, label: `${bar.label} (boe)`, value: row => row.values[b], format: whole },
-      { key: `share${b}`, label: `${bar.label} share`, value: row => row.shares[b], format: v => `${v.toFixed(1)}%`, digits: 2 }
-    ])
-  ];
+  const exportAll = async () => {
+    setExportError(null);
+    setExporting(true);
+    try {
+      await downloadMonthly(target);
+    } catch (err) {
+      setExportError(err.message);
+    } finally {
+      setExporting(false);
+    }
+  };
+  const ctx = { rows, shown, startAt, end, rate, province, opts, areaList, areasLoading, fileFor, exportAll, exporting };
+  const views = useMemo(() => (shown.length ? VIEWS.map(build => build(ctx)) : []),
+    [rows, shown, rate, province, opts, areaList, areasLoading, exporting, target]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const current = views.find(v => v.key === view) || views[0];
+  const brushValues = useMemo(() => rows.map(r => perRate(boeOf(r), r.days, rate)), [rows, rate]);
+
   // The selected operator's whole monthly series as a CSV, from the rows already loaded (no backend call): every month
   // since 2022-01, one row for all provinces together plus one per province, volumes as Petrinex reports them and the
   // same in barrels / MMcf / boe, oldest month first
@@ -239,19 +140,8 @@ export default function DataPage({ status }) {
       round(r.flared_e3m3), round(r.vented_e3m3), round(r.fuel_e3m3), r.wells_spudded, r.facilities_acquired,
       r.facilities_divested, r.releases]);
     const slug = target.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-    const months = all.map(r => r.month).sort();
-    saveCsv(`${slug}_monthly_production_${months[0]}_${months[months.length - 1]}.csv`, [header, ...body]);
-  };
-  const exportAll = async () => {
-    setExportError(null);
-    setExporting(true);
-    try {
-      await downloadMonthly(target);
-    } catch (err) {
-      setExportError(err.message);
-    } finally {
-      setExporting(false);
-    }
+    const all_months = all.map(r => r.month).sort();
+    saveCsv(`${slug}_monthly_production_${all_months[0]}_${all_months[all_months.length - 1]}.csv`, [header, ...body]);
   };
 
   if (!status) return <div style={ui.page}><div style={ui.muted}>Loading…</div></div>;
@@ -260,124 +150,129 @@ export default function DataPage({ status }) {
       business_context/target_operators.csv (see its README).</div></Card></div>;
   }
 
+  const group = data?.group_name && data.group_name.toUpperCase() !== target.toUpperCase() ? `${data.group_name} · ` : "";
+  const codes = data?.ba_codes?.length || 0;
+  const rangeKey = range.first ? null : range.preset;
+  // On a phone a chart gets a fixed height and the summary or a table its own; on a wide screen the canvas fills the stage
+  const natural = phone && (asTable || current?.flow);
+  const canvasStyle = phone ? { ...s.canvas, flex: "none", height: natural ? "auto" : PHONE_CHART }
+    : { ...s.canvas, overflow: asTable ? "auto" : "hidden" };
+  const chartHeight = phone ? (natural ? undefined : PHONE_CHART) : Math.max(160, canvasHeight);
+
   return (
-    <>
-      {/* The page's filters as a sticky bar under the top bar (like the control panel's section bar): they stay in
-          reach while scrolling the panels. On phones each filter is one scrolling row with no label (global.css). */}
-      <div className="section-nav data-filters" style={s.filterBar} role="region" aria-label="Filters">
-      <div style={s.controls}>
-        <OperatorSelect targets={targets} value={target} onChange={setTarget} labelClassName="filter-label" />
-        {data && (
-          // Every province Atlas covers is always listed; one the operator has no data in is greyed out
+    <div style={phone ? s.pagePhone : s.page}>
+      {/* The page's picks in one bar; on a phone each is a scrolling row with no label (global.css .data-filters) */}
+      <div className="data-filters" style={s.bar} role="region" aria-label="Filters">
+        <div style={s.barInner}>
+          <OperatorSelect targets={targets} value={target} onChange={setTarget} labelClassName="filter-label" />
+          {data && (
+            // Every province Atlas covers is always listed; one the operator has no data in is greyed out
+            <div style={s.control}>
+              <span className="filter-label" style={ui.label}>Province</span>
+              <Chips options={["All", "AB", "SK", "BC"].map(p => [p, PROVINCES[p]])} value={province} onChange={setProvince}
+                disabled={["AB", "SK", "BC"].filter(p => !data.provinces.includes(p))}
+                disabledTitle={key => `No ${PROVINCES[key]} production data for this operator`} />
+            </div>
+          )}
           <div style={s.control}>
-            <span className="filter-label" style={ui.label}>Province</span>
-            <Chips options={["All", "AB", "SK", "BC"].map(p => [p, PROVINCES[p]])} value={province} onChange={setProvince}
-              disabled={["AB", "SK", "BC"].filter(p => !data.provinces.includes(p))}
-              disabledTitle={key => `No ${PROVINCES[key]} production data for this operator`} />
+            <span className="filter-label" style={ui.label}>Rate</span>
+            <Chips options={RATES} value={rate} onChange={setRate} />
           </div>
-        )}
-        <div style={s.control}>
-          <span className="filter-label" style={ui.label}>Rate</span>
-          <Chips options={RATES} value={rate} onChange={setRate} />
-        </div>
-        <div style={s.control}>
-          <span className="filter-label" style={ui.label}>Range</span>
-          <Chips options={RANGES.map(([key, label]) => [key, label])} value={range.first ? null : range.preset}
-            onChange={preset => setRange({ preset })} />
-        </div>
-      </div>
-      </div>
-
-      <div style={ui.page}>
-      {error && <div style={ui.alert}>{error}</div>}
-
-      {data && (
-        <div style={{ ...s.body, opacity: loading ? 0.5 : 1 }}>
-          <OverviewHeader name={target} groupName={data.group_name} codes={data.ba_codes || []} hero={hero}
-            action={<Button variant="secondary" style={s.exportButton} onClick={exportMonthly} disabled={!data.rows?.length}>
+          <div style={s.who}>
+            <Button variant="secondary" style={s.exportButton} onClick={exportMonthly} disabled={!data?.rows?.length}>
               <DownloadIcon />Export CSV
-            </Button>} />
+            </Button>
+          </div>
+        </div>
+      </div>
 
-          {endRow && (
-            <Card title="Key figures">
-              <KeyFigures rows={figures} columns={{ latest: monthLabel(endRow.month), preliminary }} />
-              <MixBars title="Production mix (BOE)" bars={mix} />
-              <DataTable columns={mixColumns} rows={mixRows} file={fileFor("production_mix", false)} />
-            </Card>
+      {(error || exportError) && <div style={{ ...ui.alert, margin: "12px 24px 0" }}>{error || exportError}</div>}
+      {!data && loading && <div style={{ ...ui.muted, padding: 24 }}>Loading…</div>}
+      {data && !shown.length && (
+        <div style={{ ...ui.statusLine, padding: 24 }}>No data{province === "All" ? "" : ` in ${PROVINCES[province]}`} for this operator.</div>
+      )}
+
+      {current && (
+        <div style={{ ...(phone ? s.bodyPhone : s.body), opacity: loading ? 0.5 : 1 }}>
+          {phone ? (
+            <ViewList views={views.map(v => ({ key: v.key, label: v.label }))} value={current.key} onChange={setView} horizontal />
+          ) : (
+            <aside style={s.rail}>
+              <div style={s.whoText}>{group}{codes} BA code{codes === 1 ? "" : "s"}</div>
+              <ViewList views={views.map(v => ({ key: v.key, label: v.label, ...v.rail }))} value={current.key}
+                onChange={setView} />
+              <a href="#/sources" style={s.credit}>Data: Petrinex (© Government of Alberta), AER, BC Energy Regulator,
+                Government of Canada</a>
+            </aside>
           )}
 
-          <Card title={chart.title + (compare === "value" ? "" : ` · ${COMPARE.find(c => c[0] === compare)[1].toLowerCase()}`)}
-            aside={
-              range.first && (
-                <button type="button" style={ui.linkBtn} onClick={() => setRange({ preset: "all" })}>Reset zoom</button>
-              )
-            }>
-            <div style={s.chartControls}>
-              <div style={s.control}>
-                <span style={ui.label}>Show</span>
-                <Chips options={MEASURES.map(m => [m.key, m.label])} value={measure} onChange={setMeasure} />
+          <section id="data-stage" role="tabpanel" aria-label={current.label} style={s.stage}>
+            <div className="stage-head" style={s.stageHead}>
+              <h1 style={s.title}>{current.label}</h1>
+              <div className="stage-controls" style={s.headControls}>
+                {(current.controls || []).map(c => (
+                  <Chips key={c.key} label={c.label} options={c.options} value={c.value}
+                    onChange={value => setOpts(o => ({ ...o, [c.key]: value }))} />
+                ))}
               </div>
-              <div style={s.control}>
-                <span style={ui.label}>Compare</span>
-                <Chips options={COMPARE} value={compare} onChange={setCompare} />
-              </div>
+              {current.table && (
+                  <div style={s.segmented} role="group" aria-label="Show as">
+                    {[[false, "Chart"], [true, "Table"]].map(([table, label]) => (
+                      <button key={label} type="button" aria-pressed={asTable === table} onClick={() => setAsTable(table)}
+                        style={{ ...s.segment, ...(asTable === table ? s.segmentOn : {}) }}>{label}</button>
+                    ))}
+                  </div>
+              )}
             </div>
-            {chart.series.length > 1 && (
+
+            <StatTiles tiles={current.kpis} />
+
+            {!asTable && current.legend && (
               <div style={s.legend}>
-                {chart.series.map(x => (
-                  <span key={x.key} style={s.legendItem}><span style={{ ...s.lineKey, background: x.color }} />{x.label}</span>
+                {current.legend.map(x => (
+                  <span key={x.label} style={s.legendItem}><span style={{ ...s.lineKey, background: x.color }} />{x.label}</span>
                 ))}
               </div>
             )}
-            {hasData ? (
-              <TimeSeriesChart months={months} series={chart.series} unit={compare === "pct" ? "" : chart.unit}
-                formatValue={format} onZoom={months.length > 2 ? zoom : null} includeZero={compare !== "value"}
-                tickFormat={tickFormat} detail={detail} />
-            ) : (
-              <div style={ui.statusLine}>No production reported {province === "All" ? "" : `in ${PROVINCES[province]} `}in these months.</div>
-            )}
-            <DataTable columns={chartColumns} rows={shown.map((r, i) => ({ r, i }))} newestFirst
-              file={fileFor(compare === "value" ? measure : `${measure}_${compare}`)}
-              actions={
-                <button type="button" style={ui.linkBtn} disabled={exporting} onClick={exportAll}>
-                  {exporting ? "Exporting…" : "All monthly columns (zip)"}
-                </button>
-              } />
-            {exportError && <div style={{ ...ui.alert, marginTop: 10 }}>{exportError}</div>}
-          </Card>
 
-          {shown.length > 0 && (
-            // Two columns of about equal height on a wide screen (areas + activity, water + flaring), one on a phone
-            <div style={s.panels}>
-              <div style={s.panelColumn}>
-                <AreaPanel areas={areas} loading={areasLoading} shown={shown} province={province} rate={rate} fileFor={fileFor} />
-                <ActivityPanel shown={shown} province={province} fileFor={fileFor} />
-              </div>
-              <div style={s.panelColumn}>
-                <WaterPanel shown={shown} rate={rate} fileFor={fileFor} />
-                <FlaringPanel shown={shown} rate={rate} fileFor={fileFor} />
-              </div>
+            <div ref={canvasRef} style={canvasStyle}>
+              {asTable && current.table ? (
+                <DataTable key={current.key} collapsible={false} columns={current.table.columns} rows={current.table.rows}
+                  file={current.table.file} newestFirst={current.table.newestFirst} actions={current.table.actions}
+                  height={phone ? 360 : Math.max(160, canvasHeight - 96)} />
+              ) : current.empty ? (
+                <div style={ui.muted}>{current.empty}</div>
+              ) : (canvasHeight > 0 || phone) && current.render(chartHeight)}
             </div>
-          )}
+
+            <div style={s.rangeRow}>
+              <Chips options={RANGES.map(([key, label]) => [key, label])} value={rangeKey}
+                onChange={preset => setRange({ preset })} />
+              <RangeBrush months={rows.map(r => r.month)} values={brushValues} from={startAt} to={end}
+                onChange={(first, last) => setRange(first === 0 && last === rows.length - 1 ? { preset: "all" }
+                  : { first: rows[first].month, last: rows[last].month })} />
+              <span style={s.rangeText}>{monthLabel(months[0])} – {monthLabel(months[months.length - 1])}
+                <span style={s.rangeCount}> · {months.length} months</span></span>
+            </div>
+          </section>
         </div>
       )}
-      {!data && loading && <div style={ui.muted}>Loading…</div>}
-      </div>
-    </>
+    </div>
   );
 }
 
-// A row of toggle buttons (one selected, or none)
+// A row of toggle buttons (one selected, or none), with an optional label before it
 // disabled: keys shown but not selectable (greyed out, with disabledTitle(key) as their tooltip)
-function Chips({ options, value, onChange, disabled = [], disabledTitle }) {
+function Chips({ label, options, value, onChange, disabled = [], disabledTitle }) {
   return (
-    <div className="filter-chips" style={s.chips} role="group">
-      {options.map(([key, label]) => {
+    <div className="filter-chips" style={s.chips} role="group" aria-label={label}>
+      {label && <span style={s.chipsLabel}>{label}</span>}
+      {options.map(([key, text]) => {
         const off = disabled.includes(key);
         return (
           <button key={key} type="button" onClick={() => !off && onChange(key)} aria-pressed={value === key}
             disabled={off} title={off && disabledTitle ? disabledTitle(key) : undefined}
-            style={{ ...s.chip, ...(value === key ? s.chipOn : {}), ...(off ? s.chipOff : {}) }}>{label}</button>
+            style={{ ...s.chip, ...(value === key ? s.chipOn : {}), ...(off ? s.chipOff : {}) }}>{text}</button>
         );
       })}
     </div>
@@ -385,23 +280,44 @@ function Chips({ options, value, onChange, disabled = [], disabledTitle }) {
 }
 
 const s = {
-  filterBar: { zIndex: 9, background: C.nav, borderBottom: `1px solid ${C.border}`, boxShadow: "0 2px 6px rgba(0,0,0,0.25)" },
-  controls: { maxWidth: 1320, margin: "0 auto", padding: "8px 24px 10px", display: "flex", flexWrap: "wrap",
-              gap: "8px 24px", alignItems: "flex-start" },
+  // Wide screens: the page fills the window under the top bar (App fixes the shell's height) and never scrolls
+  page: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
+  pagePhone: { display: "flex", flexDirection: "column" },
+  bar: { background: C.bg, borderBottom: `1px solid ${C.line}` },
+  barInner: { maxWidth: 1480, margin: "0 auto", padding: "8px 24px 10px", display: "flex", flexWrap: "wrap",
+              gap: "8px 24px", alignItems: "flex-end" },
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
-  chartControls: { display: "flex", flexWrap: "wrap", gap: "10px 24px", marginBottom: 12 },
-  chips: { display: "flex", flexWrap: "wrap", gap: 6 },
-  chip: {
-    background: C.raised, color: C.textSoft, border: "1px solid transparent", borderRadius: 999, padding: "5px 10px",
-    fontFamily: "inherit", fontSize: 13, cursor: "pointer", whiteSpace: "nowrap", flex: "none"
-  },
-  chipOn: { color: C.cyanText, background: C.cyanTint, border: "1px solid rgba(72, 184, 200, 0.35)", fontWeight: 600 },
-  chipOff: { color: C.muted, border: `1px dashed ${C.border}`, textDecoration: "line-through", cursor: "not-allowed", opacity: 0.7 },
-  body: { display: "flex", flexDirection: "column", gap: 16, transition: "opacity 120ms" },
-  panels: { display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" },
-  panelColumn: { flex: "1 1 520px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 },
-  legend: { display: "flex", flexWrap: "wrap", gap: "6px 18px", marginBottom: 10 },
-  legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: C.textSoft },
-  lineKey: { width: 16, height: 3, borderRadius: 8, flex: "none" },
-  exportButton: { padding: "7px 12px" }
+  who: { marginLeft: "auto", display: "flex", alignItems: "center", gap: 14, minWidth: 0 },
+  whoText: { fontSize: 12, lineHeight: 1.5, color: C.muted, padding: "2px 12px 0" },
+  exportButton: { padding: "6px 12px" },
+  body: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px 18px",
+          display: "grid", gridTemplateColumns: "268px minmax(0, 1fr)", gap: 16, transition: "opacity 120ms" },
+  bodyPhone: { padding: "12px 12px 20px", display: "flex", flexDirection: "column", gap: 12 },
+  rail: { display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflowY: "auto" },
+  credit: { marginTop: "auto", fontSize: 11, lineHeight: 1.5, color: C.muted, textDecoration: "none", padding: "0 12px" },
+  stage: { background: C.surface, borderRadius: R.panel, padding: "16px 20px 14px", minHeight: 0, minWidth: 0,
+           display: "flex", flexDirection: "column", gap: 12 },
+  // The title, the view's own picks (wrapping in their own box) and Chart / Table at the far right
+  stageHead: { display: "flex", alignItems: "flex-start", gap: "8px 16px" },
+  title: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 22, fontWeight: 700, color: C.text },
+  headControls: { flex: 1, minWidth: 0, display: "flex", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center",
+                  gap: "8px 18px", paddingTop: 2 },
+  segmented: { display: "flex", background: C.bg, borderRadius: R.chip, padding: 2, flex: "none", marginLeft: "auto" },
+  segment: { background: "transparent", border: "none", borderRadius: R.chip, padding: "4px 12px", fontFamily: "inherit",
+             fontSize: 13, color: C.muted, cursor: "pointer" },
+  segmentOn: { background: C.raised, color: C.text, fontWeight: 600 },
+  legend: { display: "flex", flexWrap: "wrap", gap: "4px 18px", marginBottom: -4 },
+  legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
+  lineKey: { width: 14, height: 3, borderRadius: 8, flex: "none" },
+  // The chart's room: whatever the stage leaves (its size comes from the layout, never from the chart inside it)
+  canvas: { flex: "1 1 0", minHeight: 0, position: "relative" },
+  rangeRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 14px", paddingTop: 10,
+              borderTop: `1px solid ${C.line}` },
+  rangeText: { fontSize: 13, color: C.text, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" },
+  rangeCount: { color: C.muted },
+  chips: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 },
+  chipsLabel: { fontSize: 12, color: C.muted, marginRight: 2 },
+  chip: { ...ui.chip, padding: "4px 11px", flex: "none" },
+  chipOn: { ...ui.chipOn, fontWeight: 600 },
+  chipOff: { color: C.muted, border: `1px dashed ${C.line}`, textDecoration: "line-through", cursor: "not-allowed", opacity: 0.7 }
 };
