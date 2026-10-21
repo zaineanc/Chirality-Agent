@@ -3,7 +3,8 @@ import zipfile
 from datetime import date
 import pandas as pd
 from ...db import (business_associates, well_infrastructure, bc_well_production, volumes, facility_operator_history,
-                   bc_well_injection, bc_codes, bc_completions)
+                   bc_well_injection, bc_codes, bc_completions, bc_well_locations)
+from ... import geo
 from .. import quality
 from ..base import PipelineSource
 from ..bronze import fetch
@@ -32,6 +33,7 @@ MIN_OPERATORS = 500  # clients.csv has 749
 MIN_WELLS = 30_000   # wells.csv has 39,907
 MIN_FACILITY_PERIODS = 40_000  # f_operator.csv has 46,367
 MIN_PROD_ROWS = 400_000  # 505,579 completion-event months from 2022-01 (2026-10)
+MIN_PLACED_SHARE = 0.99  # wells.csv: 39,817 of 39,907 wells have NAD83 coordinates (2026-10)
 FIRST_PERIOD = "202201"  # Atlas holds volumes from 2022-01
 NO_OPERATOR = "BC00000"  # BCER's own "No Operator or Non-Active Operator" client
 PRODUCTS = (("GAS", "gas_e3m3"), ("OIL", "oil_m3"), ("COND", "cond_m3"), ("WATER", "water_m3"))  # ids metrics.VOLUMES reads
@@ -44,8 +46,8 @@ MEMBERS = {
     ("prod_csv.zip", "zone_prd_2016_to_2024.csv"): PROD_COLUMNS,
     ("prod_csv.zip", "zone_prd_2025_to_present.csv"): PROD_COLUMNS,
     ("drill_csv.zip", "clients.csv"): ["Client Id", "Client Name", "Client Abbrev", "Client Eff Period"],
-    ("drill_csv.zip", "wells.csv"): ["Well Name", "WA Num", "Surf Nad83 Lat", "Surf Nad83 Long", "Directional Flag",
-                                    "Oper Id", "Well Area Name"],
+    ("drill_csv.zip", "wells.csv"): ["Well Surf Loc", "Well Name", "WA Num", "Surf Nad83 Lat", "Surf Nad83 Long",
+                                    "Directional Flag", "Oper Id", "Well Area Name"],
     ("drill_csv.zip", "w_status.csv"): ["Wa Num", "Mode Code", "Fluid Type", "Ops Type", "Status Eff Date", "Status Term Date"],
     ("drill_csv.zip", "drill_ev.csv"): ["UWI", "WA NUM", "Drilling Event", "Spud Date"],
     ("drill_csv.zip", "f_operator.csv"): ["Fac Id Code", "Oper Id", "Fac Oper Eff Period", "Fac Oper Term Period"],
@@ -130,6 +132,17 @@ def _wells(drill):
                    "status_structure", "licence_status", "orphan"):
         out[column] = None
     return out
+
+
+def _well_locations(drill):
+    """bc_well_locations: each well's NAD83 surface coordinates in degrees (west negative) and its normalized surface
+    location text (the key facilities are matched on)."""
+    wells = read_member(drill, "wells.csv").drop_duplicates("WA Num")
+    return pd.DataFrame({
+        "wa_num": wells["WA Num"].str.strip().str.zfill(5), "well_name": text(wells["Well Name"]).str[:100],
+        "surface_location": wells["Well Surf Loc"].map(geo.normalize_location).replace("", None).str[:40],
+        "latitude": wells["Surf Nad83 Lat"].map(lambda v: geo.dms(v, west=False)).astype(float),
+        "longitude": wells["Surf Nad83 Long"].map(lambda v: geo.dms(v, west=True)).astype(float)})
 
 
 def _production(prod, drill):
@@ -296,8 +309,8 @@ class BCERSource(PipelineSource):
     key = "bcer"
     name = "BC Energy Regulator"
     provinces = ("BC",)
-    rules_version = 9  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection;
-    # 8: completions; 9: flaring and injection capped at production's latest month
+    rules_version = 10  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection;
+    # 8: completions; 9: flaring and injection capped at production's latest month; 10: well coordinates
 
     def fetch(self, previous):
         return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=600))
@@ -332,7 +345,7 @@ class BCERSource(PipelineSource):
         codes = codes[codes.table_id != ""].drop_duplicates(["table_id", "code"], keep="last")
         return {business_associates: ba, well_infrastructure: _wells(raw["drill_csv.zip"]),
                 bc_well_production: production, bc_well_injection: injection, bc_codes: codes,
-                bc_completions: _completions(raw["drill_csv.zip"]),
+                bc_completions: _completions(raw["drill_csv.zip"]), bc_well_locations: _well_locations(raw["drill_csv.zip"]),
                 volumes: pd.concat([_production_volumes(production, ba), flaring,
                                     _injection_volumes(injection, ba)], ignore_index=True),
                 facility_operator_history: _facility_history(raw["drill_csv.zip"], raw["facindex.csv"])}, no_links
@@ -382,6 +395,21 @@ class BCERSource(PipelineSource):
                           "a facility has at most one period with no end"),
         ]
 
+    def location_checks(self, tables):
+        w = tables[bc_well_locations]
+        placed = w.dropna(subset=["latitude", "longitude"])
+        filled = len(placed) / len(w) if len(w) else 0.0
+        inside = placed.latitude.between(48.2, 60.1) & placed.longitude.between(-139.1, -114.0)
+        share = float(inside.mean()) if len(placed) else 1.0
+        return [
+            quality.min_rows(w, MIN_WELLS, "BC well locations"),
+            quality.unique(w, ["wa_num"], "BC well locations unique well"),
+            quality.Check("BC wells with coordinates", "pass" if filled >= MIN_PLACED_SHARE else "fail",
+                          f"{filled:.2%} of {len(w):,}", f"at least {MIN_PLACED_SHARE:.0%} expected"),
+            quality.Check("BC well coordinates inside BC", "pass" if share >= 0.99 else "fail", f"{share:.2%} of {len(placed):,}",
+                          "48.2-60.1 N, 114.0-139.1 W"),
+        ]
+
     def checks(self, tables, links):
         b, w = tables[business_associates], tables[well_infrastructure]
         other = sum(int((df.province != "BC").sum()) for df in tables.values() if "province" in df.columns)
@@ -394,4 +422,5 @@ class BCERSource(PipelineSource):
             quality.Check("only BC rows in shared tables", "pass" if not other else "fail", f"{other} not BC",
                           "a scoped source must never write another province's rows"),
         ] + (self.production_checks(tables) + self.flaring_checks(tables) if bc_well_production in tables else []) \
-            + (self.facility_history_checks(tables) if facility_operator_history in tables else [])
+            + (self.facility_history_checks(tables) if facility_operator_history in tables else []) \
+            + (self.location_checks(tables) if bc_well_locations in tables else [])

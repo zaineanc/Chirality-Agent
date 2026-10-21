@@ -82,6 +82,7 @@ def _fake_bcer(monkeypatch, drill, prod=None, facindex=None):
     monkeypatch.setattr(bcer, "MIN_WELLS", 0)
     monkeypatch.setattr(bcer, "MIN_PROD_ROWS", 0)
     monkeypatch.setattr(bcer, "MIN_FACILITY_PERIODS", 0)
+    monkeypatch.setattr(bcer, "MIN_PLACED_SHARE", 0)
     prod = prod or _bcer_prod_zip(new=[("00001", "00", _recent_month(), "1", "1", "1", "1", "30")])  # one current row
     files = {"prod_csv.zip": prod, "drill_csv.zip": drill, "facindex.csv": facindex or _bcer_facindex()}
     monkeypatch.setattr(bcer.BCERSource, "fetch", lambda self, previous: {n: (bcer.FILES[n], c) for n, c in files.items()})
@@ -608,3 +609,47 @@ def test_stored_company_summary_from_before_boe_per_day_bc_still_reads(temp_comp
     groups = S.stored_summary("company")
     assert "boe_per_day_bc" in groups.columns and groups.boe_per_day_bc.isna().all() and len(groups) > 0
     assert S.summary_record("company") is None, "still reported as not rebuilt"
+
+
+# ---------- locations (the BC map) ----------
+
+def test_geo_dms_and_locations():
+    from backend import geo
+    assert abs(geo.dms("49085314", west=False) - (49 + 8 / 60 + 53.14 / 3600)) < 1e-9
+    assert abs(geo.dms("123065320", west=True) + (123 + 6 / 60 + 53.20 / 3600)) < 1e-9
+    assert geo.dms("", west=False) is None and geo.dms("abc", west=True) is None
+    assert geo.normalize_location("NTS B- 038-J/094-H-02") == "B-038-J/094-H-02"
+    assert geo.normalize_location("DLS  16-12-084-14") == "16-12-084-14"
+
+
+def test_bc_well_locations_loaded(temp_pipeline, monkeypatch):
+    """wells.csv's NAD83 surface coordinates (DDMMSSss) are stored in degrees, longitude west negative; a well without
+    them is kept with none."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    from helpers import _bcer_drill_zip
+    _fake_bcer(monkeypatch, _bcer_drill_zip(wells=[
+        ("D- 080-H/092-G-03", "ROYAL CITY NO. 1", "00001", "49085314", "123065320", "N", "00010", "X"),
+        ("16-12-084-14", "NORTHWIND 16-12", "00002", "56175000", "120102500", "N", "00010", "X"),
+        ("", "NORTHWIND 3", "00003", "", "", "N", "00010", "X")]))
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    w = pd.read_sql(db.bc_well_locations.select(), temp_pipeline).set_index("wa_num")
+    assert set(w.index) == {"00001", "00002", "00003"}
+    assert (w.loc["00001"].well_name, w.loc["00001"].surface_location) == ("ROYAL CITY NO. 1", "D-080-H/092-G-03")
+    assert abs(w.loc["00001"].latitude - 49.14809) < 1e-5 and abs(w.loc["00001"].longitude + 123.11478) < 1e-5
+    assert w.loc["00002"].surface_location == "16-12-084-14" and w.loc["00002"].longitude < 0
+    assert pd.isna(w.loc["00003"].latitude) and pd.isna(w.loc["00003"].longitude)
+
+
+def test_bc_location_checks():
+    """Coordinates outside BC, or too few wells with any, fail the load (the previous rows stay)."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline.sources.bcer import BCERSource
+    status = lambda rows: {c.name: c.status for c in BCERSource().location_checks({db.bc_well_locations: pd.DataFrame(rows)})}
+    row = lambda wa, lat, lon: {"wa_num": wa, "latitude": lat, "longitude": lon}
+    good = status([row("00001", 56.2, -120.8), row("00002", 55.0, -121.0)])
+    assert good["BC wells with coordinates"] == good["BC well coordinates inside BC"] == "pass"
+    assert status([row("00001", 56.2, 120.8), row("00002", 55.0, -121.0)])["BC well coordinates inside BC"] == "fail"
+    assert status([row("00001", None, None), row("00002", 55.0, -121.0)])["BC wells with coordinates"] == "fail"

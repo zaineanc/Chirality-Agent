@@ -37,6 +37,7 @@ TABLES = {
     "bc_well_injection": ("Silver (cleaned sources)", ["bcer"],
                           "BC Energy Regulator water/gas injection and disposal per well x month, with scheme type"),
     "bc_codes": ("Silver (cleaned sources)", ["bcer"], "BC Energy Regulator code lists: formation names, scheme types"),
+    "bc_well_locations": ("Silver (cleaned sources)", ["bcer"], "BC Energy Regulator well surface coordinates (the map)"),
     "bc_completions": ("Silver (cleaned sources)", ["bcer"],
                        "BC Energy Regulator completion and workover records from 2022 (fracs, perforations...)"),
     "business_associates": ("Silver (cleaned sources)", ["petrinex_business_associates"],

@@ -478,6 +478,19 @@ bc_codes = Table(
     Column("description", String(80)),
 )
 
+# Silver: BC Energy Regulator well surface coordinates (wells.csv, NAD83), one row per well, for the map.
+# `surface_location` = geo.normalize_location of BCER's text ("D-080-H/092-G-03", "16-12-084-14"): facilities at the
+# same location take the well's coordinates.
+bc_well_locations = Table(
+    "bc_well_locations", metadata,
+    Column("wa_num", String(10), primary_key=True),        # "00001", as well_infrastructure.licence_number
+    Column("well_name", String(100)),
+    Column("surface_location", String(40)),
+    Column("latitude", Float),
+    Column("longitude", Float),                            # west negative
+    Index("ix_bc_well_locations_location", "surface_location"),
+)
+
 # Silver: Petrinex Facility Operator History (pipeline/sources/petrinex_operator_history.py): every Alberta and
 # Saskatchewan facility's operator periods, as published nightly (SK facility IDs start SK, SK BA codes have 5 digits)
 facility_operator_history = Table(
