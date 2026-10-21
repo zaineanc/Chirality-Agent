@@ -32,8 +32,10 @@ def _counts(counter):
 
 
 def _top(series, n=3):
-    """The n most common values with their counts, e.g. "Corrosion Internal 42, Equipment 17"."""
-    return ", ".join(f"{k} {v:,}" for k, v in Counter(series.dropna()).most_common(n)) or "none"
+    """The n most common values with their counts, e.g. "Corrosion Internal 42, Equipment 17"; ties A–Z (as the
+    summaries' top values), so the order never depends on the order rows were read in."""
+    ranked = sorted(Counter(series.dropna()).items(), key=lambda kv: (-kv[1], kv[0]))
+    return ", ".join(f"{k} {v:,}" for k, v in ranked[:n]) or "none"
 
 
 def _fmt(value):

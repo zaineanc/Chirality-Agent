@@ -103,6 +103,30 @@ inactive_wells = Table(
     Index("ix_inactive_wells_ba", "ba_code"),
 )
 
+# Conformed (backend/pipeline/conformed.py): one table per kind of data, rebuilt from each source's own table after the
+# sources and company groups load (before gold). Readers use these, so none branches by province or source; columns
+# only one source has stay in its own table (AER's `incidents`). `source` = the dataset ("aer", ...).
+incident_events = Table(
+    "incident_events", metadata,
+    Column("source", String(20), primary_key=True),
+    Column("incident_id", String(30), primary_key=True),   # AER incident number
+    Column("province", String(2), nullable=False),
+    Column("date", String(10)),
+    Column("operator_ba", String(10)),                     # the licensee's BA code (None: a name not linked to one)
+    Column("operator_name", String(200)),
+    Column("site_type", String(60)),                       # AER "source": "Multiphase Pipeline", "Oil Well"...
+    Column("cause_category", String(60)),
+    Column("cause", String(400)),                          # AER cause type
+    Column("failure_type", String(60)),
+    Column("substance", String(60)),                       # the first substance released
+    Column("volume_released", Float),
+    Column("volume_unit", String(20)),                     # m3 or 103m3: never add the two together
+    Column("latitude", Float),
+    Column("longitude", Float),
+    Column("location", String(30)),
+    Index("ix_incident_events_operator", "operator_ba"),
+)
+
 # The operator dataset (backend/operator_summary.py): one row per operator, with totals computed from the tables
 # above. Rebuilt whole at the end of every update; menu option 5 exports it to CSV.
 operator_summary = Table(

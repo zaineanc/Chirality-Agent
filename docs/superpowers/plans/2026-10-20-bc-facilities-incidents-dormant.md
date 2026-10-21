@@ -78,11 +78,11 @@ name), `operator_name String(200)`, `site_type String(60)` (AER `source`, BC `SI
 from `incidents` by incident number), `backend/report/sections/aer.py` (releases), `backend/pipeline/gold/operator_summary.py`
 (incident columns, `_release_counts`, `_group_top_values`), `backend/pipeline/gold/monthly.py` (releases), tests' fixtures.
 
-- [ ] Tests first: `test_conformed_incidents_project_aer_rows` (every AER row, same values), `test_readers_use_conformed_incidents`
+- [x] Tests first: `test_conformed_incidents_project_aer_rows` (every AER row, same values), `test_readers_use_conformed_incidents`
   (a row only in `incident_events` reaches the log, the evidence and the summary).
-- [ ] Implement; full suite; real: `incident_events` = 79,110 AER rows; evidence + summaries + Incidents page (79,110) identical to
+- [x] Implement; full suite; real: `incident_events` = 79,110 AER rows; evidence + summaries + Incidents page (79,110) identical to
   the pre-branch baseline; monthly series identical.
-- [ ] Commit `feat: conformed incidents table`
+- [x] Commit `feat: conformed incidents table`
 
 ### Task 2: Conformed inactive wells (Alberta only first, proven identical)
 

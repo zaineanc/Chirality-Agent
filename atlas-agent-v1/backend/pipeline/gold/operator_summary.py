@@ -9,7 +9,7 @@ from ...metrics import (VOLUMES, EMISSIONS, BBL_PER_M3, BOE_PER_10E3M3_GAS, MIN_
 from ...provinces import PROVINCES
 from ...targets import normalize, search_term
 from ...db import (get_engine, loads, operator_summary, volumes, petrinex_ba, petrinex_facilities, well_licences,
-                 incidents, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants,
+                 incident_events, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants,
                  companies, company_identifiers, company_summary, operator_numbers, facility_transfers,
                  well_infrastructure)
 
@@ -156,12 +156,14 @@ def _licence_columns(conn, today):
 
 
 def _incident_columns(conn, today):
-    """AER releases: all, last 5 years, last 12 months, and the most common failure type and cause in 5 years."""
-    i = incidents.c
+    """AER releases: all, last 5 years, last 12 months, and the most common failure type and cause in 5 years (the
+    conformed incident_events' AER rows)."""
+    i = incident_events.c
+    aer = i.source == "aer"
     five_years, year = (today - timedelta(days=5 * 365)).isoformat(), (today - timedelta(days=365)).isoformat()
-    out = pd.DataFrame({"incidents": _count_by(conn, i.ba_code),
-                        "incidents_5y": _count_by(conn, i.ba_code, i.incident_date >= five_years),
-                        "incidents_12m": _count_by(conn, i.ba_code, i.incident_date >= year)})
+    out = pd.DataFrame({"incidents": _count_by(conn, i.operator_ba, aer),
+                        "incidents_5y": _count_by(conn, i.operator_ba, aer, i.date >= five_years),
+                        "incidents_12m": _count_by(conn, i.operator_ba, aer, i.date >= year)})
     for column, counts in _release_counts(conn, five_years):
         top = counts.sort_values(["n", "value"], ascending=[False, True]).drop_duplicates("ba_code")  # ties: A–Z
         out[column] = top.set_index("ba_code")["value"]
@@ -170,11 +172,11 @@ def _incident_columns(conn, today):
 
 def _release_counts(conn, since):
     """[(column, releases per BA code × value since `since`)] for the most-common failure type and cause columns."""
-    i = incidents.c
-    return [(column, pd.read_sql(select(i.ba_code, field.label("value"), func.count().label("n"))
-                                 .where(i.incident_date >= since, field.isnot(None), field != "")
-                                 .group_by(i.ba_code, field), conn))
-            for column, field in (("top_failure_type_5y", i.failure_type), ("top_cause_type_5y", i.cause_type))]
+    i = incident_events.c
+    return [(column, pd.read_sql(select(i.operator_ba.label("ba_code"), field.label("value"), func.count().label("n"))
+                                 .where(i.source == "aer", i.date >= since, field.isnot(None), field != "")
+                                 .group_by(i.operator_ba, field), conn))
+            for column, field in (("top_failure_type_5y", i.failure_type), ("top_cause_type_5y", i.cause))]
 
 
 def _inactive_columns(conn, today):

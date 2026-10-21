@@ -632,3 +632,33 @@ def test_bc_citations_and_nameless_bc_counterparts(temp_companies, monkeypatch):
     assert "divested 12 facilities to BC00093 (British Columbia); asset transfer" in tr_text
     for part in (text, wells_text, tr_text):
         assert "nan" not in part and "None" not in part
+
+
+def test_top_values_break_ties_alphabetically():
+    """Ties in the report's "top" lists are A–Z (as the summaries' top failure type and cause), not row order."""
+    import pandas as pd
+    from backend.report.sections.common import _top
+    assert _top(pd.Series(["Equipment", "Corrosion Internal", "Storage", "Storage"])) == "Storage 2, Corrosion Internal 1, Equipment 1"
+    assert _top(pd.Series(["Equipment", "Corrosion Internal"])) == _top(pd.Series(["Corrosion Internal", "Equipment"]))
+
+
+def test_release_evidence_does_not_depend_on_row_order(monkeypatch):
+    """The release line reads the same whatever order the rows come in: tied kinds (wells / facilities) A–Z, and the
+    largest liquid release on a tie is the latest one (then the highest incident number)."""
+    from datetime import date
+    import pandas as pd
+    from backend.report.sections import aer as ev_aer
+    rows = pd.DataFrame([
+        {"incident_id": "A1", "date": "2026-03-01", "site_type": "Oil Well", "failure_type": "Fire", "cause": "Flare Stack",
+         "substance": "Chemical", "volume_released": 0.3, "volume_unit": "m3"},
+        {"incident_id": "A2", "date": "2026-05-01", "site_type": "Battery", "failure_type": "Equipment", "cause": "Corrosion",
+         "substance": "Condensate", "volume_released": 0.3, "volume_unit": "m3"}])
+    texts = set()
+    for order in (rows, rows.iloc[::-1]):
+        monkeypatch.setattr(ev_aer, "incident_rows", lambda codes, source, df=order.reset_index(drop=True): df)
+        texts.add(ev_aer._aer_evidence({"aer_incidents": {"loaded_at": "2026-10-19T13:00:00"}}, {"T001"}, 1,
+                                       date(2026, 10, 19))[0])
+    assert len(texts) == 1
+    text = texts.pop()
+    assert "Since 2021: facilities/other 50%, wells 50%" in text
+    assert "0 m³ of Condensate (2026-05-01, Battery)" in text

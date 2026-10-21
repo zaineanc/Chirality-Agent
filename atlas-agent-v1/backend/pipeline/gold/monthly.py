@@ -5,7 +5,7 @@ import zipfile
 from datetime import date, datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert, inspect
-from ...db import (get_engine, volumes, well_infrastructure, facility_transfers, incidents, target_monthly, loads,
+from ...db import (get_engine, volumes, well_infrastructure, facility_transfers, incident_events, target_monthly, loads,
                    facility_volumes, volume_facilities)
 from ...provinces import PROVINCES, code_province
 from .operator_summary import (EXPORT_DIR, VOLUME_METRICS, EMISSION_METRICS, BBL_PER_M3, BOE_PER_10E3M3_GAS,
@@ -60,9 +60,9 @@ def _events(conn, codes, months):
     inside = moves.from_ba.isin(codes) & moves.to_ba.isin(codes)
     moves = moves[~inside | (moves.kind == "merger")]  # moves between the group's own codes aren't deals
     moves = moves.assign(province=moves.from_ba.map(code_province))  # a facility moves within one province
-    i = incidents.c
-    releases = pd.read_sql(select(i.incident_date).where(i.ba_code.in_(codes) & (i.incident_date >= first)), conn)
-    releases = releases.assign(month=releases.incident_date.str[:7])
+    i = incident_events.c
+    releases = pd.read_sql(select(i.date).where((i.source == "aer") & i.operator_ba.in_(codes) & (i.date >= first)), conn)
+    releases = releases.assign(month=releases.date.str[:7])
 
     def counts(province):
         mine = (lambda df: df) if province == "All" else (lambda df: df[df.province == province])

@@ -57,6 +57,8 @@ def temp_aer(tmp_path, monkeypatch):
     from backend.pipeline.sources import aer
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'aer.db').as_posix()}")
     monkeypatch.setattr(aer, "get_engine", lambda: engine)
+    from backend.pipeline import conformed
+    monkeypatch.setattr(conformed, "get_engine", lambda: engine)  # the report reads AER rows from the conformed tables
     return aer
 
 
@@ -115,11 +117,11 @@ def temp_pipeline(tmp_path, monkeypatch):
     from backend.report import evidence
     from backend.report.sections import common as ev_common, petrinex as ev_petrinex, aer as ev_aer, federal as ev_federal
     from backend.report.sections import bcer as ev_bcer
-    from backend.pipeline import bronze, silver, quality, companies, company_ids, company_candidates
+    from backend.pipeline import bronze, silver, quality, companies, company_ids, company_candidates, conformed
     from backend.pipeline.gold import transfers, monthly
     from backend.pipeline.sources import grants
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'pipeline.db').as_posix()}")
-    for module in (bronze, silver, quality, companies, company_ids, company_candidates, grants, evidence, ev_common, ev_petrinex,
+    for module in (bronze, silver, quality, companies, company_ids, company_candidates, conformed, grants, evidence, ev_common, ev_petrinex,
                    ev_aer, ev_federal, ev_bcer, operator_summary, transfers, monthly):
         monkeypatch.setattr(module, "get_engine", lambda: engine)
     monkeypatch.setattr(bronze, "BRONZE_DIR", str(tmp_path / "bronze"))

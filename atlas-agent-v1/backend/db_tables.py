@@ -7,7 +7,8 @@ from .config import DATA_DIR
 # Menu option 7: every table in the database, by layer, with its rows, when it was last updated and what it holds.
 # Opens the database without creating anything (make_engine, not db.get_engine) and only reads.
 
-LAYERS = ["Downloaded data", "Silver (cleaned sources)", "Companies", "Gold (built for use)", "Bookkeeping"]
+LAYERS = ["Downloaded data", "Silver (cleaned sources)", "Companies", "Conformed (one table per kind)",
+          "Gold (built for use)", "Bookkeeping"]
 
 # table: (layer, the loads sources that date it, what it holds)
 TABLES = {
@@ -45,6 +46,8 @@ TABLES = {
     "company_identifiers": ("Companies", ["companies"], "Each company's BA codes, Business Numbers and names"),
     "facility_transfers": ("Gold (built for use)", ["facility_transfers"],
                            "Facilities changing operator, by month x seller x buyer (acquisitions)"),
+    "incident_events": ("Conformed (one table per kind)", ["conformed"],
+                        "Every release / incident, all sources: what the report, summaries and Incidents page read"),
     "operator_summary": ("Gold (built for use)", ["operator_summary"], "The dataset: one row per BA code (menu 5)"),
     "company_summary": ("Gold (built for use)", ["company_summary"], "The dataset: one row per company group (menu 5)"),
     "target_monthly": ("Gold (built for use)", ["target_monthly"],

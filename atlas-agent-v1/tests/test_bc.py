@@ -541,7 +541,7 @@ def test_group_with_three_provinces(temp_companies):
     from datetime import date
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline import company_ids
+    from backend.pipeline import company_ids, conformed
     from backend.pipeline.gold import monthly as M
     from backend.pipeline.gold import operator_summary as S
     from helpers import pd_isna, _review
@@ -558,6 +558,7 @@ def test_group_with_three_provinces(temp_companies):
             {"month": "2026-08", "from_ba": "BC09999", "to_ba": "BCT01", "facilities": 5, "kind": "asset transfer"}])
         conn.execute(insert(db.incidents), [{"incident_number": "X1", "incident_date": "2026-08-05", "ba_code": "T001"}])
     company_ids.build_companies(_review(temp_companies / "bc3.csv", []))
+    conformed.build_conformed()  # as the update does: the readers use the conformed tables
     S.build_operator_summary()
     rows = S.compute_summary(date(2026, 9, 30))
     groups = S.compute_company_summary(rows, date(2026, 9, 30)).set_index("main_ba_code")
