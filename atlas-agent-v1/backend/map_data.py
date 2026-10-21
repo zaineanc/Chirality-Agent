@@ -8,7 +8,7 @@ import pandas as pd
 from sqlalchemy import select
 from .db import (get_engine, loads, bc_well_locations, well_infrastructure, bc_well_production, bc_completions,
                  bc_well_injection, bc_facilities, facility_volumes, facility_operator_history, incident_events, bc_incidents,
-                 bc_dormant_wells, business_associates)
+                 bc_dormant_wells, business_associates, bc_codes)
 from .incident_log import _group_names
 from .metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS, BC_NOT_BUILT
 
@@ -216,33 +216,39 @@ def check_shapes(shapes):
                 raise ValueError(f"not a longitude, latitude pair: {point}")
 
 
-def _select(d, wells, facilities, shapes, codes):
-    """Masks over the cached wells, facilities and incidents for a selection, plus one well mask per shape."""
-    check_shapes(shapes)
+def _select(d, wells, facilities, shapes, codes, statuses=None, layers=None):
+    """Masks over the cached wells, facilities and incidents for a selection, plus one well mask per shape. Only what
+    the map shows counts: `codes` (an operator filter), `statuses` (the wells' statuses shown) and `layers` (the layers
+    switched on); None = no such filter."""
     w, f, i = d["wells"], d["facilities"], d["incidents"]
     in_shapes = lambda df: [inside(df.longitude.values.astype(float), df.latitude.values.astype(float), s) for s in shapes]
     w_shapes, f_shapes, i_shapes = in_shapes(w), in_shapes(f), in_shapes(i)
     w_mask = w.id.isin(wells).values | np.logical_or.reduce(w_shapes) if shapes else w.id.isin(wells).values
     f_mask = f.facility_id.isin(facilities).values | np.logical_or.reduce(f_shapes) if shapes else f.facility_id.isin(facilities).values
     i_mask = np.logical_or.reduce(i_shapes) if shapes else np.zeros(len(i), dtype=bool)
-    if codes is not None:
-        w_mask &= w.operator.isin(codes).values
-        f_mask &= f.operator_ba.isin(codes).values
-        i_mask &= i.operator_ba.isin(codes).values
-        w_shapes = [m & w.operator.isin(codes).values for m in w_shapes]
-        f_shapes = [m & f.operator_ba.isin(codes).values for m in f_shapes]
-    return w_mask, f_mask, i_mask, w_shapes, f_shapes
+    def shown(layer, df, operator):
+        keep = np.ones(len(df), dtype=bool) if layers is None or layer in layers else np.zeros(len(df), dtype=bool)
+        if codes is not None:
+            keep &= df[operator].isin(codes).values
+        if layer == "wells" and statuses is not None:
+            keep &= df.status.isin(statuses).values
+        return keep
+    w_keep, f_keep = shown("wells", w, "operator"), shown("facilities", f, "operator_ba")
+    i_mask &= shown("incidents", i, "operator_ba")
+    return (w_mask & w_keep, f_mask & f_keep, i_mask, [m & w_keep for m in w_shapes], [m & f_keep for m in f_shapes])
 
 
-def selection(wells, facilities, shapes, codes=None):
+def selection(wells, facilities, shapes, codes=None, statuses=None, layers=None):
     """Combined numbers for the listed well and facility IDs plus everything inside any of `shapes` ([[lon, lat], ...]
-    each); a point in several counts once. Production is the wells' (bc_well_production), never facility totals."""
-    return _plain(_selection(wells, facilities, shapes, codes))
+    each), of what the map shows (see _select); a point in several counts once. Production is the wells'
+    (bc_well_production), never facility totals."""
+    check_shapes(shapes)
+    return _plain(_selection(wells, facilities, shapes, codes, statuses, layers))
 
 
-def _selection(wells, facilities, shapes, codes):
+def _selection(wells, facilities, shapes, codes, statuses, layers):
     d = _data()
-    w_mask, f_mask, i_mask, w_shapes, f_shapes = _select(d, wells, facilities, shapes, codes)
+    w_mask, f_mask, i_mask, w_shapes, f_shapes = _select(d, wells, facilities, shapes, codes, statuses, layers)
     w, m, days, latest = d["wells"], d["matrix"], d["days"], d["latest"]
     chosen = w[w_mask]
     latest_boe = float(m[w_mask, -1].sum() / days[-1]) if latest else 0.0
@@ -267,11 +273,12 @@ def _selection(wells, facilities, shapes, codes):
     }
 
 
-def export_zip(wells, facilities, shapes, codes=None):
+def export_zip(wells, facilities, shapes, codes=None, statuses=None, layers=None):
     """A zip with selected_wells.csv (one row per selected well) and monthly_totals.csv (the selection's boe/day per
-    month)."""
+    month), for the same selection as `selection`."""
+    check_shapes(shapes)
     d = _data()
-    w_mask = _select(d, wells, facilities, shapes, codes)[0]
+    w_mask = _select(d, wells, facilities, shapes, codes, statuses, layers)[0]
     m, days = d["matrix"], d["days"]
     chosen = d["wells"][w_mask].copy()
     chosen["operator_name"] = chosen.operator.map(lambda c: d["operators"].get(c, [None])[0])
@@ -310,8 +317,14 @@ def _well_detail(conn, d, wa):
     r = rows.iloc[0]
     lat, lon = (None if pd.isna(r.latitude) else float(r.latitude)), (None if pd.isna(r.longitude) else float(r.longitude))
     p = bc_well_production.c
-    prod = pd.read_sql(select(p.month, p.gas_e3m3, p.oil_m3, p.cond_m3, p.water_m3).where(p.wa_num == wa), conn)
-    prod = prod.groupby("month", as_index=False).sum().sort_values("month")
+    raw = pd.read_sql(select(p.month, p.formation_code, p.gas_e3m3, p.oil_m3, p.cond_m3, p.water_m3).where(p.wa_num == wa), conn)
+    raw[["gas_e3m3", "oil_m3", "cond_m3", "water_m3"]] = raw[["gas_e3m3", "oil_m3", "cond_m3", "water_m3"]].fillna(0)
+    # the formations it produced from since 2022, largest (boe) first, by BCER's names
+    raw["boe"] = (raw.oil_m3 + raw.cond_m3) * BBL_PER_M3 + raw.gas_e3m3 * BOE_PER_10E3M3_GAS
+    names = dict(conn.execute(select(bc_codes.c.code, bc_codes.c.description).where(bc_codes.c.table_id == "FORT")).all())
+    by_formation = raw.dropna(subset=["formation_code"]).groupby("formation_code").boe.sum().sort_values(ascending=False)
+    formations = [names[f].title() if f in names else f for f in by_formation.index]
+    prod = raw.drop(columns=["formation_code", "boe"]).groupby("month", as_index=False).sum().sort_values("month")
     boe = (prod.oil_m3 + prod.cond_m3) * BBL_PER_M3 + prod.gas_e3m3 * BOE_PER_10E3M3_GAS
     c = bc_completions.c
     fracs = conn.execute(select(c.work_key).where((c.wa_num == wa) & (c.activity == "FRAC"))).all()
@@ -334,7 +347,7 @@ def _well_detail(conn, d, wa):
     return {"kind": "well", "id": wa, "province": "BC", "name": r.well_name, "lat": lat, "lon": lon,
             "location": site, "operator": r.operator, "operator_name": d["operators"].get(r.operator, [None])[0],
             "group": d["operators"].get(r.operator, [None, None])[1], "status": r.status, "fluid": r.fluid,
-            "field": r.field, "dormant": _records(dormant[["dormancy_status", "dormancy_date"]])[0] if len(dormant) else None,
+            "field": r.field, "formations": formations, "dormant": _records(dormant[["dormancy_status", "dormancy_date"]])[0] if len(dormant) else None,
             "spud_dates": spuds, "boe_day_12m": float(r.boe_day),
             "production": {"months": prod.month.tolist(),
                            "boe_day": [round(float(b) / _days(m), 1) for b, m in zip(boe, prod.month)],

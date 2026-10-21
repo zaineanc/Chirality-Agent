@@ -207,3 +207,23 @@ def test_details_are_valid_json(map_db):
         json.dumps(map_db.detail(kind, item), allow_nan=False)
     json.dumps(map_db.layers(), allow_nan=False)
     json.dumps(map_db.selection([], [], [[(-121.2, 55.9), (-120.9, 55.9), (-120.9, 56.1)]]), allow_nan=False)
+
+
+def test_selection_follows_shown_statuses_and_layers(map_db):
+    """Totals count only what the map shows: wells of the shown statuses, and only the shown layers."""
+    s = map_db.selection(wells=[], facilities=[], shapes=[SQUARE], statuses=["producing"], layers=["wells"])
+    assert s["totals"]["wells"] == 1 and s["totals"]["by_status"] == {"producing": 1}
+    assert s["totals"]["boe_day_latest"] == round(300 * GAS_BOE / DAYS_AUG, 1)
+    assert s["totals"]["facilities"] == 0 and s["totals"]["incidents_5y"] == 0 and s["totals"]["moves_since_2022"] == 0
+    every = map_db.selection(wells=[], facilities=[], shapes=[SQUARE])
+    assert every["totals"]["wells"] == 2 and every["totals"]["facilities"] == 1, "no filters = everything"
+
+
+def test_well_detail_names_its_formations(map_db):
+    from sqlalchemy import insert, update
+    from backend import db
+    with map_db.get_engine().begin() as conn:
+        conn.execute(update(db.bc_well_production).where(db.bc_well_production.c.wa_num == "00001").values(formation_code="5000"))
+        conn.execute(insert(db.bc_codes), [dict(table_id="FORT", code="5000", description="MONTNEY")])
+    assert map_db.detail("well", "00001")["formations"] == ["Montney"]
+    assert map_db.detail("well", "00003")["formations"] == []

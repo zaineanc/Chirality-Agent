@@ -571,3 +571,18 @@ def test_conformed_incidents_project_aer_rows(temp_pipeline):
         "aer", "AB", "2026-08-05", "T001", "Northwind", "Multiphase Pipeline", "Equipment Failure", "Corrosion",
         "Corrosion Internal", "Crude Oil", 2.5, "m3", "06-28-001-06W4")
     assert pd.isna(one.latitude) and pd.isna(e.loc["19990002"].site_type)
+
+
+def test_first_conformed_build_stays_in_the_readers_database(temp_summary, tmp_path, monkeypatch):
+    """A summary computed on a database with no conformed build builds it THERE, and never in another database (e.g.
+    the real one a test didn't patch)."""
+    from datetime import date
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import conformed
+    S, engine = temp_summary
+    other = db.get_engine(f"sqlite:///{(tmp_path / 'other.db').as_posix()}")
+    monkeypatch.setattr(conformed, "get_engine", lambda: other)
+    S.compute_summary(date(2026, 9, 30))
+    built = lambda e: len(pd.read_sql(db.loads.select().where(db.loads.c.source == "conformed"), e))
+    assert (built(engine), built(other)) == (1, 0)

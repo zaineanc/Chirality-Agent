@@ -327,6 +327,8 @@ class MapSelection(BaseModel):
     facilities: list[str] = []
     shapes: list[list[list[float]]] = []   # each [[lon, lat], ...]
     target: str | None = None
+    statuses: list[str] | None = None     # the well statuses the map shows (None = all)
+    layers: list[str] | None = None       # the layers switched on (None = all)
 
 
 def _map_codes(target):
@@ -356,7 +358,7 @@ def map_selection(body: MapSelection):
     """Combined numbers for selected points and drawn shapes (400 for a shape that isn't one)."""
     from ..map_data import selection
     try:
-        return selection(body.wells, body.facilities, body.shapes, _map_codes(body.target))
+        return selection(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses, body.layers)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -367,7 +369,7 @@ def map_export(body: MapSelection):
     from datetime import date
     from ..map_data import export_zip
     try:
-        data = export_zip(body.wells, body.facilities, body.shapes, _map_codes(body.target))
+        data = export_zip(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses, body.layers)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return Response(data, media_type="application/zip",

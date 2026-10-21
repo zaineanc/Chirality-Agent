@@ -59,7 +59,9 @@ export default function MapPage({ status }) {
     return () => { current = false; };
   }, [picked]);
 
-  const body = { ...selection, shapes, target: target || null };
+  // only what the map shows counts: the statuses and layers switched on
+  const body = { ...selection, shapes, target: target || null, statuses: [...statuses],
+                 layers: Object.keys(show).filter(k => show[k]) };
   const selecting = selection.wells.length + selection.facilities.length + shapes.length > 0;
   useEffect(() => {
     if (!selecting) return setCombined({ data: null, loading: false, error: null });
@@ -71,7 +73,7 @@ export default function MapPage({ status }) {
         .catch(e => { if (n === asked.current) setCombined({ data: null, loading: false, error: e.message }); });
     }, 150);
     return () => clearTimeout(timer);
-  }, [selection, shapes, target]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selection, shapes, target, statuses, show]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Colour by operator: the three operators with most wells shown, each named in the legend
   const { counts, operators } = useMemo(() => {

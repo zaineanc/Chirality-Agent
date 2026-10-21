@@ -358,6 +358,8 @@ def _add_parts(df, conn, today):
 def compute_summary(today=None):
     """The operator summary as a DataFrame (one row per BA code, columns as in the table), without saving it.
     Counts are 0 for an operator with no rows in a dataset, and empty where the dataset isn't downloaded yet."""
+    from ..conformed import ensure_built
+    ensure_built(get_engine())  # the release columns read the conformed incident_events
     today = today or date.today()
     with get_engine().connect() as conn:
         df = _volume_columns(conn, today)

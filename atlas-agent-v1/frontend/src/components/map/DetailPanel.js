@@ -72,7 +72,7 @@ function Well({ d, onOpen, onClose }) {
   const p = d.production || {};
   return (
     <Panel title={d.name || `Well ${d.id}`} sub={`WA ${d.id} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose}>
-      <Rows rows={[["Status", `${statusLabel[d.status] || d.status}${d.fluid ? ` (${d.fluid})` : ""}`], ["Field", d.field],
+      <Rows rows={[["Status", `${statusLabel[d.status] || d.status}${d.fluid ? ` (${d.fluid})` : ""}`], ["Field", d.field], ["Formation", d.formations?.join(", ")],
                    ["Location", d.location], ["Company group", d.group], ["Spud", d.spud_dates?.join(", ")],
                    ["Dormant since", d.dormant?.dormancy_date],
                    ["Fractured", d.fracs ? `${d.fracs} operation${d.fracs > 1 ? "s" : ""} since 2022` : null],

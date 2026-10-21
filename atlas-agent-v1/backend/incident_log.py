@@ -60,6 +60,8 @@ def _read(conn):
 
 
 def _full_log():
+    from .pipeline.conformed import ensure_built
+    ensure_built(get_engine())  # a database no update has built the conformed table in yet
     with get_engine().connect() as conn:
         key = tuple(conn.execute(select(loads.c.source, loads.c.loaded_at)
                                  .where(loads.c.source.in_(["aer_incidents", "companies", "conformed"]))

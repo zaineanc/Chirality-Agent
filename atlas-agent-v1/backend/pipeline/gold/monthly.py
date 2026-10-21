@@ -98,6 +98,8 @@ def _series(rows, months):
 def compute_monthly(targets):
     """The monthly series of every target, one DataFrame (columns as COLUMNS), in the target list's order. A target
     whose name and code match no BA code is left out."""
+    from ..conformed import ensure_built
+    ensure_built(get_engine())  # releases come from the conformed incident_events
     groups = target_groups(targets)
     every_code = sorted({c for _, _, codes in groups for c in codes})
     activities = {activity for _, activity, _ in METRICS}

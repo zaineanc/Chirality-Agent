@@ -683,3 +683,18 @@ def test_bc_section_counts_facilities(temp_pipeline):
             "status: Active 2, Suspended 1; active by type: Battery Site 1, Disposal Station 1; water handling (disposal "
             "stations, water hubs) by status: Active 1.") in text
     assert "facility list" in sources["BCER-1"]["source"]
+
+
+def test_release_evidence_before_the_first_conformed_build(temp_pipeline):
+    """Right after the merge the real database has AER releases but no conformed table yet: the first read builds it,
+    so a report run before the next update still counts the releases (not "0 AER-recorded releases")."""
+    from datetime import date
+    from sqlalchemy import insert
+    from backend import db
+    from backend.report.sections import aer as ev_aer
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(db.incidents), [{"incident_number": "20260001", "incident_date": "2026-08-05", "ba_code": "T001",
+                                             "source": "Oil Well", "volume_unit": "m3", "volume_released": 1.0}])
+        conn.execute(insert(db.loads).values(source="aer_incidents", unit="snapshot", rows=1, loaded_at="2026-10-19T13:00:00"))
+    text, _ = ev_aer._aer_evidence({"aer_incidents": {"loaded_at": "2026-10-19T13:00:00"}}, {"T001"}, 1, date(2026, 10, 19))
+    assert "1 AER-recorded releases since 2026" in text

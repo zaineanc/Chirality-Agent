@@ -43,19 +43,31 @@ def _bc_incidents(conn):
 TABLES = {incident_events: [_aer_incidents, _bc_incidents]}  # each conformed table and the functions reading each source
 
 
+def ensure_built(engine=None):
+    """Builds the conformed tables the first time they're read if no update has built them yet (right after this code
+    reaches a database, the table exists but is empty: reports would count 0 releases). Reads local tables only.
+    `engine` = the reader's own database, so the check and the build never reach another one."""
+    engine = engine or get_engine()
+    with engine.connect() as conn:
+        built = conn.execute(select(loads.c.source).where(loads.c.source == SOURCE)).first()
+    if not built:
+        build_conformed(engine)
+
+
 def incident_rows(ba_codes, source=None):
     """incident_events rows for these BA codes (one source's, or all)."""
+    ensure_built()
     i = incident_events.c
     query = select(incident_events).where(i.operator_ba.in_(sorted(ba_codes)))
     with get_engine().connect() as conn:
         return pd.read_sql(query.where(i.source == source) if source else query, conn)
 
 
-def build_conformed():
+def build_conformed(engine=None):
     """Rebuild every conformed table from the sources' tables, with a `loads` record, in one transaction. Returns the
     rows written."""
     rows = 0
-    with get_engine().begin() as conn:
+    with (engine or get_engine()).begin() as conn:
         for table, readers in TABLES.items():
             df = pd.concat([read(conn) for read in readers], ignore_index=True)
             conn.execute(delete(table))
