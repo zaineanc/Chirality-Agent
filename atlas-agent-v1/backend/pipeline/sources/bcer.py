@@ -3,7 +3,8 @@ import zipfile
 from datetime import date
 import pandas as pd
 from ...db import (business_associates, well_infrastructure, bc_well_production, volumes, facility_operator_history,
-                   bc_well_injection, bc_codes, bc_completions, bc_well_locations, bc_facilities)
+                   bc_well_injection, bc_codes, bc_completions, bc_well_locations, bc_facilities,
+                   facility_volumes, volume_facilities)
 from ...metrics import BC_NOT_BUILT
 from ... import geo
 from .. import quality
@@ -54,7 +55,8 @@ MEMBERS = {
     ("drill_csv.zip", "f_operator.csv"): ["Fac Id Code", "Oper Id", "Fac Oper Eff Period", "Fac Oper Term Period"],
     ("drill_csv.zip", "facilities.csv"): ["Fac Id Code", "Fac Name", "Fac Class Code"],
     ("drill_csv.zip", "area.csv"): ["Area Code", "Area Desc"],
-    ("drill_csv.zip", "f_receipt.csv"): ["Fac Id Code", "Flared Gas", "Vented Gas", "Prod Period"],
+    ("drill_csv.zip", "f_receipt.csv"): ["Fac Id Code", "Gas Prod Vol", "Oil Prod Vol", "Water Prod Vol", "Flared Gas",
+                                        "Vented Gas", "Prod Period"],
     ("drill_csv.zip", "wtr_inj.csv"): ["Wa num", "Compltn event seq", "Serv period", "Area code", "Formtn code", "Pool seq",
                                        "Water inj vol", "Project Code"],
     ("drill_csv.zip", "gas_inj.csv"): ["Wa num", "Compltn event seq", "Serv period", "Area code", "Formtn code", "Pool seq",
@@ -239,22 +241,62 @@ def _production_volumes(production, operators):
         "activity_id": "PROD", "product_id": v.product_id, "volume": v.volume, "province": "BC"})
 
 
-def _flaring(drill, operators):
-    """volumes rows (BC): flared and vented gas (10³m³) per month x operator x activity, from 2022-01. A month belongs to
-    the facility's operator period with start <= month < end (BCER's end month is the next operator's first month); a
-    month no period covers goes to NO_OPERATOR."""
-    receipts = read_member(drill, "f_receipt.csv", usecols=["Fac Id Code", "Flared Gas", "Vented Gas", "Prod Period"])
+# f_receipt.csv columns -> (activity, product) in facility_volumes (lease fuel is unreliable and left out, see the top)
+RECEIPT_VOLUMES = {"Gas Prod Vol": ("PROD", "GAS"), "Oil Prod Vol": ("PROD", "OIL"), "Water Prod Vol": ("PROD", "WATER"),
+                   "Flared Gas": ("FLARE", "GAS"), "Vented Gas": ("VENT", "GAS")}
+
+
+def _receipts(drill):
+    """f_receipt.csv from 2022-01: one row per receipt with `facility` (8 digits), `period` (YYYYMM), `operator` and
+    a number per RECEIPT_VOLUMES column. A month belongs to the facility's operator period with start <= month < end
+    (BCER's end month is the next operator's first month); a month no period covers goes to NO_OPERATOR."""
+    receipts = read_member(drill, "f_receipt.csv", usecols=["Fac Id Code", "Prod Period", *RECEIPT_VOLUMES])
     receipts = receipts[receipts["Prod Period"].str.strip() >= FIRST_PERIOD]
     periods = read_member(drill, "f_operator.csv")
     code = lambda s: s.str.strip().str.zfill(8)
     r = pd.DataFrame({"facility": code(receipts["Fac Id Code"]), "period": receipts["Prod Period"].str.strip(),
-                      "FLARE": number(receipts["Flared Gas"]), "VENT": number(receipts["Vented Gas"])}).reset_index(drop=True)
+                      **{column: number(receipts[column]) for column in RECEIPT_VOLUMES}}).reset_index(drop=True)
     p = pd.DataFrame({"facility": code(periods["Fac Id Code"]), "operator": periods["Oper Id"].map(bc_code),
                       "start": periods["Fac Oper Eff Period"].str.strip(),
                       "end": periods["Fac Oper Term Period"].str.strip().replace("", "999999")})
     matched = r.reset_index().merge(p, on="facility")
     matched = matched[(matched.start <= matched.period) & (matched.period < matched.end)].drop_duplicates("index")
     r["operator"] = pd.Series(matched.operator.values, index=matched["index"].values).reindex(r.index).fillna(NO_OPERATOR)
+    return r
+
+
+def _facility_volumes(receipts):
+    """facility_volumes rows (BC): month x facility x operator x activity x product, zeros left out."""
+    long = receipts.melt(id_vars=["period", "facility", "operator"], value_vars=list(RECEIPT_VOLUMES),
+                         var_name="column", value_name="volume")
+    sums = long.groupby(["period", "facility", "operator", "column"], as_index=False).volume.sum(min_count=1).dropna()
+    sums = sums[sums.volume != 0]
+    kind = sums.column.map(RECEIPT_VOLUMES)
+    return pd.DataFrame({"production_month": sums.period.str[:4] + "-" + sums.period.str[4:6],
+                         "facility_id": "BC" + sums.facility, "operator_ba_id": sums.operator,
+                         "activity_id": kind.str[0], "product_id": kind.str[1], "volume": sums.volume, "province": "BC"})
+
+
+def _volume_facilities(facility_volumes, facilities):
+    """volume_facilities rows (BC) for the facilities in `facility_volumes`, from bc_facilities rows: BCER's type text as
+    subtype_desc (no Petrinex type), the location (DLS with W6 added) and, for a DLS location, township, range and
+    meridian as Petrinex writes them ("84", "14", "6")."""
+    last = facility_volumes.groupby("facility_id").production_month.max()
+    f = facilities.set_index("facility_id").reindex(last.index)
+    parts = f.location.map(geo.dls_parts)
+    dls = parts.notna()
+    return pd.DataFrame({
+        "facility_id": last.index, "province": "BC", "facility_type": None, "subtype": None,
+        "subtype_desc": f.facility_type.str[:80].values, "facility_name": f.facility_name.str[:150].values,
+        "location": f.location.where(~dls, f.location + "W6").str[:30].values,
+        "township": parts.map(lambda p: str(p[2]) if p else None).values,
+        "range_number": parts.map(lambda p: str(p[3]) if p else None).values,
+        "meridian": dls.map({True: "6", False: None}).values, "last_month": last.values})
+
+
+def _flaring(receipts, operators):
+    """volumes rows (BC): flared and vented gas (10³m³) per month x operator x activity, from `_receipts` rows."""
+    r = receipts.rename(columns={"Flared Gas": "FLARE", "Vented Gas": "VENT"})
     long = r.melt(id_vars=["period", "operator"], value_vars=["FLARE", "VENT"], var_name="activity", value_name="volume")
     sums = long.groupby(["period", "operator", "activity"], as_index=False).volume.sum(min_count=1).dropna()
     sums = sums[sums.volume != 0]
@@ -364,8 +406,9 @@ class BCERSource(PipelineSource):
     key = "bcer"
     name = "BC Energy Regulator"
     provinces = ("BC",)
-    rules_version = 11  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection;
-    # 8: completions; 9: flaring and injection capped at production's latest month; 10: well coordinates; 11: facility list
+    rules_version = 12  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection;
+    # 8: completions; 9: flaring and injection capped at production's latest month; 10: well coordinates; 11: facility list;
+    # 12: production per facility
 
     def fetch(self, previous):
         return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=600))
@@ -391,10 +434,13 @@ class BCERSource(PipelineSource):
         # shows a month with flaring or injection but no production
         last = production.month.max() if len(production) else None
         injection = _injection(raw["drill_csv.zip"])
-        flaring = _flaring(raw["drill_csv.zip"], ba)
+        receipts = _receipts(raw["drill_csv.zip"])
         if last:
-            injection, flaring = injection[injection.month <= last], flaring[flaring.production_month <= last]
+            injection, receipts = injection[injection.month <= last], receipts[receipts.period <= last.replace("-", "")]
+        flaring = _flaring(receipts, ba)
         locations = _well_locations(raw["drill_csv.zip"])
+        facilities = _facilities(raw["facindex.csv"], locations)
+        by_facility = _facility_volumes(receipts)
         codes = read_member(raw["drill_csv.zip"], "codes.csv")
         codes = pd.DataFrame({"table_id": codes["Table ID"].str.strip(), "code": codes["Code"].str.strip(),
                               "description": text(codes["Description"]).str[:80]})
@@ -402,7 +448,8 @@ class BCERSource(PipelineSource):
         return {business_associates: ba, well_infrastructure: _wells(raw["drill_csv.zip"]),
                 bc_well_production: production, bc_well_injection: injection, bc_codes: codes,
                 bc_completions: _completions(raw["drill_csv.zip"]), bc_well_locations: locations,
-                bc_facilities: _facilities(raw["facindex.csv"], locations),
+                bc_facilities: facilities, facility_volumes: by_facility,
+                volume_facilities: _volume_facilities(by_facility, facilities),
                 volumes: pd.concat([_production_volumes(production, ba), flaring,
                                     _injection_volumes(injection, ba)], ignore_index=True),
                 facility_operator_history: _facility_history(raw["drill_csv.zip"], raw["facindex.csv"])}, no_links

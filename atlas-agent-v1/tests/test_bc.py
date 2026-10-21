@@ -725,3 +725,77 @@ def test_bc_locations_missing_text():
                          columns=["wa_num", "surface_location", "latitude", "longitude"])
     p = _facility_points(pd.DataFrame({"Facility Code": ["00000001"], "Location": ["DLS  13-11-081-17"]}), wells)
     assert p.location_precision.tolist() == ["well site"]
+
+
+def _bc_facility_volumes(engine, monkeypatch):
+    """Facility 1 (Northwind until 2022-07, then Prairie) with gas, oil, water, flaring and venting in 2022-03 and 2022-07,
+    a 2021 month left out; its facindex row has a DLS location. Returns facility_volumes and volume_facilities (BC)."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline import runner
+    from helpers import _bcer_drill_zip, _bcer_facindex
+    drill = _bcer_drill_zip(f_operator=[("00000001", "00010", "202201", "202207"), ("00000001", "00011", "202207", "")],
+                            f_receipt=[("00000001", "202112", "9", "9", "9", "9", "9", "9"),
+                                       ("00000001", "202203", "5", "1", "9", "100", "10", "0"),
+                                       ("00000001", "202207", "7", "0", "9", "50", "0", "3")])
+    facindex = _bcer_facindex(full=[("00000001", "NORTHWIND BATTERY", "Battery Site", "00011", "Prairie",
+                                     "DLS  16-12-084-14", "B", "0", "Active", "", "01-APR-89")])
+    _fake_bcer(monkeypatch, drill, facindex=facindex)
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    return (pd.read_sql(db.facility_volumes.select().where(db.facility_volumes.c.province == "BC"), engine),
+            pd.read_sql(db.volume_facilities.select().where(db.volume_facilities.c.province == "BC"), engine))
+
+
+def test_bc_facility_volumes_by_operator_of_the_month(temp_pipeline, monkeypatch):
+    """f_receipt.csv -> facility_volumes: produced gas, oil and water, flared and vented gas per facility x month, under
+    that month's operator; nothing before 2022, no fuel, no zeros. volume_facilities describes the facility."""
+    fv, vf = _bc_facility_volumes(temp_pipeline, monkeypatch)
+    rows = sorted(fv[["production_month", "facility_id", "operator_ba_id", "activity_id", "product_id", "volume"]]
+                  .itertuples(index=False, name=None))
+    assert rows == [("2022-03", "BC00000001", "BC00010", "FLARE", "GAS", 5.0), ("2022-03", "BC00000001", "BC00010", "PROD", "GAS", 100.0),
+                    ("2022-03", "BC00000001", "BC00010", "PROD", "OIL", 10.0), ("2022-03", "BC00000001", "BC00010", "VENT", "GAS", 1.0),
+                    ("2022-07", "BC00000001", "BC00011", "FLARE", "GAS", 7.0), ("2022-07", "BC00000001", "BC00011", "PROD", "GAS", 50.0),
+                    ("2022-07", "BC00000001", "BC00011", "PROD", "WATER", 3.0)]
+    one = vf.set_index("facility_id").loc["BC00000001"]
+    assert (one.subtype_desc, one.facility_name, one.location, one.township, one.range_number, one.meridian, one.last_month) == (
+        "Battery Site", "NORTHWIND BATTERY", "16-12-084-14W6", "84", "14", "6", "2022-07")
+
+
+def test_bc_facility_volumes_survive_a_petrinex_month(temp_pipeline, monkeypatch):
+    """Saving an Alberta month (facility totals and details) after the BC load leaves the BC rows alone."""
+    import pandas as pd
+    from backend.pipeline.sources import petrinex_volumes as V
+    before = _bc_facility_volumes(temp_pipeline, monkeypatch)
+    monkeypatch.setattr(V, "get_engine", lambda: temp_pipeline)
+    summary = pd.DataFrame({"ProductionMonth": ["2022-03"], "OperatorBAID": ["A001"], "OperatorName": ["A"],
+                            "ActivityID": ["PROD"], "ProductID": ["OIL"], "Volume": [1.0]})
+    facilities = pd.DataFrame({"facility_id": ["ABBT0000001"], "operator_ba_id": ["A001"], "activity_id": ["PROD"],
+                               "product_id": ["OIL"], "volume": [1.0]})
+    details = pd.DataFrame({"facility_id": ["ABBT0000001"], "facility_type": ["BT"], "subtype": ["311"],
+                            "subtype_desc": ["BATTERY"], "facility_name": ["X"], "location": ["01-01-001-01W4"],
+                            "township": ["1"], "range_number": ["1"], "meridian": ["4"]})
+    V.save_month("2022-03", summary, "sha", province="AB", facilities=facilities, details=details)
+    after = (pd.read_sql("select * from facility_volumes where province = 'BC'", temp_pipeline),
+             pd.read_sql("select * from volume_facilities where province = 'BC'", temp_pipeline))
+    assert len(after[0]) == len(before[0]) == 7 and len(after[1]) == len(before[1]) == 1
+
+
+def test_bc_facility_area_from_wells_at_the_site(temp_pipeline):
+    """The area breakdown names a BC facility's area after the BC area (field) of the wells at its surface location."""
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline.gold import monthly as M
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(db.bc_facilities), [dict(facility_id="BC00000001", location="16-12-084-14", status="Active"),
+                                                dict(facility_id="BC00000002", location="A-001-H/094-B-16", status="Active"),
+                                                dict(facility_id="BC00000003", location="A-001-A/094-B-16", status="Active")])
+        conn.execute(insert(db.bc_well_locations), [dict(wa_num="00001", surface_location="16-12-084-14", latitude=56.3,
+                                                         longitude=-120.1),
+                                                    dict(wa_num="00002", surface_location="D-080-H/094-B-16", latitude=56.9,
+                                                         longitude=-122.1)])
+        conn.execute(insert(db.well_infrastructure), [dict(well_id="BCWI00001000", province="BC", licence_number="00001",
+                                                           field_name="ADSETT"),
+                                                      dict(well_id="BCWI00002000", province="BC", licence_number="00002",
+                                                           field_name="BLAIR")])
+        # facility 2 has no well at its site: the wells in its NTS block (H/094-B-16); facility 3's block has none
+        assert M._facility_areas(conn) == {"BC00000001": "Adsett", "BC00000002": "Blair"}

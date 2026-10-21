@@ -57,6 +57,17 @@ def dls_parts(location):
     return tuple(int(x) for x in m.groups()) if m else None
 
 
+def area_key(location):
+    """The grid cell around a normalized location, for "the wells near this facility": an NTS block ("H/094-B-16", 5' x
+    7.5') or a DLS section ("12-84-14"); None for anything else."""
+    m = NTS.fullmatch(location) if isinstance(location, str) else None
+    if m:
+        _, _, block, series, letter, sheet = m.groups()
+        return f"{block}/{int(series):03d}-{letter}-{sheet}"
+    p = dls_parts(location)
+    return f"{p[1]}-{p[2]}-{p[3]}" if p else None
+
+
 def normalize_location(text):
     """A survey location as one comparable string: upper case, no whitespace, no leading NTS / DLS
     ("NTS B- 038-J/094-H-02" -> "B-038-J/094-H-02", "DLS  16-12-084-14" -> "16-12-084-14")."""
