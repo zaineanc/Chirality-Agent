@@ -1,4 +1,5 @@
 from .bcer import BCERSource
+from .bcer_registers import BCERRegistersSource
 from .ghgrp import GHGRPSource
 from .grants import FederalGrantsSource
 from .petrinex_operator_history import FacilityOperatorHistorySource
@@ -10,6 +11,7 @@ from .petrinex_well_infrastructure import WellInfrastructureSource
 # To add a source: a module here with a PipelineSource subclass, its silver tables in backend/db.py, a line below.
 SOURCES = [
     BCERSource(),
+    BCERRegistersSource(),  # links its names through BC volume names too, so after BCER
     GHGRPSource(),
     FederalGrantsSource(),
     FacilityOperatorHistorySource(),

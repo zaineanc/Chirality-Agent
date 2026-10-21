@@ -6,7 +6,7 @@ from datetime import datetime
 import pandas as pd
 from sqlalchemy import delete, insert, select
 from .. import alerts
-from ..db import get_engine, incidents, incident_events, loads
+from ..db import get_engine, incidents, incident_events, loads, bc_incidents, company_links
 from .silver import records
 
 SOURCE = "conformed"  # the `loads` record of the rebuild
@@ -25,7 +25,22 @@ def _aer_incidents(conn):
         "latitude": None, "longitude": None, "location": df.location})
 
 
-TABLES = {incident_events: [_aer_incidents]}  # each conformed table and the functions that read each source into it
+def _bc_incidents(conn):
+    """BC Energy Regulator pipeline incidents (bc_incidents) in incident_events' columns: the permit holder's code is its
+    company_links match (None when its name has none); BCER's cause is the category, its description the cause."""
+    cl = company_links.c
+    df = pd.read_sql(select(bc_incidents), conn)
+    links = pd.read_sql(select(cl.published_name, cl.ba_code).where((cl.source == "bcer_registers") & cl.ba_code.isnot(None)), conn)
+    code = df.permit_holder.map(links.drop_duplicates("published_name").set_index("published_name").ba_code)
+    return pd.DataFrame({
+        "source": "bcer", "incident_id": df.incident_id, "province": "BC", "date": df.date, "operator_ba": code,
+        "operator_name": df.permit_holder, "site_type": df.site_type, "cause_category": df.cause,
+        "cause": df.cause_description.str[:400], "failure_type": None, "substance": df["product"],
+        "volume_released": df.volume_m3, "volume_unit": df.volume_m3.notna().map({True: "m3", False: None}),
+        "latitude": df.latitude, "longitude": df.longitude, "location": None})
+
+
+TABLES = {incident_events: [_aer_incidents, _bc_incidents]}  # each conformed table and the functions reading each source
 
 
 def incident_rows(ba_codes, source=None):

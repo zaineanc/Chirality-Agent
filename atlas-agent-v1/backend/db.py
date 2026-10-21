@@ -512,6 +512,46 @@ bc_facilities = Table(
     Index("ix_bc_facilities_operator", "operator_ba"),
 )
 
+# Silver: BC Energy Regulator pipeline incidents (pipeline/sources/bcer_registers.py: the "Incidents in BC" map service,
+# pipelines only), one row per incident; the permit holder is a name (company_links source bcer_registers)
+bc_incidents = Table(
+    "bc_incidents", metadata,
+    Column("incident_id", String(20), primary_key=True),   # "005731106-001"
+    Column("date", String(10)),
+    Column("site_type", String(60)),
+    Column("permit_holder", String(150)),
+    Column("spill", String(3)),                            # Yes / No
+    Column("product", String(60)),
+    Column("volume_m3", Float),
+    Column("volume_status", String(40)),
+    Column("cause", String(60)),
+    Column("cause_description", String(1000)),
+    Column("latitude", Float),
+    Column("longitude", Float),
+)
+
+# Silver: BC Energy Regulator dormant well population (bcer_registers): BC's Dormancy and Shutdown Regulation (no activity
+# for 5 years), not Alberta's Directive 013 "inactive"; one row per well, the operator a name (company_links)
+bc_dormant_wells = Table(
+    "bc_dormant_wells", metadata,
+    Column("wa_num", String(10), primary_key=True),
+    Column("operator_name", String(150)),
+    Column("well_name", String(100)),
+    Column("status", String(8)),                           # ABAN, SUSP, ACT...
+    Column("ops_type", String(8)),
+    Column("fluid_type", String(8)),
+    Column("field", String(60)),
+    Column("last_production_date", String(10)),
+    Column("dormancy_status", String(20)),                 # Dormant, Reactivated...
+    Column("dormancy_type", String(4)),
+    Column("dormancy_date", String(10)),
+    Column("well_dormancy_date", String(10)),
+    Column("decommissioned", String(1)),                   # the three stage gates, Y / N
+    Column("assessed", String(1)),
+    Column("restored", String(1)),
+    Column("priority_site_date", String(10)),
+)
+
 # Silver: Petrinex Facility Operator History (pipeline/sources/petrinex_operator_history.py): every Alberta and
 # Saskatchewan facility's operator periods, as published nightly (SK facility IDs start SK, SK BA codes have 5 digits)
 facility_operator_history = Table(
