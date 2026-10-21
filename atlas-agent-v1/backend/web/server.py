@@ -3,6 +3,7 @@ import gzip
 import json
 import re
 import threading
+import time
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel
@@ -35,19 +36,54 @@ app.add_middleware(
 )
 
 
+# The pages' data read when the backend starts, in this order (Home's map first: it is the page the app opens on), so
+# a first visit doesn't wait; a request meanwhile waits for the same computation. The frontend's loading screen shows
+# their progress (GET /warmup) and opens the app once every step has finished (or failed: e.g. no data yet).
+WARMUP_STEPS = [("layers", "Map"), ("incidents", "Incident log"), ("acquisitions", "Acquisitions")]
+_warmup = {}
+
+
+def reset_warmup():
+    _warmup.clear()
+    _warmup.update(started=time.monotonic(), finished=None,
+                   steps={k: {"key": k, "label": label, "state": "waiting", "seconds": None} for k, label in WARMUP_STEPS})
+
+
+def run_warmup(readers):
+    """Reads each step's data ({key: function}), recording its state (running, done, error) and time; prints each."""
+    for key, label in WARMUP_STEPS:
+        step = _warmup["steps"][key]
+        step["state"], started = "running", time.monotonic()
+        try:
+            readers[key]()
+            step["state"] = "done"
+            print(f"[web] {label} ready in {time.monotonic() - started:.1f} s")
+        except Exception as e:  # no data yet (a fresh clone): the page says so when visited
+            step["state"] = "error"
+            print(f"[web] {label} not prepared: {e}")
+        step["seconds"] = round(time.monotonic() - started, 1)
+    _warmup["finished"] = time.monotonic()
+
+
 def _warm_pages():
-    """Read the Incidents, Acquisitions and Map pages' data in the background when the backend starts (~5 s and ~20 s), so
-    the first visit doesn't wait; a request meanwhile waits for the same computation."""
+    reset_warmup()
+
     def warm():
         from ..incident_log import incident_log
         from ..acquisitions import acquisitions
         from ..map_data import layers
-        for read in (incident_log, acquisitions, layers):
-            try:
-                read()
-            except Exception as e:  # no data yet (a fresh clone): the page says so when visited
-                print(f"[web] {read.__name__} not prepared: {e}")
+        run_warmup({"layers": layers, "incidents": incident_log, "acquisitions": acquisitions})
     threading.Thread(target=warm, daemon=True).start()
+
+
+@app.get("/warmup")
+def warmup():
+    """The start-up warm-up's progress, for the loading screen: done, seconds since the start, each step's state."""
+    if not _warmup:
+        reset_warmup()
+    end = _warmup["finished"] or time.monotonic()
+    return {"done": _warmup["finished"] is not None, "elapsed": round(end - _warmup["started"], 1),
+            "steps": [dict(_warmup["steps"][k]) for k, _ in WARMUP_STEPS]}
 
 
 def _json(request, data):

@@ -12,6 +12,8 @@ import usePage from "./hooks/usePage";
 import useStatus from "./hooks/useStatus";
 import useJob from "./hooks/useJob";
 import useMediaQuery from "./hooks/useMediaQuery";
+import useWarmup from "./hooks/useWarmup";
+import LoadingScreen from "./components/layout/LoadingScreen";
 import { C, FONT } from "./styles/theme";
 
 const REPORT_KINDS = ["report", "update_report"];
@@ -23,6 +25,7 @@ export default function App() {
   const statusState = useStatus();
   const jobState = useJob(statusState.reload);
   const { job } = jobState;
+  const warmup = useWarmup();  // the backend's start-up: the loading screen covers the app until it is done
   // The Data overview fills the window and never scrolls on a wide screen (its views scroll inside); on a phone it scrolls
   const phone = useMediaQuery("(max-width: 860px)");
   const fixed = page === "data" && !phone;
@@ -62,6 +65,7 @@ export default function App() {
         )}
       </main>
       {page !== "home" && !fixed && <Footer />}
+      <LoadingScreen {...warmup} />
     </div>
   );
 }

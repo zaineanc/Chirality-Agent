@@ -618,3 +618,26 @@ def test_progress_is_silent_off_a_terminal(monkeypatch, capsys):
     with P.progress("x"):
         pass
     assert not P._frames
+
+
+def test_warmup_reports_each_step_map_first(monkeypatch):
+    """The backend's start-up warm-up (shown by the frontend's loading screen): the map first, each step's state and
+    time, a failed step recorded without stopping the rest; /warmup reports it."""
+    from fastapi.testclient import TestClient
+    from backend.web import server
+    ran = []
+    def broken():
+        ran.append("incidents")
+        raise RuntimeError("no data yet")
+    readers = {"layers": lambda: ran.append("layers"), "incidents": broken,
+               "acquisitions": lambda: ran.append("acquisitions")}
+    server.reset_warmup()
+    client = TestClient(server.app)
+    before = client.get("/warmup").json()
+    assert before["done"] is False and [s["state"] for s in before["steps"]] == ["waiting"] * 3
+    server.run_warmup(readers)
+    after = client.get("/warmup").json()
+    assert ran == ["layers", "incidents", "acquisitions"], "the map (Home) first"
+    assert [s["key"] for s in after["steps"]] == ["layers", "incidents", "acquisitions"]
+    assert [s["state"] for s in after["steps"]] == ["done", "error", "done"] and after["done"] is True
+    assert all(s["seconds"] is not None for s in after["steps"]) and after["elapsed"] >= 0
