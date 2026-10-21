@@ -144,7 +144,8 @@ name columns via `companies.ba_code_index()`), `backend/pipeline/sources/__init_
 
 - [ ] Tests first: `test_bc_incidents_follow_pages`, `test_bc_registers_dates`, `test_bc_registers_keep_unlinked_names`,
   `test_bc_registers_link_names_to_bc_codes`.
-- [ ] `build_conformed()` adds BC rows: `incident_events` (source `bcer`, province BC, operator_ba = the name's linked
+- [ ] (Amended 2026-10-20 by `2026-10-20-bc-map.md`: run before Task 2, so the `inactive_well_events` part below waits for
+  Task 2; the feature service query uses `outSR=4326`.) `build_conformed()` adds BC rows: `incident_events` (source `bcer`, province BC, operator_ba = the name's linked
   code, else None; site type, CAUSE as category, CAUSE_DESCRIPTION as cause, product, m³, lat/long) and
   `inactive_well_events` (source `bcer`, definition "BCER dormant", status = Current Status, inactive date = Well Dormancy
   Date, stage = the furthest completed stage gate). Test `test_conformed_tables_include_bc_rows`.
