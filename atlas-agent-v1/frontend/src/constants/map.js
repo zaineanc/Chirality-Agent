@@ -1,0 +1,36 @@
+// The Map page's base map and colours.
+// Base map: OpenFreeMap's dark style (no key or account, no request limits, commercial use allowed: openfreemap.org/tos,
+// read 2026-10-20). MapLibre shows its attribution (OpenFreeMap, OpenMapTiles, OpenStreetMap) in the corner.
+export const BASEMAP_STYLE = "https://tiles.openfreemap.org/styles/dark";
+
+// What the map shows first: British Columbia's oil and gas regions
+export const BC_BOUNDS = [[-139.1, 48.2], [-114.0, 60.1]];
+
+// Well status: three categorical hues validated together on the dark base map (#0c0c0c, all pairs: CVD ΔE 9.4, normal
+// 20.9) plus neutral greys for the states that matter less
+export const STATUS = [
+  ["producing", "Producing", "#3987e5"],
+  ["injection", "Injection / disposal", "#199e70"],
+  ["suspended", "Suspended", "#d95926"],
+  ["abandoned", "Abandoned", "#6e6e6e"],
+  ["other", "Other", "#a8a8a8"]
+];
+
+// Production (average boe/day over the last 12 months): one blue ramp, darker = less (validated ordinal on the dark map)
+export const PRODUCTION = [
+  [0, "None", "#4a4a4a"],
+  [0.1, "Under 10", "#184f95"],
+  [10, "10–50", "#3987e5"],
+  [50, "50–200", "#86b6ef"],
+  [200, "200 or more", "#cde2fb"]
+];
+
+// Colour by operator: the three operators with most wells shown get the validated hues, the rest are "Other"
+export const OPERATOR_COLOURS = ["#3987e5", "#199e70", "#d95926"];
+export const OTHER_COLOUR = "#a8a8a8";
+
+export const FACILITY_COLOUR = "#FFD757";   // gold squares (Atlas's accent; a different shape from wells)
+export const INCIDENT_COLOUR = "#e66767";
+export const DORMANT_COLOUR = "#c98500";     // a ring around the well
+export const MOVE_COLOUR = "#9BE39B";
+export const SELECTION_COLOUR = "#FFD757";

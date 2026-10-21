@@ -1,0 +1,139 @@
+import React from "react";
+import Sparkline from "../data/Sparkline";
+import { STATUS } from "../../constants/map";
+import { C, ui } from "../../styles/theme";
+
+// The right-hand panel for one clicked point: a well, a facility or a pipeline incident (GET /map/detail). Related points
+// (a well's facilities and nearby incidents, a facility's wells) are links that open their own details.
+const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits }));
+const statusLabel = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
+const PRECISION = { "NTS unit": "approximate (NTS unit)", section: "approximate (section)", township: "approximate (township)" };
+
+export default function DetailPanel({ detail, loading, error, onOpen, onClose }) {
+  if (loading && !detail) return <Panel onClose={onClose}><div style={ui.muted}>Loading…</div></Panel>;
+  if (error) return <Panel onClose={onClose}><div style={ui.alert}>{error}</div></Panel>;
+  if (!detail) return null;
+  if (detail.kind === "well") return <Well d={detail} onOpen={onOpen} onClose={onClose} />;
+  if (detail.kind === "facility") return <Facility d={detail} onOpen={onOpen} onClose={onClose} />;
+  return <Incident d={detail} onClose={onClose} />;
+}
+
+export function Panel({ title, sub, onClose, children }) {
+  return (
+    <section style={s.panel} aria-label={title || "Details"}>
+      <div style={s.head}>
+        <div style={{ minWidth: 0 }}>
+          {title && <h2 style={s.title}>{title}</h2>}
+          {sub && <div style={ui.muted}>{sub}</div>}
+        </div>
+        {onClose && <button type="button" style={s.close} onClick={onClose} aria-label="Close">×</button>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Rows({ rows }) {
+  return (
+    <dl style={s.rows}>
+      {rows.filter(([, v]) => v != null && v !== "").map(([k, v]) => (
+        <React.Fragment key={k}><dt style={s.dt}>{k}</dt><dd style={s.dd}>{v}</dd></React.Fragment>
+      ))}
+    </dl>
+  );
+}
+
+function Links({ title, items, onOpen }) {
+  if (!items?.length) return null;
+  return (
+    <div style={s.block}>
+      <span style={ui.label}>{title}</span>
+      {items.map(i => (
+        <button key={i.id} type="button" style={s.link} onClick={() => onOpen(i.kind, i.id)}>{i.label}</button>
+      ))}
+    </div>
+  );
+}
+
+function Trend({ title, months, values, unit, digits = 0 }) {
+  if (!months?.length) return null;
+  const last = values[values.length - 1];
+  return (
+    <div style={s.block}>
+      <span style={ui.label}>{title}</span>
+      <div style={s.trendValue}>{num(last, digits)} <span style={s.unit}>{unit}</span>
+        <span style={s.unit}> · {months[months.length - 1]}</span></div>
+      <Sparkline values={values} months={months} width={268} height={40} format={v => `${num(v, digits)} ${unit}`} />
+    </div>
+  );
+}
+
+function Well({ d, onOpen, onClose }) {
+  const p = d.production || {};
+  return (
+    <Panel title={d.name || `Well ${d.id}`} sub={`WA ${d.id} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose}>
+      <Rows rows={[["Status", `${statusLabel[d.status] || d.status}${d.fluid ? ` (${d.fluid})` : ""}`], ["Field", d.field],
+                   ["Location", d.location], ["Company group", d.group], ["Spud", d.spud_dates?.join(", ")],
+                   ["Dormant since", d.dormant?.dormancy_date],
+                   ["Fractured", d.fracs ? `${d.fracs} operation${d.fracs > 1 ? "s" : ""} since 2022` : null],
+                   ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} />
+      <Trend title="Production" months={p.months} values={p.boe_day || []} unit="boe/day" digits={1} />
+      <Links title="Facilities at this site" onOpen={onOpen}
+        items={d.facilities.map(f => ({ kind: "facility", id: f.id, label: `${f.name || f.id} (${f.id})` }))} />
+      <Links title="Pipeline incidents within 1 km" onOpen={onOpen}
+        items={d.incidents_nearby.map(i => ({ kind: "incident", id: i.id, label: `${i.date} · ${i.product || "Incident"} · ${i.km} km` }))} />
+    </Panel>
+  );
+}
+
+function Facility({ d, onOpen, onClose }) {
+  const p = d.production || {};
+  const gas = p.prod_gas || [];
+  return (
+    <Panel title={d.name || d.id} sub={`${d.id} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose}>
+      <Rows rows={[["Type", d.type], ["Status", d.status],
+                   ["Location", d.location ? `${d.location}${PRECISION[d.precision] ? `, ${PRECISION[d.precision]}` : ""}` : null]]} />
+      {gas.length > 0 && <Trend title="Gas produced" months={p.months} values={gas} unit="10³m³/month" />}
+      {p.flare_gas && <Trend title="Gas flared" months={p.months} values={p.flare_gas} unit="10³m³/month" digits={1} />}
+      {d.operators?.length > 0 && (
+        <div style={s.block}>
+          <span style={ui.label}>Operators</span>
+          {d.operators.map((o, i) => (
+            <div key={i} style={s.history}>
+              <span>{o.name || o.operator}</span>
+              <span style={s.unit}>{o.start}{o.end ? ` – ${o.end}` : " – now"}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <Links title="Wells at this site" onOpen={onOpen}
+        items={d.wells.map(w => ({ kind: "well", id: w.id, label: `${w.name || w.id} (WA ${w.id})` }))} />
+    </Panel>
+  );
+}
+
+function Incident({ d, onClose }) {
+  return (
+    <Panel title={`Pipeline incident ${d.id}`} sub={`${d.date || ""} · ${d.holder || d.operator || ""}`} onClose={onClose}>
+      <Rows rows={[["Site", d.site_type], ["Product", d.product],
+                   ["Volume", d.volume_m3 != null ? `${num(d.volume_m3, 1)} m³` : d.volume_status], ["Spill", d.spill],
+                   ["Cause", d.cause], ["Details", d.cause_description]]} />
+    </Panel>
+  );
+}
+
+const s = {
+  panel: { display: "flex", flexDirection: "column", gap: 14, padding: 16 },
+  head: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 },
+  title: { margin: 0, fontSize: 18, color: C.text, fontWeight: 700, overflowWrap: "anywhere" },
+  close: { background: "none", border: "none", color: C.muted, fontSize: 22, lineHeight: 1, cursor: "pointer", padding: 0 },
+  rows: { display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: 0, fontSize: 13 },
+  dt: { color: C.muted, textTransform: "capitalize" },
+  dd: { margin: 0, color: C.text, overflowWrap: "anywhere" },
+  block: { display: "flex", flexDirection: "column", gap: 4 },
+  trendValue: { fontSize: 20, color: C.text, fontWeight: 700, fontVariantNumeric: "tabular-nums" },
+  unit: { fontSize: 12, color: C.muted, fontWeight: 400 },
+  link: { background: "none", border: "none", color: C.gold, fontFamily: "inherit", fontSize: 13, textAlign: "left",
+          padding: "2px 0", cursor: "pointer" },
+  history: { display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, color: C.textSoft }
+};

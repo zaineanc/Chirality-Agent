@@ -5,6 +5,7 @@ import ErrorBoundary from "./components/common/ErrorBoundary";
 import ControlPanel from "./pages/ControlPanel";
 import ReportPage from "./pages/ReportPage";
 import DataPage from "./pages/DataPage";
+import MapPage from "./pages/MapPage";
 import IncidentsPage from "./pages/IncidentsPage";
 import AcquisitionsPage from "./pages/AcquisitionsPage";
 import SourceInfo from "./pages/SourceInfo";
@@ -51,6 +52,7 @@ export default function App() {
           <ErrorBoundary key={page}>
             {page === "report" && <ReportPage report={lastReport} job={job} reportRunning={reportRunning} />}
             {page === "data" && <DataPage status={statusState.status} />}
+            {page === "map" && <MapPage status={statusState.status} />}
             {page === "incidents" && <IncidentsPage status={statusState.status} />}
             {page === "acquisitions" && <AcquisitionsPage status={statusState.status} />}
             {page === "source-info" && <SourceInfo status={statusState.status} />}

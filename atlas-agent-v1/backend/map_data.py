@@ -36,6 +36,19 @@ def _status(mode, kind):
     return "other"
 
 
+def _plain(value):
+    """`value` with NaN / pandas NA as None and numpy numbers as Python ones, all the way down (JSON has no NaN)."""
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    if isinstance(value, np.generic):
+        value = value.item()
+    if value is pd.NA or value is pd.NaT or (isinstance(value, float) and value != value):
+        return None
+    return value
+
+
 def _days(month):
     return calendar.monthrange(int(month[:4]), int(month[5:7]))[1]
 
@@ -155,6 +168,10 @@ def _placed(df, lat="latitude", lon="longitude"):
 
 def layers(codes=None):
     """The map's layers (every operator, or only `codes`'s rows), compact; `unplaced` = rows with no coordinates."""
+    return _plain(_layers(codes))
+
+
+def _layers(codes):
     d = _data()
     keep = (lambda s: s.isin(codes)) if codes is not None else (lambda s: pd.Series(True, index=s.index))
     wells, facilities = d["wells"][keep(d["wells"].operator)], d["facilities"][keep(d["facilities"].operator_ba)]
@@ -213,6 +230,10 @@ def _select(d, wells, facilities, shapes, codes):
 def selection(wells, facilities, shapes, codes=None):
     """Combined numbers for the listed well and facility IDs plus everything inside any of `shapes` ([[lon, lat], ...]
     each); a point in several counts once. Production is the wells' (bc_well_production), never facility totals."""
+    return _plain(_selection(wells, facilities, shapes, codes))
+
+
+def _selection(wells, facilities, shapes, codes):
     d = _data()
     w_mask, f_mask, i_mask, w_shapes, f_shapes = _select(d, wells, facilities, shapes, codes)
     w, m, days, latest = d["wells"], d["matrix"], d["days"], d["latest"]
@@ -267,14 +288,11 @@ def _records(df):
 def detail(kind, item_id):
     """One point's details and history: kind well (WA number), facility (BC + 8 digits) or incident; None if unknown."""
     d = _data()
+    readers = {"well": _well_detail, "facility": _facility_detail, "incident": _incident_detail}
+    if kind not in readers:
+        return None
     with get_engine().connect() as conn:
-        if kind == "well":
-            return _well_detail(conn, d, item_id)
-        if kind == "facility":
-            return _facility_detail(conn, d, item_id)
-        if kind == "incident":
-            return _incident_detail(conn, d, item_id)
-    return None
+        return _plain(readers[kind](conn, d, item_id))
 
 
 def _well_detail(conn, d, wa):

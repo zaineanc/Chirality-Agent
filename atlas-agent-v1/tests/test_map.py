@@ -193,3 +193,14 @@ def test_map_selection_rejects_bad_shapes(map_client):
     assert map_client.post("/map/selection", json=two_points).status_code == 400
     assert map_client.post("/map/selection", json=off_globe).status_code == 400
     assert map_client.post("/map/export", json=two_points).status_code == 400
+
+
+def test_details_are_valid_json(map_db):
+    """Details of points with missing values (no operator name in a history period, no location, no field) still encode
+    as JSON: missing is null, never NaN."""
+    import json
+    for kind, item in (("well", "00001"), ("well", "00004"), ("facility", "BC00000001"), ("facility", "BC00000003"),
+                       ("incident", "I1"), ("incident", "I2")):
+        json.dumps(map_db.detail(kind, item), allow_nan=False)
+    json.dumps(map_db.layers(), allow_nan=False)
+    json.dumps(map_db.selection([], [], [[(-121.2, 55.9), (-120.9, 55.9), (-120.9, 56.1)]]), allow_nan=False)

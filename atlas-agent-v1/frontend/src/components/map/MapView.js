@@ -1,0 +1,243 @@
+import React, { useEffect, useRef } from "react";
+import maplibregl from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { namedRows } from "../../utils/rows";
+import {
+  BASEMAP_STYLE, BC_BOUNDS, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
+  SELECTION_COLOUR
+} from "../../constants/map";
+
+// The map (MapLibre GL, drawn on the graphics card): one GeoJSON source per layer, built once per data load; colour,
+// filters, the selection outline and drawn shapes change paint properties and filters only, never the data.
+// Click a point = onPick(kind, id, shift); while `drawing`, clicks add corners (double-click or the first corner closes
+// the shape = onShape(polygon); Esc = onDrawCancel).
+const SOURCES = ["wells", "facilities", "incidents", "dormant", "moves"];
+const CLICKABLE = [["incidents", "incident"], ["facilities", "facility"], ["moves", "facility"], ["wells", "well"],
+                   ["dormant", "well"]];
+
+function features(table, idField = "id") {
+  return {
+    type: "FeatureCollection",
+    features: namedRows(table).map(r => {
+      const properties = Object.fromEntries(table.fields.map(f => [f, r.get(f)]));
+      return { type: "Feature", properties: { ...properties, _id: r.get(idField) },
+               geometry: { type: "Point", coordinates: [r.get("lon"), r.get("lat")] } };
+    })
+  };
+}
+
+const empty = { type: "FeatureCollection", features: [] };
+export const FIT_PADDING = 24;
+
+// [[west, south], [east, north]] of a compact table's points
+export function dataExtent(table) {
+  const lat = table.fields.indexOf("lat"), lon = table.fields.indexOf("lon");
+  let w = 180, s = 90, e = -180, n = -90;
+  table.rows.forEach(r => {
+    w = Math.min(w, r[lon]); e = Math.max(e, r[lon]); s = Math.min(s, r[lat]); n = Math.max(n, r[lat]);
+  });
+  return [[w, s], [e, n]];
+}
+const polygon = coords => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...coords, coords[0]]] } });
+
+export function wellColour(colourBy, operatorColours) {
+  if (colourBy === "production") {
+    return ["step", ["coalesce", ["get", "boe_day"], 0], ...PRODUCTION.flatMap(([at, , c], i) => (i ? [at, c] : [c]))];
+  }
+  if (colourBy === "operator") {
+    const pairs = Object.entries(operatorColours).flat();
+    return pairs.length ? ["match", ["get", "operator"], ...pairs, OTHER_COLOUR] : OTHER_COLOUR;
+  }
+  return ["match", ["get", "status"], ...STATUS.slice(0, -1).flatMap(([k, , c]) => [k, c]), STATUS[STATUS.length - 1][2]];
+}
+
+function squareImage(size, fill, stroke) {
+  const data = new Uint8Array(size * size * 4);
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const [f, s] = [rgb(fill), rgb(stroke)];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const edge = x === 0 || y === 0 || x === size - 1 || y === size - 1;
+      data.set([...(edge ? s : f), 255], (y * size + x) * 4);
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+export default function MapView({ data, show, colourBy, operatorColours, statuses, selected, shapes, drawing, flyTo,
+                                  onPick, onShape, onDrawCancel }) {
+  const box = useRef(null);
+  const map = useRef(null);
+  const ready = useRef(false);
+  const draft = useRef([]);
+  const handlers = useRef({});
+  handlers.current = { onPick, onShape, onDrawCancel, drawing };
+
+  // The map and its layers, once
+  useEffect(() => {
+    const m = new maplibregl.Map({ container: box.current, style: BASEMAP_STYLE, bounds: BC_BOUNDS, attributionControl: false,
+                                   fadeDuration: 0 });
+    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    m.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+    m.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+    map.current = m;
+    const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10, className: "map-tip" });
+    m.on("load", () => {
+      SOURCES.forEach(id => m.addSource(id, { type: "geojson", data: empty }));
+      m.addSource("shapes", { type: "geojson", data: empty });
+      m.addSource("draft", { type: "geojson", data: empty });
+      m.addImage("facility", squareImage(9, FACILITY_COLOUR, "#1a1a1a"));
+      const r = (small, large) => ["interpolate", ["linear"], ["zoom"], 4, small, 12, large];
+      m.addLayer({ id: "shapes-fill", type: "fill", source: "shapes", paint: { "fill-color": SELECTION_COLOUR, "fill-opacity": 0.08 } });
+      m.addLayer({ id: "shapes-line", type: "line", source: "shapes", paint: { "line-color": SELECTION_COLOUR, "line-width": 2 } });
+      m.addLayer({ id: "wells", type: "circle", source: "wells",
+                   paint: { "circle-radius": r(1.6, 6), "circle-color": STATUS[0][2], "circle-opacity": 0.9 } });
+      m.addLayer({ id: "dormant", type: "circle", source: "dormant",
+                   paint: { "circle-radius": r(2.6, 8), "circle-opacity": 0, "circle-stroke-color": DORMANT_COLOUR,
+                            "circle-stroke-width": 1.2 } });
+      m.addLayer({ id: "moves", type: "circle", source: "moves",
+                   paint: { "circle-radius": r(3.5, 10), "circle-opacity": 0, "circle-stroke-color": MOVE_COLOUR,
+                            "circle-stroke-width": 1.5 } });
+      m.addLayer({ id: "facilities", type: "symbol", source: "facilities",
+                   layout: { "icon-image": "facility", "icon-allow-overlap": true, "icon-size": r(0.35, 1.2) } });
+      m.addLayer({ id: "incidents", type: "circle", source: "incidents",
+                   paint: { "circle-radius": r(3, 7), "circle-color": INCIDENT_COLOUR, "circle-stroke-color": "#ffffff",
+                            "circle-stroke-width": 1 } });
+      m.addLayer({ id: "selected", type: "circle", source: "wells", filter: ["in", ["get", "_id"], ["literal", []]],
+                   paint: { "circle-radius": r(4, 10), "circle-opacity": 0, "circle-stroke-color": SELECTION_COLOUR,
+                            "circle-stroke-width": 2 } });
+      m.addLayer({ id: "selected-facilities", type: "circle", source: "facilities",
+                   filter: ["in", ["get", "_id"], ["literal", []]],
+                   paint: { "circle-radius": r(5, 12), "circle-opacity": 0, "circle-stroke-color": SELECTION_COLOUR,
+                            "circle-stroke-width": 2 } });
+      m.addLayer({ id: "draft-line", type: "line", source: "draft", paint: { "line-color": SELECTION_COLOUR, "line-width": 2,
+                                                                           "line-dasharray": [2, 1] } });
+      m.addLayer({ id: "draft-points", type: "circle", source: "draft", filter: ["==", ["geometry-type"], "Point"],
+                   paint: { "circle-radius": 4, "circle-color": SELECTION_COLOUR } });
+      ready.current = true;
+      m.fire("atlas:ready");
+    });
+
+    const near = e => {
+      const p = e.point;
+      const layers = CLICKABLE.map(([l]) => l).filter(l => m.getLayer(l) && m.getLayoutProperty(l, "visibility") !== "none");
+      const found = m.queryRenderedFeatures([[p.x - 5, p.y - 5], [p.x + 5, p.y + 5]], { layers });
+      for (const [layer, kind] of CLICKABLE) {
+        const f = found.find(x => x.layer.id === layer);
+        if (f) return { kind, id: layer === "moves" ? f.properties.facility_id : f.properties._id, f };
+      }
+      return null;
+    };
+    const drawDraft = cursor => {
+      const pts = cursor ? [...draft.current, cursor] : draft.current;
+      const fs = pts.map(c => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: c } }));
+      if (pts.length > 1) fs.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: pts } });
+      m.getSource("draft")?.setData({ type: "FeatureCollection", features: fs });
+    };
+    const finish = () => {
+      const pts = draft.current;
+      draft.current = [];
+      drawDraft(null);
+      if (pts.length >= 3) handlers.current.onShape(pts);
+      else handlers.current.onDrawCancel();
+    };
+    m.on("click", e => {
+      if (handlers.current.drawing) {
+        const pts = draft.current;
+        const first = pts[0] && m.project(pts[0]);
+        if (pts.length >= 3 && first && Math.hypot(first.x - e.point.x, first.y - e.point.y) < 10) return finish();
+        draft.current = [...pts, [e.lngLat.lng, e.lngLat.lat]];
+        return drawDraft(null);
+      }
+      const hit = near(e);
+      handlers.current.onPick(hit && hit.kind, hit && hit.id, e.originalEvent.shiftKey);
+    });
+    m.on("dblclick", e => {
+      if (!handlers.current.drawing) return;
+      e.preventDefault();
+      draft.current = draft.current.slice(0, -1);  // the double click's second click added a corner
+      finish();
+    });
+    m.on("mousemove", e => {
+      if (handlers.current.drawing) {
+        m.getCanvas().style.cursor = "crosshair";
+        if (draft.current.length) drawDraft([e.lngLat.lng, e.lngLat.lat]);
+        tip.remove();
+        return;
+      }
+      const hit = ready.current && near(e);
+      m.getCanvas().style.cursor = hit ? "pointer" : "";
+      if (!hit) return tip.remove();
+      const p = hit.f.properties;
+      const line = hit.kind === "incident" ? `${p.date || ""} · ${p.product || "Incident"}`
+        : hit.f.layer.id === "moves" ? `${p.month}: ${p.from} → ${p.to}`
+        : hit.kind === "facility" ? `${p.name || p._id} · ${p.type || ""}`
+        : `${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(p.boe_day).toLocaleString()} boe/day` : ""}`;
+      tip.setLngLat(hit.f.geometry.coordinates).setText(line).addTo(m);
+    });
+    m.getCanvas().addEventListener("mouseleave", () => tip.remove());
+    const key = e => {
+      if (e.key === "Escape" && handlers.current.drawing) {
+        draft.current = [];
+        drawDraft(null);
+        handlers.current.onDrawCancel();
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("keydown", key);
+      m.remove();
+    };
+  }, []);
+
+  // Runs `apply` now if the layers exist, else once they do
+  const whenReady = apply => {
+    const m = map.current;
+    if (!m) return;
+    if (ready.current) apply(m);
+    else m.once("atlas:ready", () => apply(m));
+  };
+
+  // The first data shown sets the view: the extent of its wells (BC's oil and gas regions, not the whole province)
+  const framed = useRef(false);
+  useEffect(() => whenReady(m => {
+    if (data && !framed.current && data.wells.rows.length) {
+      const extent = dataExtent(data.wells);
+      m.fitBounds(extent, { padding: FIT_PADDING, duration: 0 });
+      framed.current = true;
+    }
+    m.getSource("wells").setData(data ? features(data.wells) : empty);
+    m.getSource("facilities").setData(data ? features(data.facilities) : empty);
+    m.getSource("incidents").setData(data ? features(data.incidents) : empty);
+    m.getSource("dormant").setData(data ? features(data.dormant) : empty);
+    m.getSource("moves").setData(data ? features(data.moves, "facility_id") : empty);
+  }), [data]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => whenReady(m => {
+    SOURCES.forEach(id => m.setLayoutProperty(id, "visibility", show[id] ? "visible" : "none"));
+    m.setLayoutProperty("selected", "visibility", show.wells ? "visible" : "none");
+    m.setLayoutProperty("selected-facilities", "visibility", show.facilities ? "visible" : "none");
+  }), [show]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => whenReady(m => {
+    m.setPaintProperty("wells", "circle-color", wellColour(colourBy, operatorColours));
+    m.setFilter("wells", ["in", ["get", "status"], ["literal", [...statuses]]]);
+  }), [colourBy, operatorColours, statuses]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => whenReady(m => {
+    m.setFilter("selected", ["in", ["get", "_id"], ["literal", selected.wells]]);
+    m.setFilter("selected-facilities", ["in", ["get", "_id"], ["literal", selected.facilities]]);
+    m.getSource("shapes").setData({ type: "FeatureCollection", features: shapes.map(polygon) });
+  }), [selected, shapes]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => whenReady(m => {
+    if (drawing) m.doubleClickZoom.disable();
+    else m.doubleClickZoom.enable();
+  }), [drawing]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (flyTo) whenReady(m => m.flyTo({ center: [flyTo.lon, flyTo.lat], zoom: Math.max(m.getZoom(), 11) }));
+  }, [flyTo]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  return <div ref={box} className="map-canvas" role="region" aria-label="Map" />;
+}
