@@ -1,22 +1,23 @@
 import React, { useEffect, useRef, useState } from "react";
 import Button from "../common/Button";
 import { C, ui } from "../../styles/theme";
-import { Check, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, Trash2, X } from "lucide-react";
 import Icon from "../common/Icon";
+import PickList from "./PickList";
 
-// The filter menu of the Data overview's tables: a search box, "+ Filter" (pick a column, then a condition that suits
-// its values: numbers at least / at most / between / equal to, months or dates from–to, a short list as checkboxes, other text
-// "contains"), and each filter as a chip (click to edit, × to remove). Filters work on the raw values (the CSV's), so
-// "at least 5" on a share column means 5%.
+// The filter menu of the tables: a search box, Filter (pick a column from a searchable A–Z list, then a condition that
+// suits its values: numbers at least / at most / between / equal to, months or dates from–to, text "is one of" its own
+// values (a searchable A–Z list with row counts) or "contains" typed text), and each filter as a chip (click to edit, × to
+// remove). Filters work on the raw values (the CSV's), so "at least 5" on a share column means 5%.
 //   filter: { id, key, op: gte | lte | between | eq | months | dates | in | contains, a, b, values, text }
 const MONTH = /^\d{4}-\d{2}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const MAX_CHOICES = 12;  // a text column with this many different values or fewer gets checkboxes
+const SHOWN_VALUES = 3;  // values named in a chip before "+N more"
 const NUMBER_OPS = [["gte", "at least"], ["lte", "at most"], ["between", "between"], ["eq", "equal to"]];
 const SYMBOL = { gte: "≥", lte: "≤", eq: "=" };
 
-// The kind of filter each column gets, from its values: number, month (options = the months), date (min and max),
-// choice (options = the values), or text
+// The kind of filter each column gets, from its values: number, month (options = the months), date (min and max), or
+// values (options = each value with how many rows have it; any text column)
 export function columnKinds(columns, rows) {
   return Object.fromEntries(columns.map(c => {
     const values = rows.map(r => c.value(r)).filter(v => v != null && v !== "");
@@ -27,8 +28,9 @@ export function columnKinds(columns, rows) {
       distinct.sort();
       return [c.key, { kind: "date", min: distinct[0], max: distinct[distinct.length - 1] }];
     }
-    if (distinct.length <= MAX_CHOICES) return [c.key, { kind: "choice", options: distinct.sort((a, b) => a.localeCompare(b)) }];
-    return [c.key, { kind: "text" }];
+    const counts = new Map();
+    for (const v of values) counts.set(String(v), (counts.get(String(v)) || 0) + 1);
+    return [c.key, { kind: "values", options: [...counts].map(([value, count]) => ({ value, label: value, count })) }];
   }));
 }
 
@@ -67,7 +69,8 @@ export function describe(f, column) {
     case "months": return `${column.label}: ${fmt(f.a)} – ${fmt(f.b)}`;
     case "dates": return !f.b ? `${column.label} from ${fmt(f.a)}` : !f.a ? `${column.label} until ${fmt(f.b)}`
       : `${column.label}: ${fmt(f.a)} – ${fmt(f.b)}`;
-    case "in": return `${column.label}: ${f.values.join(", ")}`;
+    case "in": return `${column.label}: ${f.values.slice(0, SHOWN_VALUES).join(", ")}${f.values.length > SHOWN_VALUES
+      ? ` +${f.values.length - SHOWN_VALUES} more` : ""}`;
     case "contains": return `${column.label} contains “${f.text.trim()}”`;
     default: return `${column.label} ${SYMBOL[f.op]} ${fmt(f.a)}`;
   }
@@ -78,8 +81,7 @@ function fresh(column, kind) {
   if (kind.kind === "number") return { key: column.key, op: "gte", a: "", b: "" };
   if (kind.kind === "month") return { key: column.key, op: "months", a: kind.options[0], b: kind.options[kind.options.length - 1] };
   if (kind.kind === "date") return { key: column.key, op: "dates", a: "", b: "" };
-  if (kind.kind === "choice") return { key: column.key, op: "in", values: [] };
-  return { key: column.key, op: "contains", text: "" };
+  return { key: column.key, op: "in", values: [], text: "" };
 }
 
 // The panel that adds or edits one filter. Enter applies, Esc or a click outside cancels.
@@ -89,6 +91,7 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
     : fresh(columns[0], kinds[columns[0].key])));
   const ref = useRef(null);
   const first = useRef(null);
+  const [picking, setPicking] = useState(!initial);  // a new filter starts by choosing its column
   const column = columns.find(c => c.key === draft.key);
   const kind = kinds[draft.key];
   const fmt = v => (column.format ? column.format(v) : v);
@@ -106,11 +109,15 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
   }, [onCancel]);
 
   const set = change => setDraft(d => ({ ...d, ...change }));
-  const pickColumn = key => { const c = columns.find(x => x.key === key); setDraft({ ...fresh(c, kinds[key]), id: draft.id }); };
+  const pickColumn = key => {
+    const c = columns.find(x => x.key === key);
+    setDraft({ ...fresh(c, kinds[key]), id: draft.id });
+    setPicking(false);
+  };
+  const columnOptions = columns.map(c => ({ value: c.key, label: c.label, hint: c.group }));
   const a = parseNumber(draft.a), b = parseNumber(draft.b);
   const ready = kind.kind === "number" ? a != null && (draft.op !== "between" || b != null)
-    : kind.kind === "choice" ? draft.values.length > 0
-      : kind.kind === "text" ? draft.text.trim() !== ""
+    : kind.kind === "values" ? (draft.op === "in" ? draft.values.length > 0 : (draft.text || "").trim() !== "")
         : kind.kind === "date" ? draft.a !== "" || draft.b !== "" : true;
   const apply = e => {
     e.preventDefault();
@@ -121,23 +128,27 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
     else onApply(draft);
   };
   const toggle = value => set({ values: draft.values.includes(value) ? draft.values.filter(v => v !== value) : [...draft.values, value] });
+  const setMany = (values, on) => set({ values: on ? [...new Set([...draft.values, ...values])]
+    : draft.values.filter(v => !values.includes(v)) });
 
   return (
     <form ref={ref} style={s.panel} onSubmit={apply} role="dialog" aria-label={initial ? "Edit filter" : "Add a filter"}>
       <div style={s.fields}>
-        <label style={s.field}>
+        <div style={s.field}>
           <span style={ui.label}>Column</span>
-          <select ref={first} style={s.input} aria-label="Column" value={draft.key} onChange={e => pickColumn(e.target.value)}>
-            {columns.some(c => c.group)
-              ? [...new Set(columns.map(c => c.group || ""))].map(g => (  // the table's column groups, in its order
-                <optgroup key={g} label={g || "Other"}>
-                  {columns.filter(c => (c.group || "") === g).map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
-                </optgroup>))
-              : columns.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
-          </select>
-        </label>
+          <button ref={first} type="button" style={s.columnBtn} aria-expanded={picking} aria-label={`Column: ${column.label}`}
+            onClick={() => setPicking(p => !p)}>
+            <span style={s.columnName}>{column.label}</span><Icon as={ChevronDown} />
+          </button>
+        </div>
+        {picking && (
+          <div style={s.picker}>
+            <PickList options={columnOptions} value={draft.key} onPick={pickColumn} autoFocus
+              placeholder="Search columns" label="Columns" height={260} />
+          </div>
+        )}
 
-        {kind.kind === "number" && (
+        {!picking && kind.kind === "number" && (
           <>
             <label style={s.field}>
               <span style={ui.label}>Condition</span>
@@ -158,7 +169,7 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
           </>
         )}
 
-        {kind.kind === "month" && ["a", "b"].map(end => (
+        {!picking && kind.kind === "month" && ["a", "b"].map(end => (
           <label key={end} style={s.field}>
             <span style={ui.label}>{end === "a" ? "From" : "To"}</span>
             <select style={s.input} aria-label={end === "a" ? "From" : "To"} value={draft[end]} onChange={e => set({ [end]: e.target.value })}>
@@ -167,7 +178,7 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
           </label>
         ))}
 
-        {kind.kind === "date" && ["a", "b"].map(end => (
+        {!picking && kind.kind === "date" && ["a", "b"].map(end => (
           <label key={end} style={s.field}>
             <span style={ui.label}>{end === "a" ? "From" : "To"}</span>
             <input type="date" style={{ ...s.input, colorScheme: "dark" }} aria-label={end === "a" ? "From" : "To"}
@@ -175,22 +186,22 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
           </label>
         ))}
 
-        {kind.kind === "choice" && (
-          <fieldset style={s.choices}>
-            <legend style={{ ...ui.label, padding: 0 }}>Show only</legend>
-            {kind.options.map(o => (
-              <label key={o} style={s.choice}>
-                <input type="checkbox" checked={draft.values.includes(o)} onChange={() => toggle(o)} />{o}
-              </label>
-            ))}
-          </fieldset>
-        )}
-
-        {kind.kind === "text" && (
-          <label style={{ ...s.field, flex: "1 1 200px" }}>
-            <span style={ui.label}>Contains</span>
-            <input style={s.input} aria-label="Contains" value={draft.text} onChange={e => set({ text: e.target.value })} />
-          </label>
+        {!picking && kind.kind === "values" && (
+          <div style={s.values}>
+            <div style={s.modes} role="group" aria-label="Match">
+              {[["in", "Is one of"], ["contains", "Contains"]].map(([op, label]) => (
+                <button key={op} type="button" aria-pressed={draft.op === op} onClick={() => set({ op })}
+                  style={{ ...ui.chip, padding: "4px 11px", ...(draft.op === op ? ui.chipOn : {}) }}>{label}</button>
+              ))}
+            </div>
+            {draft.op === "in" ? (
+              <PickList options={kind.options} multi selected={draft.values} onToggle={toggle} onSetMany={setMany} autoFocus
+                placeholder={`Search ${column.label.toLowerCase()}`} label={`${column.label} values`} />
+            ) : (
+              <input style={s.input} aria-label="Contains" value={draft.text || ""} autoFocus placeholder="Text to find"
+                onChange={e => set({ text: e.target.value })} />
+            )}
+          </div>
         )}
       </div>
 
@@ -210,8 +221,12 @@ const s = {
   field: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0, flex: "0 1 auto" },
   input: { ...ui.input, minWidth: 0, maxWidth: "100%", fontSize: 13, padding: "5px 8px" },
   number: { width: 120, textAlign: "right" },
-  choices: { border: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: "6px 16px", alignItems: "center" },
-  choice: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: C.textSoft, cursor: "pointer" },
+  columnBtn: { ...ui.input, display: "inline-flex", alignItems: "center", gap: 8, minWidth: 220, maxWidth: "100%", fontSize: 13,
+               padding: "5px 10px", cursor: "pointer", textAlign: "left" },
+  columnName: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  picker: { flex: "1 1 100%", minWidth: 0, maxWidth: 560 },
+  values: { flex: "1 1 100%", minWidth: 0, maxWidth: 560, display: "flex", flexDirection: "column", gap: 8 },
+  modes: { display: "flex", gap: 6, flexWrap: "wrap" },
   buttons: { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 16, flexWrap: "wrap" },
   apply: { padding: "6px 14px" }
 };

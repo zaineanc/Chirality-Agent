@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from "react";
 import Button from "../common/Button";
 import DownloadIcon from "../common/DownloadIcon";
 import { FilterEditor, columnKinds, filterTest, describe } from "./TableFilters";
+import PickList from "./PickList";
 import { saveBlob } from "../../utils/saveFile";
 import { C, ui } from "../../styles/theme";
 import { Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, Eye, ListFilter, Table2, X } from "lucide-react";
@@ -55,12 +56,12 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
   const [filters, setFilters] = useState([]);
   const [editing, setEditing] = useState(null);  // null, "new", "columns", or the id of the filter being edited
   const [sort, setSort] = useState(null);        // { key, dir: "asc" | "desc" } or null = the table's own order
-  const [hidden, setHidden] = useState([]);      // column groups hidden with Columns
+  const [hidden, setHidden] = useState([]);      // the keys of the columns hidden with Columns
   const [page, setPage] = useState(0);
   const nextId = useRef(1);
   const tableColumns = columns.filter(c => !c.csvOnly);
   const groups = [...new Set(tableColumns.map(c => c.group).filter(Boolean))];
-  const shown = tableColumns.filter(c => !hidden.includes(c.group));
+  const shown = tableColumns.filter(c => !hidden.includes(c.key));
   const kinds = useMemo(() => columnKinds(tableColumns, rows), [rows, columns]);  // eslint-disable-line react-hooks/exhaustive-deps
   const numeric = Object.fromEntries(tableColumns.map(c => [c.key, kinds[c.key].kind === "number"]));
   // A filter on a column the table no longer has (another measure picked) is dropped
@@ -102,10 +103,17 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
       : s.dir === first ? { key: c.key, dir: first === "asc" ? "desc" : "asc" } : null));
     setPage(0);
   };
-  const toggleGroup = g => setHidden(h => (h.includes(g) ? h.filter(x => x !== g) : [...h, g]));
+  // Columns: show or hide one column, several at once, or a whole group; at least one column always stays
+  const setColumns = (keys, show) => setHidden(h => {
+    const next = show ? h.filter(k => !keys.includes(k)) : [...new Set([...h, ...keys])];
+    return next.length >= tableColumns.length ? h : next;
+  });
+  const toggleColumn = key => setColumns([key], hidden.includes(key));
+  const groupKeys = g => tableColumns.filter(c => c.group === g).map(c => c.key);
+  const groupShown = g => groupKeys(g).some(k => !hidden.includes(k));
 
   const exportCsv = () => {
-    const out = columns.filter(c => c.csvOnly || !hidden.includes(c.group));
+    const out = columns.filter(c => c.csvOnly || !hidden.includes(c.key));
     const raw = (c, v) => (typeof v === "number" ? Number(v.toFixed(c.digits ?? 1)) : v);
     saveCsv(`${file}.csv`, [out.map(c => c.label), ...ordered.map(r => out.map(c => raw(c, c.value(r))))]);
   };
@@ -139,10 +147,10 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
             <button type="button" data-filter-trigger style={{ ...s.tool, ...ui.iconRow, ...(editing === "new" ? s.on : {}) }}
               onClick={() => setEditing(editing === "new" ? null : "new")} aria-expanded={editing === "new"}>
               <Icon as={ListFilter} />Filter</button>
-            {groups.length > 1 && (
-              <button type="button" style={{ ...s.tool, ...ui.iconRow, ...(editing === "columns" ? s.on : {}) }}
+            {tableColumns.length > 1 && (
+              <button type="button" data-filter-trigger style={{ ...s.tool, ...ui.iconRow, ...(editing === "columns" ? s.on : {}) }}
                 onClick={() => setEditing(editing === "columns" ? null : "columns")} aria-expanded={editing === "columns"}>
-                <Icon as={Columns3} />Columns{hidden.length ? ` (${groups.length - hidden.length} of ${groups.length})` : ""}
+                <Icon as={Columns3} />Columns{hidden.length ? ` (${shown.length} of ${tableColumns.length})` : ""}
               </button>
             )}
             {live.map(f => (
@@ -160,13 +168,19 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
             </span>
           </div>
           {editing === "columns" && (
-            <div style={s.panel} role="group" aria-label="Column groups shown">
-              {groups.map(g => (
-                <label key={g} style={s.check}>
-                  <input type="checkbox" checked={!hidden.includes(g)} onChange={() => toggleGroup(g)}
-                    disabled={!hidden.includes(g) && hidden.length === groups.length - 1} />{g}
-                </label>
-              ))}
+            <div style={s.panel} role="group" aria-label="Columns shown">
+              {groups.length > 1 && (
+                <div style={s.groupRow}>
+                  <span style={ui.label}>Groups</span>
+                  {groups.map(g => (
+                    <button key={g} type="button" aria-pressed={groupShown(g)} onClick={() => setColumns(groupKeys(g), !groupShown(g))}
+                      style={{ ...ui.chip, padding: "4px 11px", ...(groupShown(g) ? ui.chipOn : {}) }}>{g}</button>
+                  ))}
+                </div>
+              )}
+              <PickList multi autoFocus placeholder="Search columns" label="Columns shown" height={260}
+                options={tableColumns.map(c => ({ value: c.key, label: c.label, hint: c.group }))}
+                selected={shown.map(c => c.key)} onToggle={toggleColumn} onSetMany={(keys, on) => setColumns(keys, on)} />
               <span style={s.panelEnd}>
                 {hidden.length > 0 && <button type="button" style={ui.linkBtn} onClick={() => setHidden([])}><Icon as={Eye} />Show all</button>}
                 <button type="button" style={ui.linkBtn} onClick={() => setEditing(null)}><Icon as={Check} />Done</button>
@@ -266,8 +280,9 @@ const s = {
   count: { marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 12, fontSize: 12, color: C.muted,
            whiteSpace: "nowrap" },
   panel: { marginTop: 8, padding: "12px 14px", background: C.raised, borderRadius: 10, display: "flex",
-           flexWrap: "wrap", alignItems: "center", gap: "8px 18px" },
-  panelEnd: { marginLeft: "auto", display: "inline-flex", gap: 16 },
+           flexDirection: "column", gap: 10, maxWidth: 520 },
+  groupRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 },
+  panelEnd: { display: "flex", justifyContent: "flex-end", gap: 16 },
   check: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: C.textSoft, cursor: "pointer" },
   actions: { display: "inline-flex", alignItems: "center", gap: 16, flexWrap: "wrap" },
   pager: { display: "inline-flex", alignItems: "center", gap: 14, flexWrap: "wrap", marginRight: "auto" },

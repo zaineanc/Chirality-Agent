@@ -786,6 +786,15 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     pages, show/hide, click/draw/clear on the map, hide/show panel, chart/table) and on the top bar's page tabs;
     choice chips (provinces, measures, ranges, colour modes) stay text only. Checked every page at 1400 / 420 px: no
     sideways overflow, no page errors; `CI=true` build clean.
+  - **Table Filter and Columns reworked (2026-10-21, user asked: "unintuitive"; auto-suggest, A–Z dropdowns):**
+    `components/data/PickList.js` = a search box over a list sorted A–Z (numbers inside text in order; label matches
+    first, then hint-only matches), one choice or checkboxes, ↑ ↓ Enter, at most 200 rows drawn ("type to narrow"),
+    "Tick all" only when every match is drawn. Filter: the column is picked from a searchable A–Z list (group as a
+    tag; a new filter opens on it); any text column = "Is one of" its own values (A–Z with row counts, kind `values`;
+    the old 12-value checkbox limit is gone) or "Contains" typed text; chips name up to 3 values then "+N more".
+    Columns (on every table now): hide or show single columns from a searchable A–Z list, group chips toggle a whole
+    group, Show all; at least one column stays; the CSV follows the columns shown. Checked on Incidents (79,594 rows,
+    30 columns) and a Data overview table; `CI=true` build clean.
   - **Not done (the earlier plan's Tasks 2, 6, 7):** conformed inactive wells; BC incidents and dormant wells in the
     report evidence and summaries; their labels on the Incidents page. AB/SK wells have no coordinates yet (options:
     AER ST37 shapefile, ATS grid; SK petroleum well layer) and AB/SK production per well isn't stored (~13.7M rows).
