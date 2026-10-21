@@ -42,10 +42,11 @@ function addTerrain(m) {
 }
 export const FIT_PADDING = 24;
 
-// The 3D view: the map tilted over raised terrain, wells as columns (taller = more production) and facilities as gold
+// The 3D view: the map tilted (over raised terrain only when asked: it costs the most, measured 2026-10-21 on Intel Iris
+// Xe: 6-17 fps with terrain, 50-77 without, whatever the tilt or elevation detail), wells as columns (taller = more production) and facilities as gold
 // blocks, both in metres on the ground, so they grow in from zoom THREE_D_FROM while the flat dots fade out
 const THREE_D_FROM = 9;
-const PITCH_3D = 60;
+const PITCH_3D = 50;
 const WELL_SIDE_M = 80, FACILITY_SIDE_M = 220, FACILITY_HEIGHT_M = 120;
 const EXAGGERATION = 1.4;
 const fadeIn = ["interpolate", ["linear"], ["zoom"], THREE_D_FROM, 0, THREE_D_FROM + 1.5, 0.95];
@@ -111,7 +112,7 @@ const landColour = colours => {
 
 export default function MapView({ data, pipelines, land, landColours, show, colourBy, operatorColours, statuses, selected, shapes, drawing,
                                   flyTo, focus, onPick, onShape, onDrawCancel, visible = true, fitPadding = FIT_PADDING,
-                                  view3d = false }) {
+                                  view3d = false, terrain = false }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
@@ -324,14 +325,19 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
     m.setFilter("wells-3d", ["in", ["get", "status"], ["literal", [...statuses]]]);
   }), [colourBy, operatorColours, statuses]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 2D / 3D: tilt and raise the terrain (its own elevation source: the shading keeps the one it has), fade the flat dots
-  // out where the columns grow in; the dots stay queryable, so clicks and hovers work the same
-  const first3d = useRef(true);
+  // Raised terrain (3D only, on request): its own elevation source, so the shading keeps the one it has
   useEffect(() => whenReady(m => {
-    if (view3d && !m.getSource("terrain-3d")) {
+    const raise = view3d && terrain;
+    if (raise && !m.getSource("terrain-3d")) {
       m.addSource("terrain-3d", { type: "raster-dem", tiles: [TERRAIN_TILES], tileSize: 256, maxzoom: 15, encoding: "terrarium" });
     }
-    m.setTerrain(view3d ? { source: "terrain-3d", exaggeration: EXAGGERATION } : null);
+    m.setTerrain(raise ? { source: "terrain-3d", exaggeration: EXAGGERATION } : null);
+  }), [view3d, terrain]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 2D / 3D: tilt, fade the flat dots out where the columns grow in; the dots stay queryable, so clicks and hovers work
+  // the same
+  const first3d = useRef(true);
+  useEffect(() => whenReady(m => {
     m.setSky(view3d ? { "sky-color": "#121821", "horizon-color": "#1d2838", "fog-color": "#121821", "sky-horizon-blend": 0.6,
                         "horizon-fog-blend": 0.6, "fog-ground-blend": 0.4 } : {});
     m.setPaintProperty("wells", "circle-opacity", view3d ? fadeOut(0.9) : 0.9);

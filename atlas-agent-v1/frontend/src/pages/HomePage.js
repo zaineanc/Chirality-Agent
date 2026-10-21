@@ -14,7 +14,7 @@ import { namedRows } from "../utils/rows";
 import { startJob, getMapLayers, getMapDetail, getMapPipelines, getMapLand, postMapSelection, downloadMapSelection } from "../api/client";
 import { STATUS, OPERATOR_COLOURS } from "../constants/map";
 import { C, ui } from "../styles/theme";
-import { Box, ChevronDown, ChevronUp, Lasso, Layers, Map as MapIcon, MousePointer2, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { Box, ChevronDown, Mountain, ChevronUp, Lasso, Layers, Map as MapIcon, MousePointer2, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import Icon from "../components/common/Icon";
 
 // Home: the British Columbia map filling the window, with Atlas's controls floating over it. Left: the status, the next
@@ -77,6 +77,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   const [flyTo, setFlyTo] = useState(null);
   const [layersOpen, setLayersOpen] = useState(true);
   const [view3d, setView3d] = useRemembered("atlas.map.3d", false);
+  const [terrain, setTerrain] = useRemembered("atlas.map.terrain", false);  // raised terrain in 3D: slow on most laptops
   const [panelOpen, setPanelOpen] = useRemembered("atlas.home.panel", true);  // the left panel, hidden for a map view
   const [tab, setTab] = useState("status");
   const asked = useRef(0);
@@ -235,6 +236,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
           style={{ ...ui.chip, ...(!view3d ? ui.chipOn : {}) }}><Icon as={MapIcon} />2D</button>
         <button type="button" aria-pressed={view3d} onClick={() => setView3d(true)}
           style={{ ...ui.chip, ...(view3d ? ui.chipOn : {}) }}><Icon as={Box} />3D</button>
+        {view3d && <button type="button" aria-pressed={terrain} onClick={() => setTerrain(t => !t)}
+          style={{ ...ui.chip, ...(terrain ? ui.chipOn : {}) }}><Icon as={Mountain} />Terrain</button>}
       </div>
     </div>
   );
@@ -258,7 +261,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
         show={show} colourBy={colourBy}
         operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
-        onDrawCancel={() => setDrawing(false)} visible={visible} view3d={view3d}
+        onDrawCancel={() => setDrawing(false)} visible={visible} view3d={view3d} terrain={terrain}
         fitPadding={phone ? 24 : { top: 120, bottom: 40, left: 400, right: 360 }} />
       {!data && !error && <div className="home-note">Loading the map…</div>}
       {noBcData && <div className="home-note">No British Columbia data for {target}</div>}
