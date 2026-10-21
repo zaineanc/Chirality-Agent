@@ -77,7 +77,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   const [flyTo, setFlyTo] = useState(null);
   const [layersOpen, setLayersOpen] = useState(true);
   const [view3d, setView3d] = useRemembered("atlas.map.3d", false);
-  const [terrain, setTerrain] = useRemembered("atlas.map.terrain", false);  // raised terrain in 3D: slow on most laptops
+  const [terrain, setTerrain] = useRemembered("atlas.map.terrain", false);
+  const [basemap, setBasemap] = useRemembered("atlas.map.base", "dark");  // raised terrain in 3D: slow on most laptops
   const [panelOpen, setPanelOpen] = useRemembered("atlas.home.panel", true);  // the left panel, hidden for a map view
   const [tab, setTab] = useState("status");
   const asked = useRef(0);
@@ -253,7 +254,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   ) : null;
   const layers = (
     <LayerRail layers={SHOWN_LAYERS} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
-      onColourBy={setColourBy} statuses={statuses} onStatuses={setStatuses} operators={operators} landHolders={landHolders} floating />
+      onColourBy={setColourBy} statuses={statuses} onStatuses={setStatuses} operators={operators} landHolders={landHolders}
+      basemap={basemap} onBasemap={setBasemap} floating />
   );
   const map = (
     <>
@@ -261,7 +263,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
         show={show} colourBy={colourBy}
         operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
-        onDrawCancel={() => setDrawing(false)} visible={visible} view3d={view3d} terrain={terrain}
+        onDrawCancel={() => setDrawing(false)} visible={visible} view3d={view3d} terrain={terrain} basemap={basemap}
         fitPadding={phone ? 24 : { top: 120, bottom: 40, left: 400, right: 360 }} />
       {!data && !error && <div className="home-note">Loading the map…</div>}
       {noBcData && <div className="home-note">No British Columbia data for {target}</div>}

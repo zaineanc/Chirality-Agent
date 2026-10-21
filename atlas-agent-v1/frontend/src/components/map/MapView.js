@@ -4,7 +4,8 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { namedRows } from "../../utils/rows";
 import {
   BASEMAP_STYLE, BC_BOUNDS, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
-  SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION
+  SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION, SATELLITE_TILES,
+  SATELLITE_MAX_ZOOM, SATELLITE_ATTRIBUTION
 } from "../../constants/map";
 
 // The map (MapLibre GL, drawn on the graphics card): one GeoJSON source per layer, built once per data load; colour,
@@ -30,7 +31,7 @@ const empty = { type: "FeatureCollection", features: [] };
 
 // Terrain shading under the base map's roads and labels (so under every Atlas layer too); added once the points are drawn,
 // so its tiles don't compete with the page's own data. Stronger zoomed out, where the relief is subtle.
-function addTerrain(m) {
+function addTerrain(m, shaded = true) {
   if (m.getSource("terrain")) return;
   m.addSource("terrain", { type: "raster-dem", tiles: [TERRAIN_TILES], tileSize: 256, maxzoom: 15, encoding: "terrarium",
                            attribution: TERRAIN_ATTRIBUTION });
@@ -38,7 +39,8 @@ function addTerrain(m) {
   m.addLayer({ id: "terrain-shade", type: "hillshade", source: "terrain",
                paint: { "hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"], 4, 0.8, 10, 0.55],
                         "hillshade-shadow-color": "#000000", "hillshade-highlight-color": "rgba(255, 255, 255, 0.22)",
-                        "hillshade-accent-color": "#000000", "hillshade-illumination-direction": 315 } }, under);
+                        "hillshade-accent-color": "#000000", "hillshade-illumination-direction": 315 },
+               layout: { visibility: shaded ? "visible" : "none" } }, under);
 }
 export const FIT_PADDING = 24;
 
@@ -112,12 +114,16 @@ const landColour = colours => {
 
 export default function MapView({ data, pipelines, land, landColours, show, colourBy, operatorColours, statuses, selected, shapes, drawing,
                                   flyTo, focus, onPick, onShape, onDrawCancel, visible = true, fitPadding = FIT_PADDING,
-                                  view3d = false, terrain = false }) {
+                                  view3d = false, terrain = false, basemap = "dark" }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
   const draft = useRef([]);
   const handlers = useRef({});
+  const baseLayers = useRef([]);  // the base map style's own layers (not Atlas's), read once it loads
+  const satellite = basemap === "satellite";
+  const satelliteNow = useRef(satellite);
+  satelliteNow.current = satellite;
   handlers.current = { onPick, onShape, onDrawCancel, drawing };
 
   // The map and its layers, once
@@ -132,6 +138,7 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
     if (process.env.NODE_ENV === "development") window.__atlasMap = m;  // for browser checks in development only
     const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10, className: "map-tip" });
     m.on("load", () => {
+      baseLayers.current = m.getStyle().layers.map(l => ({ id: l.id, type: l.type }));
       SOURCES.forEach(id => m.addSource(id, { type: "geojson", data: empty }));
       m.addSource("shapes", { type: "geojson", data: empty });
       m.addSource("draft", { type: "geojson", data: empty });
@@ -298,7 +305,7 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
     m.getSource("moves").setData(data ? features(data.moves, "facility_id") : empty);
     m.getSource("wells-3d").setData(data ? squares(features(data.wells), WELL_SIDE_M) : empty);
     m.getSource("facilities-3d").setData(data ? squares(features(data.facilities), FACILITY_SIDE_M) : empty);
-    if (data) m.once("idle", () => addTerrain(m));
+    if (data) m.once("idle", () => addTerrain(m, !satelliteNow.current));
   }), [data]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => m.getSource("pipelines").setData(pipelines || empty)), [pipelines]);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -324,6 +331,23 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
     m.setFilter("wells", ["in", ["get", "status"], ["literal", [...statuses]]]);
     m.setFilter("wells-3d", ["in", ["get", "status"], ["literal", [...statuses]]]);
   }), [colourBy, operatorColours, statuses]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Satellite: the imagery under the base map's roads and labels, its flat colour fills hidden; no hill shading (the
+  // imagery shows the relief) and a dark edge around the well dots so they stand out on it
+  useEffect(() => whenReady(m => {
+    if (satellite && !m.getSource("satellite")) {
+      m.addSource("satellite", { type: "raster", tiles: [SATELLITE_TILES], tileSize: 256, maxzoom: SATELLITE_MAX_ZOOM,
+                                 attribution: SATELLITE_ATTRIBUTION });
+      const first = baseLayers.current.find(l => l.type !== "background")?.id;
+      m.addLayer({ id: "satellite", type: "raster", source: "satellite", paint: { "raster-fade-duration": 0 } }, first);
+    }
+    if (m.getLayer("satellite")) m.setLayoutProperty("satellite", "visibility", satellite ? "visible" : "none");
+    baseLayers.current.filter(l => l.type === "fill" || l.type === "fill-extrusion")
+      .forEach(l => m.getLayer(l.id) && m.setLayoutProperty(l.id, "visibility", satellite ? "none" : "visible"));
+    if (m.getLayer("terrain-shade")) m.setLayoutProperty("terrain-shade", "visibility", satellite ? "none" : "visible");
+    m.setPaintProperty("wells", "circle-stroke-color", "#0b0f14");
+    m.setPaintProperty("wells", "circle-stroke-width", satellite ? 0.8 : 0);
+  }), [satellite]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Raised terrain (3D only, on request): its own elevation source, so the shading keeps the one it has
   useEffect(() => whenReady(m => {

@@ -16,8 +16,10 @@ export const LAYERS = [
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
 
 // landHolders: the three holders with most land shown, each with its colour (the rest are "Other")
+const BASEMAPS = [["dark", "Dark"], ["satellite", "Satellite"]];
+
 export default function LayerRail({ layers, counts, show, onShow, colourBy, onColourBy, statuses, onStatuses, operators,
-                                   landHolders = [], floating = false }) {
+                                   landHolders = [], floating = false, basemap = "dark", onBasemap }) {
   const toggleStatus = key => {
     const next = new Set(statuses);
     if (next.has(key)) next.delete(key);
@@ -56,6 +58,17 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
           </div>
         )}
       </div>
+      {onBasemap && (
+        <div style={s.group}>
+          <span style={ui.label}>Base map</span>
+          <div style={s.chips} role="group" aria-label="Base map">
+            {BASEMAPS.map(([key, label]) => (
+              <button key={key} type="button" aria-pressed={basemap === key} onClick={() => onBasemap(key)}
+                style={{ ...s.chip, ...(basemap === key ? s.chipOn : {}) }}>{label}</button>
+            ))}
+          </div>
+        </div>
+      )}
       <div style={s.group}>
         <span style={ui.label}>Colour wells by</span>
         <div style={s.chips} role="group">

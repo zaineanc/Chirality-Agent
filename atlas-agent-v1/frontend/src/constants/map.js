@@ -10,6 +10,14 @@ export const TERRAIN_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terr
 export const TERRAIN_ATTRIBUTION =
   '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain: USGS (3DEP, SRTM, GMTED2010), NOAA ETOPO1 and others</a>';
 
+// Satellite base map: EOX's Sentinel-2 cloudless 2025 mosaic (cloud-free Copernicus Sentinel-2 imagery, ~10 m per
+// pixel, no key). Licence (cloudless.eox.at/documentation/license, read 2026-10-21): non-commercial use under CC BY-NC-SA
+// 4.0 with attribution; commercial use needs EOX's paid licence. Atlas is internal and non-commercial.
+export const SATELLITE_TILES = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg";
+export const SATELLITE_MAX_ZOOM = 14;  // Sentinel-2's detail; the map enlarges these tiles beyond it
+export const SATELLITE_ATTRIBUTION =
+  '<a href="https://cloudless.eox.at">Sentinel-2 cloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025)';
+
 // What the map shows first: British Columbia's oil and gas regions
 export const BC_BOUNDS = [[-139.1, 48.2], [-114.0, 60.1]];
 
