@@ -34,3 +34,7 @@ export const INCIDENT_COLOUR = "#e66767";
 export const DORMANT_COLOUR = "#c98500";     // a ring around the well
 export const MOVE_COLOUR = "#9BE39B";
 export const SELECTION_COLOUR = "#FFD757";
+// Pipelines: lines in a light neutral (no fourth hue passes next to the status colours on all pairs); the line shape and
+// brightness tell them from the grey well dots. Active and new pipelines solid, the rest (abandoned, deactivated...) dashed.
+export const PIPELINE_COLOUR = "#e0e0e0";
+export const PIPELINE_IN_SERVICE = ["Active", "New"];

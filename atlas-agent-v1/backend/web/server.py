@@ -343,9 +343,16 @@ def map_layers(request: Request, target: str | None = None):
     return _json(request, {**layers(_map_codes(target)), "target": target})
 
 
+@app.get("/map/pipelines")
+def map_pipelines(request: Request, target: str | None = None):
+    """The Map page's BC pipeline routes as GeoJSON (asked for when the layer is switched on), gzipped."""
+    from ..map_data import pipelines
+    return _json(request, pipelines(_map_codes(target)))
+
+
 @app.get("/map/detail")
 def map_detail(kind: str, id: str):
-    """One map point's details and history (kind: well, facility or incident)."""
+    """One map point's details and history (kind: well, facility, incident or pipeline)."""
     from ..map_data import detail
     found = detail(kind, id)
     if found is None:

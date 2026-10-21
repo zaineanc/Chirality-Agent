@@ -24,7 +24,16 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
         <Figure label="Dormant wells" value={num(t.dormant)} />
         <Figure label="Pipeline incidents, 5 years" value={num(t.incidents_5y)} />
         <Figure label="Operator changes since 2022" value={num(t.moves_since_2022)} />
+        {t.pipeline_km > 0 && <Figure label="Pipelines, km" value={num(t.pipeline_km, 1)} />}
       </div>
+      {result.pipelines.length > 0 && (
+        <div style={s.block}>
+          <span style={ui.label}>Pipelines by type, km</span>
+          {result.pipelines.map(([kind, km]) => (
+            <div key={kind} style={s.row}><span style={s.name}>{kind}</span><span style={s.value}>{num(km, 1)}</span></div>
+          ))}
+        </div>
+      )}
       {t.wells > 0 && (
         <div style={s.block}>
           <span style={ui.label}>Wells by status</span>

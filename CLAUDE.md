@@ -675,6 +675,18 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   - **Measured in Edge on the DB copy:** page ready 1.8–1.9 s (1400 / 420 px), longest task while panning ≤ 67 ms, a
     well's details 0.27–0.30 s, a facility's 0.14 s, a whole-map selection 0.41 s end to end; layers cold 2.4 s, warm
     0.06 s, 1.2 MB gzipped (before the location field). Tests `tests/test_map.py`.
+  - **Pipelines (2026-10-20, user asked; branch `bc-pipelines`):** `bcer_registers` (rules 2) also loads BCER's permitted
+    pipeline segments (`PASR_PL_SEGMENT_LN`, paged, `maxAllowableOffset` 0.00005° ≈ 5 m: 375k → 78k route points) into
+    `bc_pipelines` (segment_id = project-segment, type, status, length, approval/cancel dates, operator name, `paths` JSON
+    in degrees). 6,145 segments, 21,545 km, 68 operators; 90.8% of segments (68.8% of length) link to a code (unlinked:
+    midstream, e.g. NorthRiver, Trans Mountain, Pacific Northern Gas). Coverage: routes recorded since 2016-07-11, which
+    include 2,052 segments (~9,860 km) approved before then; not every older pipeline. Licence: Open Government Licence –
+    British Columbia (commercial use allowed; attribution "Contains information licensed under the Open Government Licence
+    – British Columbia", on the Data sources page). `GET /map/pipelines[?target=]` (GeoJSON, 0.52 MB gzipped, sent only
+    when the layer is switched on: page open unchanged); selections count pipelines with a route point inside a drawn
+    area (whole length) by type; click = pipeline details. Colour: a light neutral line (#e0e0e0; no fourth hue passes
+    next to the status colours on all pairs), solid = Active/New, dashed = the rest. Fixed on the way: the hover label
+    was anchored to the feature's coordinates, which throws for lines (now at the pointer).
   - **Not done (the earlier plan's Tasks 2, 6, 7):** conformed inactive wells; BC incidents and dormant wells in the
     report evidence and summaries; their labels on the Incidents page. AB/SK wells have no coordinates yet (options:
     AER ST37 shapefile, ATS grid; SK petroleum well layer) and AB/SK production per well isn't stored (~13.7M rows).

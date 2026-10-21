@@ -1,5 +1,6 @@
 import calendar
 import io
+import json
 import threading
 import zipfile
 from datetime import date, timedelta
@@ -8,7 +9,7 @@ import pandas as pd
 from sqlalchemy import select
 from .db import (get_engine, loads, bc_well_locations, well_infrastructure, bc_well_production, bc_completions,
                  bc_well_injection, bc_facilities, facility_volumes, facility_operator_history, incident_events, bc_incidents,
-                 bc_dormant_wells, business_associates, bc_codes)
+                 bc_dormant_wells, business_associates, bc_codes, bc_pipelines, company_links)
 from .incident_log import _group_names
 from .metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS, BC_NOT_BUILT
 
@@ -134,16 +135,18 @@ def _build(conn):
                                 .where(v.province == "BC"), conn)
     e = incident_events.c
     incidents = pd.read_sql(select(incident_events).where(e.source == "bcer"), conn)
+    pipes, pipe_points = _pipelines_frame(conn)
     names = pd.read_sql(select(business_associates.c.ba_code, business_associates.c.legal_name)
                         .where(business_associates.c.province == "BC"), conn).drop_duplicates("ba_code")
     groups = _group_names(conn)
     codes = set(wells.operator.dropna()) | set(facilities.operator_ba.dropna()) | set(incidents.operator_ba.dropna()) \
-        | set(moves.operator_ba) | set(moves.previous)
+        | set(moves.operator_ba) | set(moves.previous) | set(pipes.operator.dropna())
     name_of = dict(zip(names.ba_code, names.legal_name))
     operators = {c: [name_of.get(c) or c, groups.get(c)] for c in sorted(codes)}
     dormant = dormant.merge(wells[["id", "latitude", "longitude", "operator"]], left_on="wa_num", right_on="id", how="left")
     return {"wells": wells, "matrix": matrix, "months": months, "days": days, "latest": latest, "window": window,
-            "facilities": facilities, "facility_volumes": facility_vols, "moves": moves, "incidents": incidents, "dormant": dormant, "operators": operators,
+            "facilities": facilities, "facility_volumes": facility_vols, "moves": moves, "pipelines": pipes,
+            "pipe_points": pipe_points, "incidents": incidents, "dormant": dormant, "operators": operators,
             "row": row}
 
 
@@ -235,7 +238,15 @@ def _select(d, wells, facilities, shapes, codes, statuses=None, layers=None):
         return keep
     w_keep, f_keep = shown("wells", w, "operator"), shown("facilities", f, "operator_ba")
     i_mask &= shown("incidents", i, "operator_ba")
-    return (w_mask & w_keep, f_mask & f_keep, i_mask, [m & w_keep for m in w_shapes], [m & f_keep for m in f_shapes])
+    # pipelines: those with a route point inside a drawn area (counted whole)
+    pipes, points = d["pipelines"], d["pipe_points"]
+    p_mask = np.zeros(len(pipes), dtype=bool)
+    if shapes and len(points["seg"]):
+        hit = np.logical_or.reduce([inside(points["lon"], points["lat"], s) for s in shapes])
+        p_mask[np.unique(points["seg"][hit])] = True
+    p_mask &= shown("pipelines", pipes, "operator")
+    return (w_mask & w_keep, f_mask & f_keep, i_mask, [m & w_keep for m in w_shapes], [m & f_keep for m in f_shapes],
+            p_mask)
 
 
 def selection(wells, facilities, shapes, codes=None, statuses=None, layers=None):
@@ -248,7 +259,9 @@ def selection(wells, facilities, shapes, codes=None, statuses=None, layers=None)
 
 def _selection(wells, facilities, shapes, codes, statuses, layers):
     d = _data()
-    w_mask, f_mask, i_mask, w_shapes, f_shapes = _select(d, wells, facilities, shapes, codes, statuses, layers)
+    w_mask, f_mask, i_mask, w_shapes, f_shapes, p_mask = _select(d, wells, facilities, shapes, codes, statuses, layers)
+    chosen_pipes = d["pipelines"][p_mask]
+    by_type = (chosen_pipes.groupby("line_type").length_m.sum() / 1000).sort_values(ascending=False)
     w, m, days, latest = d["wells"], d["matrix"], d["days"], d["latest"]
     chosen = w[w_mask]
     latest_boe = float(m[w_mask, -1].sum() / days[-1]) if latest else 0.0
@@ -263,7 +276,9 @@ def _selection(wells, facilities, shapes, codes, statuses, layers):
         "totals": {"wells": int(w_mask.sum()), "by_status": chosen.status.value_counts().to_dict(),
                    "dormant": int(chosen.dormant.sum()), "facilities": int(f_mask.sum()),
                    "boe_day_latest": round(latest_boe, 1), "incidents_5y": int((incidents.date >= since).sum()),
-                   "moves_since_2022": int(d["moves"].facility_id.isin(selected_facilities).sum()), "unplaced": 0},
+                   "moves_since_2022": int(d["moves"].facility_id.isin(selected_facilities).sum()),
+                   "pipeline_km": round(float(chosen_pipes.length_m.sum()) / 1000, 1), "unplaced": 0},
+        "pipelines": [[t, round(float(km), 1)] for t, km in by_type.items() if km > 0],
         "latest_month": latest,
         "monthly": {"months": d["months"], "boe_day": [round(float(v), 1) for v in m[w_mask].sum(axis=0) / days]},
         "operators": operators,
@@ -302,11 +317,53 @@ def _records(df):
 def detail(kind, item_id):
     """One point's details and history: kind well (WA number), facility (BC + 8 digits) or incident; None if unknown."""
     d = _data()
-    readers = {"well": _well_detail, "facility": _facility_detail, "incident": _incident_detail}
+    readers = {"well": _well_detail, "facility": _facility_detail, "incident": _incident_detail,
+               "pipeline": _pipeline_detail}
     if kind not in readers:
         return None
     with get_engine().connect() as conn:
         return _plain(readers[kind](conn, d, item_id))
+
+
+def _pipelines_frame(conn):
+    """(pipelines with their operator's code where the name links to one, every route point as arrays lon / lat / seg =
+    the pipeline's row) for drawing and for selections."""
+    pipes = pd.read_sql(select(bc_pipelines), conn)
+    cl = company_links.c
+    links = pd.read_sql(select(cl.published_name, cl.ba_code).where((cl.source == "bcer_registers") & cl.ba_code.isnot(None)), conn)
+    pipes["operator"] = pipes.operator_name.map(links.drop_duplicates("published_name").set_index("published_name").ba_code)
+    pipes["route"] = [json.loads(r) if r else [] for r in pipes.paths]
+    lon, lat, seg = [], [], []
+    for row, route in enumerate(pipes.route):
+        for path in route:
+            for x, y in path:
+                lon.append(x)
+                lat.append(y)
+                seg.append(row)
+    return pipes.drop(columns=["paths"]), {"lon": np.array(lon, dtype=float), "lat": np.array(lat, dtype=float),
+                                           "seg": np.array(seg, dtype=int)}
+
+
+def pipelines(codes=None):
+    """The pipeline layer as GeoJSON (MultiLineString per segment; properties id, operator, operator_name, type, status,
+    length_m), every operator's or only `codes`'s. Sent apart from the other layers: only when switched on."""
+    d = _data()
+    pipes = d["pipelines"] if codes is None else d["pipelines"][d["pipelines"].operator.isin(codes)]
+    features = [{"type": "Feature", "geometry": {"type": "MultiLineString", "coordinates": r.route},
+                 "properties": {"id": r.segment_id, "operator": r.operator, "operator_name": r.operator_name,
+                                "type": r.line_type, "status": r.status, "length_m": r.length_m}}
+                for r in pipes.itertuples()]
+    return _plain({"type": "FeatureCollection", "features": features})
+
+
+def _pipeline_detail(conn, d, segment_id):
+    rows = d["pipelines"][d["pipelines"].segment_id == segment_id]
+    if rows.empty:
+        return None
+    r = rows.iloc[0]
+    return {"kind": "pipeline", "id": segment_id, "province": "BC", "operator": r.operator, "operator_name": r.operator_name,
+            "type": r.line_type, "status": r.status, "length_m": r.length_m, "approval_date": r.approval_date,
+            "cancel_date": r.cancel_date, "authority": r.authority, "project": r.project_number}
 
 
 def _well_detail(conn, d, wa):

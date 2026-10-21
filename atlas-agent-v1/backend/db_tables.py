@@ -40,6 +40,7 @@ TABLES = {
     "bc_well_locations": ("Silver (cleaned sources)", ["bcer"], "BC Energy Regulator well surface coordinates (the map)"),
     "bc_facilities": ("Silver (cleaned sources)", ["bcer"], "BC Energy Regulator facility list, with coordinates"),
     "bc_incidents": ("Silver (cleaned sources)", ["bcer_registers"], "BC Energy Regulator pipeline incidents (map points)"),
+    "bc_pipelines": ("Silver (cleaned sources)", ["bcer_registers"], "BC Energy Regulator permitted pipeline routes (map lines)"),
     "bc_dormant_wells": ("Silver (cleaned sources)", ["bcer_registers"],
                          "BC Energy Regulator dormant wells (BC's dormancy rule, not Alberta's inactive list)"),
     "bc_completions": ("Silver (cleaned sources)", ["bcer"],

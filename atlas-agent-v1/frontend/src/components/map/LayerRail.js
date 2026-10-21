@@ -1,5 +1,5 @@
 import React from "react";
-import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR } from "../../constants/map";
+import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR, PIPELINE_COLOUR } from "../../constants/map";
 import { C, ui } from "../../styles/theme";
 
 // The Map page's left rail: layer switches with their swatch and count, "Colour wells by", and the legend for the
@@ -9,7 +9,8 @@ export const LAYERS = [
   ["facilities", "Facilities", { background: FACILITY_COLOUR }],
   ["incidents", "Pipeline incidents", { background: INCIDENT_COLOUR, borderRadius: "50%", border: "1px solid #fff" }],
   ["dormant", "Dormant wells", { border: `2px solid ${DORMANT_COLOUR}`, borderRadius: "50%" }],
-  ["moves", "Operator changes", { border: `2px solid ${MOVE_COLOUR}`, borderRadius: "50%" }]
+  ["moves", "Operator changes", { border: `2px solid ${MOVE_COLOUR}`, borderRadius: "50%" }],
+  ["pipelines", "Pipelines", { height: 3, background: PIPELINE_COLOUR, alignSelf: "center" }]
 ];
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
 
@@ -35,6 +36,12 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
             <span style={s.count}>{counts[key] != null ? counts[key].toLocaleString() : ""}</span>
           </label>
         ))}
+        {show.pipelines && (
+          <div style={s.lineKey}>
+            <span style={{ ...s.line, borderTop: `2px solid ${PIPELINE_COLOUR}` }} aria-hidden="true" />Active, new
+            <span style={{ ...s.line, borderTop: `2px dashed ${PIPELINE_COLOUR}`, marginLeft: 10 }} aria-hidden="true" />Other
+          </div>
+        )}
       </div>
       <div style={s.group}>
         <span style={ui.label}>Colour wells by</span>
@@ -79,5 +86,7 @@ const s = {
                padding: "2px 0", fontFamily: "inherit", textAlign: "left", cursor: "pointer", width: "100%" },
   legendOff: { opacity: 0.4, textDecoration: "line-through" },
   dot: { width: 10, height: 10, borderRadius: "50%", flex: "none" },
-  unit: { fontSize: 12, color: C.muted }
+  unit: { fontSize: 12, color: C.muted },
+  lineKey: { display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.muted, paddingLeft: 24 },
+  line: { width: 18, height: 0, display: "inline-block" }
 };

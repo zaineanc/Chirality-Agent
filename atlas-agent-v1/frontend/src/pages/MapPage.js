@@ -7,7 +7,7 @@ import SearchBox from "../components/map/SearchBox";
 import OperatorSelect from "../components/common/OperatorSelect";
 import useRemembered from "../hooks/useRemembered";
 import { namedRows } from "../utils/rows";
-import { getMapLayers, getMapDetail, postMapSelection, downloadMapSelection } from "../api/client";
+import { getMapLayers, getMapDetail, getMapPipelines, postMapSelection, downloadMapSelection } from "../api/client";
 import { STATUS, OPERATOR_COLOURS } from "../constants/map";
 import { C, ui } from "../styles/theme";
 
@@ -16,7 +16,7 @@ import { C, ui } from "../styles/theme";
 // Shift+click adds points to a selection and Draw area adds areas; the right panel then shows their combined numbers
 // (search finds a well or facility, flies there and opens it)
 // (POST /map/selection, asked 150 ms after the last change; a reply to an older selection is ignored).
-const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];
+const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines"];
 const ALL_STATUSES = new Set(STATUS.map(([k]) => k));
 const NO_SELECTION = { wells: [], facilities: [] };
 
@@ -25,7 +25,9 @@ export default function MapPage({ status }) {
   const [target, setTarget] = useRemembered("atlas.map.operator", "");
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  const [show, setShow] = useState({ wells: true, facilities: true, incidents: false, dormant: false, moves: false });
+  const [show, setShow] = useState({ wells: true, facilities: true, incidents: false, dormant: false, moves: false,
+                                     pipelines: false });
+  const [pipes, setPipes] = useState({ target: null, data: null });  // asked for when the layer is first switched on
   const [colourBy, setColourBy] = useState("status");
   const [statuses, setStatuses] = useState(ALL_STATUSES);
   const [picked, setPicked] = useState(null);           // {kind, id}
@@ -48,6 +50,13 @@ export default function MapPage({ status }) {
     getMapLayers(target).then(d => { if (current) setData(d); }).catch(e => { if (current) setError(e.message); });
     return () => { current = false; };
   }, [target]);
+
+  useEffect(() => {
+    if (!show.pipelines || (pipes.data && pipes.target === target)) return;
+    let current = true;
+    getMapPipelines(target).then(d => { if (current) setPipes({ target, data: d }); }).catch(e => { if (current) setError(e.message); });
+    return () => { current = false; };
+  }, [show.pipelines, target]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!picked) return setDetail({ data: null, loading: false, error: null });
@@ -87,10 +96,11 @@ export default function MapPage({ status }) {
       .sort((a, b) => b[1] - a[1]).slice(0, OPERATOR_COLOURS.length);
     return {
       counts: { wells: wells.length, facilities: data?.facilities.rows.length, incidents: data?.incidents.rows.length,
-                dormant: data?.dormant.rows.length, moves: data?.moves.rows.length, status: byStatus },
+                dormant: data?.dormant.rows.length, moves: data?.moves.rows.length, status: byStatus,
+                pipelines: pipes.target === target ? pipes.data?.features.length : undefined },
       operators: top.map(([ba], i) => ({ ba, name: data.operators[ba]?.[0] || ba, colour: OPERATOR_COLOURS[i] }))
     };
-  }, [data]);
+  }, [data, pipes, target]);  // eslint-disable-line react-hooks/exhaustive-deps
   const operatorColours = useMemo(() => Object.fromEntries(operators.map(o => [o.ba, o.colour])), [operators]);
 
   const pick = (kind, id, shift) => {
@@ -137,7 +147,7 @@ export default function MapPage({ status }) {
         <LayerRail layers={SHOWN_LAYERS} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
           onColourBy={setColourBy} statuses={statuses} onStatuses={setStatuses} operators={operators} />
         <div className="map-main">
-          <MapView data={data} show={show} colourBy={colourBy} operatorColours={operatorColours} statuses={statuses}
+          <MapView data={data} pipelines={pipes.target === target ? pipes.data : null} show={show} colourBy={colourBy} operatorColours={operatorColours} statuses={statuses}
             selected={selection} shapes={shapes} drawing={drawing} flyTo={flyTo} onPick={pick}
             onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
             onDrawCancel={() => setDrawing(false)} />

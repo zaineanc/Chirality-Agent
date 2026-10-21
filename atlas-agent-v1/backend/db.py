@@ -1,5 +1,5 @@
 from functools import lru_cache
-from sqlalchemy import MetaData, Table, Column, String, Float, Integer, Index, inspect, text
+from sqlalchemy import MetaData, Table, Column, String, Float, Integer, Index, Text, inspect, text
 from .db_connection import make_engine
 
 # The structured data store. Tables are defined here once; new sources (e.g. AER wells, incidents) add theirs.
@@ -528,6 +528,24 @@ bc_incidents = Table(
     Column("cause_description", String(1000)),
     Column("latitude", Float),
     Column("longitude", Float),
+)
+
+# Silver: BC Energy Regulator permitted pipeline segments (bcer_registers: the PASR pipeline segment layer, routes recorded
+# since 2016-07-11, which include older pipelines; Open Government Licence - BC). One row per project x segment; `paths`
+# = the route as JSON [[[lon, lat], ...], ...] in degrees, simplified on the server to ~5 m for the map
+bc_pipelines = Table(
+    "bc_pipelines", metadata,
+    Column("segment_id", String(20), primary_key=True),   # "000000027-1" (project number - segment number)
+    Column("project_number", String(12)),
+    Column("segment_number", Integer),
+    Column("line_type", String(40)),                       # Gathering, Transmission, Fuel Gas, Flow, Distribution...
+    Column("status", String(30)),                          # Active, New, Abandoned, Deactivated, Removed...
+    Column("length_m", Float),                             # BCER's physical pipe length
+    Column("approval_date", String(10)),
+    Column("cancel_date", String(10)),
+    Column("operator_name", String(150)),                  # the permit holder (company_links source bcer_registers)
+    Column("authority", String(10)),                       # ERAA (BC) or CER (federal)
+    Column("paths", Text),
 )
 
 # Silver: BC Energy Regulator dormant well population (bcer_registers): BC's Dormancy and Shutdown Regulation (no activity
