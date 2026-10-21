@@ -35,11 +35,11 @@ export default function OperatorSelect({ targets, value, onChange, all = false, 
 
 const s = {
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
-  row: { display: "flex", alignItems: "stretch", minWidth: 0 },
-  select: { ...ui.input, minWidth: 240, maxWidth: "100%", flex: "1 1 auto", padding: "5px 8px", borderRadius: 0 },
+  row: { display: "flex", alignItems: "stretch", gap: 4, minWidth: 0 },
+  select: { ...ui.input, minWidth: 240, maxWidth: "100%", flex: "1 1 auto", padding: "6px 10px" },
   step: {
-    background: C.header, color: C.gold, border: `1px solid ${C.border}`, padding: "0 10px", fontFamily: "inherit",
-    fontSize: 16, fontWeight: 700, cursor: "pointer", flex: "none"
+    background: C.raised, color: C.cyanText, border: "none", borderRadius: 8, padding: "0 10px", fontFamily: "inherit",
+    fontSize: 16, fontWeight: 600, cursor: "pointer", flex: "none"
   },
   off: { color: C.muted, opacity: 0.45, cursor: "default" }
 };

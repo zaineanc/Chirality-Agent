@@ -18,6 +18,12 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
   const summary = status?.summary;
   const updating = running && job?.kind?.startsWith("update");
   const low = requests && requests.remaining <= Math.max(3, requests.limit * 0.1);
+  // the running or last action: above the next report while it runs (its progress in view), under it once done
+  const jobCard = job && (
+    <>{running && <div style={s.rule} />}
+      <JobCard job={job} alertConfigured={!!status?.alert_configured} compact
+        reportReady={reportReady && job?.status === "done" && job?.result?.report !== undefined} /></>
+  );
 
   return (
     <div style={s.panel}>
@@ -46,10 +52,10 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
       </div>
       {exportsOpen && <ExportsCard status={status} compact />}
 
+      {running && jobCard}
       <div style={s.rule} />
       {composer}
-      {job && <><div style={s.rule} /><JobCard job={job} alertConfigured={!!status?.alert_configured} compact
-        reportReady={reportReady && job?.status === "done" && job?.result?.report !== undefined} /></>}
+      {job && !running && <><div style={s.rule} />{jobCard}</>}
 
       <a href="#/sources" style={s.credit}>Data: Petrinex (© Government of Alberta), AER, BC Energy Regulator, Government of Canada</a>
     </div>

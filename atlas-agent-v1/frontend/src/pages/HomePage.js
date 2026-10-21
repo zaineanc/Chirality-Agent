@@ -27,7 +27,7 @@ const TABS = [["status", "Status and report"], ["layers", "Layers"], ["details",
 export default function HomePage({ statusState, jobState, reportReady, visible }) {
   const { status, error: statusError } = statusState;
   const { job, setJob, running } = jobState;
-  const phone = useMediaQuery("(max-width: 640px)");
+  const phone = useMediaQuery("(max-width: 1100px)");  // the floating panels need ~1,100 px: below, map then tabs
 
   // ---- the next report (the former control panel)
   const [email, setEmail] = useState(true);

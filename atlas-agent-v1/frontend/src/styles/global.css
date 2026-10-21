@@ -56,7 +56,7 @@ code {
 @keyframes info-tip-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* A visible focus ring for keyboard users (buttons, links, inputs) */
-button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible {
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
   outline: 2px solid #48b8c8; outline-offset: 2px;
 }
 
@@ -114,15 +114,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visibl
 .home-toolbar input[type=search] { width: 210px; }
 .home-left { position: absolute; top: 76px; left: 16px; width: 360px; max-height: calc(100% - 92px); overflow-y: auto; z-index: 3; }
 .home-show { position: absolute; top: 76px; left: 16px; z-index: 3; }
-.home-right { position: absolute; top: 76px; right: 16px; width: 320px; max-height: calc(100% - 92px); z-index: 3;
+.home-right { position: absolute; top: 76px; right: 16px; width: 320px; max-height: calc(100% - 76px - 120px); z-index: 3;
   display: flex; flex-direction: column; gap: 12px; }
 .home-right > aside { overflow-y: auto; min-height: 0; }
-.home-side { flex: 0 1 auto; max-height: 65%; }
+.home-side { flex: 0 1 auto; max-height: 60vh; }
 .home-note { position: absolute; top: 140px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 8px 14px;
   background: rgba(23, 31, 43, 0.92); border: 1px solid #263345; border-radius: 999px; color: #d3dbe4; font-size: 13px; }
 .home-note-error { color: #ff9a8f; }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-@media (max-width: 1180px) {
+@media (max-width: 1460px) {
   .home-toolbar { left: 392px; right: 352px; transform: none; min-width: 0; max-width: none; }
   .home-toolbar > div { flex-wrap: wrap !important; }
   .panel-hidden .home-toolbar { left: 170px; }

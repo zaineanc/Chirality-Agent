@@ -50,7 +50,7 @@ export const ui = {
   },
   input: {
     background: C.raised, border: `1px solid transparent`, borderRadius: R.control, color: C.text, fontFamily: FONT,
-    fontSize: 14, padding: "7px 11px", outline: "none", minWidth: 220
+    fontSize: 14, padding: "7px 11px", minWidth: 220
   },
   button: {
     background: C.gold, color: C.ink, border: `1px solid ${C.gold}`, borderRadius: R.control, padding: "8px 18px",
