@@ -104,6 +104,30 @@ def tract_numbers(text):
     return out
 
 
+# A tract's cells as the registry writes them: a number, optionally "F" (fractional: only part of the unit or section,
+# which part not given; written "fractional" in the Ministry's orders) and a part of a section: a half (N, S, E, W) or a
+# quarter (NE, NW, SE, SW). Sections are drawn in quarters, so whole, half and quarter sections share edges exactly.
+CELL = re.compile(r"(\d+)(?:-(\d+))?(F?)(NE|NW|SE|SW|N|S|E|W)?")
+QUARTERS = {None: ("NE", "NW", "SE", "SW"), "N": ("NE", "NW"), "S": ("SE", "SW"), "E": ("NE", "SE"), "W": ("NW", "SW"),
+            "NE": ("NE",), "NW": ("NW",), "SE": ("SE",), "SW": ("SW",)}
+
+
+def tract_cells(text):
+    """A tract description's cells, in order, each once: [(number, part or None, fractional)]: "22NE 29FSW 71-72 99F" ->
+    [(22, "NE", False), (29, "SW", True), (71, None, False), (72, None, False), (99, None, True)]."""
+    out = []
+    for token in str(text or "").replace(",", " ").upper().split():
+        m = CELL.fullmatch(token)
+        if not m:
+            continue
+        first, last = int(m[1]), int(m[2] or m[1])
+        for n in range(first, last + 1):
+            cell = (n, m[4], m[3] == "F")
+            if cell not in out:
+                out.append(cell)
+    return out
+
+
 def nts_unit_box(block_text, unit):
     """(west, south, east, north) in degrees (west negative) of unit 1-100 of a registry NTS block ("094H11G"); None."""
     m = NTS_BLOCK.fullmatch(str(block_text or "").strip().upper())
@@ -175,6 +199,19 @@ def dls_section_box(model, township_text, section):
         return model["c"] + model["e"] * west / cos + off_lon
     n0, w0 = (township - 1) * 6 + srow, (rng - 1) * 6 + scol
     return (round(lon(w0 + 1), 7), round(lat(n0), 7), round(lon(w0), 7), round(lat(n0 + 1), 7))
+
+
+def dls_quarter_box(model, township_text, section, quarter):
+    """(west, south, east, north) of one quarter (NE, NW, SE, SW) of a section, as dls_section_box draws it; None. The
+    quarters' inner edges are the section's midlines, so neighbouring quarters (in one section or the next) share edges."""
+    box = dls_section_box(model, township_text, section)
+    if box is None or quarter not in ("NE", "NW", "SE", "SW"):
+        return None
+    w, s, e, n = box
+    mid_lon, mid_lat = round((w + e) / 2, 7), round((s + n) / 2, 7)
+    south, north = (mid_lat, n) if quarter[0] == "N" else (s, mid_lat)
+    west, east = (mid_lon, e) if quarter[1] == "E" else (w, mid_lon)
+    return (west, south, east, north)
 
 
 def land_shape(boxes):

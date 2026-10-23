@@ -141,7 +141,8 @@ function Title({ d, onOpen, onClose }) {
                    ["Issued", d.issue_date], ["Term", d.term ? `${d.term} years` : null],
                    [d.term_ends && d.term_ends < today ? "First term ended" : "First term ends", d.term_ends],
                    ["Ended", d.ended], ["Bonus paid", money(d.bonus_paid)],
-                   ["Per hectare", d.dollar_per_ha ? `$${num(d.dollar_per_ha, 2)}` : null]]} />
+                   ["Per hectare", d.dollar_per_ha ? `$${num(d.dollar_per_ha, 2)}` : null],
+                   ["Fractional cells", d.fractional ? `${d.fractional}, drawn whole` : null]]} />
       {d.holders?.length > 0 && (
         <div style={s.block}>
           <span style={ui.label}>Holders</span>

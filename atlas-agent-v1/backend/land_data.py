@@ -157,6 +157,7 @@ def title_detail(title_id):
         "issue_date": r.get("issue_date"), "effective_date": r.get("effective_date"), "term": r.get("term"),
         "term_ends": r.get("initial_expiry_date"), "ended": r.get("expiry_date"), "area_ha": r.get("area_ha"), "bonus_paid": r.get("bonus_paid"),
         "dollar_per_ha": r.get("dollar_per_ha"), "lat": r.get("latitude"), "lon": r.get("longitude"),
+        "fractional": r.get("fractional"),
         "holders": holders,
         "tracts": [{"tract": int(x.tract_number), "system": x.land_system, "where": x.high_desc, "cells": x.low_desc}
                    for x in tracts.itertuples()],

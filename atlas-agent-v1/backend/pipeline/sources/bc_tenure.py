@@ -17,8 +17,9 @@ from ..silver import text, number
 # Title_Tract_Rights, Title_Wells...; 40 MB; ~44,800 titles, ~11,000 active over ~5.8 million ha, ~230 holders). Licence:
 # Open Government Licence - British Columbia (attribution "Contains information licensed under the Open Government
 # Licence - British Columbia"). The registry's title polygons and PNG grid layers are "Access Only", so Atlas draws each
-# active title's land itself from its tract locations: NTS units (geo.nts_unit_box) and DLS sections (geo.dls_section_box,
-# fitted to BC wells' surveyed coordinates). Holders are company names, linked to BA codes by exact name.
+# active title's land itself from its tract locations: NTS units (geo.nts_unit_box) and DLS sections in quarters
+# (geo.dls_quarter_box, fitted to BC wells' surveyed coordinates), so half and quarter sections are drawn as just that
+# part. A cell written "F" (fractional: only part of it, which part not given) is drawn whole and counted. Holders are company names, linked to BA codes by exact name.
 
 URL = ("https://catalogue.data.gov.bc.ca/dataset/300c0980-b5e3-4202-b0da-d816f14fadad/resource/"
        "c212a8a7-c625-4464-b9c8-4527c843f52f/download/ips_extract.zip")
@@ -67,31 +68,37 @@ def _shapes(tracts, active, model):
     """Each active title's land: boxes, outline, centre, cells placed and missing (bc_title_shapes)."""
     out = []
     for title_id, rows in tracts[tracts.title_id.isin(active)].groupby("title_id"):
-        boxes, missing = [], 0
+        boxes, missing, fractional = [], 0, 0
         for system, high, low in zip(rows.land_system, rows.high_desc, rows.low_desc):
-            for n in geo.tract_numbers(low):
-                box = geo.nts_unit_box(high, n) if system == "NTS" else geo.dls_section_box(model, high, n) if system == "TWP" else None
-                if box:
-                    boxes.append(box)
+            for n, part, partly in geo.tract_cells(low):
+                if system == "NTS":
+                    cell = [geo.nts_unit_box(high, n)]
+                elif system == "TWP":
+                    cell = [geo.dls_quarter_box(model, high, n, q) for q in geo.QUARTERS[part]]
+                else:
+                    cell = [None]
+                if all(cell):
+                    boxes += cell
+                    fractional += partly
                 else:
                     missing += 1
         if not boxes:
             out.append({"title_id": title_id, "boxes": None, "outline": None, "latitude": None, "longitude": None,
-                        "cells": 0, "missing": missing})
+                        "cells": 0, "missing": missing, "fractional": fractional})
             continue
         merged, outline = geo.land_shape(boxes)
         out.append({"title_id": title_id, "boxes": json.dumps(merged, separators=(",", ":")),
                     "outline": json.dumps(outline, separators=(",", ":")),
                     "latitude": round(sum((b[1] + b[3]) / 2 for b in boxes) / len(boxes), 5),
                     "longitude": round(sum((b[0] + b[2]) / 2 for b in boxes) / len(boxes), 5),
-                    "cells": len(set(boxes)), "missing": missing})
+                    "cells": len(set(boxes)), "missing": missing, "fractional": fractional})
     return pd.DataFrame(out, columns=[c.name for c in bc_title_shapes.c])
 
 
 class BCTenureSource(PipelineSource):
     key = "bc_tenure"
     name = "BC petroleum and natural gas titles (tenure registry)"
-    rules_version = 1
+    rules_version = 2   # 2: half and quarter sections drawn as that part; fractional cells counted
 
     def fetch(self, previous):
         since = previous["ips_extract.zip"]["fetched_at"] if "ips_extract.zip" in previous else None

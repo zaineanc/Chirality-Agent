@@ -20,6 +20,27 @@ def test_tract_numbers_expand_ranges():
     assert geo.tract_numbers(None) == [] and geo.tract_numbers("ALL") == []
 
 
+def test_tract_cells_read_parts_and_fractional_cells():
+    assert geo.tract_cells("14 15 22NE 22S 23") == [(14, None, False), (15, None, False), (22, "NE", False),
+                                                     (22, "S", False), (23, None, False)]
+    assert geo.tract_cells("29FSW 30S 17FW") == [(29, "SW", True), (30, "S", False), (17, "W", True)]
+    assert geo.tract_cells("71-73 99F") == [(71, None, False), (72, None, False), (73, None, False), (99, None, True)]
+    assert geo.tract_cells(None) == [] and geo.tract_cells("ALL") == []
+    assert geo.QUARTERS[None] == ("NE", "NW", "SE", "SW") and geo.QUARTERS["S"] == ("SE", "SW")
+
+
+def test_dls_quarters_tile_their_section():
+    model = dict(geo.DLS_FIT)
+    w, s, e, n = geo.dls_section_box(model, "08014", 1)
+    q = {k: geo.dls_quarter_box(model, "08014", 1, k) for k in ("NE", "NW", "SE", "SW")}
+    assert min(b[0] for b in q.values()) == w and max(b[2] for b in q.values()) == e
+    assert min(b[1] for b in q.values()) == s and max(b[3] for b in q.values()) == n, "the quarters cover the section"
+    assert q["NE"][0] == q["NW"][2] and q["NE"][1] == q["SE"][3], "neighbouring quarters share their edges"
+    assert q["NE"][2] == e and q["NE"][3] == n, "NE is the north-east corner"
+    assert geo.dls_quarter_box(model, "08014", 2, "SE")[2] == q["SW"][0], "and across sections too"
+    assert geo.dls_quarter_box(model, "08014", 1, "X") is None
+
+
 def test_dls_fit_recovers_the_grid_and_sections_share_edges():
     # wells placed by a known model: the fit gives the model back, and a section holds its LSD centres
     truth = {"a": 49.05, "b": 0.0145, "c": -118.0, "e": -0.0146, "offsets": {}}
@@ -66,7 +87,7 @@ def _extract():
         "Title_Owner.csv": ['Title Number Id|"Client Code"|"Percentage Ownership"', '1|"NW"|40', '1|"PRAIRIE"|60', '2|"NW"|100', '3|""|'],
         "Clients.csv": ['Client Code|"Client Name"|"Address Line 1"', '"NW"|"NORTHWIND RESOURCES LTD."|""', '"PRAIRIE"|"PRAIRIE GAS CORP."|""'],
         "Title_Tract_Locations.csv": ['Title Number Id|"Tract Number"|"Land Sys"|"High Level Desc"|"Low Level Desc"',
-                                     '1|1|"NTS"|"094B16D"|"44-45 54"', '2|1|"TWP"|"08014"|"1 2"', '3|1|"NTS"|"094B16D"|"1"'],
+                                     '1|1|"NTS"|"094B16D"|"44-45 54F"', '2|1|"TWP"|"08014"|"1 2NE"', '3|1|"NTS"|"094B16D"|"1"'],
         "Title_Tract_Rights.csv": ['Title Number Id|"Tract Number"|"Tract Right Order"|"Include Exclude Ind"|"Tract Right Code"|'
                                    '"Strata Zone Code"|"Standard Zone Code"|"Description"',
                                    '1|1|1|"I"|"PNG"|"DB"|"31501"|"BASAL MONTNEY LAG-BELLOY-TAYLOR FLAT"'],
@@ -107,7 +128,13 @@ def test_bc_tenure_source_builds_titles_holders_and_land(land_db, temp_pipeline)
     assert owners[["title_id", "client_name", "share"]].values.tolist() == [
         [1, "NORTHWIND RESOURCES LTD.", 40.0], [1, "PRAIRIE GAS CORP.", 60.0], [2, "NORTHWIND RESOURCES LTD.", 100.0]]
     assert shapes.title_id.tolist() == [1, 2], "land for active titles only"
-    assert shapes.cells.tolist() == [3, 2] and shapes.missing.tolist() == [0, 0]
+    assert shapes.cells.tolist() == [3, 5] and shapes.missing.tolist() == [0, 0], "title 2: section 1's 4 quarters + 2NE"
+    assert shapes.fractional.tolist() == [1, 0], "unit 54F is fractional: drawn whole, counted"
+    import json
+    boxes = json.loads(shapes.boxes[1])
+    area = sum((e - w) * (n - s) for w, s, e, n in boxes)
+    whole = geo.dls_section_box(geo.DLS_FIT, "08014", 1)
+    assert 1.2 < area / ((whole[2] - whole[0]) * (whole[3] - whole[1])) < 1.3, "1 section + 1 quarter, roughly"
     linked = dict(zip(links.published_name, links.ba_code))
     assert linked["NORTHWIND RESOURCES LTD."] == "T001" and pd.isna(linked["PRAIRIE GAS CORP."])
     assert db.bc_title_shapes is not None
@@ -129,7 +156,8 @@ def test_land_layer_detail_and_selection(land_db):
     assert [(h["name"], h["share"], h["ba_code"]) for h in d["holders"]] == [
         ("PRAIRIE GAS CORP.", 60.0, None), ("NORTHWIND RESOURCES LTD.", 40.0, "T001")]
     assert d["rights"][0]["zone"].startswith("BASAL MONTNEY") and [w["id"] for w in d["wells"]] == ["00001"]
-    assert d["tracts"] == [{"tract": 1, "system": "NTS", "where": "094B16D", "cells": "44-45 54"}]
+    assert d["tracts"] == [{"tract": 1, "system": "NTS", "where": "094B16D", "cells": "44-45 54F"}]
+    assert d["fractional"] == 1, "a title says how many of its cells are fractional (drawn whole)"
     assert land_db.title_detail("3")["status"] == "C" and land_db.title_detail("999") is None
     w, s, e, n = geo.nts_unit_box("094B16D", 44)
     around = [(w - 0.01, s - 0.01), (e + 0.03, s - 0.01), (e + 0.03, n + 0.02), (w - 0.01, n + 0.02)]

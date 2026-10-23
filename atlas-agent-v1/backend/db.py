@@ -616,8 +616,9 @@ bc_title_shapes = Table(
     Column("outline", Text),                                # JSON [[[x, y], [x, y]], ...]
     Column("latitude", Float),                              # the land's centre (mean of its box centres)
     Column("longitude", Float),
-    Column("cells", Integer),                               # grid units and sections placed
+    Column("cells", Integer),                               # NTS units and quarter sections placed
     Column("missing", Integer),                             # units or sections that couldn't be placed
+    Column("fractional", Integer),                          # cells written "F" (only partly held): drawn whole
 )
 
 # Silver: BC Energy Regulator dormant well population (bcer_registers): BC's Dormancy and Shutdown Regulation (no activity
