@@ -110,6 +110,17 @@ function hollowSquare(size, ring, edge, thickness = 2) {
   return { width: size, height: size, data };
 }
 
+// One pipeline's route, highlighted, with its start and end (the first and last points of its route as BCER records it)
+function pipeHighlight(feature) {
+  if (!feature) return empty;
+  const lines = feature.geometry.type === "MultiLineString" ? feature.geometry.coordinates : [feature.geometry.coordinates];
+  const first = lines[0]?.[0], last = lines[lines.length - 1]?.[lines[lines.length - 1].length - 1];
+  if (!first || !last) return empty;
+  const point = (coordinates, end) => ({ type: "Feature", properties: { end }, geometry: { type: "Point", coordinates } });
+  return { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: feature.geometry },
+                                                 point(first, "Start"), point(last, "End")] };
+}
+
 // Wells drawn on exactly the same point: the first well there carries how many share it (`stack`), the rest 0
 function stacks(fc) {
   const first = new Map();
@@ -130,12 +141,14 @@ const landColour = colours => {
 
 export default function MapView({ data, pipelines, land, landColours, show, colourBy, operatorColours, statuses, selected, shapes, drawing,
                                   flyTo, focus, onPick, onShape, onDrawCancel, visible = true, fitPadding = FIT_PADDING,
-                                  view3d = false, terrain = false, basemap = "dark", related = [] }) {
+                                  view3d = false, terrain = false, basemap = "dark", related = [], pickedPipe = null }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
   const draft = useRef([]);
   const handlers = useRef({});
+  const pipeById = useRef(new Map());   // each pipeline's whole route by id (hover finds only the piece under the pointer)
+  const pinnedPipe = useRef(null);      // the picked pipeline: stays highlighted when the pointer moves off
   const baseLayers = useRef([]);  // the base map style's own layers (not Atlas's), read once it loads
   const satellite = basemap === "satellite";
   const satelliteNow = useRef(satellite);
@@ -178,6 +191,22 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
       m.addLayer({ id: "pipelines-old", type: "line", source: "pipelines", filter: ["!", inService],
                    paint: { "line-color": PIPELINE_COLOUR, "line-width": r(0.6, 2), "line-opacity": 0.55,
                             "line-dasharray": [2, 2] } });
+      // the hovered or picked pipeline: its whole route over a dark casing, its start and end marked
+      m.addSource("pipe-highlight", { type: "geojson", data: empty });
+      const isLine = ["!", ["has", "end"]];  // the route (MultiLineString or LineString), not its end points
+      m.addLayer({ id: "pipe-casing", type: "line", source: "pipe-highlight", filter: isLine,
+                   layout: { "line-cap": "round", "line-join": "round" },
+                   paint: { "line-color": "#0b0f14", "line-width": r(5, 9), "line-opacity": 0.85 } });
+      m.addLayer({ id: "pipe-line", type: "line", source: "pipe-highlight", filter: isLine,
+                   layout: { "line-cap": "round", "line-join": "round" },
+                   paint: { "line-color": SELECTION_COLOUR, "line-width": r(2.5, 4.5) } });
+      m.addLayer({ id: "pipe-ends", type: "circle", source: "pipe-highlight", filter: ["has", "end"],
+                   paint: { "circle-radius": r(4, 7), "circle-stroke-width": 2.5, "circle-stroke-color": SELECTION_COLOUR,
+                            "circle-color": ["match", ["get", "end"], "Start", SELECTION_COLOUR, "#0b0f14"] } });
+      m.addLayer({ id: "pipe-end-labels", type: "symbol", source: "pipe-highlight", filter: ["has", "end"],
+                   layout: { "text-field": ["get", "end"], "text-font": ["Noto Sans Regular"], "text-size": 12,
+                             "text-offset": [0, -1.4], "text-allow-overlap": true, "text-ignore-placement": true },
+                   paint: { "text-color": "#ffffff", "text-halo-color": "#0b0f14", "text-halo-width": 1.6 } });
       // the 3D view's columns and blocks (hidden in 2D)
       m.addSource("wells-3d", { type: "geojson", data: empty });
       m.addSource("facilities-3d", { type: "geojson", data: empty });
@@ -287,6 +316,11 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
       }
       const hit = ready.current && near(e);
       m.getCanvas().style.cursor = hit ? "pointer" : "";
+      const pipe = hit && hit.kind === "pipeline" ? hit.id : pinnedPipe.current;
+      if (pipe !== m._atlasPipe) {
+        m._atlasPipe = pipe;
+        m.getSource("pipe-highlight")?.setData(pipeHighlight(pipeById.current.get(pipe)));
+      }
       if (!hit) return tip.remove();
       const p = hit.f.properties;
       const line = hit.kind === "pipeline"
@@ -298,7 +332,13 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
         : `${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(p.boe_day).toLocaleString()} boe/day` : ""}`;
       tip.setLngLat(hit.f.geometry.type === "Point" ? hit.f.geometry.coordinates : e.lngLat).setText(line).addTo(m);  // a line: at the pointer
     });
-    m.getCanvas().addEventListener("mouseleave", () => tip.remove());
+    m.getCanvas().addEventListener("mouseleave", () => {
+      tip.remove();
+      if (m._atlasPipe !== pinnedPipe.current) {
+        m._atlasPipe = pinnedPipe.current;
+        m.getSource("pipe-highlight")?.setData(pipeHighlight(pipeById.current.get(pinnedPipe.current)));
+      }
+    });
     const key = e => {
       if (e.key === "Escape" && handlers.current.drawing) {
         draft.current = [];
@@ -339,7 +379,15 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
     if (data) m.once("idle", () => addTerrain(m, !satelliteNow.current));
   }), [data]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => whenReady(m => m.getSource("pipelines").setData(pipelines || empty)), [pipelines]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => whenReady(m => {
+    m.getSource("pipelines").setData(pipelines || empty);
+    pipeById.current = new Map((pipelines?.features || []).map(f => [f.properties.id, f]));
+  }), [pipelines]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => whenReady(m => {
+    pinnedPipe.current = pickedPipe;
+    m._atlasPipe = pickedPipe;
+    m.getSource("pipe-highlight").setData(pipeHighlight(pipeById.current.get(pickedPipe)));
+  }), [pickedPipe, pipelines]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => whenReady(m => m.getSource("land").setData(land || empty)), [land]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => whenReady(m => {
     m.setPaintProperty("land-fill", "fill-color", landColour(landColours));
@@ -350,7 +398,8 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
     SOURCES.forEach(id => m.setLayoutProperty(id, "visibility", show[id] ? "visible" : "none"));
     m.setLayoutProperty("wells-3d", "visibility", show.wells && view3d ? "visible" : "none");
     m.setLayoutProperty("facilities-3d", "visibility", show.facilities && view3d ? "visible" : "none");
-    ["pipelines", "pipelines-old"].forEach(id => m.setLayoutProperty(id, "visibility", show.pipelines ? "visible" : "none"));
+    ["pipelines", "pipelines-old", "pipe-casing", "pipe-line", "pipe-ends", "pipe-end-labels"]
+      .forEach(id => m.setLayoutProperty(id, "visibility", show.pipelines ? "visible" : "none"));
     ["land-fill", "land-line"].forEach(id => m.setLayoutProperty(id, "visibility", show.land ? "visible" : "none"));
     m.setLayoutProperty("selected", "visibility", show.wells ? "visible" : "none");
     ["well-stack", "related"].forEach(id => m.setLayoutProperty(id, "visibility", show.wells ? "visible" : "none"));

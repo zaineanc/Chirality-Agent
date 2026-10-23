@@ -279,6 +279,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
         operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
         onDrawCancel={() => setDrawing(false)} visible={visible} view3d={view3d} terrain={terrain} basemap={basemap} related={related}
+        pickedPipe={picked?.kind === "pipeline" ? picked.id : null}
         fitPadding={phone ? 24 : { top: 120, bottom: 40, left: 400, right: 360 }} />
       {!data && !error && <div className="home-note">Loading the map…</div>}
       {noBcData && <div className="home-note">No British Columbia data for {target}</div>}
