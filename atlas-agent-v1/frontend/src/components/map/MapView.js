@@ -5,7 +5,7 @@ import { namedRows } from "../../utils/rows";
 import {
   BASEMAP_STYLE, BC_BOUNDS, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
   SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION, SATELLITE_TILES,
-  SATELLITE_MAX_ZOOM, SATELLITE_ATTRIBUTION
+  SATELLITE_MAX_ZOOM, SATELLITE_ATTRIBUTION, RELATED_COLOUR
 } from "../../constants/map";
 
 // The map (MapLibre GL, drawn on the graphics card): one GeoJSON source per layer, built once per data load; colour,
@@ -92,17 +92,33 @@ export function wellColour(colourBy, operatorColours) {
   return ["match", ["get", "status"], ...STATUS.slice(0, -1).flatMap(([k, , c]) => [k, c]), STATUS[STATUS.length - 1][2]];
 }
 
-function squareImage(size, fill, stroke) {
+// A facility's symbol: a hollow square (a gold ring with a dark edge, see-through inside), so the well most BC facilities
+// sit on (their location is taken from it) shows in its middle
+const WELL_CORE_PX = 4;  // a click this close to a well's point picks the well, even inside a facility's square
+
+function hollowSquare(size, ring, edge, thickness = 2) {
   const data = new Uint8Array(size * size * 4);
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-  const [f, s] = [rgb(fill), rgb(stroke)];
+  const [r, e] = [rgb(ring), rgb(edge)];
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const edge = x === 0 || y === 0 || x === size - 1 || y === size - 1;
-      data.set([...(edge ? s : f), 255], (y * size + x) * 4);
+      const d = Math.min(x, y, size - 1 - x, size - 1 - y);  // pixels in from the border
+      if (d === 0 || d === thickness + 1) data.set([...e, 255], (y * size + x) * 4);
+      else if (d <= thickness) data.set([...r, 255], (y * size + x) * 4);
     }
   }
   return { width: size, height: size, data };
+}
+
+// Wells drawn on exactly the same point: the first well there carries how many share it (`stack`), the rest 0
+function stacks(fc) {
+  const first = new Map();
+  fc.features.forEach(f => {
+    const key = f.geometry.coordinates.join(",");
+    const at = first.get(key);
+    if (at) { at.properties.stack += 1; f.properties.stack = 0; } else { f.properties.stack = 1; first.set(key, f); }
+  });
+  return fc;
 }
 
 // The land layer's colour: each title's main holder, the three with most land in their colours, the rest "Other"
@@ -114,7 +130,7 @@ const landColour = colours => {
 
 export default function MapView({ data, pipelines, land, landColours, show, colourBy, operatorColours, statuses, selected, shapes, drawing,
                                   flyTo, focus, onPick, onShape, onDrawCancel, visible = true, fitPadding = FIT_PADDING,
-                                  view3d = false, terrain = false, basemap = "dark" }) {
+                                  view3d = false, terrain = false, basemap = "dark", related = [] }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
@@ -143,7 +159,7 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
       m.addSource("shapes", { type: "geojson", data: empty });
       m.addSource("draft", { type: "geojson", data: empty });
       m.addSource("focus", { type: "geojson", data: empty });
-      m.addImage("facility", squareImage(9, FACILITY_COLOUR, "#1a1a1a"));
+      m.addImage("facility", hollowSquare(13, FACILITY_COLOUR, "#0b0f14"));
       const r = (small, large) => ["interpolate", ["linear"], ["zoom"], 4, small, 12, large];
       m.addLayer({ id: "shapes-fill", type: "fill", source: "shapes", paint: { "fill-color": SELECTION_COLOUR, "fill-opacity": 0.08 } });
       m.addLayer({ id: "shapes-line", type: "line", source: "shapes", paint: { "line-color": SELECTION_COLOUR, "line-width": 2 } });
@@ -185,6 +201,15 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
       m.addLayer({ id: "incidents", type: "circle", source: "incidents",
                    paint: { "circle-radius": r(3, 7), "circle-color": INCIDENT_COLOUR, "circle-stroke-color": "#ffffff",
                             "circle-stroke-width": 1 } });
+      // how many wells share a point, beside it (zoomed in)
+      m.addLayer({ id: "well-stack", type: "symbol", source: "wells", minzoom: 9, filter: [">", ["get", "stack"], 1],
+                   layout: { "text-field": ["to-string", ["get", "stack"]], "text-font": ["Noto Sans Regular"], "text-size": 11,
+                             "text-offset": [0.9, -0.9], "text-allow-overlap": true, "text-ignore-placement": true },
+                   paint: { "text-color": "#ffffff", "text-halo-color": "#0b0f14", "text-halo-width": 1.4 } });
+      // the picked facility's wells, ringed
+      m.addLayer({ id: "related", type: "circle", source: "wells", filter: ["in", ["get", "_id"], ["literal", []]],
+                   paint: { "circle-radius": r(5, 11), "circle-opacity": 0, "circle-stroke-color": RELATED_COLOUR,
+                            "circle-stroke-width": 2 } });
       m.addLayer({ id: "selected", type: "circle", source: "wells", filter: ["in", ["get", "_id"], ["literal", []]],
                    paint: { "circle-radius": r(4, 10), "circle-opacity": 0, "circle-stroke-color": SELECTION_COLOUR,
                             "circle-stroke-width": 2 } });
@@ -211,6 +236,12 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
       const p = e.point;
       const layers = CLICKABLE.map(([l]) => l).filter(l => m.getLayer(l) && m.getLayoutProperty(l, "visibility") !== "none");
       const found = m.queryRenderedFeatures([[p.x - 5, p.y - 5], [p.x + 5, p.y + 5]], { layers });
+      const incident = found.find(x => x.layer.id === "incidents");
+      if (incident) return { kind: "incident", id: incident.properties._id, f: incident };
+      // right on a well (inside a facility's hollow square): the well; on the square's ring: the facility
+      const core = found.find(x => x.layer.id === "wells" && Math.hypot(...(([a, b]) => [a - p.x, b - p.y])(
+        Object.values(m.project(x.geometry.coordinates)))) <= WELL_CORE_PX);
+      if (core) return { kind: "well", id: core.properties._id, f: core };
       for (const [layer, kind] of CLICKABLE) {
         const f = found.find(x => x.layer.id === layer);
         if (f) return { kind, id: layer === "moves" ? f.properties.facility_id : kind === "pipeline" || kind === "title" ? f.properties.id : f.properties._id, f };
@@ -298,7 +329,7 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
       m.fitBounds(extent, { padding: fitPadding, duration: 0 });
       framed.current = true;
     }
-    m.getSource("wells").setData(data ? features(data.wells) : empty);
+    m.getSource("wells").setData(data ? stacks(features(data.wells)) : empty);
     m.getSource("facilities").setData(data ? features(data.facilities) : empty);
     m.getSource("incidents").setData(data ? features(data.incidents) : empty);
     m.getSource("dormant").setData(data ? features(data.dormant) : empty);
@@ -322,6 +353,7 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
     ["pipelines", "pipelines-old"].forEach(id => m.setLayoutProperty(id, "visibility", show.pipelines ? "visible" : "none"));
     ["land-fill", "land-line"].forEach(id => m.setLayoutProperty(id, "visibility", show.land ? "visible" : "none"));
     m.setLayoutProperty("selected", "visibility", show.wells ? "visible" : "none");
+    ["well-stack", "related"].forEach(id => m.setLayoutProperty(id, "visibility", show.wells ? "visible" : "none"));
     m.setLayoutProperty("selected-facilities", "visibility", show.facilities ? "visible" : "none");
   }), [show, view3d]);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -377,6 +409,9 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
     m.setFilter("selected-facilities", ["in", ["get", "_id"], ["literal", selected.facilities]]);
     m.getSource("shapes").setData({ type: "FeatureCollection", features: shapes.map(polygon) });
   }), [selected, shapes]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => whenReady(m => m.setFilter("related", ["in", ["get", "_id"], ["literal", related]])),
+            [related]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
     if (drawing) m.doubleClickZoom.disable();

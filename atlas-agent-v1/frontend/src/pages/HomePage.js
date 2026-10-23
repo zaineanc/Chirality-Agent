@@ -177,6 +177,21 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
     const at = (table, kind) => namedRows(table).map(r => [`${kind}:${r.get("id")}`, { lat: r.get("lat"), lon: r.get("lon") }]);
     return new Map([...at(data?.wells, "well"), ...at(data?.facilities, "facility"), ...at(data?.incidents, "incident")]);
   }, [data]);
+  // wells on exactly the same point, for a picked well's "Other wells at this point"
+  const sameSpot = useMemo(() => {
+    const at = new Map();
+    namedRows(data?.wells || { fields: [], rows: [] }).forEach(r => {
+      const key = `${r.get("lat")},${r.get("lon")}`;
+      at.set(key, [...(at.get(key) || []), { id: r.get("id"), name: r.get("name") }]);
+    });
+    return at;
+  }, [data]);
+  const siblings = picked?.kind === "well" && places.get(`well:${picked.id}`)
+    ? (sameSpot.get(`${places.get(`well:${picked.id}`).lat},${places.get(`well:${picked.id}`).lon}`) || []).filter(w => w.id !== picked.id)
+    : [];
+  // the picked facility's listed wells, ringed on the map
+  const related = useMemo(() => (picked?.kind === "facility" && detail.data?.kind === "facility"
+    ? detail.data.wells.map(w => w.id) : []), [picked, detail.data]);
   const focus = !picked ? null : places.get(`${picked.kind}:${picked.id}`)
     || (picked.kind === "title" && detail.data?.kind === "title" && detail.data.lat != null
       ? { lat: detail.data.lat, lon: detail.data.lon } : null);
@@ -243,7 +258,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
     </div>
   );
   const side = picked ? (
-    <DetailPanel detail={detail.data} loading={detail.loading} error={detail.error}
+    <DetailPanel detail={detail.data} loading={detail.loading} error={detail.error} siblings={siblings}
       onOpen={(kind, id) => setPicked({ kind, id })} onClose={() => setPicked(null)}
       onMore={["well", "facility"].includes(detail.data?.kind) ? () => setMore("detail") : null} />
   ) : selecting ? (
@@ -263,7 +278,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
         show={show} colourBy={colourBy}
         operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
-        onDrawCancel={() => setDrawing(false)} visible={visible} view3d={view3d} terrain={terrain} basemap={basemap}
+        onDrawCancel={() => setDrawing(false)} visible={visible} view3d={view3d} terrain={terrain} basemap={basemap} related={related}
         fitPadding={phone ? 24 : { top: 120, bottom: 40, left: 400, right: 360 }} />
       {!data && !error && <div className="home-note">Loading the map…</div>}
       {noBcData && <div className="home-note">No British Columbia data for {target}</div>}

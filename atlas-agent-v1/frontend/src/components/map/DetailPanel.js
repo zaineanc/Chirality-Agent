@@ -11,11 +11,11 @@ const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(und
 const statusLabel = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
 const PRECISION = { "NTS unit": "approximate (NTS unit)", section: "approximate (section)", township: "approximate (township)" };
 
-export default function DetailPanel({ detail, loading, error, onOpen, onClose, onMore }) {
+export default function DetailPanel({ detail, loading, error, onOpen, onClose, onMore, siblings = [] }) {
   if (loading && !detail) return <Panel onClose={onClose}><div style={ui.muted}>Loading…</div></Panel>;
   if (error) return <Panel onClose={onClose}><div style={ui.alert}>{error}</div></Panel>;
   if (!detail) return null;
-  if (detail.kind === "well") return <Well d={detail} onOpen={onOpen} onClose={onClose} onMore={onMore} />;
+  if (detail.kind === "well") return <Well d={detail} siblings={siblings} onOpen={onOpen} onClose={onClose} onMore={onMore} />;
   if (detail.kind === "facility") return <Facility d={detail} onOpen={onOpen} onClose={onClose} onMore={onMore} />;
   if (detail.kind === "pipeline") return <Pipeline d={detail} onClose={onClose} />;
   if (detail.kind === "title") return <Title d={detail} onOpen={onOpen} onClose={onClose} />;
@@ -74,7 +74,7 @@ function Trend({ title, months, values, unit, digits = 0 }) {
   );
 }
 
-function Well({ d, onOpen, onClose, onMore }) {
+function Well({ d, siblings, onOpen, onClose, onMore }) {
   const p = d.production || {};
   return (
     <Panel title={d.name || `Well ${d.id}`} sub={`WA ${d.id} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore}>
@@ -84,6 +84,8 @@ function Well({ d, onOpen, onClose, onMore }) {
                    ["Fractured", d.fracs ? `${d.fracs} operation${d.fracs > 1 ? "s" : ""} since 2022` : null],
                    ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} />
       <Trend title="Production" months={p.months} values={p.boe_day || []} unit="boe/day" digits={1} />
+      <Links title="Other wells at this point" onOpen={onOpen}
+        items={siblings.map(w => ({ kind: "well", id: w.id, label: `${w.name || w.id} (WA ${w.id})` }))} />
       <Links title="Facilities at this site" onOpen={onOpen}
         items={d.facilities.map(f => ({ kind: "facility", id: f.id, label: `${f.name || f.id} (${f.id})` }))} />
       <Links title="Pipeline incidents within 1 km" onOpen={onOpen}

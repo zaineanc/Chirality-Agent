@@ -6,7 +6,7 @@ import { C, ui } from "../../styles/theme";
 // chosen colouring; in Status mode the legend rows also switch each status on or off.
 export const LAYERS = [
   ["wells", "Wells", { background: STATUS[0][2], borderRadius: "50%" }],
-  ["facilities", "Facilities", { background: FACILITY_COLOUR }],
+  ["facilities", "Facilities", { background: "transparent", border: `2px solid ${FACILITY_COLOUR}`, boxSizing: "border-box" }],
   ["incidents", "Pipeline incidents", { background: INCIDENT_COLOUR, borderRadius: "50%", border: "1px solid #fff" }],
   ["dormant", "Dormant wells", { border: `2px solid ${DORMANT_COLOUR}`, borderRadius: "50%" }],
   ["moves", "Operator changes", { border: `2px solid ${MOVE_COLOUR}`, borderRadius: "50%" }],
