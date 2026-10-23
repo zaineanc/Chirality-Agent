@@ -49,7 +49,7 @@ export const FIT_PADDING = 24;
 // blocks, both in metres on the ground, so they grow in from zoom THREE_D_FROM while the flat dots fade out
 const THREE_D_FROM = 9;
 const PITCH_3D = 50;
-const WELL_SIDE_M = 80, FACILITY_SIDE_M = 220, FACILITY_HEIGHT_M = 120;
+const WELL_SIDE_M = 80, FACILITY_SIDE_M = 220, FACILITY_HEIGHT_M = 120, FACILITY_WALL_M = 30;
 const EXAGGERATION = 1.4;
 const fadeIn = ["interpolate", ["linear"], ["zoom"], THREE_D_FROM, 0, THREE_D_FROM + 1.5, 0.95];
 const fadeOut = full => ["interpolate", ["linear"], ["zoom"], THREE_D_FROM, full, THREE_D_FROM + 1.5, 0];
@@ -57,17 +57,39 @@ const fadeOut = full => ["interpolate", ["linear"], ["zoom"], THREE_D_FROM, full
 const WELL_HEIGHT = ["+", 150, ["*", 45, ["sqrt", ["min", ["coalesce", ["get", "boe_day"], 0], 2500]]]];
 
 // A square of `side` metres around each point, keeping its properties (fill-extrusion draws polygons only)
-function squares(fc, side) {
-  const half = side / 2;
+// With `wall`, a hollow square: a wall `wall` metres thick around an open middle (a polygon with a hole)
+function squares(fc, side, wall = null) {
+  const ring = (lon, lat, half, clockwise) => {
+    const dy = half / 111320, dx = half / (111320 * Math.cos((lat * Math.PI) / 180));
+    const corners = [[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy]];
+    const ordered = clockwise ? corners.reverse() : corners;
+    return [...ordered, ordered[0]];
+  };
   return {
     type: "FeatureCollection",
     features: fc.features.map(f => {
       const [lon, lat] = f.geometry.coordinates;
-      const dy = half / 111320, dx = half / (111320 * Math.cos((lat * Math.PI) / 180));
-      return { ...f, geometry: { type: "Polygon", coordinates: [[[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy],
-                                                                   [lon - dx, lat + dy], [lon - dx, lat - dy]]] } };
+      const rings = [ring(lon, lat, side / 2, false)];
+      if (wall) rings.push(ring(lon, lat, side / 2 - wall, true));
+      return { ...f, geometry: { type: "Polygon", coordinates: rings } };
     })
   };
+}
+
+// The "!" marker of a pipeline incident: a red disc with a white ring and a white exclamation mark, drawn once at twice
+// the pixel size for sharp edges
+export function incidentMarker(size = 44) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext("2d");
+  const c = size / 2;
+  g.beginPath(); g.arc(c, c, c - 2, 0, 2 * Math.PI);
+  g.fillStyle = INCIDENT_COLOUR; g.fill();
+  g.lineWidth = size / 11; g.strokeStyle = "#ffffff"; g.stroke();
+  g.fillStyle = "#ffffff";
+  g.fillRect(c - size * 0.06, size * 0.22, size * 0.12, size * 0.36);
+  g.beginPath(); g.arc(c, size * 0.72, size * 0.07, 0, 2 * Math.PI); g.fill();
+  return g.getImageData(0, 0, size, size);
 }
 
 // [[west, south], [east, north]] of a compact table's points
@@ -141,7 +163,8 @@ const landColour = colours => {
 
 export default function MapView({ data, pipelines, land, landColours, show, colourBy, operatorColours, statuses, selected, shapes, drawing,
                                   flyTo, focus, onPick, onShape, onDrawCancel, visible = true, fitPadding = FIT_PADDING,
-                                  view3d = false, terrain = false, basemap = "dark", related = [], pickedPipe = null }) {
+                                  view3d = false, terrain = false, basemap = "dark", related = [], pickedPipe = null,
+                                  links = null }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
@@ -227,14 +250,24 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
                             "circle-stroke-width": 1.5 } });
       m.addLayer({ id: "facilities", type: "symbol", source: "facilities",
                    layout: { "icon-image": "facility", "icon-allow-overlap": true, "icon-size": r(0.35, 1.2) } });
-      m.addLayer({ id: "incidents", type: "circle", source: "incidents",
-                   paint: { "circle-radius": r(3, 7), "circle-color": INCIDENT_COLOUR, "circle-stroke-color": "#ffffff",
-                            "circle-stroke-width": 1 } });
+      m.addImage("incident", incidentMarker(), { pixelRatio: 2 });
+      m.addLayer({ id: "incidents", type: "symbol", source: "incidents",
+                   layout: { "icon-image": "incident", "icon-size": r(0.55, 0.95), "icon-allow-overlap": true,
+                             "icon-ignore-placement": true } });
       // how many wells share a point, beside it (zoomed in)
       m.addLayer({ id: "well-stack", type: "symbol", source: "wells", minzoom: 9, filter: [">", ["get", "stack"], 1],
                    layout: { "text-field": ["to-string", ["get", "stack"]], "text-font": ["Noto Sans Regular"], "text-size": 11,
                              "text-offset": [0.9, -0.9], "text-allow-overlap": true, "text-ignore-placement": true },
                    paint: { "text-color": "#ffffff", "text-halo-color": "#0b0f14", "text-halo-width": 1.4 } });
+      // the picked facility linked to its wells: a dashed line to each (wells at the facility's own point have none) and
+      // a "N wells" tag under the facility
+      m.addSource("links", { type: "geojson", data: empty });
+      m.addLayer({ id: "links-line", type: "line", source: "links", filter: ["!", ["has", "label"]],
+                   paint: { "line-color": RELATED_COLOUR, "line-width": 1.6, "line-dasharray": [2, 1.5] } });
+      m.addLayer({ id: "links-label", type: "symbol", source: "links", filter: ["has", "label"],
+                   layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Regular"], "text-size": 12,
+                             "text-offset": [0, 2.6], "text-allow-overlap": true, "text-ignore-placement": true },
+                   paint: { "text-color": RELATED_COLOUR, "text-halo-color": "#0b0f14", "text-halo-width": 1.8 } });
       // the picked facility's wells, ringed
       m.addLayer({ id: "related", type: "circle", source: "wells", filter: ["in", ["get", "_id"], ["literal", []]],
                    paint: { "circle-radius": r(5, 11), "circle-opacity": 0, "circle-stroke-color": RELATED_COLOUR,
@@ -257,6 +290,7 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
                                                                            "line-dasharray": [2, 1] } });
       m.addLayer({ id: "draft-points", type: "circle", source: "draft", filter: ["==", ["geometry-type"], "Point"],
                    paint: { "circle-radius": 4, "circle-color": SELECTION_COLOUR } });
+      m.moveLayer("links-label");  // the facility's "N wells" tag above the focus ring and every other layer
       ready.current = true;
       m.fire("atlas:ready");
     });
@@ -375,7 +409,7 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
     m.getSource("dormant").setData(data ? features(data.dormant) : empty);
     m.getSource("moves").setData(data ? features(data.moves, "facility_id") : empty);
     m.getSource("wells-3d").setData(data ? squares(features(data.wells), WELL_SIDE_M) : empty);
-    m.getSource("facilities-3d").setData(data ? squares(features(data.facilities), FACILITY_SIDE_M) : empty);
+    m.getSource("facilities-3d").setData(data ? squares(features(data.facilities), FACILITY_SIDE_M, FACILITY_WALL_M) : empty);
     if (data) m.once("idle", () => addTerrain(m, !satelliteNow.current));
   }), [data]);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -459,6 +493,8 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
     m.getSource("shapes").setData({ type: "FeatureCollection", features: shapes.map(polygon) });
   }), [selected, shapes]);  // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => whenReady(m => m.getSource("links").setData(links || empty)),
+            [links]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => whenReady(m => m.setFilter("related", ["in", ["get", "_id"], ["literal", related]])),
             [related]);  // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -27,6 +27,9 @@ const ALL_STATUSES = new Set(STATUS.map(([k]) => k));
 const NO_SELECTION = { wells: [], facilities: [] };
 const TABS = [["status", "Status and report"], ["layers", "Layers"], ["details", "Details"]];
 
+const LINK_MIN_M = 25;  // a facility's wells closer than this get no link line (most sit at the facility's own point)
+const metresApart = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180));
+
 export default function HomePage({ statusState, jobState, reportReady, visible }) {
   const { status, error: statusError } = statusState;
   const { job, setJob, running } = jobState;
@@ -192,6 +195,18 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
   // the picked facility's listed wells, ringed on the map
   const related = useMemo(() => (picked?.kind === "facility" && detail.data?.kind === "facility"
     ? detail.data.wells.map(w => w.id) : []), [picked, detail.data]);
+  // a picked facility's links to its listed wells: a line to each well drawn elsewhere, and its "N wells" tag
+  const links = useMemo(() => {
+    const at = picked?.kind === "facility" && places.get(`facility:${picked.id}`);
+    if (!at || !related.length) return null;
+    const from = [at.lon, at.lat];
+    const lines = related.map(id => places.get(`well:${id}`)).filter(Boolean)
+      .filter(w => metresApart(w, at) >= LINK_MIN_M)  // wells beside the facility need no line
+      .map(w => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [from, [w.lon, w.lat]] } }));
+    const label = { type: "Feature", properties: { label: `${related.length} well${related.length > 1 ? "s" : ""}` },
+                    geometry: { type: "Point", coordinates: from } };
+    return { type: "FeatureCollection", features: [...lines, label] };
+  }, [picked, related, places]);
   const focus = !picked ? null : places.get(`${picked.kind}:${picked.id}`)
     || (picked.kind === "title" && detail.data?.kind === "title" && detail.data.lat != null
       ? { lat: detail.data.lat, lon: detail.data.lon } : null);
@@ -279,7 +294,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
         operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
         onDrawCancel={() => setDrawing(false)} visible={visible} view3d={view3d} terrain={terrain} basemap={basemap} related={related}
-        pickedPipe={picked?.kind === "pipeline" ? picked.id : null}
+        pickedPipe={picked?.kind === "pipeline" ? picked.id : null} links={links}
         fitPadding={phone ? 24 : { top: 120, bottom: 40, left: 400, right: 360 }} />
       {!data && !error && <div className="home-note">Loading the map…</div>}
       {noBcData && <div className="home-note">No British Columbia data for {target}</div>}
