@@ -820,6 +820,27 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     titles without wells, hectares by holder). Data sources: "BC petroleum and natural gas tenure". Tests
     `tests/test_land.py` (6); suite 222 pass, 2 skip (+ the known export-database test). Checked in Edge on :3001/:8001.
     Alberta (PNG agreements) not done.
+  - **2D / 3D map (2026-10-21, user asked: wells and facilities as small 3D shapes; branch `map-3d`):** Home's toolbar
+    2D / 3D (remembered, `atlas.map.3d`). 3D = pitch 60° over raised terrain (`terrain-3d`, its own raster-dem source on
+    the same Terrain Tiles; exaggeration 1.4; sky/fog in the page colours), wells as fill-extrusion columns (80 m square,
+    150 m + 45 m × √boe/day capped at 2,500; same colour and status filter as the dots) and facilities as gold blocks
+    (220 m, 120 m tall), fading in from zoom 9 to 10.5 while the flat dots fade out (they stay queryable, so clicks and
+    hovers work the same; the extrusions are clickable too). **Made fast the same day (user asked):** measured while
+    rotating/panning in Edge on Intel Iris Xe, raised terrain was the cost (3D 8–14 fps vs 2D 56–60; basemap + terrain
+    alone 15; with lower pitch, a coarser DEM or 512 px DEM tiles still 6–17), the columns, dots, hillshade and sky barely
+    mattered. So 3D = pitch 50° over the hillshaded flat map (61 fps at field zoom, 50 zoomed out), and raised terrain is
+    a **Terrain** button shown only in 3D (off by default, remembered, `atlas.map.terrain`). Terrain findings (same day):
+    the map loads only tiles in view already; the cost is rendering: bare MapLibre page 30–41 fps with terrain, Atlas
+    6–15; panels/blur no effect; the 12k facility icons (symbol layer re-placed on terrain each frame) cost most
+    (6 → 16 fps zoomed out without them); MapLibre 5.24.0 ~20% faster zoomed out on the bare page. Offered, not built:
+    facilities as circles with terrain on + MapLibre 5 upgrade (expected ~15–30 fps). **Satellite base map (same day, user
+    asked; branch `satellite`):** Layers panel "Base map: Dark / Satellite" (remembered, `atlas.map.base`); EOX
+    Sentinel-2 cloudless 2025 (`constants/map.js` SATELLITE_TILES, raster maxzoom 14, ~10 m/pixel; licence CC BY-NC-SA 4.0
+    non-commercial with attribution, commercial needs EOX's paid licence; credit shown by MapLibre) under the base map's
+    roads and labels, its fill layers hidden, no hillshade, dark edge on well dots. Esri World Imagery not used (free
+    terms outside Esri software not confirmed). Real models (pumpjacks,
+    tanks: three.js, close zoom only) offered as a next step, not built. `window.__atlasMap` is set in development builds
+    only, for browser checks.
   - **Not done (the earlier plan's Tasks 2, 6, 7):** conformed inactive wells; BC incidents and dormant wells in the
     report evidence and summaries; their labels on the Incidents page. AB/SK wells have no coordinates yet (options:
     AER ST37 shapefile, ATS grid; SK petroleum well layer) and AB/SK production per well isn't stored (~13.7M rows).
@@ -1423,6 +1444,31 @@ says. Suggested order, cheapest first: F2 → F1 → F4 → F3.
   table (`well_infrastructure` is a snapshot; licensee ≠ facility operator for 18,529 AB / 6,658 SK linked wells), so a
   well's operator over time comes from its linked facility's `facility_operator_history`. Plausible: deal tracker high
   (data exists); facility before/after medium; well-level needs a volumetric pipeline change and DB growth (ask first).
+- **F5. Automatic mergers and land roll-up (POTENTIAL TASK, 2026-10-21: user asked to keep it on the list, not now).**
+  Goal: acquisitions and land follow the buyer without hand-edited review rows (prompted by Leucrotta → Vermilion,
+  added by hand as a confirmed row that day). Measured on the real DB (2026-10-21), BC active land 5.77 M ha: under codes
+  Petrinex lists as amalgamated 34,058 ha (Leucrotta 31,318 → Vermilion, Sinopec Daylight 2,740 → Sinopec Canada; both now
+  confirmed); unlinked holders 121 / 438,533 ha, of which 78,176 ha match exactly one BA code by name of any status (Storm
+  Gas Resource Corp. `A5R9` 28,643 ha, AMALGAMATED into CNRL) and the rest have no Petrinex code (Woodside 99,289 ha,
+  INPEX 43,378, Sinopec Huadian 30,707; Storm Resources Ltd. 59,931 has no unique name match). Steps:
+  (1) apply Alberta amalgamations too (`company_ids.AMALGAMATION_PROVINCES` = ("SK",) today; `apply_amalgamations`
+  already handles chains, confirmed rows win, loops skipped): re-run the 2026-10-05 simulation first and show which
+  groups change; (2) link tenure holders (and other name-keyed sources) to BA-list names of any status, not only volume
+  reporters and ACTIVE names (`companies.ba_code_index`), so merged holders roll up through (1); (3) land changing hands:
+  keep each monthly extract's holders (the registry has no history), compare months → title transfers and new Crown-sale
+  titles (issue date, bonus) on Acquisitions; history only from the first stored month; (4) after each update list
+  unlinked holders by hectares for review (like `data/company_candidates.csv`).
+- **F6. Time snapshot on the map (POTENTIAL TASK, 2026-10-21: user asked to keep it on the list, not now).** A time
+  slider on Home: pick a date and the map shows the state then, then play it forward to today. E.g. a well drawn as
+  producing in an earlier year, then turning abandoned; facilities changing operator; land titles appearing and ending;
+  pipelines approved and cancelled; incidents as they happen. Dates Atlas already stores (to confirm per source when
+  building): wells' spud dates (`well_infrastructure`), BC monthly production per well since 2022-01
+  (`bc_well_production`: producing or not per month), facility operator periods (`facility_operator_history`, back to
+  the 1980s for BC), operator changes (`facility_transfers`), pipeline incidents' dates, dormancy dates
+  (`bc_dormant_wells`), title issue / first-term-end / end dates (`bc_titles`), pipeline approval / cancel dates
+  (`bc_pipelines`). Gap to check first: well status is stored as the current status only (no status history), so
+  "producing then abandoned" needs an abandonment/status date from the BCER files or would be inferred from production
+  stopping; history before 2022 has no production. BC only on the map (AB/SK wells have no coordinates yet).
 - **F4. Map of wells, selectable, with each well's details and history.** No coordinates are stored, but every well ID
   embeds its DLS location (`ABWI100010100115W400` = 100/01-01-001-15W4/00): 824,725 of 824,739 parse (the 14 others
   use a lowercase `w`), AB and SK. Also locatable: facilities (`volume_facilities` township/range for 37,038 of

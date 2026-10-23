@@ -327,7 +327,7 @@ const s = {
               borderTop: `1px solid ${C.line}` },
   rangeText: { fontSize: 13, color: C.text, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" },
   rangeCount: { color: C.muted },
-  chips: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 },
+  chips: { display: "flex", flexWrap: "wrap", alignItems: "cenpython -m pip install requests pandaster", gap: 6 },
   chipsLabel: { fontSize: 12, color: C.muted, marginRight: 2 },
   chip: { ...ui.chip, padding: "4px 11px", flex: "none" },
   chipOn: { ...ui.chipOn, fontWeight: 600 },
