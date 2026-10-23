@@ -145,11 +145,14 @@ function Title({ d, onOpen, onClose }) {
                    ["Fractional cells", d.fractional ? `${d.fractional}, drawn whole` : null]]} />
       {d.holders?.length > 0 && (
         <div style={s.block}>
-          <span style={ui.label}>Holders</span>
+          <span style={ui.label}>{d.holders.length > 1 ? `Held by ${d.holders.length} companies` : "Held by"}</span>
           {d.holders.map(h => (
-            <div key={h.client_code} style={s.history}>
-              <span>{h.group || h.name}{h.group && h.group !== h.name ? <span style={s.unit}> ({h.name})</span> : null}</span>
-              <span style={s.unit}>{h.share != null ? `${num(h.share, 2)}%` : ""}</span>
+            <div key={h.client_code} style={s.holder}>
+              <div style={s.history}>
+                <span>{h.group || h.name}{h.group && h.group !== h.name ? <span style={s.unit}> ({h.name})</span> : null}</span>
+                <span style={s.share}>{h.share != null ? `${num(h.share, 2)}%` : "share not given"}</span>
+              </div>
+              {h.share != null && <div style={s.track}><div style={{ ...s.bar, width: `${Math.max(h.share, 0.5)}%` }} /></div>}
             </div>
           ))}
         </div>
@@ -204,5 +207,9 @@ const s = {
           padding: "2px 0", cursor: "pointer" },
   more: { ...ui.button, ...ui.buttonSecondary, padding: "6px 12px", alignSelf: "flex-start" },
   history: { display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, color: C.textSoft },
-  right: { fontSize: 13, color: C.textSoft, overflowWrap: "anywhere" }
+  right: { fontSize: 13, color: C.textSoft, overflowWrap: "anywhere" },
+  holder: { display: "flex", flexDirection: "column", gap: 3 },
+  share: { fontSize: 13, color: C.text, fontVariantNumeric: "tabular-nums", flex: "none" },
+  track: { height: 4, background: C.header, borderRadius: 2 },
+  bar: { height: 4, background: C.gold, borderRadius: 2 }
 };

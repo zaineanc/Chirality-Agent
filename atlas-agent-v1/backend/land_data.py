@@ -17,6 +17,7 @@ KEY_SOURCES = ("bc_tenure", "companies")
 # initial_expiry_date (most active titles are past it and continue). "Expiring" = first term ends within EXPIRING_DAYS.
 EXPIRING_DAYS = 365
 TOP_HOLDERS = 10
+SPLIT_HOLDERS = 6       # holders named in a title's hover split (the rest as "+N more")
 _cache, _lock = {}, threading.Lock()
 
 
@@ -51,6 +52,7 @@ def _build(conn):
     titles = (titles.merge(shapes, on="title_id", how="left")
               .merge(main[["title_id", "holder", "holder_name"]], on="title_id", how="left"))
     titles["holders"] = titles.title_id.map(owners.groupby("title_id").size()).fillna(0).astype(int)
+    titles["split"] = titles.title_id.map(_splits(owners))
     titles["wells"] = titles.title_id.map(well_counts).fillna(0).astype(int)
     titles["box_list"] = [json.loads(b) if isinstance(b, str) else [] for b in titles.boxes]
     # every box centre with its title's row, for selections
@@ -62,6 +64,23 @@ def _build(conn):
             lat.append((s + n) / 2)
     return {"titles": titles, "owners": owners, "wells": wells,
             "centres": {"row": np.array(rows, dtype=int), "lon": np.array(lon), "lat": np.array(lat)}}
+
+
+def _pct(share):
+    return f"{round(float(share), 1):g}%" if share == share and share is not None else "share not given"
+
+
+def _splits(owners):
+    """{title: "HOLDER A 60% · HOLDER B 40%"}: every holder (its company group's name when linked, else the registry's
+    name) with its share, largest first; past SPLIT_HOLDERS the rest as "+N more"."""
+    named = owners.assign(name=owners.group.fillna(owners.client_name).fillna(owners.client_code))
+    out = {}
+    for title_id, rows in named.sort_values(["title_id", "share"], ascending=[True, False]).groupby("title_id", sort=False):
+        parts = [f"{r.name} {_pct(r.share)}" for r in rows.head(SPLIT_HOLDERS).itertuples()]
+        if len(rows) > SPLIT_HOLDERS:
+            parts.append(f"+{len(rows) - SPLIT_HOLDERS} more")
+        out[title_id] = " · ".join(parts)
+    return out
 
 
 def _data():
@@ -112,7 +131,8 @@ def _land(d, codes):
             continue
         holder, holder_name, share = mine.get(r.title_id, (r.holder, r.holder_name, None))
         props = {"id": int(r.title_id), "holder": holder, "holder_name": holder_name, "type": r.title_type,
-                 "term_ends": r.initial_expiry_date, "area_ha": r.area_ha, "holders": int(r.holders), "wells": int(r.wells)}
+                 "term_ends": r.initial_expiry_date, "area_ha": r.area_ha, "holders": int(r.holders), "wells": int(r.wells),
+                 "split": r.split if isinstance(r.split, str) else None}
         if share is not None:
             props["share"] = share
         features.append({"type": "Feature", "properties": props, "geometry": {

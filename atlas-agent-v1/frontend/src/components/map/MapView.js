@@ -260,7 +260,7 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
       const p = hit.f.properties;
       const line = hit.kind === "pipeline"
         ? `${p.type || "Pipeline"} · ${p.operator_name || ""} · ${((p.length_m || 0) / 1000).toFixed(1)} km${PIPELINE_IN_SERVICE.includes(p.status) ? "" : ` · ${p.status}`}`
-        : hit.kind === "title" ? `Title ${p.id} · ${p.holder_name || p.holder || "No holder"}${p.share != null && p.share < 100 ? ` ${Math.round(p.share * 10) / 10}%` : ""} · ${Math.round(p.area_ha || 0).toLocaleString()} ha${p.term_ends ? ` · first term ${p.term_ends > today() ? "ends" : "ended"} ${p.term_ends}` : ""}`
+        : hit.kind === "title" ? `Title ${p.id} · ${p.split || p.holder_name || p.holder || "No holder"} · ${Math.round(p.area_ha || 0).toLocaleString()} ha${p.term_ends ? ` · first term ${p.term_ends > today() ? "ends" : "ended"} ${p.term_ends}` : ""}`
         : hit.kind === "incident" ? `${p.date || ""} · ${p.product || "Incident"}`
         : hit.f.layer.id === "moves" ? `${p.month}: ${p.from} → ${p.to}`
         : hit.kind === "facility" ? `${p.name || p._id} · ${p.type || ""}`

@@ -147,11 +147,15 @@ def test_land_layer_detail_and_selection(land_db):
     assert sorted(f["properties"]["id"] for f in polys) == [1, 2] and len(lines) == 2
     t1 = next(f["properties"] for f in polys if f["properties"]["id"] == 1)
     assert t1["holder"] == "PRAIRIE" and t1["holders"] == 2 and t1["wells"] == 1, "the main holder is the largest share"
+    assert t1["split"] == "PRAIRIE GAS CORP. 60% · NORTHWIND RESOURCES LTD. 40%", "every holder's share, largest first"
+    t2 = next(f["properties"] for f in polys if f["properties"]["id"] == 2)
+    assert t2["split"] == "NORTHWIND RESOURCES LTD. 100%"
     assert [f["properties"]["id"] for f in land_db.land({"NOPE"})["features"]] == []
     mine = [f["properties"] for f in land_db.land({"T001"})["features"]]
     assert {(p["id"], p["holder"], p["holder_name"], p.get("share")) for p in mine if not p.get("line")} == {
         (1, "T001", "NORTHWIND RESOURCES LTD.", 40.0), (2, "T001", "NORTHWIND RESOURCES LTD.", 100.0)},         "filtered to an operator: every title is shown as that operator's, with its share"
     assert all(p["holder"] == "T001" for p in mine), "outlines too"
+    assert next(p for p in mine if p["id"] == 1 and not p.get("line"))["split"] == t1["split"],         "filtered to an operator, the hover still shows every holder's share"
     d = land_db.title_detail("1")
     assert [(h["name"], h["share"], h["ba_code"]) for h in d["holders"]] == [
         ("PRAIRIE GAS CORP.", 60.0, None), ("NORTHWIND RESOURCES LTD.", 40.0, "T001")]
