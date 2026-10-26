@@ -30,7 +30,7 @@ export default function UpdatesBell({ latest, unseen, onOpen }) {
             <div className="mb-3 text-xs text-muted-foreground">Update finished {when(latest.finished_at)}</div>
             <WhatsNewLines lines={latest.lines} limit={6} />
             <a href="#/sources" className="mt-4 inline-block text-sm font-semibold text-accent no-underline hover:underline">
-              Data sources and update history
+              Sources and update history
             </a>
           </>
         ) : (

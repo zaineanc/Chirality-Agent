@@ -31,9 +31,9 @@ export default function SourceInfo({ status, updates = { runs: [], sources: [], 
 
   return (
     <div style={ui.page}>
-      <section style={s.band} aria-label="Data sources">
+      <section style={s.band} aria-label="Sources">
         <div>
-          <h1 style={s.h1}>Data sources</h1>
+          <h1 style={s.h1}>Sources</h1>
           {updates.runs[0] && (
             <div style={s.lastUpdate}>
               Last update {ago(updates.runs[0].finished_at)} · {updates.runs[0].changed} source{updates.runs[0].changed === 1 ? "" : "s"} updated

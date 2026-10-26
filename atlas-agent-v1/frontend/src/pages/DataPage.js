@@ -156,7 +156,7 @@ export default function DataPage({ status }) {
 
   if (!status) return <div style={ui.page}><div style={ui.muted}>Loading…</div></div>;
   if (!targets.length) {
-    return <div style={ui.page}><Card title="Data overview"><div style={ui.statusLine}>No target list yet: add
+    return <div style={ui.page}><Card title="Operator Data"><div style={ui.statusLine}>No target list yet: add
       business_context/target_operators.csv (see its README).</div></Card></div>;
   }
 
