@@ -170,19 +170,22 @@ class JobRequest(BaseModel):
 
 @app.get("/status")
 def status():
-    from ..report.run import data_status, REPORT_OPERATORS
+    from ..report import run
     from ..report.evidence import load_report_operators, load_target_operators
     from ..pipeline.gold.operator_summary import summary_record
-    data_note, warnings = data_status()
+    data_note, found = run.data_status()
+    warnings = [w for w in found if not run.is_lag(w)]   # what an update can fix: "Needs an update"
+    notes = [w for w in found if run.is_lag(w)]          # a regulator publishing later: no update changes it
     return {
         "summary": summary_record(),  # {"built_at", "rows"} of the operator summary; None until an update builds it
         "company_summary": summary_record("company"),  # the same for the one-row-per-company-group table
         "data_note": data_note,
         "warnings": warnings,
+        "notes": notes,
         "requests": free_requests_left(),
         "target_operators": _target_provinces(load_target_operators()),
-        "report_operators": [op["name"] for op in load_report_operators(REPORT_OPERATORS)],  # the default choice
-        "max_operators": REPORT_OPERATORS,
+        "report_operators": [op["name"] for op in load_report_operators(run.REPORT_OPERATORS)],  # the default choice
+        "max_operators": run.REPORT_OPERATORS,
         "email_configured": bool(SENDER_EMAIL and GMAIL_APP_PASSWORD),
         "recipients": EMAIL_RECIPIENTS,
         "allowed_domains": EMAIL_ALLOWED_DOMAINS,

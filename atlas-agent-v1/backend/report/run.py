@@ -39,6 +39,13 @@ EVIDENCE_QUERY = (
 
 # Updates are manual, so every report says how old its data is
 STALE_DAYS = 30   # Petrinex regenerates the reference lists daily
+# A province's latest month missing because its regulator publishes later (BCER about a month after Petrinex): worth
+# saying in reports, but no update can fix it, so the web panel shows it as a note, not as "Needs an update"
+LAG_WARNING = "the latest month lacks"
+
+
+def is_lag(warning):
+    return LAG_WARNING in warning
 STALE_MONTHS = 3  # a month's volumes are published about a month later
 
 LOG_DIR = os.path.join(DATA_DIR, "logs")
@@ -111,7 +118,7 @@ def data_status(today=None):
             # after the BCER "checked" part: the sources page matches the first part starting with "BC volumes"
             parts.append(f"BC volumes {bc[0]} to {bc[-1]}")
             if months and bc[-1] != months[-1]:
-                warnings.append(f"BC volumes end {bc[-1]}, Alberta {months[-1]}: the latest month lacks "
+                warnings.append(f"BC volumes end {bc[-1]}, Alberta {months[-1]}: {LAG_WARNING} "
                                 f"{'BC' if bc[-1] < months[-1] else 'Alberta'}.")
     return "Data: " + "; ".join(parts), warnings
 

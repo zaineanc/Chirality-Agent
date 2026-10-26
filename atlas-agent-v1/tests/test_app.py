@@ -44,6 +44,21 @@ def test_api_status(monkeypatch):
     assert len(data["target_operators"]) >= 30 and data["max_operators"] == 1 and isinstance(data["recipients"], list)
 
 
+def test_api_status_keeps_publishing_lag_out_of_the_update_warnings(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.report import run
+    from backend.web import server
+    monkeypatch.setattr(server, "free_requests_left", lambda: {"used": 0, "limit": 50, "remaining": 50})
+    lag = "BC volumes end 2026-08, Alberta 2026-09: the latest month lacks BC."
+    stale = "AER Well Licence List is more than 30 days old; consider updating the data."
+    monkeypatch.setattr(run, "data_status", lambda: ("Data: x", [lag, stale]))
+    data = TestClient(server.app).get("/status").json()
+    assert data["warnings"] == [stale], "only what an update can fix turns on 'Needs an update'"
+    assert data["notes"] == [lag], "a publisher's lag is a note: updating can't change it"
+    monkeypatch.setattr(run, "data_status", lambda: ("Data: x", [lag]))
+    assert TestClient(server.app).get("/status").json()["warnings"] == []
+
+
 def test_api_jobs_run_one_at_a_time(monkeypatch):
     import threading, time
     from fastapi.testclient import TestClient
