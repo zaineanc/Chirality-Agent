@@ -7,6 +7,7 @@ from sqlalchemy import select
 from .db import (get_engine, loads, bc_titles, bc_title_owners, bc_title_tracts, bc_title_rights, bc_title_wells,
                  bc_title_shapes, bc_well_locations, company_links)
 from .incident_log import _group_names
+from .map_data import _plain
 
 # BC land (Crown petroleum and natural gas titles, from the tenure registry; source bc_tenure) for the Home map: the land
 # layer (active titles' land as GeoJSON: filled boxes and their outline, each title's main holder), a title's details,
@@ -19,18 +20,6 @@ EXPIRING_DAYS = 365
 TOP_HOLDERS = 10
 SPLIT_HOLDERS = 6       # holders named in a title's hover split (the rest as "+N more")
 _cache, _lock = {}, threading.Lock()
-
-
-def _plain(value):
-    if isinstance(value, dict):
-        return {k: _plain(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_plain(v) for v in value]
-    if isinstance(value, np.generic):
-        value = value.item()
-    if value is pd.NA or value is pd.NaT or (isinstance(value, float) and value != value):
-        return None
-    return value
 
 
 def _build(conn):

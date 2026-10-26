@@ -148,7 +148,6 @@ def test_bc_wells_counted_like_alberta(temp_pipeline, monkeypatch):
     from backend import db
     from backend.pipeline import runner
     from backend.pipeline.gold import operator_summary as S
-    from backend.pipeline.sources import bcer
     _fake_bcer(monkeypatch, _bc_wells_zip())
     assert runner.run_pipeline_sources(["bcer"]) == []
     w = pd.read_sql(db.well_infrastructure.select(), temp_pipeline).set_index("well_id")
@@ -281,7 +280,6 @@ def test_bc_flaring_goes_to_the_facility_operator_of_the_month(temp_pipeline, mo
 
 
 def test_bc_flaring_without_an_operator_period_goes_to_no_operator(temp_pipeline, monkeypatch):
-    import pandas as pd
     from backend import db
     from backend.pipeline.sources import bcer
     v = _bc_flaring(temp_pipeline, monkeypatch, [("00000002", "202203", "4", "0", "0")])

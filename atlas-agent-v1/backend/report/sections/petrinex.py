@@ -7,7 +7,8 @@ from sqlalchemy import select
 from ...db import facility_transfers, get_engine, petrinex_ba, petrinex_facilities, well_infrastructure
 from ...pipeline.sources.petrinex_reference import BA_TITLE, FACILITY_TITLE, report_url
 from ...pipeline.sources.petrinex_volumes import CITATION_URL, operator_volumes
-from ...pipeline.sources.petrinex_files import SITE as PETRINEX_DATA_SITE, code_province
+from ...pipeline.sources.petrinex_files import SITE as PETRINEX_DATA_SITE
+from ...provinces import code_province
 from ...pipeline.gold.operator_summary import ABANDONED_MODES, THERMAL_TYPES, injection_wells, producing_wells
 from .common import (BBL_PER_M3, BOE_PER_10E3M3_GAS, EMISSION_METRICS, MCF_PER_10E3M3, MIN_VOLUME_FOR_CHANGE,
                      PROVINCE_NAMES, VOLUME_METRICS, WATER_TYPES, _citation, _counts, _fmt, _month_offset,

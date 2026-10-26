@@ -2,7 +2,7 @@ import json
 import re
 from datetime import datetime
 from sqlalchemy import select, insert, delete, func
-from .db import get_engine, loads, bronze_files, update_runs, update_log
+from .db import get_engine, loads, bronze_files, update_runs, update_log  # noqa: F401 (get_engine: web /updates)
 
 # The update log: what every Update data run did to each source, kept as history (update_runs, update_log), for the
 # Data sources page's timeline and freshness, and the app's "What's new" notice. Worked out from outside the update: the

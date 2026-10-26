@@ -2,7 +2,6 @@ import io
 import zipfile
 from urllib.parse import quote
 import pandas as pd
-from ...provinces import code_province  # noqa: F401  (re-exported: it used to live here)
 
 # Petrinex Alberta public-data downloads (petrinex.ca/public-data/apd/; each has a "Learning Aid" PDF with its layout).
 # Every download is a zip holding a zipped UTF-8 CSV. The API sends no Last-Modified, so an unchanged file is only

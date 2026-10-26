@@ -218,7 +218,7 @@ def deals():
 
 def bc_land_holdings():
     """Active BC petroleum and natural gas titles × holder: each holder's share and net hectares."""
-    t, o, l = bc_titles.c, bc_title_owners.c, company_links.c
+    t, l = bc_titles.c, company_links.c
     with S.get_engine().connect() as conn:
         titles = pd.read_sql(select(t.title_id, t.title_type, t.issue_date, t.initial_expiry_date, t.area_ha,
                                     t.bonus_paid).where(t.status == "A"), conn)

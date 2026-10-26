@@ -1,7 +1,7 @@
 """The update log (backend/update_log.py): every update's per-source result (changed / unchanged / failed, rows, new
 months) kept as history, its "what's new" lines, and each source's freshness (last change, usual rhythm, overdue)."""
 from datetime import datetime
-from sqlalchemy import insert, update
+from sqlalchemy import insert
 
 
 def _load(conn, source, unit, at, rows):
@@ -11,7 +11,7 @@ def _load(conn, source, unit, at, rows):
 
 
 def test_update_log_records_what_changed(temp_pipeline):
-    from backend import update_log as U, alerts
+    from backend import update_log as U
     from backend.alerts import Failure
     with temp_pipeline.begin() as conn:
         _load(conn, "petrinex_volumetric", "2026-08", "2026-10-01T09:00:00", 1000)

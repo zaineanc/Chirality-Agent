@@ -6,7 +6,7 @@ from .. import quality
 from ..base import PipelineSource
 from ..bronze import fetch
 from ..companies import ba_code_index, link
-from ..silver import text, number
+from ..silver import text
 
 # BC Energy Regulator registers (checked 2026-10-20): pipeline incidents from the "Incidents in BC" map service (484, 2009
 # on; pipelines only: BC publishes no well or facility spills by operator) and the Dormant Well Population report (10,523
