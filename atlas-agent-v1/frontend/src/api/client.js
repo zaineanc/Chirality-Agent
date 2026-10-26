@@ -1,14 +1,26 @@
 import { saveBlob } from "../utils/saveFile";
+import { track } from "../utils/loading";
 
 // Calls to the backend (backend/server.py), which menu option 2 starts on port 8000
 export const API = "http://localhost:8000";
 
-async function request(path, options) {
+// What each call loads, as the progress bar names it; calls not listed (polls: status, warm-up, jobs) aren't shown
+const LABELS = [
+  ["/map/layers", "map"], ["/map/land", "land titles"], ["/map/pipelines", "pipelines"], ["/map/detail", "details"],
+  ["/map/selection/details", "more details"], ["/map/selection", "selection"], ["/map/export", "selection export"],
+  ["/data/production", "production"], ["/data/areas", "areas"], ["/data/incidents", "incident log"],
+  ["/data/acquisitions", "acquisitions"], ["/exports", "exports"], ["/updates", "update history"], ["/export/", "export"]
+];
+const labelFor = path => LABELS.find(([prefix]) => path.startsWith(prefix))?.[1];
+
+async function call(path, options) {
   const res = await fetch(`${API}${path}`, options);
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || `backend returned ${res.status}`);
   return data;
 }
+
+const request = (path, options) => track(labelFor(path), call(path, options));
 
 // Data age, free requests left, target list, operator summary, latest job
 export const getStatus = () => request("/status");
@@ -32,7 +44,8 @@ export const postMapSelection = body => request("/map/selection", {
 export const postMapSelectionDetails = body => request("/map/selection/details", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
 });
-export async function downloadMapSelection(body) {
+export const downloadMapSelection = body => track(labelFor("/map/export"), saveSelection(body));
+async function saveSelection(body) {
   const res = await fetch(`${API}/map/export`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
   });
@@ -66,7 +79,8 @@ export const startJob = ({ kind, email, operators, recipients, province }) => re
 });
 
 // A file from the backend, handed to the viewer to save; `name(response)` picks its file name
-async function download(path, name) {
+const download = (path, name) => track(labelFor(path), save(path, name));
+async function save(path, name) {
   const res = await fetch(`${API}${path}`);
   if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
   saveBlob(name(res), await res.blob());

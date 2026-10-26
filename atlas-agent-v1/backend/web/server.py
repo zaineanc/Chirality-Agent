@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from . import jobs
 from .. import alerts
+from ..run_lock import holder as lock_holder
 from ..config import EMAIL_RECIPIENTS, SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_ALLOWED_DOMAINS
 from ..report.mail import check_recipients
 from ..report.quota import free_requests_left
@@ -39,13 +40,30 @@ app.add_middleware(
 # The pages' data read when the backend starts, in this order (Home's map first: it is the page the app opens on), so
 # a first visit doesn't wait; a request meanwhile waits for the same computation. The frontend's loading screen shows
 # their progress (GET /warmup) and opens the app once every step has finished (or failed: e.g. no data yet).
+# After an update (here or in the terminal) the data version (the latest `loads` time) changes: the next /warmup
+# prepares the pages again, once the update has released the run lock, and the frontend reloads its pages when done.
 WARMUP_STEPS = [("layers", "Map"), ("incidents", "Incident log"), ("acquisitions", "Acquisitions")]
 _warmup = {}
+_rewarm_lock = threading.Lock()
+_version_engine = {}
 
 
-def reset_warmup():
+def _data_version():
+    """The data's version: the latest time any source or table was loaded (None before the first update)."""
+    from sqlalchemy import func, select
+    from ..db import loads, make_engine
+    try:
+        if "engine" not in _version_engine:  # polled: one engine, and no table creation (get_engine's)
+            _version_engine["engine"] = make_engine()
+        with _version_engine["engine"].connect() as conn:
+            return conn.execute(select(func.max(loads.c.loaded_at))).scalar()
+    except Exception:  # no database yet, or busy: try again on the next poll
+        return None
+
+
+def reset_warmup(version=None):
     _warmup.clear()
-    _warmup.update(started=time.monotonic(), finished=None,
+    _warmup.update(started=time.monotonic(), finished=None, version=version,
                    steps={k: {"key": k, "label": label, "state": "waiting", "seconds": None} for k, label in WARMUP_STEPS})
 
 
@@ -65,8 +83,8 @@ def run_warmup(readers):
     _warmup["finished"] = time.monotonic()
 
 
-def _warm_pages():
-    reset_warmup()
+def _warm_pages(version=None):
+    reset_warmup(version if version is not None else _data_version())
 
     def warm():
         from ..incident_log import incident_log
@@ -78,12 +96,18 @@ def _warm_pages():
 
 @app.get("/warmup")
 def warmup():
-    """The start-up warm-up's progress, for the loading screen: done, seconds since the start, each step's state."""
+    """The warm-up's progress (the loading screen; after an update the frontend's refresh): done, seconds since the
+    start, each step's state, and the data version it prepares. Starts a new warm-up when the data changed."""
     if not _warmup:
         reset_warmup()
+    with _rewarm_lock:
+        if _warmup["finished"] is not None:
+            version = _data_version()
+            if version and version != _warmup["version"] and lock_holder() is None:
+                _warm_pages(version)
     end = _warmup["finished"] or time.monotonic()
     return {"done": _warmup["finished"] is not None, "elapsed": round(end - _warmup["started"], 1),
-            "steps": [dict(_warmup["steps"][k]) for k, _ in WARMUP_STEPS]}
+            "version": _warmup["version"], "steps": [dict(_warmup["steps"][k]) for k, _ in WARMUP_STEPS]}
 
 
 def _json(request, data):

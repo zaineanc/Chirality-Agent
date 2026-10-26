@@ -1,28 +1,34 @@
 import { useEffect, useState } from "react";
 import { getWarmup } from "../api/client";
 
-// The backend's start-up warm-up, polled until it's done: { phase, warmup, waited }. phase = "checking" (no answer yet
-// on the first try), "starting" (the backend isn't answering yet), "warming" or "ready". A backend that is already warm
-// on the first answer goes straight to "ready", so a page refresh shows no loading screen.
-const EVERY = 500;  // ms
+// The backend's warm-up, polled: { phase, warmup, waited, first, version }. phase = "checking" (no answer yet on the
+// first try), "starting" (the backend isn't answering yet), "warming" (the start-up), "ready", or "refreshing" (the
+// data changed after an update and the backend prepares the pages again; the app stays usable). A backend that is
+// already warm on the first answer goes straight to "ready", so a page refresh shows no loading screen.
+// `version` = the data version of the last finished warm-up: pages reload their data when it changes.
+const STARTING = 500;    // ms between polls while the backend starts
+const REFRESHING = 1000;  // while it prepares the pages again
+const IDLE = 15_000;      // otherwise: how soon an update (here or in the terminal) is noticed
 
 export default function useWarmup() {
-  const [state, setState] = useState({ phase: "checking", warmup: null, waited: 0 });
+  const [state, setState] = useState({ phase: "checking", warmup: null, waited: 0, version: null });
   useEffect(() => {
-    let stop = false, timer = null;
+    let stop = false, timer = null, booted = false;
     const started = Date.now();
     const poll = () => {
       getWarmup()
         .then(w => {
           if (stop) return;
-          setState(prev => ({ phase: w.done ? "ready" : "warming", warmup: w, waited: Date.now() - started,
-                              first: prev.phase === "checking" }));
-          if (!w.done) timer = setTimeout(poll, EVERY);
+          const phase = w.done ? "ready" : booted ? "refreshing" : "warming";
+          setState(prev => ({ phase, warmup: w, waited: Date.now() - started, first: prev.first ?? prev.phase === "checking",
+                              version: w.done ? w.version : prev.version }));
+          if (w.done) booted = true;
+          timer = setTimeout(poll, w.done ? IDLE : booted ? REFRESHING : STARTING);
         })
         .catch(() => {
           if (stop) return;
-          setState(prev => ({ ...prev, phase: "starting", waited: Date.now() - started }));
-          timer = setTimeout(poll, EVERY);
+          if (!booted) setState(prev => ({ ...prev, phase: "starting", waited: Date.now() - started }));
+          timer = setTimeout(poll, booted ? IDLE / 3 : STARTING);
         });
     };
     poll();

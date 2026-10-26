@@ -30,7 +30,7 @@ const TABS = [["status", "Status and report"], ["layers", "Layers"], ["details",
 const LINK_MIN_M = 25;  // a facility's wells closer than this get no link line (most sit at the facility's own point)
 const metresApart = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180));
 
-export default function HomePage({ statusState, jobState, reportReady, visible }) {
+export default function HomePage({ statusState, jobState, reportReady, visible, dataVersion }) {
   const { status, error: statusError } = statusState;
   const { job, setJob, running } = jobState;
   const phone = useMediaQuery("(max-width: 1100px)");  // the floating panels need ~1,100 px: below, map then tabs
@@ -95,21 +95,21 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
     setError(null);
     getMapLayers(target).then(d => { if (current) setData(d); }).catch(e => { if (current) setError(e.message); });
     return () => { current = false; };
-  }, [target]);
+  }, [target, dataVersion]);  // a new data version (after an update): the old layers stay until the new ones arrive
 
   useEffect(() => {
-    if (!show.pipelines || (pipes.data && pipes.target === target)) return;
+    if (!show.pipelines || (pipes.data && pipes.target === target && pipes.version === dataVersion)) return;
     let current = true;
-    getMapPipelines(target).then(d => { if (current) setPipes({ target, data: d }); }).catch(e => { if (current) setError(e.message); });
+    getMapPipelines(target).then(d => { if (current) setPipes({ target, version: dataVersion, data: d }); }).catch(e => { if (current) setError(e.message); });
     return () => { current = false; };
-  }, [show.pipelines, target]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [show.pipelines, target, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!show.land || (land.data && land.target === target)) return;
+    if (!show.land || (land.data && land.target === target && land.version === dataVersion)) return;
     let current = true;
-    getMapLand(target).then(d => { if (current) setLand({ target, data: d }); }).catch(e => { if (current) setError(e.message); });
+    getMapLand(target).then(d => { if (current) setLand({ target, version: dataVersion, data: d }); }).catch(e => { if (current) setError(e.message); });
     return () => { current = false; };
-  }, [show.land, target]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [show.land, target, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
   const landData = land.target === target ? land.data : null;
   // The three holders with most land shown get the operator hues; the rest are "Other holders"
   const landHolders = useMemo(() => {
@@ -136,7 +136,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
       .then(d => { if (current) setDetail({ data: d, loading: false, error: null }); })
       .catch(e => { if (current) setDetail({ data: null, loading: false, error: e.message }); });
     return () => { current = false; };
-  }, [picked]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [picked, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // only what the map shows counts: the statuses and layers switched on
   const body = { ...selection, shapes, target: target || null, statuses: [...statuses],
@@ -296,7 +296,6 @@ export default function HomePage({ statusState, jobState, reportReady, visible }
         onDrawCancel={() => setDrawing(false)} visible={visible} view3d={view3d} terrain={terrain} basemap={basemap} related={related}
         pickedPipe={picked?.kind === "pipeline" ? picked.id : null} links={links}
         fitPadding={phone ? 24 : { top: 120, bottom: 40, left: 400, right: 360 }} />
-      {!data && !error && <div className="home-note">Loading the map…</div>}
       {noBcData && <div className="home-note">No British Columbia data for {target}</div>}
       {error && <div className="home-note home-note-error">{error}</div>}
     </>

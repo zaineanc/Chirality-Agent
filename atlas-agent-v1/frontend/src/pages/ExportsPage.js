@@ -14,13 +14,13 @@ const size = bytes => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math
 const when = iso => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
 const monthName = m => (m ? new Date(`${m}-01T00:00`).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "");
 
-export default function ExportsPage() {
+export default function ExportsPage({ dataVersion }) {
   const [index, setIndex] = useState(null);
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(null);  // the export whose columns are shown
   useEffect(() => {
     getExports().then(setIndex).catch(e => setError(e.message));
-  }, []);
+  }, [dataVersion]);  // rebuilt by each update
 
   const groups = index ? GROUP_ORDER.map(g => [g, Object.entries(index.exports).filter(([, e]) => e.group === g)])
     .filter(([, rows]) => rows.length) : [];

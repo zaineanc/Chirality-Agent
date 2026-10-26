@@ -60,8 +60,8 @@ const GROUPS = [
     ["complete_date", "Completed"]]]
 ];
 
-export default function IncidentsPage({ status }) {
-  const { targets, target, setTarget, data, loading, error } = useTargetPage(status, "atlas.incidents.operator", getIncidents);
+export default function IncidentsPage({ status, dataVersion }) {
+  const { targets, target, setTarget, data, loading, error } = useTargetPage(status, "atlas.incidents.operator", getIncidents, dataVersion);
   const rows = useMemo(() => namedRows(data), [data]);
   const columns = useMemo(() => {
     if (!data) return [];

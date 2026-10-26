@@ -9,7 +9,7 @@ const SLOW_START = 60_000;  // ms without an answer: say how to start the backen
 
 export default function LoadingScreen({ phase, warmup, waited, first }) {
   const [gone, setGone] = useState(false);
-  const ready = phase === "ready";
+  const ready = phase === "ready" || phase === "refreshing";  // a refresh after an update: the app stays (LoadProgress)
   useEffect(() => {
     if (!ready) return;
     const t = setTimeout(() => setGone(true), 320);

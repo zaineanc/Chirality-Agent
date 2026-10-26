@@ -57,6 +57,9 @@ code {
 /* the loading screen (LoadingScreen.js): a spinner on the running step, a fade once the app is ready */
 @keyframes loading-spin { to { transform: rotate(360deg); } }
 .loading-spinner { animation: loading-spin 0.8s linear infinite; }
+/* LoadProgress.js: the moving bar while the length of a load is unknown */
+@keyframes load-sweep { from { left: -35%; } to { left: 100%; } }
+.load-progress-sweep { animation: load-sweep 1.2s ease-in-out infinite; }
 .loading-screen { transition: opacity 300ms ease; }
 .loading-done { opacity: 0; pointer-events: none; }
 
@@ -69,6 +72,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .info-tip { animation: none; }
   html { scroll-behavior: auto; }
   .loading-spinner { animation-duration: 2.4s; }
+  .load-progress-sweep { animation-duration: 3.6s; }
   .loading-screen { transition: none; }
 }
 

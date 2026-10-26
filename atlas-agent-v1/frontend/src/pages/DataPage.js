@@ -45,7 +45,7 @@ function useHeight() {
   return [ref, height];
 }
 
-export default function DataPage({ status }) {
+export default function DataPage({ status, dataVersion }) {
   const targets = useMemo(() => status?.target_operators || [], [status]);
   const phone = useMediaQuery(PHONE);
   const [target, setTarget] = useRemembered("atlas.data.operator", "");
@@ -90,7 +90,7 @@ export default function DataPage({ status }) {
       .then(a => { if (current) setMoves(namedRows(a.moves)); })
       .catch(() => { if (current) setMoves([]); });
     return () => { current = false; };
-  }, [target]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [target, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows = useMemo(() => (data?.rows || []).filter(r => r.province === province), [data, province]);
   // The months on show: a preset (the latest N), or the months picked with the brush (kept across operators by month;

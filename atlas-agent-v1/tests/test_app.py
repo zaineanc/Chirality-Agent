@@ -651,7 +651,8 @@ def test_warmup_reports_each_step_map_first(monkeypatch):
         raise RuntimeError("no data yet")
     readers = {"layers": lambda: ran.append("layers"), "incidents": broken,
                "acquisitions": lambda: ran.append("acquisitions")}
-    server.reset_warmup()
+    monkeypatch.setattr(server, "_data_version", lambda: "2026-10-26T11:44:42")
+    server.reset_warmup("2026-10-26T11:44:42")
     client = TestClient(server.app)
     before = client.get("/warmup").json()
     assert before["done"] is False and [s["state"] for s in before["steps"]] == ["waiting"] * 3
@@ -661,3 +662,29 @@ def test_warmup_reports_each_step_map_first(monkeypatch):
     assert [s["key"] for s in after["steps"]] == ["layers", "incidents", "acquisitions"]
     assert [s["state"] for s in after["steps"]] == ["done", "error", "done"] and after["done"] is True
     assert all(s["seconds"] is not None for s in after["steps"]) and after["elapsed"] >= 0
+    assert after["version"] == "2026-10-26T11:44:42"
+
+
+def test_warmup_runs_again_once_an_update_changed_the_data(monkeypatch):
+    """After an update the pages' data is prepared again (the frontend then reloads them): /warmup starts a new
+    warm-up for the newer data, but not while an update still holds the run lock."""
+    from fastapi.testclient import TestClient
+    from backend.web import server
+    started = []
+    monkeypatch.setattr(server, "_warm_pages", lambda version=None: (started.append(version), server.reset_warmup(version)))
+    version = {"v": "2026-10-26T09:00:00"}
+    monkeypatch.setattr(server, "_data_version", lambda: version["v"])
+    held = {"h": None}
+    monkeypatch.setattr(server, "lock_holder", lambda: held["h"])
+    server.reset_warmup("2026-10-26T09:00:00")
+    server.run_warmup({"layers": lambda: None, "incidents": lambda: None, "acquisitions": lambda: None})
+    client = TestClient(server.app)
+
+    assert client.get("/warmup").json()["done"] is True and started == [], "same data: nothing to do"
+    version["v"], held["h"] = "2026-10-26T11:44:42", {"action": "update"}
+    assert client.get("/warmup").json()["done"] is True and started == [], "an update is still writing: wait"
+    held["h"] = None
+    w = client.get("/warmup").json()
+    assert started == ["2026-10-26T11:44:42"] and w["done"] is False and w["version"] == "2026-10-26T11:44:42"
+    client.get("/warmup")
+    assert started == ["2026-10-26T11:44:42"], "one warm-up per data version"

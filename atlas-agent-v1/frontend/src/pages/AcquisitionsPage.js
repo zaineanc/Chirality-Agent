@@ -64,9 +64,9 @@ const BUYER_COLUMNS = grouped([
   production("Taken on")
 ]);
 
-export default function AcquisitionsPage({ status }) {
+export default function AcquisitionsPage({ status, dataVersion }) {
   const { targets, target, setTarget, data, loading, error } = useTargetPage(status, "atlas.acquisitions.operator",
-                                                                            getAcquisitions);
+                                                                            getAcquisitions, dataVersion);
   const moves = useMemo(() => namedRows(data?.moves), [data]);
   const buyers = useMemo(() => namedRows(data?.buyers), [data]);
   const [production, setProduction] = useState(null);  // the target group's monthly rows, all provinces
@@ -76,7 +76,7 @@ export default function AcquisitionsPage({ status }) {
     getProduction(target).then(d => { if (current) setProduction(d.rows.filter(r => r.province === "All")); })
       .catch(() => { if (current) setProduction(null); });
     return () => { current = false; };
-  }, [target]);
+  }, [target, dataVersion]);
   const moveColumns = useMemo(() => MOVE_COLUMNS.filter(c => data?.moves.fields.includes(c.key) || c.key === "kind"
     || c.key === "province"), [data]);
 

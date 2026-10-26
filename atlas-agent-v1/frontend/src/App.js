@@ -20,6 +20,8 @@ import { Toaster } from "./components/ui/sonner";
 import { toast } from "sonner";
 import UpdatesBell from "./components/updates/UpdatesBell";
 import LoadingScreen from "./components/layout/LoadingScreen";
+import LoadProgress from "./components/common/LoadProgress";
+import useLoading from "./hooks/useLoading";
 import { C, FONT } from "./styles/theme";
 
 const REPORT_KINDS = ["report", "update_report"];
@@ -33,6 +35,10 @@ export default function App() {
   const jobState = useJob(statusState.reload);
   const { job } = jobState;
   const warmup = useWarmup();  // the backend's start-up: the loading screen covers the app until it is done
+  const loading = useLoading();  // the backend calls in progress, for the progress pill
+  // The data's version (the last warm-up's): after an update the backend prepares the pages again, then every page,
+  // the status and the update history reload, so nobody has to refresh the browser
+  const dataVersion = warmup.version;
   // The Data overview fills the window and never scrolls on a wide screen (its views scroll inside); on a phone it scrolls
   const phone = useMediaQuery("(max-width: 860px)");
   const fixed = page === "data" && !phone;
@@ -53,6 +59,12 @@ export default function App() {
   // The update log: reloaded when an update job finishes here (and every two minutes, for updates run in the terminal);
   // a newer update than the one the app opened with shows a toast; the bell's dot until the user looks
   const updates = useUpdates();
+  const shownVersion = React.useRef(undefined);
+  useEffect(() => {
+    if (!dataVersion) return;
+    if (shownVersion.current && shownVersion.current !== dataVersion) { statusState.reload(); updates.reload(); }
+    shownVersion.current = dataVersion;
+  }, [dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
   const latestRun = updates.runs[0];
   const [seenRun, setSeenRun] = useRemembered("atlas.updates.seen", "");
   const firstRun = React.useRef(undefined);
@@ -76,6 +88,10 @@ export default function App() {
                             onOpen={() => latestRun && setSeenRun(latestRun.run_id)} />;
 
   const reportRunning = job?.status === "running" && REPORT_KINDS.includes(job.kind);
+  const progress = warmup.phase === "refreshing" ? <Refreshing warmup={warmup.warmup} />
+    : warmup.phase === "ready" && loading.length ? (
+      <LoadProgress key="loading" variant="floating" label={`Loading ${[...new Set(loading.map(t => t.label))].join(", ")}`} />
+    ) : null;
   const badges = { report: reportRunning ? "Writing" : lastReport && seen !== lastReport.started_at ? "New" : null };
 
   return (
@@ -85,23 +101,33 @@ export default function App() {
       <main style={fixed ? { ...s.main, ...s.mainFixed } : s.main}>
         {/* Kept mounted while hidden, so a running job's log and the chosen operators survive a visit to another page */}
         <div hidden={page !== "home"}>
-          <ErrorBoundary><HomePage statusState={statusState} jobState={jobState} reportReady={!!lastReport} visible={page === "home"} /></ErrorBoundary>
+          <ErrorBoundary><HomePage statusState={statusState} jobState={jobState} reportReady={!!lastReport} visible={page === "home"} dataVersion={dataVersion} /></ErrorBoundary>
         </div>
         {page !== "home" && (
           <ErrorBoundary key={page}>
             {page === "report" && <ReportPage report={lastReport} job={job} reportRunning={reportRunning} />}
-            {page === "data" && <DataPage status={statusState.status} />}
-            {page === "incidents" && <IncidentsPage status={statusState.status} />}
-            {page === "acquisitions" && <AcquisitionsPage status={statusState.status} />}
-            {page === "exports" && <ExportsPage />}
+            {page === "data" && <DataPage status={statusState.status} dataVersion={dataVersion} />}
+            {page === "incidents" && <IncidentsPage status={statusState.status} dataVersion={dataVersion} />}
+            {page === "acquisitions" && <AcquisitionsPage status={statusState.status} dataVersion={dataVersion} />}
+            {page === "exports" && <ExportsPage dataVersion={dataVersion} />}
             {page === "source-info" && <SourceInfo status={statusState.status} updates={updates} />}
           </ErrorBoundary>
         )}
       </main>
       {page !== "home" && !fixed && <Footer />}
       <LoadingScreen {...warmup} />
+      {progress}
     </div>
   );
+}
+
+// After an update: the backend prepares the pages' data again (the start-up's steps), shown with each step's state
+function Refreshing({ warmup }) {
+  const steps = warmup?.steps || [];
+  const finished = steps.filter(st => st.state === "done" || st.state === "error").length;
+  const running = steps.some(st => st.state === "running") ? 0.5 : 0;
+  return <LoadProgress key="refreshing" variant="floating" delay={0} label="New data: preparing the pages"
+    steps={steps.map(st => ({ label: st.label, state: st.state }))} share={steps.length ? (finished + running) / steps.length : null} />;
 }
 
 const s = {
