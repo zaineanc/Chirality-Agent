@@ -33,6 +33,13 @@ def run_lock_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def exports_in_tmp(monkeypatch, tmp_path):
+    """The Exports page's files go to a temp folder, so no test writes data/exports/latest."""
+    from backend.pipeline.gold import exports
+    monkeypatch.setattr(exports, "LATEST_DIR", str(tmp_path / "exports_latest"))
+
+
+@pytest.fixture(autouse=True)
 def no_network_llm_or_email(monkeypatch):
     """Any real OpenRouter call or SMTP connection fails the test."""
     import smtplib
