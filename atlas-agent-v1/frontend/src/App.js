@@ -14,10 +14,16 @@ import useStatus from "./hooks/useStatus";
 import useJob from "./hooks/useJob";
 import useMediaQuery from "./hooks/useMediaQuery";
 import useWarmup from "./hooks/useWarmup";
+import useUpdates from "./hooks/useUpdates";
+import useRemembered from "./hooks/useRemembered";
+import { Toaster } from "./components/ui/sonner";
+import { toast } from "sonner";
+import UpdatesBell from "./components/updates/UpdatesBell";
 import LoadingScreen from "./components/layout/LoadingScreen";
 import { C, FONT } from "./styles/theme";
 
 const REPORT_KINDS = ["report", "update_report"];
+const UPDATE_KINDS = ["update", "update_report"];
 
 // Page layout: the top navigation bar, the current page and the footer. The backend status and the running or last job live
 // here, so Home (which starts jobs) and the report page (which shows their result) share them.
@@ -44,12 +50,38 @@ export default function App() {
     if (page === "report" && lastReport) setSeen(lastReport.started_at);
   }, [page, lastReport]);
 
+  // The update log: reloaded when an update job finishes here (and every two minutes, for updates run in the terminal);
+  // a newer update than the one the app opened with shows a toast; the bell's dot until the user looks
+  const updates = useUpdates();
+  const latestRun = updates.runs[0];
+  const [seenRun, setSeenRun] = useRemembered("atlas.updates.seen", "");
+  const firstRun = React.useRef(undefined);
+  useEffect(() => {
+    if (job && job.status !== "running" && UPDATE_KINDS.includes(job.kind)) updates.reload();
+  }, [job?.status, job?.kind]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!updates.loaded) return;
+    if (firstRun.current === undefined) { firstRun.current = latestRun?.run_id || null; return; }
+    if (latestRun && latestRun.run_id !== firstRun.current) {
+      firstRun.current = latestRun.run_id;
+      toast(latestRun.failed ? `Update finished with ${latestRun.failed} failure${latestRun.failed > 1 ? "s" : ""}` : "Update finished",
+            { description: latestRun.lines.slice(0, 2).join(" · "),
+              action: { label: "Details", onClick: () => { window.location.hash = "#/sources"; } } });
+    }
+  }, [updates.loaded, latestRun]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (page === "source-info" && latestRun) setSeenRun(latestRun.run_id);
+  }, [page, latestRun]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const bell = <UpdatesBell latest={latestRun} unseen={!!latestRun && latestRun.run_id !== seenRun}
+                            onOpen={() => latestRun && setSeenRun(latestRun.run_id)} />;
+
   const reportRunning = job?.status === "running" && REPORT_KINDS.includes(job.kind);
   const badges = { report: reportRunning ? "Writing" : lastReport && seen !== lastReport.started_at ? "New" : null };
 
   return (
     <div style={fixed ? { ...s.shell, ...s.fixed } : s.shell}>
-      <TopNav active={page} badges={badges} overMap={page === "home"} />
+      <Toaster />
+      <TopNav active={page} badges={badges} overMap={page === "home"} bell={bell} />
       <main style={fixed ? { ...s.main, ...s.mainFixed } : s.main}>
         {/* Kept mounted while hidden, so a running job's log and the chosen operators survive a visit to another page */}
         <div hidden={page !== "home"}>
@@ -62,7 +94,7 @@ export default function App() {
             {page === "incidents" && <IncidentsPage status={statusState.status} />}
             {page === "acquisitions" && <AcquisitionsPage status={statusState.status} />}
             {page === "exports" && <ExportsPage />}
-            {page === "source-info" && <SourceInfo status={statusState.status} />}
+            {page === "source-info" && <SourceInfo status={statusState.status} updates={updates} />}
           </ErrorBoundary>
         )}
       </main>

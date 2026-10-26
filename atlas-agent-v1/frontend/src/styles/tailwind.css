@@ -1,0 +1,4 @@
+/* Tailwind's layers for the shadcn/ui components (preflight is off in tailwind.config.js, so nothing global changes) */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

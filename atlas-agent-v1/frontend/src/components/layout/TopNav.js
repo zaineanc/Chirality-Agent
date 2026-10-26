@@ -9,7 +9,7 @@ const NAV_ICONS = { home: MapIcon, report: FileText, data: ChartLine, incidents:
                     "source-info": Database };
 
 // The top bar: brand, one link per page (constants/pages.js) with an optional badge (e.g. "New" on Report), logo
-export default function TopNav({ active, badges = {}, overMap = false }) {
+export default function TopNav({ active, badges = {}, overMap = false, bell = null }) {
   useEffect(() => {  // on a phone the tabs scroll sideways: keep the current one in view
     document.querySelector(".topnav-links [aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active]);
@@ -30,6 +30,7 @@ export default function TopNav({ active, badges = {}, overMap = false }) {
         ))}
       </nav>
 
+      <div style={s.right}>{bell}</div>
       <div className="topnav-logo" style={s.right}>
         <img src={`${process.env.PUBLIC_URL}/chirality-logo-white.gif`} alt="Chirality Research" style={s.companyLogo} />
       </div>

@@ -415,7 +415,17 @@ rows only).
 
 18.3 **Store**: `target_monthly` in one transaction, then its `loads` row. Menu 8 copies it to an export database.
 
-### 19. Company link suggestions (`pipeline/company_candidates.py`, `write_candidates`)
+### 19. The Exports page's files (`pipeline/gold/exports.py`, `build_exports`)
+
+Every export on the Exports page, written ready to download so a download only streams a file: each one built from the
+stored tables (`EXPORTS`: operator × month, facility × month, the target list's monthly series, operator × year with
+GHGRP and grants, the wells, facilities, deals, BC land holdings and incidents registers, the summaries and the
+target-list cuts), keys first, written gzipped to `data/exports/latest/<key>.csv.gz` (through a `.tmp` file), then the
+index `manifest.json` (title, grain, rows, size, saved CSV size, build time, the data's latest month, and each column with
+what it holds). One failing export keeps its previous file; an export with no rows is dropped from the index. About 70 s.
+Menu 5 runs it too. `GET /exports` serves the index, `GET /exports/<key>` the file with `Content-Encoding: gzip`.
+
+### 20. Company link suggestions (`pipeline/company_candidates.py`, `write_candidates`)
 
 Suggestions for a person to review, never applied: brand families, unlinked GHGRP oil and gas reporters, AMALGAMATED
 codes whose facilities now sit with one operator, shared Business Numbers. Written to `data/company_candidates.csv`
@@ -448,7 +458,20 @@ codes whose facilities now sit with one operator, shared Business Numbers. Writt
 | `facility_transfers` | 16 | gold |
 | `operator_summary`, `company_summary`, `operator_numbers` | 17 | gold |
 | `target_monthly` | 18 | gold |
+| `data/exports/latest/*.csv.gz`, `manifest.json` (files) | 19 | exports |
+| `update_runs`, `update_log` | around the whole update (see below) | bookkeeping |
 | `loads` | every step (one row per source and unit) | |
+
+## The update log (`backend/update_log.py`)
+
+`update_all_sources` records each run from outside the steps: `update_log.start` reads the `loads` records before step
+1, and `update_log.finish` (in a `finally`, so a failed run is recorded too) compares them afterwards. Each source in
+`update_log.SOURCES` is **changed** (a newer `loads` time: rows before and after, new months), **unchanged** or
+**failed** (the run's failures, by `alerts.record` key); failures in steps 14–20 are listed too. The run and its "what's
+new" lines go to `update_runs`, each source's result to `update_log`, in one transaction; nothing is ever overwritten, so
+the history builds up. Each source also has a usual rhythm (days); `freshness` flags it overdue past 1.5 × that.
+`GET /updates` serves both; the app shows them as the bell's "What's new", a toast when a new update is recorded, and the
+Data sources page's What's new, Sources and Update history. Logging never stops an update: its errors are printed only.
 
 ## Order dependencies to keep
 

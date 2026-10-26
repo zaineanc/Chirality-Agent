@@ -5,6 +5,8 @@ import CoverageMatrix, { STATUS } from "../components/sources/CoverageMatrix";
 import CoverageNote from "../components/data/CoverageNote";
 import { SOURCES, NOT_COVERED, BRIEF } from "../constants/sources";
 import { C, ui } from "../styles/theme";
+import UpdatesPanel from "../components/updates/UpdatesPanel";
+import { ago } from "../utils/updates";
 
 const PROVIDERS = [...new Set(SOURCES.map(source => source.provider))];
 const REGIONS = ["All", ...new Set(SOURCES.flatMap(source => source.regions))];
@@ -15,7 +17,7 @@ const ORDERED = [...SOURCES].sort((a, b) => PROVIDERS.indexOf(a.provider) - PROV
 // brief they cover), the coverage matrix (brief variables × sources), the sources by provider (filterable, each with
 // how fresh it is from /status), what the production numbers cover (folded) and what isn't in the data yet. Longer
 // explanations sit in tooltips and behind Details, not on the page.
-export default function SourceInfo({ status }) {
+export default function SourceInfo({ status, updates = { runs: [], sources: [], loaded: false } }) {
   const [provider, setProvider] = useState("All");
   const [region, setRegion] = useState("All");
   const shown = ORDERED.filter(src => provider === "All" || src.provider === provider)
@@ -30,7 +32,15 @@ export default function SourceInfo({ status }) {
   return (
     <div style={ui.page}>
       <section style={s.band} aria-label="Data sources">
-        <h1 style={s.h1}>Data sources</h1>
+        <div>
+          <h1 style={s.h1}>Data sources</h1>
+          {updates.runs[0] && (
+            <div style={s.lastUpdate}>
+              Last update {ago(updates.runs[0].finished_at)} · {updates.runs[0].changed} source{updates.runs[0].changed === 1 ? "" : "s"} updated
+              {updates.runs[0].failed ? ` · ${updates.runs[0].failed} failed` : ""}
+            </div>
+          )}
+        </div>
         <div style={s.stats}>
           <div style={s.stat}><span style={s.statValue}>{SOURCES.length}</span><span style={s.statLabel}>sources</span></div>
           <div style={s.stat}><span style={s.statValue}>{PROVIDERS.length}</span><span style={s.statLabel}>providers</span></div>
@@ -51,6 +61,8 @@ export default function SourceInfo({ status }) {
           </div>
         </div>
       </section>
+
+      <UpdatesPanel runs={updates.runs} sources={updates.sources} loaded={updates.loaded} />
 
       <Card title="Coverage of the brief">
         <CoverageMatrix brief={BRIEF} sources={ORDERED} />
@@ -98,6 +110,7 @@ export default function SourceInfo({ status }) {
 }
 
 const s = {
+  lastUpdate: { fontSize: 13, color: C.cyanText, marginTop: 6 },
   band: {
     ...ui.card, display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "18px 32px",
     padding: "20px 24px", borderLeft: `4px solid ${C.gold}`

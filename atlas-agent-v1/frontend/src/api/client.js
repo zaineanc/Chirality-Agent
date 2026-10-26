@@ -77,6 +77,9 @@ async function download(path, name) {
 export const downloadSummary = (kind, builtAt) => download(`/export/${kind}_summary`,
   () => `${kind}_summary_${builtAt.slice(0, 10).replaceAll("-", "")}.csv`);
 
+// The update log: the latest updates' "what's new" and each source's freshness
+export const getUpdates = () => request("/updates");
+
 // The Exports page: the exports built at the last update (rows, size, columns), and each one's download address (the
 // stored file, streamed: a link, so the browser saves it as it arrives)
 export const getExports = () => request("/exports");
