@@ -591,7 +591,8 @@ def test_data_line_names_bc_months_and_warns_when_they_lag(monkeypatch):
     monkeypatch.setattr(run, "silver_loaded", lambda key: True)
     note, warnings = run.data_status(today=date(2026, 9, 27))
     assert "BC volumes 2022-01 to 2026-07" in note
-    assert any("BC volumes end 2026-07, Alberta 2026-08" in w for w in warnings)
+    assert any(w.startswith("BC Energy Regulator hasn't released August 2026 yet: BC volumes end July 2026")
+               and run.is_lag(w) for w in warnings), "BC behind Alberta: a publishing-lag note"
     monkeypatch.setattr(run, "bc_volume_months", lambda: ["2022-01", "2026-08"])
     assert not any("BC volumes end" in w for w in run.data_status(today=date(2026, 9, 27))[1])
 

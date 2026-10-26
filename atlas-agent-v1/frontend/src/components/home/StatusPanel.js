@@ -5,6 +5,7 @@ import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
 import { resetTime } from "../../utils/format";
 import { Download, RefreshCw } from "lucide-react";
 import Icon from "../common/Icon";
+import InfoTip from "../common/InfoTip";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monthName = ym => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
@@ -16,6 +17,7 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
   const parts = status ? status.data_note.replace(/^Data: /, "").split("; ") : [];
   const through = (parts.find(p => p.includes("volumetric")) || "").match(/to (\d{4}-\d{2})/)?.[1];
   const warnings = status?.warnings || [];
+  const notes = status?.notes || [];  // a regulator that hasn't published the latest month yet: nothing to fix
   const requests = status?.requests;
   const summary = status?.summary;
   const updating = running && job?.kind?.startsWith("update");
@@ -32,7 +34,13 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
       {statusError && <div style={{ ...ui.alert, marginTop: 0 }}>Can't reach the backend ({statusError}). Start it with menu option 2, then refresh.</div>}
       <div style={s.figures}>
         <Figure label="Data" value={status ? (through ? monthName(through) : "None yet") : "…"}
-          note={warnings.length ? <span style={{ color: C.gold }} title={warnings.join("\n")}>Needs an update</span> : null}
+          note={warnings.length ? <span style={{ color: C.gold }} title={warnings.join("\n")}>Needs an update</span>
+            : notes.length ? (
+              <span style={s.lag}>
+                {notes.some(n => n.startsWith("BC")) ? "BC not released yet" : "Not released yet"}
+                <InfoTip label="Why the latest month isn't complete">{notes.join(" ")}</InfoTip>
+              </span>
+            ) : null}
           dot={!status ? C.muted : warnings.length ? C.gold : C.good} />
         <Figure label="Free requests" value={requests ? <>{requests.remaining}<span style={s.of}>/{requests.limit}</span></> : "…"}
           note={requests ? `Resets ${resetTime()}` : null} />
@@ -75,6 +83,7 @@ function Figure({ label, value, note, dot }) {
 }
 
 const s = {
+  lag: { display: "inline-flex", alignItems: "center", gap: 4 },
   panel: { display: "flex", flexDirection: "column", gap: 14, padding: 18 },
   figures: { display: "grid", gridTemplateColumns: "1.3fr 1fr 1fr", gap: 12 },
   figure: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },

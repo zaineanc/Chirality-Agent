@@ -41,11 +41,22 @@ EVIDENCE_QUERY = (
 STALE_DAYS = 30   # Petrinex regenerates the reference lists daily
 # A province's latest month missing because its regulator publishes later (BCER about a month after Petrinex): worth
 # saying in reports, but no update can fix it, so the web panel shows it as a note, not as "Needs an update"
-LAG_WARNING = "the latest month lacks"
+LAG_WARNING = "hasn't released"
 
 
 def is_lag(warning):
     return LAG_WARNING in warning
+
+
+def lag_note(bc_last, ab_last):
+    """The note when BC's latest volume month differs from Alberta's: which regulator hasn't published yet."""
+    name = lambda ym: datetime.strptime(ym, "%Y-%m").strftime("%B %Y")
+    if bc_last < ab_last:
+        return (f"BC Energy Regulator {LAG_WARNING} {name(ab_last)} yet: BC volumes end {name(bc_last)}, while Alberta "
+                f"and Saskatchewan reach {name(ab_last)}. Nothing is wrong with Atlas: the next update adds it once BCER "
+                f"publishes.")
+    return (f"Petrinex {LAG_WARNING} {name(bc_last)} yet: Alberta and Saskatchewan volumes end {name(ab_last)}, while BC "
+            f"reaches {name(bc_last)}. Nothing is wrong with Atlas: the next update adds it once Petrinex publishes.")
 STALE_MONTHS = 3  # a month's volumes are published about a month later
 
 LOG_DIR = os.path.join(DATA_DIR, "logs")
@@ -118,8 +129,7 @@ def data_status(today=None):
             # after the BCER "checked" part: the sources page matches the first part starting with "BC volumes"
             parts.append(f"BC volumes {bc[0]} to {bc[-1]}")
             if months and bc[-1] != months[-1]:
-                warnings.append(f"BC volumes end {bc[-1]}, Alberta {months[-1]}: {LAG_WARNING} "
-                                f"{'BC' if bc[-1] < months[-1] else 'Alberta'}.")
+                warnings.append(lag_note(bc[-1], months[-1]))
     return "Data: " + "; ".join(parts), warnings
 
 

@@ -49,7 +49,9 @@ def test_api_status_keeps_publishing_lag_out_of_the_update_warnings(monkeypatch)
     from backend.report import run
     from backend.web import server
     monkeypatch.setattr(server, "free_requests_left", lambda: {"used": 0, "limit": 50, "remaining": 50})
-    lag = "BC volumes end 2026-08, Alberta 2026-09: the latest month lacks BC."
+    lag = run.lag_note("2026-08", "2026-09")
+    assert lag.startswith("BC Energy Regulator hasn't released September 2026 yet: BC volumes end August 2026")
+    assert "Nothing is wrong with Atlas" in lag and run.lag_note("2026-09", "2026-08").startswith("Petrinex hasn't released")
     stale = "AER Well Licence List is more than 30 days old; consider updating the data."
     monkeypatch.setattr(run, "data_status", lambda: ("Data: x", [lag, stale]))
     data = TestClient(server.app).get("/status").json()
