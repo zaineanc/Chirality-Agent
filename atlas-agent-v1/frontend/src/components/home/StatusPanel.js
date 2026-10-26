@@ -37,7 +37,6 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
           note={warnings.length ? <span style={{ color: C.gold }} title={warnings.join("\n")}>Needs an update</span>
             : notes.length ? (
               <span style={s.lag}>
-                {notes.some(n => n.startsWith("BC")) ? "BC not released yet" : "Not released yet"}
                 <InfoTip label="Why the latest month isn't complete">{notes.join(" ")}</InfoTip>
               </span>
             ) : null}
