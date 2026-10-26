@@ -112,8 +112,8 @@ export default function SourceInfo({ status, updates = { runs: [], sources: [], 
 const s = {
   lastUpdate: { fontSize: 13, color: C.cyanText, marginTop: 6 },
   band: {
-    ...ui.card, display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "18px 32px",
-    padding: "20px 24px", borderLeft: `4px solid ${C.gold}`
+    display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: "18px 32px",
+    padding: "4px 0 8px"
   },
   h1: { margin: 0, fontSize: 28, fontWeight: 700, color: C.text, lineHeight: 1.15 },
   stats: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "14px 28px" },
@@ -136,8 +136,8 @@ const s = {
   chipOn: { color: C.cyanText, background: C.cyanTint, border: "1px solid rgba(72, 184, 200, 0.35)", fontWeight: 600 },
   count: { fontSize: 11, opacity: 0.75 },
   group: { marginTop: 14 },
-  groupTitle: { display: "flex", alignItems: "center", gap: 8, margin: "0 0 2px", fontSize: 12, fontWeight: 700, color: C.gold },
-  groupCount: { fontSize: 11, color: C.black, background: C.gold, borderRadius: 10, padding: "0 7px", letterSpacing: 0 },
+  groupTitle: { display: "flex", alignItems: "center", gap: 8, margin: "0 0 2px", fontSize: 13, fontWeight: 600, color: C.muted },
+  groupCount: { fontSize: 12, color: C.muted, fontWeight: 400 },
   gaps: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: 8 },
   gap: { background: C.header, border: `1px dashed ${C.border}`, borderRadius: 8, padding: "6px 10px", fontSize: 13,
          color: C.text, cursor: "default" }

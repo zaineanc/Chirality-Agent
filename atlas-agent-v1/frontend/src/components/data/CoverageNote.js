@@ -54,7 +54,7 @@ function Column({ title, items }) {
 }
 
 const s = {
-  box: { ...ui.card, padding: "10px 16px", borderLeft: `3px solid ${C.gold}` },
+  box: { ...ui.card, padding: "12px 16px" },
   head: { display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: "6px 14px" },
   title: { ...ui.label, color: C.gold, flexBasis: "100%" },
   summary: { margin: 0, paddingLeft: 18 },
