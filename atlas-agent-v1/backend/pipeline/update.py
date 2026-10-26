@@ -103,8 +103,14 @@ def update_all_sources(keys=None):
     """Rebuild every registered source, then the volumetric and AER data, then the pipeline sources (GHGRP,
     federal grants), then the gold tables. `keys` limits it to some ("volumetric", "aer" and "pipeline" name
     those groups). One failing source doesn't stop the others."""
-    with progress("Updating data", total=_step_count(keys)) as steps:
-        return _update_all(keys, steps)
+    from .. import update_log
+    from ..db import get_engine
+    run = update_log.start(get_engine())  # the update log: what this run changes, kept as history
+    try:
+        with progress("Updating data", total=_step_count(keys)) as steps:
+            return _update_all(keys, steps)
+    finally:
+        update_log.finish(get_engine(), run, alerts.failures())
 
 
 def _step_count(keys):

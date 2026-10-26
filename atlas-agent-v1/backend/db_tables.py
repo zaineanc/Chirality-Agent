@@ -66,6 +66,8 @@ TABLES = {
                        "Each target's monthly series, month x province (menu 8/9 copy it to the export database)"),
     "operator_numbers": ("Gold (built for use)", [], "Our permanent operator_id per BA code (never rebuilt)"),
     "loads": ("Bookkeeping", [], "When each source, month and table was last loaded"),
+    "update_runs": ("Bookkeeping", [], "Every Update data run: when, sources changed, failures, its \"what's new\" lines"),
+    "update_log": ("Bookkeeping", [], "What each source did in each update: changed, unchanged or failed, rows, new months"),
     "bronze_files": ("Bookkeeping", [], "The latest raw download of each pipeline source (files in data/bronze/)"),
     "quality_checks": ("Bookkeeping", [], "Results of the pipeline's quality checks"),
 }

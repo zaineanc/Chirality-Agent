@@ -294,6 +294,15 @@ def export_target_company_summary():
     return _export("company", targets_only=True)
 
 
+@app.get("/updates")
+def updates(limit: int = 20):
+    """The update log: the latest Update data runs (newest first, with their "what's new" lines and each source's
+    result) and each source's freshness (last change, last check, usual rhythm, overdue)."""
+    from .. import update_log
+    engine = update_log.get_engine()
+    return {"runs": update_log.history(engine, limit), "sources": update_log.freshness(engine)}
+
+
 @app.get("/exports")
 def exports_index():
     """The Exports page's list: every export built at the last update, with its rows, size, build time and columns."""

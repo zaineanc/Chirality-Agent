@@ -747,6 +747,26 @@ federal_grants = Table(
 )
 
 # What each source has stored, so an update knows what is missing or unchanged
+# The update log (backend/update_log.py): every Update data run, kept (never overwritten), and what each source did in it
+update_runs = Table(
+    "update_runs", metadata,
+    Column("run_id", String(19), primary_key=True),          # when the update started, YYYY-MM-DDTHH:MM:SS
+    Column("finished_at", String(19)),
+    Column("changed", Integer, nullable=False),              # sources whose stored data changed
+    Column("failed", Integer, nullable=False),               # failures (sources and later steps)
+    Column("lines", Text),                                   # JSON: the "what's new" lines, in order
+)
+update_log = Table(
+    "update_log", metadata,
+    Column("run_id", String(19), primary_key=True),
+    Column("source", String(50), primary_key=True),          # a loads source key
+    Column("result", String(10), nullable=False),            # changed, unchanged or failed
+    Column("rows_before", Integer),
+    Column("rows_after", Integer),
+    Column("months_new", String(200)),                       # new months stored, "2026-08; 2026-09"
+    Column("error_code", String(5)),
+)
+
 loads = Table(
     "loads", metadata,
     Column("source", String(50), primary_key=True),

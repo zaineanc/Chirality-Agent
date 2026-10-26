@@ -121,6 +121,8 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
     monkeypatch.setattr(build_db, "build_gold", lambda: calls.append("summary"))
     monkeypatch.setattr(build_db, "build_target_monthly", lambda: calls.append("monthly"))
     monkeypatch.setattr(build_db, "build_exports", lambda: calls.append("exports"))
+    from backend import update_log
+    monkeypatch.setattr(update_log, "start", lambda engine: None)   # no update log written to the real database
     monkeypatch.setattr(build_db, "write_candidates", lambda: (calls.append("candidates"), ("x", 0))[1])
     assert build_db.update_all_sources(keys=["nothing"]) == []
     assert calls == ["companies", "summary", "monthly", "exports", "candidates"], "the exports last, from what's stored"
