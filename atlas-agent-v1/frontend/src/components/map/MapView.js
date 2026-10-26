@@ -3,7 +3,7 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { namedRows } from "../../utils/rows";
 import {
-  BASEMAP_STYLE, BC_BOUNDS, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
+  BASEMAP_STYLE, WESTERN_CANADA, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
   SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION, SATELLITE_TILES,
   SATELLITE_MAX_ZOOM, SATELLITE_ATTRIBUTION, RELATED_COLOUR
 } from "../../constants/map";
@@ -11,7 +11,9 @@ import {
 // The map (MapLibre GL, drawn on the graphics card): one GeoJSON source per layer, built once per data load; colour,
 // filters, the selection outline and drawn shapes change paint properties and filters only, never the data.
 // Click a point = onPick(kind, id, shift); while `drawing`, clicks add corners (double-click or the first corner closes
-// the shape = onShape(polygon); Esc = onDrawCancel).
+// the shape = onShape(polygon); Esc = onDrawCancel). The points are the view's (`data` = what the backend sent for it):
+// each move reports the view (onView) and Home asks for its points; a layer with too many points in the view comes as a
+// grid of counts (data.grids), drawn as circles, and a click on one zooms in.
 const SOURCES = ["wells", "facilities", "incidents", "dormant", "moves"];
 const CLICKABLE = [["incidents", "incident"], ["facilities", "facility"], ["facilities-3d", "facility"], ["moves", "facility"],
                    ["wells", "well"], ["wells-3d", "well"], ["dormant", "well"], ["pipelines", "pipeline"], ["pipelines-old", "pipeline"], ["land-fill", "title"]];
@@ -28,6 +30,19 @@ function features(table, idField = "id") {
 }
 
 const empty = { type: "FeatureCollection", features: [] };
+const VIEW_MARGIN = 0.1;  // the view asked for reaches this share beyond the screen, so a small pan needs no new points
+const GRID_COLOURS = () => ["match", ["get", "layer"], "wells", STATUS[0][2], "facilities", FACILITY_COLOUR,
+                            "incidents", INCIDENT_COLOUR, "dormant", DORMANT_COLOUR, "moves", MOVE_COLOUR, OTHER_COLOUR];
+
+// The grid cells of the layers that have too many points in the view: one circle per cell, sized by its count
+function gridCells(grids) {
+  const features = [];
+  Object.entries(grids || {}).forEach(([layer, table]) => namedRows(table).forEach(r => features.push({
+    type: "Feature", properties: { layer, count: r.get("count"), status: r.get("status"), operator: r.get("operator"),
+                                   boe_day: r.get("boe_day") },
+    geometry: { type: "Point", coordinates: [r.get("lon"), r.get("lat")] } })));
+  return { type: "FeatureCollection", features };
+}
 
 // Terrain shading under the base map's roads and labels (so under every Atlas layer too); added once the points are drawn,
 // so its tiles don't compete with the page's own data. Stronger zoomed out, where the relief is subtle.
@@ -92,15 +107,6 @@ export function incidentMarker(size = 44) {
   return g.getImageData(0, 0, size, size);
 }
 
-// [[west, south], [east, north]] of a compact table's points
-export function dataExtent(table) {
-  const lat = table.fields.indexOf("lat"), lon = table.fields.indexOf("lon");
-  let w = 180, s = 90, e = -180, n = -90;
-  table.rows.forEach(r => {
-    w = Math.min(w, r[lon]); e = Math.max(e, r[lon]); s = Math.min(s, r[lat]); n = Math.max(n, r[lat]);
-  });
-  return [[w, s], [e, n]];
-}
 const polygon = coords => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...coords, coords[0]]] } });
 
 export function wellColour(colourBy, operatorColours) {
@@ -161,10 +167,10 @@ const landColour = colours => {
   return pairs.length ? ["match", ["get", "holder"], ...pairs, OTHER_COLOUR] : OTHER_COLOUR;
 };
 
-export default function MapView({ data, pipelines, land, landColours, show, colourBy, operatorColours, statuses, selected, shapes, drawing,
-                                  flyTo, focus, onPick, onShape, onDrawCancel, visible = true, fitPadding = FIT_PADDING,
-                                  view3d = false, terrain = false, basemap = "dark", related = [], pickedPipe = null,
-                                  links = null }) {
+export default function MapView({ data, extent = null, fitKey = null, onView, pipelines, land, landColours, show, colourBy, operatorColours,
+                                  statuses, selected, shapes, drawing, flyTo, focus, onPick, onShape, onDrawCancel,
+                                  visible = true, fitPadding = FIT_PADDING, view3d = false, terrain = false, basemap = "dark",
+                                  related = [], pickedPipe = null, links = null }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
@@ -176,12 +182,12 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
   const satellite = basemap === "satellite";
   const satelliteNow = useRef(satellite);
   satelliteNow.current = satellite;
-  handlers.current = { onPick, onShape, onDrawCancel, drawing };
+  handlers.current = { onPick, onShape, onDrawCancel, onView, drawing };
 
   // The map and its layers, once
   useEffect(() => {
     // no box zoom: it takes Shift+drag and Shift+click, which add points to the selection here
-    const m = new maplibregl.Map({ container: box.current, style: BASEMAP_STYLE, bounds: BC_BOUNDS, attributionControl: false,
+    const m = new maplibregl.Map({ container: box.current, style: BASEMAP_STYLE, bounds: WESTERN_CANADA, attributionControl: false,
                                    fadeDuration: 0, boxZoom: false });
     m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "bottom-right");
     m.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
@@ -290,10 +296,37 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
                                                                            "line-dasharray": [2, 1] } });
       m.addLayer({ id: "draft-points", type: "circle", source: "draft", filter: ["==", ["geometry-type"], "Point"],
                    paint: { "circle-radius": 4, "circle-color": SELECTION_COLOUR } });
+      // a layer's grid of counts (too many points in the view): circles sized by count, with the count, under the points
+      m.addSource("grid", { type: "geojson", data: empty });
+      m.addLayer({ id: "grid", type: "circle", source: "grid",
+                   paint: { "circle-color": GRID_COLOURS(), "circle-opacity": 0.38, "circle-stroke-width": 1.2,
+                            "circle-stroke-color": GRID_COLOURS(), "circle-stroke-opacity": 0.85,
+                            // well cells sized by their count; the other layers' cells small, so the wells stay readable
+                            "circle-radius": ["case", ["==", ["get", "layer"], "wells"],
+                                              ["interpolate", ["linear"], ["sqrt", ["get", "count"]], 1, 4, 30, 13, 200, 26],
+                                              ["interpolate", ["linear"], ["sqrt", ["get", "count"]], 1, 2.5, 100, 6]] } },
+                 "wells");
+      m.addLayer({ id: "grid-count", type: "symbol", source: "grid",
+                   filter: ["all", ["==", ["get", "layer"], "wells"], [">", ["get", "count"], 9]],
+                   layout: { "text-field": ["to-string", ["get", "count"]], "text-font": ["Noto Sans Regular"],
+                             "text-size": 10, "text-allow-overlap": false },
+                   paint: { "text-color": "#ffffff", "text-halo-color": "#0b0f14", "text-halo-width": 1.2 } }, "wells");
       m.moveLayer("links-label");  // the facility's "N wells" tag above the focus ring and every other layer
       ready.current = true;
       m.fire("atlas:ready");
+      report();
     });
+    // the view (with a margin) and zoom, after each move, for Home to ask for the points in it
+    const report = () => {
+      const b = m.getBounds();
+      const dx = (b.getEast() - b.getWest()) * VIEW_MARGIN, dy = (b.getNorth() - b.getSouth()) * VIEW_MARGIN;
+      const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+      handlers.current.onView?.({
+        bbox: [clamp(b.getWest() - dx, -180, 180), clamp(b.getSouth() - dy, -90, 90), clamp(b.getEast() + dx, -180, 180),
+               clamp(b.getNorth() + dy, -90, 90)].map(v => Math.round(v * 1e4) / 1e4),
+        zoom: m.getZoom() });
+    };
+    m.on("moveend", () => { if (ready.current) report(); });
 
     const near = e => {
       const p = e.point;
@@ -333,6 +366,10 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
         return drawDraft(null);
       }
       const hit = near(e);
+      if (!hit) {  // a grid cell: zoom in on it
+        const cell = m.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ["grid"] })[0];
+        if (cell) return m.easeTo({ center: cell.geometry.coordinates, zoom: m.getZoom() + 2, duration: 600 });
+      }
       handlers.current.onPick(hit && hit.kind, hit && hit.id, e.originalEvent.shiftKey);
     });
     m.on("dblclick", e => {
@@ -349,7 +386,13 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
         return;
       }
       const hit = ready.current && near(e);
-      m.getCanvas().style.cursor = hit ? "pointer" : "";
+      const cell = !hit && ready.current && m.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ["grid"] })[0];
+      m.getCanvas().style.cursor = hit || cell ? "pointer" : "";
+      if (cell) {
+        const label = { wells: "wells", facilities: "facilities", incidents: "incidents", dormant: "inactive or dormant wells",
+                        moves: "operator changes" }[cell.properties.layer];
+        return tip.setLngLat(cell.geometry.coordinates).setText(`${cell.properties.count.toLocaleString()} ${label} · click to zoom in`).addTo(m);
+      }
       const pipe = hit && hit.kind === "pipeline" ? hit.id : pinnedPipe.current;
       if (pipe !== m._atlasPipe) {
         m._atlasPipe = pipe;
@@ -395,14 +438,19 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
     else m.once("atlas:ready", () => apply(m));
   };
 
-  // The first data shown sets the view: the extent of its wells (BC's oil and gas regions, not the whole province)
-  const framed = useRef(false);
+  // The summary sets the view: where its wells and facilities are, the first time and whenever `fitKey` changes (another
+  // province picked); otherwise the view stays where the user left it
+  const framed = useRef(undefined);
   useEffect(() => whenReady(m => {
-    if (data && !framed.current && data.wells.rows.length) {
-      const extent = dataExtent(data.wells);
-      m.fitBounds(extent, { padding: fitPadding, duration: 0 });
-      framed.current = true;
+    if (extent && framed.current !== fitKey) {
+      const first = framed.current === undefined;
+      m.fitBounds([[extent[0], extent[1]], [extent[2], extent[3]]], { padding: fitPadding, duration: first ? 0 : 900 });
+      framed.current = fitKey;
     }
+  }), [extent]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => whenReady(m => {
+    m.getSource("grid").setData(gridCells(data?.grids));
     m.getSource("wells").setData(data ? stacks(features(data.wells)) : empty);
     m.getSource("facilities").setData(data ? features(data.facilities) : empty);
     m.getSource("incidents").setData(data ? features(data.incidents) : empty);
@@ -442,6 +490,10 @@ export default function MapView({ data, pipelines, land, landColours, show, colo
 
   useEffect(() => whenReady(m => {
     m.setPaintProperty("wells", "circle-color", wellColour(colourBy, operatorColours));
+    // well cells in the wells' colours (their most common status or operator, their average production)
+    const cells = ["case", ["==", ["get", "layer"], "wells"], wellColour(colourBy, operatorColours), GRID_COLOURS()];
+    m.setPaintProperty("grid", "circle-color", cells);
+    m.setPaintProperty("grid", "circle-stroke-color", cells);
     m.setPaintProperty("wells-3d", "fill-extrusion-color", wellColour(colourBy, operatorColours));
     m.setFilter("wells", ["in", ["get", "status"], ["literal", [...statuses]]]);
     m.setFilter("wells-3d", ["in", ["get", "status"], ["literal", [...statuses]]]);

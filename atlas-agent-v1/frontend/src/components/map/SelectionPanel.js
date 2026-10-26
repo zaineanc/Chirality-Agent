@@ -23,8 +23,8 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
         <Figure label="Wells" value={num(t.wells)} />
         <Figure label="Facilities" value={num(t.facilities)} />
         <Figure label={`boe/day · ${result.latest_month}`} value={num(t.boe_day_latest)} />
-        <Figure label="Dormant wells" value={num(t.dormant)} />
-        <Figure label="Pipeline incidents, 5 years" value={num(t.incidents_5y)} />
+        <Figure label="Inactive / dormant wells" value={num(t.dormant)} />
+        <Figure label="Incidents, 5 years" value={num(t.incidents_5y)} />
         <Figure label="Operator changes since 2022" value={num(t.moves_since_2022)} />
         {t.pipeline_km > 0 && <Figure label="Pipelines, km" value={num(t.pipeline_km, 1)} />}
       </div>

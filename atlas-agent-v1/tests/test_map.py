@@ -1,4 +1,5 @@
-"""The map (BC): layers, point details, selections and their export (backend/map_data.py), and the map's API."""
+"""The map: layers, views, point details, selections and their export (backend/map_data.py), and the map's API.
+BC here; Alberta and Saskatchewan in test_map_provinces.py."""
 import pytest
 
 DAYS_AUG = 31
@@ -48,13 +49,11 @@ def map_db(temp_pipeline, monkeypatch):
         conn.execute(insert(db.facility_operator_history), [
             dict(facility_id="BC00000001", province="BC", operator_ba="BC00011", start_month="2020-01", end_month="2024-05"),
             dict(facility_id="BC00000001", province="BC", operator_ba="BC00010", start_month="2024-05", end_month=None)])
-        conn.execute(insert(db.incident_events), [
-            dict(source="bcer", incident_id="I1", province="BC", date="2025-01-01", operator_ba="BC00010",
-                 operator_name="Northwind BC", site_type="Pipeline", substance="Natural Gas", volume_released=2.0,
-                 volume_unit="m3", latitude=56.004, longitude=-121.0),
-            dict(source="bcer", incident_id="I2", province="BC", date="2019-01-01", operator_ba="BC00010",
-                 operator_name="Northwind BC", site_type="Pipeline", substance="Natural Gas", volume_released=None,
-                 volume_unit=None, latitude=56.03, longitude=-121.0)])
+        conn.execute(insert(db.bc_incidents), [
+            dict(incident_id="I1", date="2025-01-01", site_type="Pipeline", permit_holder="Northwind BC",
+                 product="Natural Gas", volume_m3=2.0, latitude=56.004, longitude=-121.0),
+            dict(incident_id="I2", date="2019-01-01", site_type="Pipeline", permit_holder="Northwind BC",
+                 product="Natural Gas", volume_m3=None, latitude=56.03, longitude=-121.0)])
         conn.execute(insert(db.bc_dormant_wells), [dict(wa_num="00002", operator_name="Northwind BC", dormancy_status="Dormant",
                                                         dormancy_date="2023-12-31")])
         conn.execute(insert(db.business_associates), [dict(ba_code="BC00010", province="BC", legal_name="Northwind BC"),
@@ -67,6 +66,8 @@ def map_db(temp_pipeline, monkeypatch):
         conn.execute(insert(db.company_links), [dict(source="bcer_registers", published_name="Northwind BC", ba_code="BC00010",
                                                      method="name")])
         conn.execute(insert(db.loads), [dict(source="bcer", unit="silver", rows=1, loaded_at="2026-10-20T00:00:00")])
+    from backend.pipeline import conformed
+    conformed.build_conformed(temp_pipeline)  # the map reads the conformed tables, as after an update
     return map_data
 
 
@@ -74,24 +75,44 @@ def _rows(table):
     return [dict(zip(table["fields"], row)) for row in table["rows"]]
 
 
+WORLD = [-180, -90, 180, 90]
 SQUARE = [(-121.2, 55.9), (-120.9, 55.9), (-120.9, 56.1), (-121.2, 56.1)]     # wells 00001 and 00002
 SMALL = [(-121.05, 55.95), (-120.95, 55.95), (-120.95, 56.05), (-121.05, 56.05)]  # well 00001 only
 
 
-def test_map_layers_compact_and_filtered(map_db):
-    layers = map_db.layers()
-    wells = {r["id"]: r for r in _rows(layers["wells"])}
-    assert layers["wells"]["fields"][:4] == ["id", "lat", "lon", "province"]
+def test_map_view_compact_and_filtered(map_db):
+    view = map_db.view(WORLD)
+    wells = {r["id"]: r for r in _rows(view["wells"])}
+    assert view["wells"]["fields"][:4] == ["id", "lat", "lon", "province"]
     assert set(wells) == {"00001", "00002", "00003"}
-    assert wells["00001"]["location"] == "A-001-A/094-A-01", "for the search box"
-    assert _rows(layers["facilities"])[0]["location"] == "A-001-A/094-A-01"
+    assert wells["00001"]["location"] == "A-001-A/094-A-01" and wells["00001"]["label"] == "WA 00001"
+    assert _rows(view["facilities"])[0]["location"] == "A-001-A/094-A-01"
     assert (wells["00001"]["status"], wells["00002"]["status"], wells["00002"]["dormant"]) == ("producing", "suspended", 1)
     assert wells["00001"]["boe_day"] == round(2 * 300 * GAS_BOE / 365, 1), "last 12 months to the latest month"
-    assert layers["latest_month"] == "2026-08" and layers["operators"]["BC00010"][0] == "Northwind BC"
-    assert [r["id"] for r in _rows(layers["facilities"])] == ["BC00000001"], "cancelled left out, unplaced not drawn"
-    assert [r["to"] for r in _rows(layers["moves"])] == ["BC00010"]
-    only = map_db.layers({"BC00011"})
+    assert [r["id"] for r in _rows(view["facilities"])] == ["BC00000001"], "cancelled left out, unplaced not drawn"
+    assert [r["to"] for r in _rows(view["moves"])] == ["BC00010"]
+    assert {r["id"] for r in _rows(view["incidents"])} == {"bcer:I1", "bcer:I2"}
+    only = map_db.view(WORLD, {"BC00011"})
     assert [r["id"] for r in _rows(only["wells"])] == ["00003"] and not only["incidents"]["rows"]
+    north = map_db.view([-123, 56.5, -121.5, 57.5])
+    assert [r["id"] for r in _rows(north["wells"])] == ["00003"], "only the points in the view"
+    assert [r["id"] for r in _rows(map_db.view(WORLD, statuses=["suspended"])["wells"])] == ["00002"]
+    assert not map_db.view(WORLD, layers=["wells"])["facilities"]["rows"], "layers switched off send nothing"
+
+
+def test_map_view_sends_a_grid_when_too_many(map_db, monkeypatch):
+    monkeypatch.setitem(map_db.VIEW_LIMITS, "wells", 2)
+    view = map_db.view(WORLD)
+    assert not view["wells"]["rows"] and view["totals"]["wells"] == 3
+    assert sum(r[2] for r in view["grids"]["wells"]["rows"]) == 3, "every well counted in a cell"
+
+
+def test_map_summary(map_db):
+    layers = map_db.layers()
+    assert layers["latest_month"] == "2026-08" and layers["operators"]["BC00010"][0] == "Northwind BC"
+    assert layers["counts"]["wells"] == 3 and layers["counts"]["statuses"] == {"producing": 2, "suspended": 1}
+    w, s, e, n = layers["extent"]
+    assert layers["provinces"]["BC"]["wells"] == 3 and -122 <= w < -121.9 and 56 <= s < 56.1 and -121.1 < e <= -121 and 56.9 < n <= 57
 
 
 def test_unplaced_points_counted_not_drawn(map_db):
@@ -130,11 +151,11 @@ def test_well_detail_history_and_nearby_incident(map_db):
     assert (d["name"], d["operator"], d["status"], d["field"]) == ("WELL ONE", "BC00010", "producing", "ADSETT")
     assert d["production"]["months"] == ["2026-07", "2026-08"] and d["production"]["gas_e3m3"] == [300.0, 300.0]
     assert d["fracs"] == 1 and [f["id"] for f in d["facilities"]] == ["BC00000001"]
-    assert [i["id"] for i in d["incidents_nearby"]] == ["I1"], "0.45 km away, not the one 3.3 km away"
+    assert [i["id"] for i in d["incidents_nearby"]] == ["bcer:I1"], "0.45 km away, not the one 3.3 km away"
     f = map_db.detail("facility", "BC00000001")
     assert [p["operator"] for p in f["operators"]] == ["BC00011", "BC00010"] and f["precision"] == "well site"
     assert f["production"] == {"months": ["2026-08"], "prod_gas": [1000.0]}
-    assert map_db.detail("incident", "I1")["product"] == "Natural Gas"
+    assert map_db.detail("incident", "bcer:I1")["product"] == "Natural Gas"
     assert map_db.detail("well", "99999") is None
 
 
@@ -145,17 +166,21 @@ def test_export_zip_files(map_db):
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         assert sorted(z.namelist()) == ["monthly_totals.csv", "selected_wells.csv"]
         wells = z.read("selected_wells.csv").decode()
-    assert "00001" in wells and "00002" in wells and "00003" not in wells
+    assert "00001" in wells and "00002" in wells and "00003" not in wells and "map_id,province,licence" in wells
 
 
 def test_status_categories():
-    """BC well statuses as the map colours them; storage, source and disposal count as injection, as in Alberta's counts."""
+    """Well statuses as the map colours them, every province; storage, source and disposal count as injection, as in
+    Alberta's counts; Alberta's active thermal wells (a type, no mode) as producing."""
     from backend.map_data import _status
     assert [_status(m, k) for m, k in (("ACT", "PROD"), ("ACT", "INJ"), ("ACT", "DISP"), ("ACT", "SRC"), ("ACT", "STOR"),
                                        ("ACT", "OBS"), ("SUSP", "PROD"), ("ABAN", "UND"), ("ABNZ", "PROD"), ("CANC", "UND"),
                                        (None, None))] == [
         "producing", "injection", "injection", "injection", "injection", "other", "suspended", "abandoned", "abandoned",
         "other", "other"]
+    assert [_status(m, k) for m, k in (("FLOW", None), ("PUMP", None), ("GASLFT", None), (None, "SAGD"), (None, "INJ"),
+                                       ("ABZONE", None), ("ACTIVE", "PROD"), ("ACTIVE", "INJ"), ("SUSP", None))] == [
+        "producing", "producing", "producing", "producing", "injection", "abandoned", "producing", "injection", "suspended"]
 
 
 # ---------- the API ----------
@@ -179,10 +204,15 @@ def map_client(map_db, monkeypatch):
 def test_map_endpoints(map_client):
     layers = map_client.get("/map/layers", headers={"Accept-Encoding": "gzip"})
     assert layers.status_code == 200 and layers.headers.get("content-encoding") == "gzip"
-    assert {"wells", "facilities", "incidents", "dormant", "moves", "operators", "latest_month", "unplaced"} <= set(layers.json())
+    assert {"counts", "extent", "operators", "latest_month", "unplaced"} <= set(layers.json())
     mine = map_client.get("/map/layers", params={"target": "BC Target"}).json()
-    assert mine["target"] == "BC Target" and {r[0] for r in mine["wells"]["rows"]} == {"00001", "00002"}
+    assert mine["target"] == "BC Target" and mine["counts"]["wells"] == 2
     assert map_client.get("/map/layers", params={"target": "Nobody"}).status_code == 404
+    view = map_client.get("/map/view", params={"bbox": "-180,-90,180,90", "target": "BC Target"}).json()
+    assert {r[0] for r in view["wells"]["rows"]} == {"00001", "00002"}
+    assert map_client.get("/map/view", params={"bbox": "1,2,3"}).status_code == 400
+    found = map_client.get("/map/search", params={"q": "well one"}).json()
+    assert [(f["kind"], f["id"]) for f in found] == [("well", "00001")]
     assert map_client.get("/map/detail", params={"kind": "well", "id": "00001"}).json()["name"] == "WELL ONE"
     assert map_client.get("/map/detail", params={"kind": "well", "id": "99999"}).status_code == 404
     assert len(map_client.get("/map/pipelines", params={"target": "BC Target"}).json()["features"]) == 1
@@ -195,7 +225,7 @@ def test_map_endpoints(map_client):
 
 def test_map_layers_for_a_target_without_bc(map_client):
     layers = map_client.get("/map/layers", params={"target": "AB Only"}).json()
-    assert all(not layers[k]["rows"] for k in ("wells", "facilities", "incidents", "dormant", "moves"))
+    assert all(layers["counts"][k] == 0 for k in ("wells", "facilities", "incidents", "dormant", "moves"))
 
 
 def test_map_selection_rejects_bad_shapes(map_client):
@@ -211,9 +241,10 @@ def test_details_are_valid_json(map_db):
     as JSON: missing is null, never NaN."""
     import json
     for kind, item in (("well", "00001"), ("well", "00004"), ("facility", "BC00000001"), ("facility", "BC00000003"),
-                       ("incident", "I1"), ("incident", "I2")):
+                       ("incident", "bcer:I1"), ("incident", "bcer:I2")):
         json.dumps(map_db.detail(kind, item), allow_nan=False)
     json.dumps(map_db.layers(), allow_nan=False)
+    json.dumps(map_db.view(WORLD), allow_nan=False)
     json.dumps(map_db.selection([], [], [[(-121.2, 55.9), (-120.9, 55.9), (-120.9, 56.1)]]), allow_nan=False)
 
 
@@ -233,6 +264,9 @@ def test_well_detail_names_its_formations(map_db):
     with map_db.get_engine().begin() as conn:
         conn.execute(update(db.bc_well_production).where(db.bc_well_production.c.wa_num == "00001").values(formation_code="5000"))
         conn.execute(insert(db.bc_codes), [dict(table_id="FORT", code="5000", description="MONTNEY")])
+    from backend.pipeline import conformed
+    conformed.build_conformed(map_db.get_engine())  # BC's production is copied into well_production by this step
+    map_db._cache.clear()
     assert map_db.detail("well", "00001")["formations"] == ["Montney"]
     assert map_db.detail("well", "00003")["formations"] == []
 
@@ -269,7 +303,7 @@ def test_selection_details_by_product_with_lists(map_db):
     assert [o["operator"] for o in d["operators_monthly"]] == ["BC00010"]
     assert [w[0] for w in d["top_wells"]] == ["00001", "00002"], "largest 12-month boe first"
     assert d["facilities_by_type"] == [["Battery Site", 1]]
-    assert [i["id"] for i in d["incidents"]] == ["I1"], "5 years only"
+    assert [i["id"] for i in d["incidents"]] == ["bcer:I1"], "5 years only"
     assert d["moves"] == [{"month": "2024-05", "from": "BC00011", "from_name": "Prairie BC", "to": "BC00010",
                            "to_name": "Northwind BC", "facilities": 1}]
 

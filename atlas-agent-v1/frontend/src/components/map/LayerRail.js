@@ -7,10 +7,10 @@ import { C, ui } from "../../styles/theme";
 export const LAYERS = [
   ["wells", "Wells", { background: STATUS[0][2], borderRadius: "50%" }],
   ["facilities", "Facilities", { background: "transparent", border: `2px solid ${FACILITY_COLOUR}`, boxSizing: "border-box" }],
-  ["incidents", "Pipeline incidents", { background: INCIDENT_COLOUR, borderRadius: "50%", border: "1.5px solid #fff",
+  ["incidents", "Incidents", { background: INCIDENT_COLOUR, borderRadius: "50%", border: "1.5px solid #fff",
     color: "#fff", fontSize: 9, fontWeight: 700, lineHeight: 1, display: "inline-flex", alignItems: "center",
     justifyContent: "center", boxSizing: "border-box", width: 12, height: 12, text: "!" }],
-  ["dormant", "Dormant wells", { border: `2px solid ${DORMANT_COLOUR}`, borderRadius: "50%" }],
+  ["dormant", "Inactive / dormant wells", { border: `2px solid ${DORMANT_COLOUR}`, borderRadius: "50%" }],
   ["moves", "Operator changes", { border: `2px solid ${MOVE_COLOUR}`, borderRadius: "50%" }],
   ["pipelines", "Pipelines", { height: 3, background: PIPELINE_COLOUR, alignSelf: "center" }],
   ["land", "Land (PNG titles)", { background: "rgba(57, 135, 229, 0.3)", border: "1px solid #3987e5" }]
@@ -55,7 +55,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
         )}
         {show.pipelines && (
           <div style={s.lineKey}>
-            <span style={{ ...s.line, borderTop: `2px solid ${PIPELINE_COLOUR}` }} aria-hidden="true" />Active, new
+            <span style={{ ...s.line, borderTop: `2px solid ${PIPELINE_COLOUR}` }} aria-hidden="true" />In service
             <span style={{ ...s.line, borderTop: `2px dashed ${PIPELINE_COLOUR}`, marginLeft: 10 }} aria-hidden="true" />Other
           </div>
         )}

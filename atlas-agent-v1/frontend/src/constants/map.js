@@ -18,8 +18,8 @@ export const SATELLITE_MAX_ZOOM = 14;  // Sentinel-2's detail; the map enlarges 
 export const SATELLITE_ATTRIBUTION =
   '<a href="https://cloudless.eox.at">Sentinel-2 cloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025)';
 
-// What the map shows first: British Columbia's oil and gas regions
-export const BC_BOUNDS = [[-139.1, 48.2], [-114.0, 60.1]];
+// What the map shows before the data says where it is: British Columbia, Alberta and Saskatchewan
+export const WESTERN_CANADA = [[-139.1, 48.2], [-101.3, 60.1]];
 
 // Well status: three categorical hues validated together on the dark base map (#0c0c0c, all pairs: CVD ΔE 9.4, normal
 // 20.9) plus neutral greys for the states that matter less
@@ -51,6 +51,9 @@ export const MOVE_COLOUR = "#9BE39B";
 export const SELECTION_COLOUR = "#FFD757";
 export const RELATED_COLOUR = "#48b8c8";       // the picked facility's wells (Atlas's cyan)
 // Pipelines: lines in a light neutral (no fourth hue passes next to the status colours on all pairs); the line shape and
-// brightness tell them from the grey well dots. Active and new pipelines solid, the rest (abandoned, deactivated...) dashed.
+// brightness tell them from the grey well dots. Pipelines in service or being built solid (each regulator's words: BC
+// Active / New, Alberta Operating / Permitted, Saskatchewan Operating / To Be Constructed / Under Construction), the rest
+// (abandoned, discontinued, removed...) dashed.
 export const PIPELINE_COLOUR = "#e0e0e0";
-export const PIPELINE_IN_SERVICE = ["Active", "New"];
+export const PIPELINE_IN_SERVICE = ["Active", "New", "Operating", "Permitted", "To Be Constructed", "Under Construction - New",
+                                    "Under Construction - Amendment"];

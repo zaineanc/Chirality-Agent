@@ -1,6 +1,8 @@
 from .bcer import BCERSource
 from .bcer_registers import BCERRegistersSource
 from .bc_tenure import BCTenureSource
+from .aer_spatial import AERSpatialSource
+from .sk_energy import SKEnergySource
 from .ghgrp import GHGRPSource
 from .grants import FederalGrantsSource
 from .petrinex_operator_history import FacilityOperatorHistorySource
@@ -14,6 +16,8 @@ SOURCES = [
     BCERSource(),
     BCERRegistersSource(),  # links its names through BC volume names too, so after BCER
     BCTenureSource(),       # the same, and its DLS grid is fitted to BCER's well locations
+    AERSpatialSource(),     # Alberta's map: well, facility, release and pipeline locations
+    SKEnergySource(),       # Saskatchewan's map: wells, incidents, pipelines
     GHGRPSource(),
     FederalGrantsSource(),
     FacilityOperatorHistorySource(),

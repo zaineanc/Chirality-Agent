@@ -1,12 +1,15 @@
-# Conformed tables: one table per kind of data (incidents, ...), rebuilt from each source's own table after the sources
-# and company groups load, before gold. Each source keeps its own table as published (AER's `incidents` holds every
-# column AER gives); the conformed table holds the columns every source can fill, under `source` and `province`, so the
-# report, the summaries and the Incidents page read one table and never branch by province. No heavy imports.
+# Conformed tables: one table per kind of data (incidents, the map's wells, facilities, pipelines and inactive wells,
+# BC's per-well production), rebuilt from each source's own table after the sources and company groups load, before
+# gold. Each source keeps its own table as published (AER's `incidents` holds every column AER gives); the conformed
+# table holds the columns every source can fill, under `source` and `province`, so the report, the summaries, the
+# Incidents page and the map read one table and never branch by province. No heavy imports.
 from datetime import datetime
 import pandas as pd
 from sqlalchemy import delete, insert, select
 from .. import alerts
-from ..db import get_engine, incidents, incident_events, loads, bc_incidents, company_links
+from ..db import (get_engine, incidents, incident_events, loads, bc_incidents, company_links, well_locations,
+                  facility_locations, pipeline_segments, inactive_well_events, well_production)
+from . import conformed_map as M
 from .silver import records
 
 SOURCE = "conformed"  # the `loads` record of the rebuild
@@ -17,12 +20,14 @@ def _aer_incidents(conn):
     i = incidents.c
     df = pd.read_sql(select(i.incident_number, i.incident_date, i.ba_code, i.licensee_name, i.source, i.cause_category,
                             i.cause_type, i.failure_type, i.substance, i.volume_released, i.volume_unit, i.location), conn)
+    points = M.aer_release_points(conn)  # the AER release file's point for each incident number
     return pd.DataFrame({
         "source": "aer", "incident_id": df.incident_number, "province": "AB", "date": df.incident_date,
         "operator_ba": df.ba_code, "operator_name": df.licensee_name, "site_type": df.source,
         "cause_category": df.cause_category, "cause": df.cause_type, "failure_type": df.failure_type,
         "substance": df.substance, "volume_released": df.volume_released, "volume_unit": df.volume_unit,
-        "latitude": None, "longitude": None, "location": df.location})
+        "latitude": df.incident_number.map(points.latitude), "longitude": df.incident_number.map(points.longitude),
+        "location": df.location})
 
 
 def _bc_incidents(conn):
@@ -40,7 +45,14 @@ def _bc_incidents(conn):
         "latitude": df.latitude, "longitude": df.longitude, "location": None})
 
 
-TABLES = {incident_events: [_aer_incidents, _bc_incidents]}  # each conformed table and the functions reading each source
+TABLES = {incident_events: [_aer_incidents, _bc_incidents, M.sk_incident_rows]}  # each table and its sources' readers
+
+
+def _map_tables(conn):
+    """The map's tables, every province: wells first (facilities without coordinates are placed at them)."""
+    wells = M.well_location_rows(conn)
+    return {well_locations: wells, facility_locations: M.facility_location_rows(conn, wells),
+            pipeline_segments: M.pipeline_rows(conn), inactive_well_events: M.inactive_rows(conn)}
 
 
 def ensure_built(engine=None):
@@ -68,12 +80,19 @@ def build_conformed(engine=None):
     rows written."""
     rows = 0
     with (engine or get_engine()).begin() as conn:
-        for table, readers in TABLES.items():
-            df = pd.concat([read(conn) for read in readers], ignore_index=True)
+        built = {table: pd.concat([read(conn) for read in readers], ignore_index=True) for table, readers in TABLES.items()}
+        built.update(_map_tables(conn))
+        for table, df in built.items():
             conn.execute(delete(table))
             if len(df):
                 conn.execute(insert(table), records(df[[c.name for c in table.columns]]))
             rows += len(df)
+        # BC's per-well production joins AB's and SK's (written by the Petrinex volumes step): only BC's rows replaced
+        bc = M.bc_production_rows(conn)
+        conn.execute(delete(well_production).where(well_production.c.province == "BC"))
+        if len(bc):
+            conn.execute(insert(well_production), records(bc[[c.name for c in well_production.columns]]))
+        rows += len(bc)
         conn.execute(delete(loads).where(loads.c.source == SOURCE))
         conn.execute(insert(loads).values(source=SOURCE, unit="conformed", rows=rows,
                                           loaded_at=datetime.now().isoformat(timespec="seconds")))

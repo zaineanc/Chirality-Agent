@@ -74,21 +74,26 @@ function Trend({ title, months, values, unit, digits = 0 }) {
   );
 }
 
+// A well's number as its province gives it: BC's WA number, Alberta's and Saskatchewan's licence
+export const wellLabel = w => w.label || `WA ${w.id}`;
+const REGULATOR = { BC: "BC Energy Regulator", AB: "Alberta Energy Regulator", SK: "Saskatchewan Ministry of Energy and Resources" };
+const INCIDENT_TITLE = { bcer: "Pipeline incident", aer: "Release", sk: "Incident" };
+
 function Well({ d, siblings, onOpen, onClose, onMore }) {
   const p = d.production || {};
   return (
-    <Panel title={d.name || `Well ${d.id}`} sub={`WA ${d.id} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore}>
+    <Panel title={d.name || `Well ${d.licence || d.id}`} sub={`${wellLabel(d)} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore}>
       <Rows rows={[["Status", `${statusLabel[d.status] || d.status}${d.fluid ? ` (${d.fluid})` : ""}`], ["Field", d.field], ["Formation", d.formations?.join(", ")],
                    ["Location", d.location], ["Company group", d.group], ["Spud", d.spud_dates?.join(", ")],
-                   ["Dormant since", d.dormant?.dormancy_date],
+                   [d.dormant?.kind === "AB inactive" ? "Inactive since" : "Dormant since", d.dormant?.dormancy_date],
                    ["Fractured", d.fracs ? `${d.fracs} operation${d.fracs > 1 ? "s" : ""} since 2022` : null],
                    ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} />
       <Trend title="Production" months={p.months} values={p.boe_day || []} unit="boe/day" digits={1} />
       <Links title="Other wells at this point" onOpen={onOpen}
-        items={siblings.map(w => ({ kind: "well", id: w.id, label: `${w.name || w.id} (WA ${w.id})` }))} />
+        items={siblings.map(w => ({ kind: "well", id: w.id, label: `${w.name || wellLabel(w)}${w.name ? ` (${wellLabel(w)})` : ""}` }))} />
       <Links title="Facilities at this site" onOpen={onOpen}
         items={d.facilities.map(f => ({ kind: "facility", id: f.id, label: `${f.name || f.id} (${f.id})` }))} />
-      <Links title="Pipeline incidents within 1 km" onOpen={onOpen}
+      <Links title="Incidents within 1 km" onOpen={onOpen}
         items={d.incidents_nearby.map(i => ({ kind: "incident", id: i.id, label: `${i.date} · ${i.product || "Incident"} · ${i.km} km` }))} />
     </Panel>
   );
@@ -115,16 +120,21 @@ function Facility({ d, onOpen, onClose, onMore }) {
         </div>
       )}
       <Links title="Wells at this site" onOpen={onOpen}
-        items={d.wells.map(w => ({ kind: "well", id: w.id, label: `${w.name || w.id} (WA ${w.id})` }))} />
+        items={d.wells.map(w => ({ kind: "well", id: w.id, label: `${w.name || wellLabel(w)}${w.name ? ` (${wellLabel(w)})` : ""}` }))} />
     </Panel>
   );
 }
 
 function Pipeline({ d, onClose }) {
+  const title = d.province === "BC" ? `${d.type || "Pipeline"} pipeline` : d.type === "Flowline" ? "Flowline" : "Pipeline";
   return (
-    <Panel title={`${d.type || "Pipeline"} pipeline`} sub={`${d.id} · ${d.operator_name || d.operator || ""}`} onClose={onClose}>
-      <Rows rows={[["Status", d.status], ["Length", d.length_m != null ? `${num(d.length_m / 1000, 2)} km` : null],
-                   ["Approved", d.approval_date], ["Cancelled", d.cancel_date], ["Regulator", d.authority === "CER" ? "Canada Energy Regulator" : "BC Energy Regulator"]]} />
+    <Panel title={title} sub={`${d.licence || d.id} · ${d.operator_name || d.operator || ""}`} onClose={onClose}>
+      <Rows rows={[["Name", d.name], ["Substance", d.substance], ["Status", d.status],
+                   ["Length", d.length_m != null ? `${num(d.length_m / 1000, 2)} km` : null],
+                   ["Diameter", d.diameter_mm != null ? `${num(d.diameter_mm, 1)} mm` : null], ["Material", d.material],
+                   ["From", d.from_location], ["To", d.to_location],
+                   ["Approved", d.approval_date], ["Cancelled", d.cancel_date],
+                   ["Regulator", d.authority === "CER" ? "Canada Energy Regulator" : REGULATOR[d.province]]]} />
     </Panel>
   );
 }
@@ -185,11 +195,14 @@ function Title({ d, onOpen, onClose }) {
 }
 
 function Incident({ d, onClose }) {
+  // AER gives each volume's unit; BC's are m³; Saskatchewan's records don't say
+  const unit = d.volume_unit === "103m3" ? "10³m³" : d.volume_unit === "m3" || d.source === "bcer" ? "m³" : null;
+  const volume = v => (v != null ? `${num(v, 1)}${unit ? ` ${unit}` : " (unit not given)"}` : null);
   return (
-    <Panel title={`Pipeline incident ${d.id}`} sub={`${d.date || ""} · ${d.holder || d.operator || ""}`} onClose={onClose}>
-      <Rows rows={[["Site", d.site_type], ["Product", d.product],
-                   ["Volume", d.volume_m3 != null ? `${num(d.volume_m3, 1)} m³` : d.volume_status], ["Spill", d.spill],
-                   ["Cause", d.cause], ["Details", d.cause_description]]} />
+    <Panel title={`${INCIDENT_TITLE[d.source] || "Incident"} ${d.number || d.id}`} sub={`${d.date || ""} · ${d.holder || d.operator || ""}`} onClose={onClose}>
+      <Rows rows={[["Site", d.site_type], ["Product", d.product], ["Volume", volume(d.volume_m3) || d.volume_status],
+                   ["Recovered", volume(d.volume_recovered)], ["Spill", d.spill], ["Location", d.location],
+                   ["Status", d.status], ["Cause", d.cause], ["Details", d.cause_description !== d.cause ? d.cause_description : null]]} />
     </Panel>
   );
 }

@@ -25,6 +25,8 @@ SOURCES = [
     ("bcer", "BC Energy Regulator", 35),
     ("bcer_registers", "BC incidents, dormant wells and pipelines", 35),
     ("bc_tenure", "BC land titles", 40),
+    ("aer_spatial", "AER well, facility, release and pipeline locations", 35),
+    ("sk_energy", "Saskatchewan wells, incidents and pipelines", 14),
     ("ghgrp", "GHGRP emissions", 400),
     ("federal_grants", "Federal grants", 120),
     ("petrinex_operator_history", "Petrinex facility operator history", 14),

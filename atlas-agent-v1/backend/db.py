@@ -643,6 +643,184 @@ bc_dormant_wells = Table(
     Column("priority_site_date", String(10)),
 )
 
+# Silver: AER spatial files (pipeline/sources/aer_spatial.py; AER copyright, internal non-commercial use with AER named as
+# the source). Well surface locations from ST37 (one row per licence; NAD83 degrees, west negative)
+ab_well_locations = Table(
+    "ab_well_locations", metadata,
+    Column("licence_number", String(10), primary_key=True),  # "0000007", as well_infrastructure.licence_number
+    Column("licensee_name", String(150)),
+    Column("licence_status", String(30)),
+    Column("surface_location", String(20)),                # "07-21-057-21W4"
+    Column("latitude", Float),
+    Column("longitude", Float),
+)
+
+# Silver: AER facility locations (ST102 shapefile), one row per Petrinex facility ID, every status
+ab_facility_locations = Table(
+    "ab_facility_locations", metadata,
+    Column("facility_id", String(20), primary_key=True),   # "ABBT0040162"
+    Column("facility_name", String(150)),
+    Column("operator_ba", String(10)),
+    Column("subtype", String(80)),                         # "Crude Oil Single-Well Battery"...
+    Column("status", String(30)),                          # Operating, Abandoned, Suspended...
+    Column("latitude", Float),
+    Column("longitude", Float),
+)
+
+# Silver: AER release locations (the FIS shapefile): one point per incident number, joined to `incidents` by number
+ab_release_locations = Table(
+    "ab_release_locations", metadata,
+    Column("incident_number", String(20), primary_key=True),
+    Column("location", String(20)),
+    Column("latitude", Float),
+    Column("longitude", Float),
+)
+
+# Silver: AER pipeline segments (the Enhanced Pipeline shapefile, low-pressure distribution lines excluded by AER);
+# `paths` = the route as JSON [[[lon, lat], ...], ...] in degrees, simplified to ~5 m
+ab_pipelines = Table(
+    "ab_pipelines", metadata,
+    Column("segment_id", String(20), primary_key=True),    # AER's PLLICSEGID
+    Column("licence_line", String(20)),                    # "11130-1" (licence - line)
+    Column("status", String(30)),                          # Operating, Abandoned, Discontinued, Removed, Permitted
+    Column("substance", String(60)),
+    Column("length_m", Float),
+    Column("diameter_mm", Float),
+    Column("material", String(40)),
+    Column("from_location", String(20)),
+    Column("to_location", String(20)),
+    Column("approval_date", String(10)),
+    Column("operator_ba", String(10)),
+    Column("operator_name", String(150)),
+    Column("paths", Text),
+)
+
+# Silver: Saskatchewan Ministry of Energy and Resources map services (pipeline/sources/sk_energy.py; Government of
+# Saskatchewan Standard Unrestricted Use Data Licence v2.0). Well completions' surface locations, one row per completion
+sk_well_locations = Table(
+    "sk_well_locations", metadata,
+    Column("well_id", String(20), primary_key=True),       # "SKWI141023103123W300", as well_infrastructure.well_id
+    Column("sk_licence", String(12)),                      # Saskatchewan's own licence number ("53H051")
+    Column("well_name", String(100)),
+    Column("surface_location", String(20)),
+    Column("latitude", Float),
+    Column("longitude", Float),
+    Column("status", String(40)),
+    Column("formation", String(100)),
+    Column("pool", String(100)),
+)
+
+# Silver: Saskatchewan oil and gas incidents (the Petroleum service's incident layer), one row per incident reference
+sk_incidents = Table(
+    "sk_incidents", metadata,
+    Column("incident_id", String(20), primary_key=True),
+    Column("date", String(10)),
+    Column("incident_type", String(150)),
+    Column("site_type", String(40)),                       # Well, Facility, Pipeline, Licenced Flowline...
+    Column("operator_ba", String(10)),                     # the reporting company's 5-digit Petrinex code
+    Column("operator_name", String(150)),
+    Column("licence", String(20)),
+    Column("substance", String(40)),                       # the substance with the largest volume released
+    Column("volume_released", Float),
+    Column("volume_recovered", Float),
+    Column("location", String(20)),
+    Column("status", String(20)),
+    Column("latitude", Float),
+    Column("longitude", Float),
+)
+
+# Silver: Saskatchewan pipelines and flowlines (the Pipelines service), one row per segment; `paths` as ab_pipelines
+sk_pipelines = Table(
+    "sk_pipelines", metadata,
+    Column("segment_id", String(20), primary_key=True),    # "SK PS 00106558"
+    Column("licence", String(20)),
+    Column("line_type", String(20)),                       # Pipeline or Flowline
+    Column("status", String(40)),
+    Column("substance", String(60)),
+    Column("length_m", Float),
+    Column("approval_date", String(10)),
+    Column("operator_ba", String(10)),
+    Column("operator_name", String(150)),
+    Column("name", String(150)),
+    Column("paths", Text),
+)
+
+# Silver: monthly volumes per well from Petrinex's volumetric files (pipeline/sources/petrinex_volumes.py), Alberta and
+# Saskatchewan, from 2022-01: one row per well event (FromToID) x month, products as columns, zeros as blanks. BC's
+# rows are copied in by the conformed step (from bc_well_production; `formation` is BCER's code, blank in AB/SK).
+well_production = Table(
+    "well_production", metadata,
+    Column("well_id", String(20), primary_key=True),       # ABWI.../SKWI... (BC: the WA number)
+    Column("month", String(7), primary_key=True),
+    Column("province", String(2), nullable=False),
+    Column("oil_m3", Float),
+    Column("cond_m3", Float),
+    Column("gas_e3m3", Float),
+    Column("water_m3", Float),
+    Column("water_inj_m3", Float),
+    Column("gas_inj_e3m3", Float),
+    Column("steam_inj_m3", Float),
+    Column("formation", String(10)),
+    sqlite_with_rowid=False,
+)
+
+# Conformed (pipeline/conformed.py): every province's map data in one shape, rebuilt after the sources. A map well is a
+# licence (BC: the WA number), placed at its surface location
+well_locations = Table(
+    "well_locations", metadata,
+    Column("province", String(2), primary_key=True),
+    Column("licence_number", String(10), primary_key=True),
+    Column("well_name", String(100)),
+    Column("surface_location", String(40)),
+    Column("latitude", Float),
+    Column("longitude", Float),
+)
+
+# Conformed: facilities with a place, every province (BC from bc_facilities, AB from ST102, SK placed at the wells of
+# their surface location); `location_precision` says how a facility was placed
+facility_locations = Table(
+    "facility_locations", metadata,
+    Column("facility_id", String(20), primary_key=True),
+    Column("province", String(2), nullable=False),
+    Column("facility_name", String(150)),
+    Column("facility_type", String(80)),
+    Column("operator_ba", String(10)),
+    Column("status", String(30)),
+    Column("location", String(40)),
+    Column("latitude", Float),
+    Column("longitude", Float),
+    Column("location_precision", String(16)),
+)
+
+# Conformed: pipeline segments, every province; `paths` as bc_pipelines
+pipeline_segments = Table(
+    "pipeline_segments", metadata,
+    Column("province", String(2), primary_key=True),
+    Column("segment_id", String(24), primary_key=True),
+    Column("line_type", String(40)),
+    Column("status", String(40)),
+    Column("substance", String(60)),
+    Column("length_m", Float),
+    Column("approval_date", String(10)),
+    Column("cancel_date", String(10)),
+    Column("operator_ba", String(10)),
+    Column("operator_name", String(150)),
+    Column("paths", Text),
+)
+
+# Conformed: wells each province flags as not producing for a long time (BC dormant, Alberta inactive (Directive 013));
+# the rules differ by province, so `kind` names which one
+inactive_well_events = Table(
+    "inactive_well_events", metadata,
+    Column("province", String(2), primary_key=True),
+    Column("licence_number", String(10), primary_key=True),
+    Column("kind", String(20)),                            # "BC dormant", "AB inactive"
+    Column("status", String(30)),                          # BC dormancy status; AB compliance status
+    Column("since", String(10)),
+    Column("operator_ba", String(10)),
+    Column("operator_name", String(150)),
+)
+
 # Silver: Petrinex Facility Operator History (pipeline/sources/petrinex_operator_history.py): every Alberta and
 # Saskatchewan facility's operator periods, as published nightly (SK facility IDs start SK, SK BA codes have 5 digits)
 facility_operator_history = Table(

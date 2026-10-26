@@ -267,6 +267,56 @@ export const SOURCES = [
       { label: "Tenure registry extract (ips_extract.zip)", url: "https://catalogue.data.gov.bc.ca/dataset/300c0980-b5e3-4202-b0da-d816f14fadad/resource/c212a8a7-c625-4464-b9c8-4527c843f52f/download/ips_extract.zip" },
       { label: "Open Government Licence – British Columbia", url: "https://www2.gov.bc.ca/gov/content/data/open-data/open-government-licence-bc" }
     ]
+  },
+  {
+    name: "AER spatial files",
+    short: "AB well, facility and pipeline locations",
+    feeds: ["infrastructure", "integrity"],
+    regions: ["Alberta"],
+    provider: "Alberta Energy Regulator",
+    site: "https://www.aer.ca/data-and-performance-reports/statistical-reports/st37",
+    summary: "Where Alberta's wells, facilities, releases and pipelines are, for the Map page.",
+    contains: [
+      "ST37 List of Wells in Alberta: each well licence's surface latitude and longitude (540,000 licences)",
+      "ST102 Facility List: each facility's point, by its Petrinex facility ID (125,000 facilities, every status)",
+      "The release (FIS) file: a point for each release, joined to AER's release table by incident number",
+      "The Enhanced Pipeline file: every licensed pipeline segment's route (323,000 segments), with its licensee's code, substance, status, diameter and material; low-pressure distribution lines aren't in it"
+    ],
+    usedFor: "The Map page in Alberta: wells, facilities, releases, inactive wells, operator changes and pipelines, their details and the totals of an area drawn on the map",
+    updates: "ST37, ST102 and the pipeline file are published monthly; each update downloads the files that changed",
+    citedAs: [],
+    notes: "Alberta Energy Regulator data, used internally with the AER named as the source. Reselling or redistributing whole files needs the AER's written permission.",
+    files: [
+      { label: "ST37 wells (Excel)", url: "https://static.aer.ca/prd/documents/sts/st37/ST_37_Excel.zip" },
+      { label: "ST102 facilities (shapefile)", url: "https://static.aer.ca/prd/data/codes/ST102-SHP.zip" },
+      { label: "Releases (shapefile)", url: "https://static.aer.ca/prd/documents/data/FIS_EDD_SHP.zip" },
+      { label: "Pipelines (shapefile)", url: "https://static.aer.ca/prd/data/pipeline/Pipelines_SHP.zip" },
+      { label: "AER copyright and disclaimer", url: "https://www.aer.ca/copyright-and-disclaimer" }
+    ]
+  },
+  {
+    name: "Saskatchewan petroleum and pipeline maps",
+    short: "SK well, incident and pipeline locations",
+    feeds: ["infrastructure", "integrity"],
+    regions: ["Saskatchewan"],
+    provider: "Government of Saskatchewan",
+    site: "https://gis.saskatchewan.ca/arcgis/rest/services/Economy/Petroleum/MapServer",
+    summary: "Where Saskatchewan's wells, incidents and pipelines are, from the Ministry of Energy and Resources' map services, for the Map page.",
+    contains: [
+      "Every well completion's surface latitude and longitude, its formation and pool (matched to Petrinex's Saskatchewan well IDs)",
+      "Oil and gas incidents since 1961, each a point with its land location and the reporting company's code (volumes are given without a unit)",
+      "Licensed pipelines and flowlines (about 100,000 segments) with their owner's code, substance and status",
+      "Saskatchewan facilities have no published coordinates under their Petrinex IDs: Atlas places each at the wells of its section"
+    ],
+    usedFor: "The Map page in Saskatchewan: wells, facilities, incidents, operator changes and pipelines, their details and the totals of an area drawn on the map",
+    updates: "Refreshed about daily by the ministry; each update downloads the layers again and keeps them only when they changed",
+    citedAs: [],
+    notes: "Contains information licensed under the Government of Saskatchewan Standard Unrestricted Use Data Licence (Version 2.0). The pipeline service states no licence: taken to be the same ministry's licence, not yet confirmed with the ministry.",
+    files: [
+      { label: "Petroleum map service", url: "https://gis.saskatchewan.ca/arcgis/rest/services/Economy/Petroleum/MapServer" },
+      { label: "Pipelines map service", url: "https://gis.saskatchewan.ca/arcgis/rest/services/Economy/Pipelines/MapServer" },
+      { label: "Standard Unrestricted Use Data Licence v2.0", url: "https://gisappl.saskatchewan.ca/Html5Ext/Resources/GOS_Standard_Unrestricted_Use_Data_Licence_v2.0.pdf" }
+    ]
   }
 ];
 

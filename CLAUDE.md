@@ -841,9 +841,47 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     terms outside Esri software not confirmed). Real models (pumpjacks,
     tanks: three.js, close zoom only) offered as a next step, not built. `window.__atlasMap` is set in development builds
     only, for browser checks.
-  - **Not done (the earlier plan's Tasks 2, 6, 7):** conformed inactive wells; BC incidents and dormant wells in the
-    report evidence and summaries; their labels on the Incidents page. AB/SK wells have no coordinates yet (options:
-    AER ST37 shapefile, ATS grid; SK petroleum well layer) and AB/SK production per well isn't stored (~13.7M rows).
+  - **Not done (the earlier plan's Tasks 2, 6, 7):** BC incidents and dormant wells in the report evidence and
+    summaries; their labels on the Incidents page.
+  - **Alberta and Saskatchewan on the map (2026-10-26, user asked: "same functionality as BC"; applied in the main
+    checkout, not committed; built and checked on a copy of the real DB, never on the real `metafor.db`):**
+    - New pipeline sources (after `bc_tenure`): `aer_spatial` (`sources/aer_spatial.py`: ST37 Excel → `ab_well_locations`
+      540,379 licences with surface lat/long; ST102 shapefile → `ab_facility_locations` 125,162; FIS release shapefile →
+      `ab_release_locations` 86,317; Enhanced Pipeline shapefile → `ab_pipelines` 323,510 segments, routes ~59 MB) and
+      `sk_energy` (`sources/sk_energy.py`, gis.saskatchewan.ca ArcGIS, paged: `sk_well_locations` 174,072 completions,
+      `sk_incidents` 51,752, `sk_pipelines` 99,695 pipelines + flowlines). `pipeline/shapefile.py` reads .shp/.dbf
+      without a GIS library. Licences: AER copyright (internal non-commercial, AER named; whole-file redistribution needs
+      permission); SK Standard Unrestricted Use Data Licence v2.0 (attribution required; the Pipelines service states no
+      licence: assumed the same, not confirmed with the ministry).
+    - Per-well volumes: `petrinex_volumes._well_totals` keeps PROD oil/cond/gas/water and INJ water/gas/steam per well
+      event (FromToIDType WI) → `well_production` (WITHOUT ROWID), loads `petrinex_well_volumes[_sk]`; a one-time
+      backfill re-downloads every stored month (measured 13 min AB + 5.5 min SK). Per-well oil equals the operator
+      totals exactly (2026-07: AB 13,031,753, SK 2,089,252 m³). 11.47M rows with BC's copy; **DB copy 829 MB → 2.07 GB**.
+    - Conformed map tables (`pipeline/conformed_map.py`, built in `build_conformed`): `well_locations` (a map well = a
+      licence; BC = WA number), `facility_locations` (BC list, AB ST102, Petrinex facilities without a point placed at
+      their wells by LSD → section → township; all SK ones: 12,408 by section), `pipeline_segments`, `inactive_well_events`
+      (BC dormant + AB inactive), AER release points and SK incidents (source `sk`) in `incident_events`, BC per-well rows
+      copied into `well_production` (well_id = WA-event). The report and summaries still count `source = "aer"` only.
+    - `backend/map_data.py` reads only conformed tables, every province: well ids BC = WA, AB/SK = "AB-<licence>",
+      "SK-<licence>" (`map_id`, `well_key`, `label` "WA n" / "Licence n"); a licence's status = the most active of its
+      events (`_status` covers AB modes, SK ACTIVE, BC ACT); production matrices only for wells with production
+      (`prow`), filled with bincount from chunked raw-SQLite reads. Points per view: `view(bbox)` / `GET /map/view` (≤
+      `VIEW_LIMITS` points per layer, else a 64×64 grid of counts; well cells carry their most common status/operator and
+      mean boe/day); `layers()` = summary (counts, extent, provinces, top 3 operators); `search` / `GET /map/search`;
+      `pipelines(codes, bbox, limit)` (≤ 10,000, longest first, `partial`; Home asks 3,000 below zoom 7). The built cache
+      is pickled to `data/cache/map.pkl` with its key (cold build ~56 s and ~1.3 GB RAM; loading it ~1 s; file ~740 MB);
+      tests point `CACHE_FILE` at tmp (conftest). Incident map ids are "source:id".
+    - Frontend: Home asks for the view's points after each move (200 ms), MapView draws grid cells (click = zoom in),
+      frames the summary's extent, search is server-side, labels province-neutral ("Incidents", "Inactive / dormant
+      wells", "Licence n", each regulator named on pipeline/incident panels), pipeline legend "In service".
+    - Measured on the built copy (Edge, :3001/:8001): whole map 631 cells; Calgary region 6,340 wells as points; a view
+      0.03–0.7 s warm; well details 0.2 s; a drawn area's totals and More details work; no console errors; no overflow at
+      420 px. Tests: `tests/test_map_provinces.py` (6) + `test_map.py` updated (20); suite 239 pass, 2 fail as expected
+      (the export-database test; `test_data_status_staleness`, whose DB copy hasn't run the two new sources).
+    - Open: SK incident volume units aren't stated; SK facilities have no published points under Petrinex IDs (the SK
+      facility layer uses its own `INFRAID`); AB/SK land rights not on the map (SK PNG dispositions exist in the
+      Petroleum service, layer 13); the first Update data after this takes ~20 extra minutes (backfill + ~400 MB of
+      AER/SK downloads; bronze measured AER 370 MB, SK 279 MB before the incident fields were trimmed).
 - **Terminal progress display (2026-10-05, user asked):** `backend/progress.py` `progress(label, total=None)`, a
   context manager: `.item(text)`, `.advance(n)`; no total = a spinner with elapsed time. One redrawn bottom line;
   nested displays share it (outer step › inner bar; outer shrinks to `3/11` when the line is too long); while
@@ -1469,6 +1507,17 @@ says. Suggested order, cheapest first: F2 → F1 → F4 → F3.
   (`bc_pipelines`). Gap to check first: well status is stored as the current status only (no status history), so
   "producing then abandoned" needs an abandonment/status date from the BCER files or would be inferred from production
   stopping; history before 2022 has no production. BC only on the map (AB/SK wells have no coordinates yet).
+- **F7. Faster pipeline loading on the map (POTENTIAL TASK, 2026-10-26: user asked to keep it on the list, not now).**
+  Today (`map_data.pipelines`, `GET /map/pipelines`): 429,366 segments (AB 323,510, SK 99,695, BC 6,161), ~3.5M route
+  points kept as flat numpy arrays in the map cache; each view asks again after every move (200 ms wait) and gets
+  GeoJSON for the segments with a point in the view, at most 10,000 (3,000 below zoom 7), longest first, `partial` when
+  cut. Measured on the DB copy: whole map 0.7 s warm / ~4.5 MB gzipped; Calgary region 0.7 s / 0.6 MB; SE
+  Saskatchewan at zoom 9 already hits the 10,000 cap (flowlines). Ideas, to measure before picking: (1) simplify routes
+  by zoom on the server (drop points closer than a pixel at that zoom; most AB segments are short and straight);
+  (2) vector tiles (`/map/pipelines/{z}/{x}/{y}`, cached per tile, MapLibre loads only tiles in view and keeps them;
+  needs an MVT encoder, no dependency today); (3) cache each answer by bbox rounded to a grid, so panning back costs
+  nothing; (4) send only in-service lines when zoomed out, others from zoom ~10; (5) binary coordinates (e.g. flat
+  Float32 arrays) instead of JSON for the routes.
 - **F4. Map of wells, selectable, with each well's details and history.** No coordinates are stored, but every well ID
   embeds its DLS location (`ABWI100010100115W400` = 100/01-01-001-15W4/00): 824,725 of 824,739 parse (the 14 others
   use a lowercase `w`), AB and SK. Also locatable: facilities (`volume_facilities` township/range for 37,038 of

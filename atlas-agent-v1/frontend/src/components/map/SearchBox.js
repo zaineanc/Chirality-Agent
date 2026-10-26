@@ -1,34 +1,36 @@
-import React, { useMemo, useState } from "react";
-import { namedRows } from "../../utils/rows";
+import React, { useEffect, useRef, useState } from "react";
+import { getMapSearch } from "../../api/client";
 import { C, ui } from "../../styles/theme";
 
-// The Map page's search: wells and facilities shown on the map by name, WA number or facility code, or survey location
-// (spaces ignored, e.g. "094-B-16" or "16-12-084"); the first 20 matches, picking one flies there and opens it.
-const LIMIT = 20;
-const key = text => (text || "").toLowerCase().replace(/\s+/g, "");
+// The Map page's search: wells and facilities of every province by name, WA or licence number, facility code or survey
+// location (asked of the backend, which holds every point; the map itself only has the points in view); the first 20
+// matches, picking one flies there and opens it.
+const WAIT = 220;  // ms after the last key before asking
 
-export default function SearchBox({ data, onChoose }) {
+export default function SearchBox({ target, province, onChoose }) {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
-  const index = useMemo(() => {
-    if (!data) return [];
-    const entry = kind => r => ({ kind, id: r.get("id"), name: r.get("name"), lat: r.get("lat"), lon: r.get("lon"),
-                                  text: key(`${r.get("name")}|${r.get("id")}|${r.get("location")}`) });
-    return [...namedRows(data.wells).map(entry("well")), ...namedRows(data.facilities).map(entry("facility"))];
-  }, [data]);
-  const q = key(text);
-  const matches = useMemo(() => {
-    if (q.length < 2) return [];
-    const out = [];
-    for (const item of index) {
-      if (item.text.includes(q)) out.push(item);
-      if (out.length === LIMIT) break;
-    }
-    return out;
-  }, [index, q]);
+  const [matches, setMatches] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const asked = useRef(0);
+  const q = text.trim();
+
+  useEffect(() => {
+    if (q.length < 2) return setMatches([]);
+    const n = ++asked.current;
+    setBusy(true);
+    const timer = setTimeout(() => {
+      getMapSearch(q, target || null, province || null)
+        .then(found => { if (n === asked.current) setMatches(found); })
+        .catch(() => { if (n === asked.current) setMatches([]); })
+        .finally(() => { if (n === asked.current) setBusy(false); });
+    }, WAIT);
+    return () => clearTimeout(timer);
+  }, [q, target, province]);
+
   const choose = item => {
     setOpen(false);
-    setText(item.name || item.id);
+    setText(item.label || item.id);
     onChoose(item);
   };
   return (
@@ -44,11 +46,11 @@ export default function SearchBox({ data, onChoose }) {
           {matches.length ? matches.map(m => (
             <li key={`${m.kind}${m.id}`}>
               <button type="button" style={s.option} onClick={() => choose(m)}>
-                <span style={s.name}>{m.name || m.id}</span>
-                <span style={s.id}>{m.kind === "well" ? `WA ${m.id}` : m.id}</span>
+                <span style={s.name}>{m.label || m.id}</span>
+                <span style={s.id}>{m.sub || m.id}</span>
               </button>
             </li>
-          )) : <li style={s.none}>No matches</li>}
+          )) : <li style={s.none}>{busy ? "Searching…" : "No matches"}</li>}
         </ul>
       )}
     </div>
@@ -65,6 +67,6 @@ const s = {
             borderBottom: `1px solid ${C.panel}`, color: C.text, fontFamily: "inherit", fontSize: 13, padding: "6px 10px",
             textAlign: "left", cursor: "pointer" },
   name: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 },
-  id: { color: C.muted, flex: "none" },
+  id: { color: C.muted, flex: "none", maxWidth: "50%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   none: { padding: "6px 10px", fontSize: 13, color: C.muted }
 };

@@ -1,40 +1,106 @@
 import calendar
 import io
 import json
+import os
+import pickle
+import re
 import threading
 import zipfile
 from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 from sqlalchemy import select
-from .db import (get_engine, loads, bc_well_locations, well_infrastructure, bc_well_production, bc_completions,
-                 bc_well_injection, bc_facilities, facility_volumes, facility_operator_history, incident_events, bc_incidents,
-                 bc_dormant_wells, business_associates, bc_codes, bc_pipelines, company_links)
+from .db import (get_engine, loads, well_locations, well_infrastructure, well_production, bc_completions, bc_well_injection,
+                 facility_locations, facility_volumes, facility_operator_history, incident_events, bc_incidents,
+                 inactive_well_events, business_associates, bc_codes, pipeline_segments, ab_pipelines, sk_pipelines,
+                 sk_well_locations, sk_incidents, bc_pipelines)
+from .config import DATA_DIR
 from .incident_log import _group_names
-from .metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS, BC_NOT_BUILT
+from .metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS
 
-# The Map page's data (BC for now; every row carries its province): wells, facilities, pipeline incidents, dormant wells and
-# facilities that changed operator, as compact tables, plus point details and the combined numbers of a selection. Read
-# once and kept until BCER, its registers or the company groups load again (their `loads` times are the cache key); each
-# well's monthly boe is a row of a numpy matrix, so a selection's totals are index sums. No heavy imports.
+# The Map page's data, every province (BC, Alberta, Saskatchewan), from the conformed tables (pipeline/conformed.py):
+# wells, facilities, incidents, inactive (AB) / dormant (BC) wells, operator changes and pipelines, plus point details and
+# the combined numbers of a selection. Read once and kept until a source behind them loads again (their `loads` times
+# are the cache key). A map well is a licence (BC: the WA number; AB and SK wells' ids are "AB-<licence>", "SK-<licence>");
+# its monthly boe is a row of a numpy matrix (only wells that reported production have one), so a selection's totals
+# are index sums. The points are sent per view (`view`): all of them when they fit, else a grid of counts. No heavy imports.
 
 NEARBY_KM = 1.0          # incidents listed in a well's detail
 MOVES_FROM = "2022-01"   # operator changes shown on the map (the volume data's start)
 WINDOW = 12              # months behind a well's average boe/day
 INCIDENT_YEARS = 5
-KEY_SOURCES = ("bcer", "bcer_registers", "companies", "conformed")
+KEY_SOURCES = ("bcer", "bcer_registers", "aer_spatial", "sk_energy", "companies", "conformed",
+               "petrinex_well_volumes", "petrinex_well_volumes_sk")
+PROVINCES = ("BC", "AB", "SK")
+# A view sends a layer's points when this many or fewer are in it, else a grid of counts (GRID cells across the view)
+VIEW_LIMITS = {"wells": 40_000, "facilities": 20_000, "incidents": 20_000, "dormant": 20_000, "moves": 20_000}
+GRID = 64
+PIPELINE_LIMIT = 10_000  # pipeline segments sent for one view; more = the longest ones, with `partial`
+SEARCH_LIMIT = 20
+TOP_COLOURED = 3          # "colour by operator": the operators with most wells on the map (the rest are "Other")
+READ_CHUNK = 500_000     # well_production rows read at a time while building the matrices
 _cache, _lock = {}, threading.Lock()
+# The built cache, saved between restarts with its key (the data version): building it reads ~11 million production rows
+# (~1 minute); loading the saved one takes seconds. Rebuilt and saved again when the data changes. None = not saved.
+CACHE_FILE = os.path.join(DATA_DIR, "cache", "map.pkl")
+
+# Well statuses (Petrinex / BCER codes) as the map colours them; a licence takes the most active of its events
+PRODUCING_MODES = ("FLOW", "PUMP", "GASLFT")
+ABANDONED_MODES = ("ABAN", "ABZONE", "ABRENT", "ABDWHP", "ABNZ")
+THERMAL_TYPES = ("SAGD", "CYCL")
+INJECTION_TYPES = ("INJ", "DISP", "SOURCE", "SRC", "STOR")
+RANK = {"producing": 0, "injection": 1, "suspended": 2, "other": 3, "abandoned": 4}
+POINT_FIELDS = {
+    "wells": [("id", "id"), ("lat", "latitude"), ("lon", "longitude"), ("province", "province"), ("name", "well_name"),
+              ("operator", "operator"), ("status", "status"), ("dormant", "dormant"), ("boe_day", "boe_day"),
+              ("location", "surface_location"), ("label", "label")],
+    "facilities": [("id", "facility_id"), ("lat", "latitude"), ("lon", "longitude"), ("province", "province"),
+                   ("name", "facility_name"), ("type", "facility_type"), ("operator", "operator_ba"), ("status", "status"),
+                   ("precision", "location_precision"), ("location", "location")],
+    "incidents": [("id", "key"), ("lat", "latitude"), ("lon", "longitude"), ("province", "province"), ("date", "date"),
+                  ("operator", "operator_ba"), ("holder", "operator_name"), ("product", "substance"),
+                  ("volume_m3", "volume_released"), ("site", "site_type")],
+    "dormant": [("id", "id"), ("lat", "latitude"), ("lon", "longitude"), ("province", "province"), ("operator", "operator"),
+                ("kind", "kind"), ("dormancy_status", "status"), ("dormancy_date", "since")],
+    "moves": [("facility_id", "facility_id"), ("lat", "latitude"), ("lon", "longitude"), ("province", "province"),
+              ("month", "start_month"), ("from", "previous"), ("to", "operator_ba")],
+}
+OPERATOR_COLUMN = {"wells": "operator", "facilities": "operator_ba", "incidents": "operator_ba", "dormant": "operator",
+                   "moves": None}
 
 
 def _status(mode, kind):
-    """A BC well's current status as the map colours it."""
-    if mode == "ACT":
-        return "producing" if kind == "PROD" else "injection" if kind in ("INJ", "DISP", "SRC", "STOR") else "other"
-    if isinstance(mode, str) and mode.startswith("SUSP"):
+    """A well event's status as the map colours it: Alberta's flowing / pumping / gas-lift modes, Saskatchewan's ACTIVE
+    and BC's ACT with a producing type; active injection, disposal, source and storage wells (Alberta's have a type and
+    no mode); suspended; abandoned (a zone too); else other."""
+    mode = mode if isinstance(mode, str) else None
+    kind = kind if isinstance(kind, str) else None
+    if mode in PRODUCING_MODES:
+        return "producing"
+    if mode in ("ACT", "ACTIVE"):
+        return ("producing" if kind in ("PROD", "PROD/INJ") else "injection" if kind in INJECTION_TYPES else "other")
+    if mode is None and kind:
+        return "producing" if kind in THERMAL_TYPES else "injection" if kind in INJECTION_TYPES else "other"
+    if mode and mode.startswith("SUSP"):
         return "suspended"
-    if mode in ("ABAN", "ABNZ"):
+    if mode in ABANDONED_MODES:
         return "abandoned"
     return "other"
+
+
+def map_id(province, licence):
+    """The map's id of a well: BC's WA number as it is, "AB-0000007" / "SK-87514" for the others."""
+    return licence if province == "BC" else f"{province}-{licence}"
+
+
+def well_key(item_id):
+    """(province, licence) of a map well id."""
+    m = re.fullmatch(r"(AB|SK)-(.+)", str(item_id))
+    return (m[1], m[2]) if m else ("BC", str(item_id))
+
+
+def _label(province, licence):
+    return f"WA {licence}" if province == "BC" else f"Licence {licence}"
 
 
 def _plain(value):
@@ -84,104 +150,228 @@ def _km(lat1, lon1, lat2, lon2):
     return 6371.0 * 2 * np.arcsin(np.sqrt(a))
 
 
-def _build(conn):
-    loc = pd.read_sql(select(bc_well_locations), conn)
-    w = well_infrastructure.c
-    events = pd.read_sql(select(w.well_id, w.licence_number, w.licensee_ba, w.field_name, w.status_mode, w.status_type,
-                                w.status_fluid, w.spud_date).where(w.province == "BC").order_by(w.well_id), conn)
-    current = events.dropna(subset=["status_mode"]).drop_duplicates("licence_number", keep="last").set_index("licence_number")
-    last = events.drop_duplicates("licence_number", keep="last").set_index("licence_number")
-    ids = sorted(set(loc.wa_num) | set(events.licence_number.dropna()))
-    wells = pd.DataFrame({"id": ids}).merge(loc.rename(columns={"wa_num": "id"}), on="id", how="left")
-    wells["operator"] = wells.id.map(last.licensee_ba)
-    wells["field"] = wells.id.map(events.dropna(subset=["field_name"]).drop_duplicates("licence_number", keep="last")
-                                  .set_index("licence_number").field_name)
-    wells["fluid"] = wells.id.map(current.status_fluid)
-    wells["status"] = [_status(m, k) for m, k in zip(wells.id.map(current.status_mode), wells.id.map(current.status_type))]
-    dormant = pd.read_sql(select(bc_dormant_wells), conn)
-    wells["dormant"] = wells.id.isin(dormant[dormant.dormancy_status == "Dormant"].wa_num).astype(int)
-    wells["province"] = "BC"
+def _formation_label(pool):
+    """A Petrinex pool name without its pool letters ("CARDIUM A" -> "Cardium"); None for masked or empty names."""
+    if not isinstance(pool, str) or not pool.strip() or "*" in pool:
+        return None
+    return re.sub(r"\s+[A-Z]{1,3}$", "", pool.strip()).title()
 
-    p = bc_well_production.c
-    prod = pd.read_sql(select(p.wa_num, p.month, p.formation_code, p.gas_e3m3, p.oil_m3, p.cond_m3, p.water_m3), conn)
-    for k in ("gas_e3m3", "oil_m3", "cond_m3", "water_m3"):
-        prod[k] = prod[k].fillna(0)
-    prod["boe"] = (prod.oil_m3 + prod.cond_m3) * BBL_PER_M3 + prod.gas_e3m3 * BOE_PER_10E3M3_GAS
-    months = sorted(prod.month.unique())
-    row, col = {wa: i for i, wa in enumerate(wells.id)}, {m: j for j, m in enumerate(months)}
-    matrix = np.zeros((len(wells), len(months)))
-    known = prod[prod.wa_num.isin(row)]
-    at = (known.wa_num.map(row).values, known.month.map(col).values)
-    np.add.at(matrix, at, known.boe.values)
-    # each product's monthly volume per well, for a selection's details (float32: ~10 MB each)
-    products = {}
-    for k in ("oil_m3", "cond_m3", "gas_e3m3", "water_m3"):
-        products[k] = np.zeros((len(wells), len(months)), dtype=np.float32)
-        np.add.at(products[k], at, known[k].values.astype(np.float32))
+
+# ---------- the cache ----------
+
+def _wells(conn):
+    """One row per licence (BC: WA number) of every province: place, operator, status, field, formation, dormant."""
+    w = well_infrastructure.c
+    events = pd.read_sql(select(w.well_id, w.province, w.licence_number, w.licensee_ba, w.field_name, w.pool_name,
+                                w.status_mode, w.status_type, w.status_fluid).order_by(w.well_id), conn)
+    events = events.dropna(subset=["licence_number"])
+    events["status"] = [_status(m, k) for m, k in zip(events.status_mode, events.status_type)]
+    # events with no status at all (BC's older drilling events) count only when a licence has nothing else
+    events["rank"] = events.status.map(RANK).where(events.status_mode.notna() | events.status_type.notna(), 9)
+    key = ["province", "licence_number"]
+    best = events.sort_values(key + ["rank"]).drop_duplicates(key)[key + ["status", "status_fluid"]]
+    last = events.drop_duplicates(key, keep="last")[key + ["licensee_ba"]]
+    field = events.dropna(subset=["field_name"]).drop_duplicates(key, keep="last")[key + ["field_name"]]
+    pool = events.dropna(subset=["pool_name"]).drop_duplicates(key, keep="last")[key + ["pool_name"]]
+    places = pd.read_sql(select(well_locations), conn)
+    wells = (places[key].merge(events[key].drop_duplicates(), how="outer")
+             .merge(places, how="left").merge(best, how="left").merge(last, how="left").merge(field, how="left")
+             .merge(pool, how="left"))
+    wells["status"] = wells.status.fillna("other")
+    wells["id"] = [map_id(p, n) for p, n in zip(wells.province, wells.licence_number)]
+    wells["label"] = [_label(p, n) for p, n in zip(wells.province, wells.licence_number)]
+    wells = wells.rename(columns={"licensee_ba": "operator", "field_name": "field", "status_fluid": "fluid"})
+    # formation: BC's come from production rows (by zone); Saskatchewan's completions name theirs; Alberta's pool names
+    sk = pd.read_sql(select(sk_well_locations.c.well_id, sk_well_locations.c.formation), conn).dropna()
+    sk_licence = events[events.province == "SK"].set_index("well_id").licence_number
+    sk_form = sk.assign(licence_number=sk.well_id.map(sk_licence)).dropna().drop_duplicates("licence_number")
+    sk_form = sk_form.set_index("licence_number").formation.str.split(",").str[0].str.strip().str.title()
+    wells["formation"] = np.where(wells.province == "SK", wells.licence_number.map(sk_form),
+                                  wells.pool_name.map(_formation_label))
+    inactive = pd.read_sql(select(inactive_well_events), conn)
+    flagged = inactive[(inactive.province != "BC") | (inactive.status == "Dormant")]
+    wells["dormant"] = pd.MultiIndex.from_frame(wells[key]).isin(pd.MultiIndex.from_frame(flagged[key])).astype(int)
+    events = events[["well_id", "province", "licence_number"]].astype({"province": "category"})
+    return wells.reset_index(drop=True), events, inactive
+
+
+PRODUCTS = ("oil_m3", "cond_m3", "gas_e3m3", "water_m3")
+
+
+def _production_chunks(conn):
+    """well_production in chunks (well_id, month, province, the products, formation). On SQLite through its own driver
+    (SQLAlchemy's row handling doubles the time of ~11 million rows); elsewhere through SQLAlchemy."""
+    columns = ["well_id", "month", "province", *PRODUCTS, "formation"]
+    if conn.dialect.name == "sqlite":
+        return pd.read_sql_query(f"SELECT {', '.join(columns)} FROM well_production", conn.connection.driver_connection,
+                                 chunksize=READ_CHUNK)
+    p = well_production.c
+    return pd.read_sql(select(*[p[c] for c in columns]), conn, chunksize=READ_CHUNK)
+
+
+def _production(conn, wells, events):
+    """The production matrices: one row per well with production (wells["prow"]), one column per month. Each production
+    row finds its map well by lookup tables (AB and SK: well event -> licence; BC: WA number), then the matrices are
+    filled with bincount, so ~11 million rows take seconds, not minutes."""
+    p = well_production.c
+    months = [m for (m,) in conn.execute(select(p.month).distinct().order_by(p.month))]
+    col = pd.Series(np.arange(len(months)), index=months)
+    row_of_key = pd.Series(np.arange(len(wells)), index=(wells.province + "|" + wells.licence_number).values)
+    ev = events[events.province != "BC"]
+    row_of_event = pd.Series(row_of_key.reindex((ev.province.astype(str) + "|" + ev.licence_number).values).values,
+                             index=ev.well_id.values).dropna()
+    row_of_event = row_of_event[~row_of_event.index.duplicated()]
+    latest = months[-1] if months else None
+    window = [j for j, m in enumerate(months) if latest and m > _month_back(latest, WINDOW)]
+    window_months = {months[j] for j in window}
+    rows, cols, values, formations = [], [], {k: [] for k in PRODUCTS}, []
+    for chunk in _production_chunks(conn):
+        bc = (chunk.province == "BC").values
+        w = np.full(len(chunk), np.nan)
+        if (~bc).any():
+            w[~bc] = chunk.well_id[~bc].map(row_of_event).values
+        if bc.any():
+            w[bc] = ("BC|" + chunk.well_id[bc].str.split("-").str[0]).map(row_of_key).values
+        keep = ~np.isnan(w)
+        chunk = chunk[keep]
+        rows.append(w[keep].astype(np.int64))
+        cols.append(chunk.month.map(col).values.astype(np.int64))
+        for k in PRODUCTS:
+            values[k].append(pd.to_numeric(chunk[k], errors="coerce").fillna(0).values.astype(np.float64))
+        recent = chunk.formation.notna().values & chunk.month.isin(window_months).values
+        if recent.any():
+            f = chunk[recent]
+            boe = ((f.oil_m3.fillna(0) + f.cond_m3.fillna(0)) * BBL_PER_M3 + f.gas_e3m3.fillna(0) * BOE_PER_10E3M3_GAS)
+            formations.append(pd.DataFrame({"w": rows[-1][recent], "formation": f.formation.values, "boe": boe.values}))
+    w = np.concatenate(rows) if rows else np.zeros(0, dtype=np.int64)
+    c = np.concatenate(cols) if cols else np.zeros(0, dtype=np.int64)
+    v = {k: (np.concatenate(values[k]) if values[k] else np.zeros(0)) for k in PRODUCTS}
+    producing = np.unique(w)
+    prow = np.full(len(wells), -1)
+    prow[producing] = np.arange(len(producing))
+    cells, size = prow[w] * len(months) + c, len(producing) * len(months)
+    shape = (len(producing), len(months))
+    fill = lambda weights: np.bincount(cells, weights=weights, minlength=size).reshape(shape).astype(np.float32)
+    products = {k: fill(v[k]) for k in PRODUCTS}
+    matrix = ((products["oil_m3"] + products["cond_m3"]) * BBL_PER_M3
+              + products["gas_e3m3"] * BOE_PER_10E3M3_GAS).astype(np.float32)
+    # BC's last-12-month boe by formation (BCER's codes, named later), for a selection's formation shares
+    form = pd.concat(formations, ignore_index=True) if formations else pd.DataFrame(columns=["w", "formation", "boe"])
+    form["prow"] = prow[form.w.values.astype(np.int64)] if len(form) else []
+    bc_form = form.groupby(["prow", "formation"], as_index=False).boe.sum()
+    return prow, matrix, products, months, window, bc_form
+
+
+def _build(conn):
+    wells, events, inactive = _wells(conn)
+    prow, matrix, products, months, window, bc_form = _production(conn, wells, events)
+    wells["prow"] = prow
     latest = months[-1] if months else None
     days = np.array([_days(m) for m in months], dtype=float)
-    window = [j for j, m in enumerate(months) if latest and m > _month_back(latest, WINDOW)]
     window_days = sum(_days(_month_back(latest, k)) for k in range(WINDOW)) if latest else 1
-    wells["boe_12m"] = matrix[:, window].sum(axis=1) if window else 0.0
+    boe_12m = np.zeros(len(wells))
+    has = prow >= 0
+    if window:
+        boe_12m[has] = matrix[prow[has]][:, window].sum(axis=1)
+    wells["boe_12m"] = boe_12m
     wells["boe_day"] = (wells.boe_12m / window_days).round(1)
-    # each well's last-12-month boe by formation (BCER's names), for a selection's formation shares
     fort = dict(conn.execute(select(bc_codes.c.code, bc_codes.c.description).where(bc_codes.c.table_id == "FORT")).all())
-    recent = known[known.month.isin([months[j] for j in window])].dropna(subset=["formation_code"])
-    formations = recent.groupby(["wa_num", "formation_code"], as_index=False).boe.sum()
-    formations["formation"] = [fort[f].title() if f in fort else f for f in formations.formation_code]
-    formations["row"] = formations.wa_num.map(row)
+    bc_form["formation"] = [fort[f].title() if f in fort else f for f in bc_form.formation]
+    named = wells[has & wells.formation.notna() & (wells.province != "BC")]
+    formations = pd.concat([bc_form[["prow", "formation", "boe"]],
+                            pd.DataFrame({"prow": named.prow, "formation": named.formation, "boe": named.boe_12m})],
+                           ignore_index=True)
 
-    f = bc_facilities.c
-    facilities = pd.read_sql(select(bc_facilities).where(f.status != BC_NOT_BUILT), conn)
-    facilities["province"] = "BC"
+    facilities = pd.read_sql(select(facility_locations), conn)
     h = facility_operator_history.c
-    history = pd.read_sql(select(h.facility_id, h.operator_ba, h.operator_name, h.start_month, h.end_month)
-                          .where(h.province == "BC").order_by(h.facility_id, h.start_month), conn)
+    history = pd.read_sql(select(h.facility_id, h.province, h.operator_ba, h.operator_name, h.start_month, h.end_month)
+                          .order_by(h.facility_id, h.start_month), conn)
+    current = history[history.end_month.isna()].drop_duplicates("facility_id", keep="last").set_index("facility_id")
+    facilities["operator_ba"] = facilities.facility_id.map(current.operator_ba).fillna(facilities.operator_ba)
     history["previous"] = history.groupby("facility_id").operator_ba.shift()
     moves = history[history.previous.notna() & (history.previous != history.operator_ba)
                     & (history.start_month >= MOVES_FROM)]
     moves = moves.merge(facilities[["facility_id", "latitude", "longitude"]], on="facility_id", how="left")
 
-    # BC facility volumes, kept here: facility_volumes' key starts with the month, so reading one facility from the
-    # table scans all of it (~0.8 s); ~50k BC rows filter in memory in milliseconds
+    # BC facility volumes, kept here: facility_volumes' key starts with the month, so reading one facility scans the
+    # table (~1 s); BC's ~50k rows filter in memory in milliseconds (AB and SK facilities are read when asked for)
     v = facility_volumes.c
     facility_vols = pd.read_sql(select(v.facility_id, v.production_month, v.activity_id, v.product_id, v.volume)
                                 .where(v.province == "BC"), conn)
-    e = incident_events.c
-    incidents = pd.read_sql(select(incident_events).where(e.source == "bcer"), conn)
-    pipes, pipe_points = _pipelines_frame(conn)
-    names = pd.read_sql(select(business_associates.c.ba_code, business_associates.c.legal_name)
-                        .where(business_associates.c.province == "BC"), conn).drop_duplicates("ba_code")
+    incidents = pd.read_sql(select(incident_events), conn)
+    incidents["key"] = incidents.source + ":" + incidents.incident_id
+    pipes, points = _pipelines_frame(conn)
+    names = pd.read_sql(select(business_associates.c.ba_code, business_associates.c.legal_name), conn)
+    names = names.dropna().drop_duplicates("ba_code")
     groups = _group_names(conn)
-    codes = set(wells.operator.dropna()) | set(facilities.operator_ba.dropna()) | set(incidents.operator_ba.dropna()) \
-        | set(moves.operator_ba) | set(moves.previous) | set(pipes.operator.dropna())
+    codes = (set(wells.operator.dropna()) | set(facilities.operator_ba.dropna()) | set(incidents.operator_ba.dropna())
+             | set(moves.operator_ba) | set(moves.previous) | set(pipes.operator.dropna()))
     name_of = dict(zip(names.ba_code, names.legal_name))
     operators = {c: [name_of.get(c) or c, groups.get(c)] for c in sorted(codes)}
-    dormant = dormant.merge(wells[["id", "latitude", "longitude", "operator"]], left_on="wa_num", right_on="id", how="left")
-    return {"wells": wells, "matrix": matrix, "products": products, "formations": formations[["row", "formation", "boe"]],
-            "months": months, "days": days, "latest": latest, "window": window,
+    key = ["province", "licence_number"]
+    dormant = inactive.merge(wells[key + ["id", "latitude", "longitude", "operator"]], on=key, how="left")
+    dormant["operator"] = dormant.operator.fillna(dormant.operator_ba)
+    dormant["id"] = dormant.id.fillna(pd.Series([map_id(p, n) for p, n in zip(dormant.province, dormant.licence_number)],
+                                                index=dormant.index))
+    by_id = {i: n for n, i in enumerate(wells.id)}
+    return {"wells": wells, "matrix": matrix, "products": products, "formations": formations,
+            "months": months, "days": days, "latest": latest, "window": window, "events": events,
             "facilities": facilities, "facility_volumes": facility_vols, "moves": moves, "pipelines": pipes,
-            "pipe_points": pipe_points, "incidents": incidents, "dormant": dormant, "operators": operators,
-            "row": row}
+            "pipe_points": points, "incidents": incidents, "dormant": dormant, "operators": operators, "by_id": by_id}
+
+
+def _saved(key):
+    """The cache saved on disk if it was built for `key`, else None."""
+    if not CACHE_FILE or not os.path.exists(CACHE_FILE):
+        return None
+    try:
+        with open(CACHE_FILE, "rb") as f:
+            saved = pickle.load(f)
+        return saved if saved.get("key") == key else None
+    except Exception:  # unreadable (a different pandas, an interrupted write): built again
+        return None
+
+
+def _save(cache):
+    if not CACHE_FILE:
+        return
+    try:
+        os.makedirs(os.path.dirname(CACHE_FILE), exist_ok=True)
+        with open(CACHE_FILE + ".tmp", "wb") as f:
+            pickle.dump(dict(cache), f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(CACHE_FILE + ".tmp", CACHE_FILE)
+    except Exception as e:
+        print(f"[map] cache not saved (built again next start): {e}")
 
 
 def _data():
     with get_engine().connect() as conn:
-        key = tuple(conn.execute(select(loads.c.source, loads.c.loaded_at).where(loads.c.source.in_(KEY_SOURCES))
-                                 .order_by(loads.c.source, loads.c.unit)).all())
+        key = tuple(tuple(r) for r in conn.execute(select(loads.c.source, loads.c.loaded_at).where(
+            loads.c.source.in_(KEY_SOURCES)).order_by(loads.c.source, loads.c.unit)))
         with _lock:
             if _cache.get("key") != key:
                 _cache.clear()
-                _cache.update(_build(conn), key=key)
+                saved = _saved(key)
+                if saved is not None:
+                    _cache.update(saved)
+                else:
+                    _cache.update(_build(conn), key=key)
+                    _save(_cache)
             return _cache
+
+
+def _rows_of(d, mask):
+    """The production matrices' rows of the wells in `mask`."""
+    p = d["wells"].prow.values[mask]
+    return p[p >= 0]
 
 
 def _compact(df, columns):
     """{"fields": [names], "rows": [[values]]} from (field name, DataFrame column) pairs; NaN as None."""
-    out = pd.DataFrame({name: df[column] for name, column in columns})
+    out = pd.DataFrame({name: df[column] if column in df else None for name, column in columns})
     for name in ("lat", "lon"):
         if name in out:
-            out[name] = out[name].round(5)
+            out[name] = out[name].astype(float).round(5)
     return {"fields": list(out.columns), "rows": out.astype(object).where(out.notna(), None).values.tolist()}
 
 
@@ -189,39 +379,152 @@ def _placed(df, lat="latitude", lon="longitude"):
     return df[df[lat].notna() & df[lon].notna()]
 
 
-def layers(codes=None):
-    """The map's layers (every operator, or only `codes`'s rows), compact; `unplaced` = rows with no coordinates."""
-    return _plain(_layers(codes))
+def _layer_frames(d):
+    return {"wells": d["wells"], "facilities": d["facilities"], "incidents": d["incidents"], "dormant": d["dormant"],
+            "moves": d["moves"]}
 
 
-def _layers(codes):
+def _keep(df, layer, codes, province=None):
+    """The rows of a layer kept by an operator filter (`codes`, None = all) and a province (None = every one)."""
+    keep = np.ones(len(df), dtype=bool) if province is None else (df.province == province).values
+    if codes is None:
+        return keep
+    if layer == "moves":
+        return keep & (df.operator_ba.isin(codes) | df.previous.isin(codes)).values
+    return keep & df[OPERATOR_COLUMN[layer]].isin(codes).values
+
+
+def _extent(frames):
+    """[west, south, east, north] of the points in `frames`, from the 1st to the 99th percentile (a few stray
+    coordinates far away don't widen it); None when there are none."""
+    lon = np.concatenate([f.longitude.values.astype(float) for f in frames]) if frames else np.zeros(0)
+    lat = np.concatenate([f.latitude.values.astype(float) for f in frames]) if frames else np.zeros(0)
+    if not len(lon):
+        return None
+    (w, e), (s, n) = np.percentile(lon, [1, 99]), np.percentile(lat, [1, 99])
+    return [round(float(w), 4), round(float(s), 4), round(float(e), 4), round(float(n), 4)]
+
+
+# ---------- what the map shows ----------
+
+def layers(codes=None, province=None):
+    """The map's summary for every operator (or only `codes`'s) in every province (or one): operator names, the latest
+    month, where the data is (`extent` [west, south, east, north]), each layer's count (wells by status), the points with
+    no coordinates, and each province's wells and facilities for the operator (`provinces`, whatever province is
+    picked). The points themselves come per view (`view`)."""
+    return _plain(_layers(codes, province))
+
+
+def _layers(codes, province=None):
     d = _data()
-    keep = (lambda s: s.isin(codes)) if codes is not None else (lambda s: pd.Series(True, index=s.index))
-    wells, facilities = d["wells"][keep(d["wells"].operator)], d["facilities"][keep(d["facilities"].operator_ba)]
-    incidents, dormant = d["incidents"][keep(d["incidents"].operator_ba)], d["dormant"][keep(d["dormant"].operator)]
-    moves = d["moves"][keep(d["moves"].operator_ba) | keep(d["moves"].previous)]
-    return {
-        "wells": _compact(_placed(wells), [("id", "id"), ("lat", "latitude"), ("lon", "longitude"), ("province", "province"),
-                                           ("name", "well_name"), ("operator", "operator"), ("status", "status"),
-                                           ("dormant", "dormant"), ("boe_day", "boe_day"),
-                                           ("location", "surface_location")]),
-        "facilities": _compact(_placed(facilities), [("id", "facility_id"), ("lat", "latitude"), ("lon", "longitude"),
-                                                     ("province", "province"), ("name", "facility_name"),
-                                                     ("type", "facility_type"), ("operator", "operator_ba"),
-                                                     ("status", "status"), ("precision", "location_precision"),
-                                                     ("location", "location")]),
-        "incidents": _compact(_placed(incidents), [("id", "incident_id"), ("lat", "latitude"), ("lon", "longitude"),
-                                                   ("date", "date"), ("operator", "operator_ba"), ("holder", "operator_name"),
-                                                   ("product", "substance"), ("volume_m3", "volume_released")]),
-        "dormant": _compact(_placed(dormant), [("id", "wa_num"), ("lat", "latitude"), ("lon", "longitude"),
-                                               ("operator", "operator"), ("dormancy_status", "dormancy_status"),
-                                               ("dormancy_date", "dormancy_date")]),
-        "moves": _compact(_placed(moves), [("facility_id", "facility_id"), ("lat", "latitude"), ("lon", "longitude"),
-                                           ("month", "start_month"), ("from", "previous"), ("to", "operator_ba")]),
-        "operators": d["operators"],
-        "latest_month": d["latest"],
-        "unplaced": {"wells": int(wells.latitude.isna().sum()), "facilities": int(facilities.latitude.isna().sum())},
-    }
+    frames = _layer_frames(d)
+    counts, provinces, placed_points = {}, {}, {}
+    for layer, df in frames.items():
+        everywhere = _placed(df[_keep(df, layer, codes)])
+        placed = everywhere if province is None else everywhere[everywhere.province == province]
+        counts[layer] = int(len(placed))
+        if layer in ("wells", "facilities"):
+            placed_points[layer] = placed
+            for name, rows in everywhere.groupby("province"):
+                provinces.setdefault(name, {})[layer] = int(len(rows))
+    # framed on the wells (the oil and gas regions; BC's facilities include utilities across the province), else facilities
+    extent = _extent([placed_points["wells"]] if len(placed_points.get("wells", [])) else list(placed_points.values()))
+    wells = d["wells"][_keep(d["wells"], "wells", codes, province)]
+    pipes = d["pipelines"][_keep(d["pipelines"].rename(columns={"operator": "operator_ba"}), "facilities", codes, province)]
+    top = _placed(wells).operator.value_counts().head(TOP_COLOURED).index.tolist()
+    return {"operators": d["operators"], "latest_month": d["latest"], "extent": extent, "provinces": provinces,
+            "top_operators": top,
+            "counts": {**counts, "pipelines": int(len(pipes)),
+                       "statuses": _placed(wells).status.value_counts().to_dict()},
+            "unplaced": {"wells": int(wells.latitude.isna().sum()),
+                         "facilities": int(d["facilities"][_keep(d["facilities"], "facilities", codes, province)]
+                                           .latitude.isna().sum())}}
+
+
+def _most(frame, column):
+    """Each cell's most common value of `column` (None where the cell has none)."""
+    counts = frame.dropna(subset=[column]).groupby(["cell", column]).size()
+    if counts.empty:
+        return pd.Series(dtype=object)
+    return counts.reset_index().sort_values(0, ascending=False).drop_duplicates("cell").set_index("cell")[column]
+
+
+def _grid(df, bbox, wells=False):
+    """A view's points as GRID x GRID cells: [lat, lon, count] per non-empty cell, at the cell's points' mean. Well
+    cells also carry their wells' most common status and operator and their average boe/day, so the map colours a cell
+    the way it colours a well."""
+    w, s, e, n = bbox
+    lat, lon = df.latitude.values.astype(float), df.longitude.values.astype(float)
+    i = np.clip(((lon - w) / max(e - w, 1e-9) * GRID).astype(int), 0, GRID - 1)
+    j = np.clip(((lat - s) / max(n - s, 1e-9) * GRID).astype(int), 0, GRID - 1)
+    frame = pd.DataFrame({"cell": j * GRID + i, "lat": lat, "lon": lon})
+    out = frame.groupby("cell").agg(lat=("lat", "mean"), lon=("lon", "mean"), count=("lat", "size"))
+    fields = ["lat", "lon", "count"]
+    if wells:
+        frame = frame.assign(status=df.status.values, operator=df.operator.values, boe_day=df.boe_day.values)
+        out["status"] = _most(frame, "status")
+        out["operator"] = _most(frame, "operator")
+        out["boe_day"] = frame.groupby("cell").boe_day.mean().round(1)
+        fields += ["status", "operator", "boe_day"]
+    out["lat"], out["lon"] = out.lat.round(5), out.lon.round(5)
+    return {"fields": fields, "rows": out[fields].astype(object).where(out[fields].notna(), None).values.tolist()}
+
+
+def view(bbox, codes=None, statuses=None, layers=None, province=None):
+    """The points in a view (`bbox` = [west, south, east, north] in degrees) for every layer switched on (`layers`;
+    None = all), of every operator or only `codes`, in every province or one, wells of `statuses` only (None = all):
+    each layer's points as compact
+    rows when VIEW_LIMITS or fewer are in the view, else `grids[layer]` (GRID x GRID cells with their counts) and no
+    points. `totals` = each layer's points in the view."""
+    w, s, e, n = bbox
+    d = _data()
+    out, grids, totals = {}, {}, {}
+    for layer, df in _layer_frames(d).items():
+        if layers is not None and layer not in layers:
+            out[layer] = {"fields": [f for f, _ in POINT_FIELDS[layer]], "rows": []}
+            continue
+        lat, lon = df.latitude.values.astype(float), df.longitude.values.astype(float)
+        mask = _keep(df, layer, codes, province) & (lon >= w) & (lon <= e) & (lat >= s) & (lat <= n)
+        if layer == "wells" and statuses is not None:
+            mask &= df.status.isin(statuses).values
+        chosen = df[mask]
+        totals[layer] = int(mask.sum())
+        if totals[layer] > VIEW_LIMITS[layer]:
+            grids[layer] = _grid(chosen, bbox, wells=layer == "wells")
+            chosen = chosen.iloc[0:0]
+        out[layer] = _compact(chosen, POINT_FIELDS[layer])
+    return _plain({**out, "grids": grids, "totals": totals, "latest_month": d["latest"]})
+
+
+def search(text, codes=None, limit=SEARCH_LIMIT, province=None):
+    """Wells and facilities whose id, licence, name or location contains `text` (case-insensitive), placed ones only,
+    exact ids first: [{kind, id, label, sub, lat, lon}]."""
+    q = str(text or "").strip().lower()
+    if len(q) < 2:
+        return []
+    d = _data()
+    found = []
+    for kind, df, columns, label in (
+            ("well", d["wells"], ["id", "licence_number", "well_name", "surface_location"], "well_name"),
+            ("facility", d["facilities"], ["facility_id", "facility_name", "location"], "facility_name")):
+        placed = _placed(df[_keep(df, "wells" if kind == "well" else "facilities", codes, province)])
+        hit = np.zeros(len(placed), dtype=bool)
+        exact = np.zeros(len(placed), dtype=bool)
+        for c in columns:
+            values = placed[c].astype("string").str.lower()
+            hit |= values.str.contains(q, regex=False).fillna(False).values
+            exact |= (values == q).fillna(False).values
+        rows = placed[hit].assign(exact_match=exact[hit]).sort_values("exact_match", ascending=False).head(limit)
+        for r in rows.itertuples():
+            ident = r.id if kind == "well" else r.facility_id
+            name = getattr(r, label)
+            found.append({"kind": kind, "id": ident,
+                          "label": name if isinstance(name, str) and name else (r.label if kind == "well" else ident),
+                          "sub": (r.label if kind == "well" else ident) + (f" · {r.surface_location}" if kind == "well"
+                                                                          and isinstance(r.surface_location, str) else ""),
+                          "lat": float(r.latitude), "lon": float(r.longitude), "exact": bool(r.exact_match)})
+    found.sort(key=lambda f: not f["exact"])
+    return _plain([{k: v for k, v in f.items() if k != "exact"} for f in found[:limit]])
 
 
 def check_shapes(shapes):
@@ -234,7 +537,7 @@ def check_shapes(shapes):
                 raise ValueError(f"not a longitude, latitude pair: {point}")
 
 
-def _select(d, wells, facilities, shapes, codes, statuses=None, layers=None):
+def _select(d, wells, facilities, shapes, codes, statuses=None, layers=None, province=None):
     """Masks over the cached wells, facilities and incidents for a selection, plus one well mask per shape. Only what
     the map shows counts: `codes` (an operator filter), `statuses` (the wells' statuses shown) and `layers` (the layers
     switched on); None = no such filter."""
@@ -248,6 +551,8 @@ def _select(d, wells, facilities, shapes, codes, statuses=None, layers=None):
         keep = np.ones(len(df), dtype=bool) if layers is None or layer in layers else np.zeros(len(df), dtype=bool)
         if codes is not None:
             keep &= df[operator].isin(codes).values
+        if province is not None:
+            keep &= (df.province == province).values
         if layer == "wells" and statuses is not None:
             keep &= df.status.isin(statuses).values
         return keep
@@ -257,20 +562,24 @@ def _select(d, wells, facilities, shapes, codes, statuses=None, layers=None):
     pipes, points = d["pipelines"], d["pipe_points"]
     p_mask = np.zeros(len(pipes), dtype=bool)
     if shapes and len(points["seg"]):
-        hit = np.logical_or.reduce([inside(points["lon"], points["lat"], s) for s in shapes])
-        p_mask[np.unique(points["seg"][hit])] = True
+        box = [(min(p[0] for p in s), min(p[1] for p in s), max(p[0] for p in s), max(p[1] for p in s)) for s in shapes]
+        near = np.logical_or.reduce([(points["lon"] >= b[0]) & (points["lon"] <= b[2]) & (points["lat"] >= b[1])
+                                     & (points["lat"] <= b[3]) for b in box])
+        idx = np.flatnonzero(near)
+        hit = np.logical_or.reduce([inside(points["lon"][idx], points["lat"][idx], s) for s in shapes])
+        p_mask[np.unique(points["seg"][idx[hit]])] = True
     p_mask &= shown("pipelines", pipes, "operator")
     return (w_mask & w_keep, f_mask & f_keep, i_mask, [m & w_keep for m in w_shapes], [m & f_keep for m in f_shapes],
             p_mask)
 
 
-def selection(wells, facilities, shapes, codes=None, statuses=None, layers=None):
+def selection(wells, facilities, shapes, codes=None, statuses=None, layers=None, province=None):
     """Combined numbers for the listed well and facility IDs plus everything inside any of `shapes` ([[lon, lat], ...]
     each), of what the map shows (see _select); a point in several counts once. Production is the wells'
-    (bc_well_production), never facility totals."""
+    (well_production), never facility totals."""
     check_shapes(shapes)
-    result = _plain(_selection(wells, facilities, shapes, codes, statuses, layers))
-    if shapes and (layers is None or "land" in layers):  # titles are picked by drawn areas only
+    result = _plain(_selection(wells, facilities, shapes, codes, statuses, layers, province))
+    if shapes and (layers is None or "land" in layers) and province in (None, "BC"):  # land: BC titles only  # titles are picked by drawn areas only
         from .land_data import land_selection
         try:
             result["land"] = land_selection(shapes, codes)
@@ -279,14 +588,21 @@ def selection(wells, facilities, shapes, codes=None, statuses=None, layers=None)
     return result
 
 
-def _selection(wells, facilities, shapes, codes, statuses, layers):
+def _pipe_kind(pipes):
+    """A pipeline's kind for a selection's lengths: its type (BC, SK), else its substance (Alberta gives no type)."""
+    return pipes.line_type.fillna(pipes.substance).fillna("Other")
+
+
+def _selection(wells, facilities, shapes, codes, statuses, layers, province=None):
     d = _data()
-    w_mask, f_mask, i_mask, w_shapes, f_shapes, p_mask = _select(d, wells, facilities, shapes, codes, statuses, layers)
+    w_mask, f_mask, i_mask, w_shapes, f_shapes, p_mask = _select(d, wells, facilities, shapes, codes, statuses, layers,
+                                                                 province)
     chosen_pipes = d["pipelines"][p_mask]
-    by_type = (chosen_pipes.groupby("line_type").length_m.sum() / 1000).sort_values(ascending=False)
+    by_type = (chosen_pipes.groupby(_pipe_kind(chosen_pipes)).length_m.sum() / 1000).sort_values(ascending=False)
     w, m, days, latest = d["wells"], d["matrix"], d["days"], d["latest"]
+    rows = _rows_of(d, w_mask)
     chosen = w[w_mask]
-    latest_boe = float(m[w_mask, -1].sum() / days[-1]) if latest else 0.0
+    latest_boe = float(m[rows, -1].sum() / days[-1]) if latest else 0.0
     since = (date.today() - timedelta(days=INCIDENT_YEARS * 365)).isoformat()
     incidents = d["incidents"][i_mask]
     selected_facilities = set(d["facilities"].facility_id[f_mask])
@@ -302,10 +618,10 @@ def _selection(wells, facilities, shapes, codes, statuses, layers):
                    "pipeline_km": round(float(chosen_pipes.length_m.sum()) / 1000, 1), "unplaced": 0},
         "pipelines": [[t, round(float(km), 1)] for t, km in by_type.items() if km > 0],
         "latest_month": latest,
-        "monthly": {"months": d["months"], "boe_day": [round(float(v), 1) for v in m[w_mask].sum(axis=0) / days]},
+        "monthly": {"months": d["months"], "boe_day": [round(float(v), 1) for v in m[rows].sum(axis=0, dtype=np.float64) / days]},
         "operators": operators,
         "shapes": [{"wells": int(ws.sum()), "facilities": int(fs.sum()),
-                    "boe_day_latest": round(float(m[ws, -1].sum() / days[-1]), 1) if latest else 0.0}
+                    "boe_day_latest": round(float(m[_rows_of(d, ws), -1].sum() / days[-1]), 1) if latest else 0.0}
                    for ws, fs in zip(w_shapes, f_shapes)],
     }
 
@@ -314,36 +630,38 @@ TOP_WELLS = 10
 TOP_OPERATORS = 5
 
 
-def selection_details(wells, facilities, shapes, codes=None, statuses=None, layers=None):
+def selection_details(wells, facilities, shapes, codes=None, statuses=None, layers=None, province=None):
     """The selection's "More details": monthly volumes per product (per day: oil and condensate in bbl, gas in 10³m³,
     water in m³, boe) and wells reporting; the largest operators' monthly boe/day; formation shares (last 12 months);
-    the largest wells; facilities by type; pipeline incidents (5 years) and operator changes since 2022 (month × seller
+    the largest wells; facilities by type; incidents (5 years) and operator changes since 2022 (month × seller
     × buyer), for the same selection as `selection`."""
     check_shapes(shapes)
-    return _plain(_selection_details(wells, facilities, shapes, codes, statuses, layers))
+    return _plain(_selection_details(wells, facilities, shapes, codes, statuses, layers, province))
 
 
-def _selection_details(wells, facilities, shapes, codes, statuses, layers):
+def _selection_details(wells, facilities, shapes, codes, statuses, layers, province=None):
     d = _data()
-    w_mask, f_mask, i_mask = _select(d, wells, facilities, shapes, codes, statuses, layers)[:3]
+    w_mask, f_mask, i_mask = _select(d, wells, facilities, shapes, codes, statuses, layers, province)[:3]
     days, m, p = d["days"], d["matrix"], d["products"]
-    per_day = lambda k, digits: [round(float(v), digits) for v in p[k][w_mask].sum(axis=0, dtype=np.float64) / days]
-    monthly = {"months": d["months"], "boe_day": [round(float(v), 1) for v in m[w_mask].sum(axis=0) / days],
-               "oil_bbl_day": [round(float(v) * BBL_PER_M3, 1) for v in p["oil_m3"][w_mask].sum(axis=0, dtype=np.float64) / days],
-               "cond_bbl_day": [round(float(v) * BBL_PER_M3, 1) for v in p["cond_m3"][w_mask].sum(axis=0, dtype=np.float64) / days],
+    rows = _rows_of(d, w_mask)
+    total = lambda k: p[k][rows].sum(axis=0, dtype=np.float64)
+    per_day = lambda k, digits: [round(float(v), digits) for v in total(k) / days]
+    monthly = {"months": d["months"], "boe_day": [round(float(v), 1) for v in m[rows].sum(axis=0, dtype=np.float64) / days],
+               "oil_bbl_day": [round(float(v) * BBL_PER_M3, 1) for v in total("oil_m3") / days],
+               "cond_bbl_day": [round(float(v) * BBL_PER_M3, 1) for v in total("cond_m3") / days],
                "gas_e3m3_day": per_day("gas_e3m3", 2), "water_m3_day": per_day("water_m3", 1),
-               "wells_reporting": [int(v) for v in (m[w_mask] > 0).sum(axis=0)]}
+               "wells_reporting": [int(v) for v in (m[rows] > 0).sum(axis=0)]}
     chosen = d["wells"][w_mask]
-    rows = np.flatnonzero(w_mask)
     names = lambda c: d["operators"].get(c, [c])[0]
     top_ops = chosen.groupby("operator").boe_12m.sum().sort_values(ascending=False)
     top_ops = top_ops[top_ops > 0].head(TOP_OPERATORS)
     operators_monthly = [{"operator": c, "name": names(c),
-                          "boe_day": [round(float(v), 1) for v in m[rows[(chosen.operator == c).values]].sum(axis=0) / days]}
+                          "boe_day": [round(float(v), 1) for v in m[_rows_of(d, w_mask & (d["wells"].operator == c).values)]
+                                      .sum(axis=0, dtype=np.float64) / days]}
                          for c in top_ops.index]
     f = d["formations"]
-    by_formation = f[f.row.isin(rows)].groupby("formation").boe.sum().sort_values(ascending=False)
-    total = by_formation.sum()
+    by_formation = f[f.prow.isin(rows)].groupby("formation").boe.sum().sort_values(ascending=False)
+    share_total = by_formation.sum()
     top = chosen[chosen.boe_12m > 0].sort_values("boe_12m", ascending=False).head(TOP_WELLS)
     chosen_f = d["facilities"][f_mask]
     since = (date.today() - timedelta(days=INCIDENT_YEARS * 365)).isoformat()
@@ -353,10 +671,10 @@ def _selection_details(wells, facilities, shapes, codes, statuses, layers):
     mv = mv.groupby(["start_month", "previous", "operator_ba"], as_index=False).facility_id.nunique()
     return {
         "monthly": monthly, "operators_monthly": operators_monthly,
-        "formations": [[n, round(float(v / total), 4)] for n, v in by_formation.items() if total and v > 0],
-        "top_wells": [[r.id, r.well_name, names(r.operator), r.status, float(r.boe_day)] for r in top.itertuples()],
+        "formations": [[n, round(float(v / share_total), 4)] for n, v in by_formation.items() if share_total and v > 0],
+        "top_wells": [[r.id, r.well_name or r.label, names(r.operator), r.status, float(r.boe_day)] for r in top.itertuples()],
         "facilities_by_type": [[t, int(n)] for t, n in chosen_f.facility_type.fillna("Unknown").value_counts().items()],
-        "incidents": [{"id": r.incident_id, "date": r.date, "product": r.substance, "volume_m3": r.volume_released,
+        "incidents": [{"id": r.key, "date": r.date, "product": r.substance, "volume_m3": r.volume_released,
                        "operator": r.operator_name} for r in inc.itertuples()],
         "moves": [{"month": r.start_month, "from": r.previous, "from_name": names(r.previous), "to": r.operator_ba,
                    "to_name": names(r.operator_ba), "facilities": int(r.facility_id)}
@@ -364,21 +682,27 @@ def _selection_details(wells, facilities, shapes, codes, statuses, layers):
     }
 
 
-def export_zip(wells, facilities, shapes, codes=None, statuses=None, layers=None):
+def export_zip(wells, facilities, shapes, codes=None, statuses=None, layers=None, province=None):
     """A zip with selected_wells.csv (one row per selected well) and monthly_totals.csv (the selection's boe/day per
     month), for the same selection as `selection`."""
     check_shapes(shapes)
     d = _data()
-    w_mask = _select(d, wells, facilities, shapes, codes, statuses, layers)[0]
+    w_mask = _select(d, wells, facilities, shapes, codes, statuses, layers, province)[0]
     m, days = d["matrix"], d["days"]
+    rows = _rows_of(d, w_mask)
     chosen = d["wells"][w_mask].copy()
     chosen["operator_name"] = chosen.operator.map(lambda c: d["operators"].get(c, [None])[0])
-    chosen["boe_day_latest"] = (m[w_mask, -1] / days[-1]).round(1) if d["latest"] else 0.0
-    columns = {"id": "wa_number", "well_name": "well_name", "operator": "operator", "operator_name": "operator_name",
-               "status": "status", "dormant": "dormant", "latitude": "latitude", "longitude": "longitude",
-               "boe_day": "boe_per_day_12m", "boe_day_latest": "boe_per_day_latest"}
-    monthly = pd.DataFrame({"month": d["months"], "boe_per_day": (m[w_mask].sum(axis=0) / days).round(1),
-                            "wells_reporting": (m[w_mask] > 0).sum(axis=0)})
+    latest = np.zeros(len(chosen))
+    has = chosen.prow.values >= 0
+    if d["latest"]:
+        latest[has] = m[chosen.prow.values[has], -1] / days[-1]
+    chosen["boe_day_latest"] = latest.round(1)
+    columns = {"id": "map_id", "province": "province", "licence_number": "licence", "well_name": "well_name",
+               "operator": "operator", "operator_name": "operator_name", "status": "status", "dormant": "inactive_or_dormant",
+               "latitude": "latitude", "longitude": "longitude", "boe_day": "boe_per_day_12m",
+               "boe_day_latest": "boe_per_day_latest"}
+    monthly = pd.DataFrame({"month": d["months"], "boe_per_day": (m[rows].sum(axis=0, dtype=np.float64) / days).round(1),
+                            "wells_reporting": (m[rows] > 0).sum(axis=0)})
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("selected_wells.csv", chosen[list(columns)].rename(columns=columns).to_csv(index=False))
@@ -391,8 +715,9 @@ def _records(df):
 
 
 def detail(kind, item_id):
-    """One point's details and history: kind well (WA number), facility (BC + 8 digits), incident, pipeline or title (a
-    BC petroleum and natural gas title number, from land_data); None if unknown."""
+    """One point's details and history: kind well (a map well id), facility (its Petrinex or BCER id), incident
+    ("source:id"), pipeline (its segment id) or title (a BC petroleum and natural gas title number, from land_data);
+    None if unknown."""
     if kind == "title":
         from .land_data import title_detail
         return title_detail(item_id)
@@ -405,35 +730,68 @@ def detail(kind, item_id):
         return _plain(readers[kind](conn, d, item_id))
 
 
+# ---------- pipelines ----------
+
 def _pipelines_frame(conn):
-    """(pipelines with their operator's code where the name links to one, every route point as arrays lon / lat / seg =
-    the pipeline's row) for drawing and for selections."""
-    pipes = pd.read_sql(select(bc_pipelines), conn)
-    cl = company_links.c
-    links = pd.read_sql(select(cl.published_name, cl.ba_code).where((cl.source == "bcer_registers") & cl.ba_code.isnot(None)), conn)
-    pipes["operator"] = pipes.operator_name.map(links.drop_duplicates("published_name").set_index("published_name").ba_code)
-    pipes["route"] = [json.loads(r) if r else [] for r in pipes.paths]
-    lon, lat, seg = [], [], []
-    for row, route in enumerate(pipes.route):
-        for path in route:
-            for x, y in path:
-                lon.append(x)
-                lat.append(y)
-                seg.append(row)
-    return pipes.drop(columns=["paths"]), {"lon": np.array(lon, dtype=float), "lat": np.array(lat, dtype=float),
-                                           "seg": np.array(seg, dtype=int)}
+    """(pipelines, every route point as arrays lon / lat / seg = the pipeline's row, with `start` = where each part
+    begins) for drawing and for selections. Points are flat arrays, not Python lists: Alberta has ~2.8 million."""
+    pipes = pd.read_sql(select(pipeline_segments), conn).rename(columns={"operator_ba": "operator"})
+    lon, lat, seg, start = [], [], [], []
+    for row, paths in enumerate(pipes.paths):
+        for part in json.loads(paths) if paths else []:
+            xy = np.asarray(part, dtype=float)
+            if xy.ndim != 2 or len(xy) < 2:
+                continue
+            lon.append(xy[:, 0])
+            lat.append(xy[:, 1])
+            seg.append(np.full(len(xy), row))
+            first = np.zeros(len(xy), dtype=bool)
+            first[0] = True
+            start.append(first)
+    cat = lambda parts, dtype: np.concatenate(parts).astype(dtype) if parts else np.zeros(0, dtype=dtype)
+    points = {"lon": cat(lon, float), "lat": cat(lat, float), "seg": cat(seg, int), "start": cat(start, bool)}
+    bounds = np.searchsorted(points["seg"], np.arange(len(pipes) + 1))  # each row's points: [bounds[r], bounds[r + 1])
+    pipes = pipes.drop(columns=["paths"])
+    pipes["first"], pipes["last"] = bounds[:-1], bounds[1:]
+    return pipes, points
 
 
-def pipelines(codes=None):
-    """The pipeline layer as GeoJSON (MultiLineString per segment; properties id, operator, operator_name, type, status,
-    length_m), every operator's or only `codes`'s. Sent apart from the other layers: only when switched on."""
+def _route(points, row):
+    """A pipeline's parts as [[[lon, lat], ...], ...] from the flat point arrays."""
+    a, b = row["first"], row["last"]
+    xy = np.column_stack([points["lon"][a:b], points["lat"][a:b]])
+    cuts = list(np.flatnonzero(points["start"][a:b])) + [b - a]
+    return [xy[i:j].tolist() for i, j in zip(cuts[:-1], cuts[1:])]
+
+
+def pipelines(codes=None, bbox=None, limit=PIPELINE_LIMIT, province=None):
+    """The pipeline layer as GeoJSON (MultiLineString per segment; properties id, province, operator, operator_name,
+    type, substance, status, length_m), every operator's or only `codes`'s, in `bbox` ([west, south, east, north];
+    None = everywhere). At most `limit` segments (PIPELINE_LIMIT at most), the longest first, with `partial` when some
+    were left out."""
+    limit = min(limit, PIPELINE_LIMIT)
     d = _data()
-    pipes = d["pipelines"] if codes is None else d["pipelines"][d["pipelines"].operator.isin(codes)]
-    features = [{"type": "Feature", "geometry": {"type": "MultiLineString", "coordinates": r.route},
-                 "properties": {"id": r.segment_id, "operator": r.operator, "operator_name": r.operator_name,
-                                "type": r.line_type, "status": r.status, "length_m": r.length_m}}
-                for r in pipes.itertuples()]
-    return _plain({"type": "FeatureCollection", "features": features})
+    pipes, points = d["pipelines"], d["pipe_points"]
+    keep = np.ones(len(pipes), dtype=bool) if codes is None else pipes.operator.isin(codes).values
+    if province is not None:
+        keep &= (pipes.province == province).values
+    if bbox is not None and len(points["seg"]):
+        w, s, e, n = bbox
+        near = (points["lon"] >= w) & (points["lon"] <= e) & (points["lat"] >= s) & (points["lat"] <= n)
+        in_view = np.zeros(len(pipes), dtype=bool)
+        in_view[np.unique(points["seg"][near])] = True
+        keep &= in_view
+    chosen = pipes[keep]
+    partial = len(chosen) > limit
+    if partial:
+        chosen = chosen.sort_values("length_m", ascending=False).head(limit)
+    # properties made JSON-safe; coordinates are plain floats already (walking millions of them would take seconds)
+    features = [{"type": "Feature", "geometry": {"type": "MultiLineString", "coordinates": _route(points, r)},
+                 "properties": _plain({"id": r["segment_id"], "province": r["province"], "operator": r["operator"],
+                                       "operator_name": r["operator_name"], "type": r["line_type"] or r["substance"],
+                                       "substance": r["substance"], "status": r["status"], "length_m": r["length_m"]})}
+                for r in chosen.to_dict("records")]
+    return {"type": "FeatureCollection", "features": features, "partial": bool(partial), "total": int(keep.sum())}
 
 
 def _pipeline_detail(conn, d, segment_id):
@@ -441,57 +799,103 @@ def _pipeline_detail(conn, d, segment_id):
     if rows.empty:
         return None
     r = rows.iloc[0]
-    return {"kind": "pipeline", "id": segment_id, "province": "BC", "operator": r.operator, "operator_name": r.operator_name,
-            "type": r.line_type, "status": r.status, "length_m": r.length_m, "approval_date": r.approval_date,
-            "cancel_date": r.cancel_date, "authority": r.authority, "project": r.project_number}
+    out = {"kind": "pipeline", "id": segment_id, "province": r.province, "operator": r.operator,
+           "operator_name": r.operator_name, "type": r.line_type or r.substance, "substance": r.substance,
+           "status": r.status, "length_m": r.length_m, "approval_date": r.approval_date, "cancel_date": r.cancel_date}
+    if r.province == "BC":
+        extra = conn.execute(select(bc_pipelines.c.authority, bc_pipelines.c.project_number)
+                             .where(bc_pipelines.c.segment_id == segment_id)).first()
+        out.update(authority=extra.authority if extra else None, project=extra.project_number if extra else None)
+    elif r.province == "AB":
+        a = ab_pipelines.c
+        extra = conn.execute(select(a.licence_line, a.diameter_mm, a.material, a.from_location, a.to_location)
+                             .where(a.segment_id == segment_id)).first()
+        if extra:
+            out.update(licence=extra.licence_line, diameter_mm=extra.diameter_mm, material=extra.material,
+                       from_location=extra.from_location, to_location=extra.to_location)
+    else:
+        extra = conn.execute(select(sk_pipelines.c.licence, sk_pipelines.c.name)
+                             .where(sk_pipelines.c.segment_id == segment_id)).first()
+        if extra:
+            out.update(licence=extra.licence, name=extra.name)
+    return out
 
 
-def _well_detail(conn, d, wa):
+# ---------- details ----------
+
+def _well_detail(conn, d, item_id):
     w = d["wells"]
-    rows = w[w.id == wa]
-    if rows.empty:
+    at = d["by_id"].get(item_id)
+    if at is None:
         return None
-    r = rows.iloc[0]
+    r = w.iloc[at]
+    province, licence = r.province, r.licence_number
     lat, lon = (None if pd.isna(r.latitude) else float(r.latitude)), (None if pd.isna(r.longitude) else float(r.longitude))
-    p = bc_well_production.c
-    raw = pd.read_sql(select(p.month, p.formation_code, p.gas_e3m3, p.oil_m3, p.cond_m3, p.water_m3).where(p.wa_num == wa), conn)
-    raw[["gas_e3m3", "oil_m3", "cond_m3", "water_m3"]] = raw[["gas_e3m3", "oil_m3", "cond_m3", "water_m3"]].fillna(0)
-    # the formations it produced from since 2022, largest (boe) first, by BCER's names
+    events = d["events"][(d["events"].province == province) & (d["events"].licence_number == licence)]
+    ids = [f"{licence}-{e}" for e in _bc_events(conn, licence)] if province == "BC" else list(events.well_id)
+    p = well_production.c
+    raw = pd.read_sql(select(p.month, p.formation, p.gas_e3m3, p.oil_m3, p.cond_m3, p.water_m3, p.water_inj_m3,
+                             p.gas_inj_e3m3, p.steam_inj_m3).where(p.well_id.in_(ids or [""])), conn)
+    volumes = ["gas_e3m3", "oil_m3", "cond_m3", "water_m3"]
+    raw[volumes] = raw[volumes].fillna(0)
     raw["boe"] = (raw.oil_m3 + raw.cond_m3) * BBL_PER_M3 + raw.gas_e3m3 * BOE_PER_10E3M3_GAS
-    names = dict(conn.execute(select(bc_codes.c.code, bc_codes.c.description).where(bc_codes.c.table_id == "FORT")).all())
-    by_formation = raw.dropna(subset=["formation_code"]).groupby("formation_code").boe.sum().sort_values(ascending=False)
-    formations = [names[f].title() if f in names else f for f in by_formation.index]
-    prod = raw.drop(columns=["formation_code", "boe"]).groupby("month", as_index=False).sum().sort_values("month")
+    if province == "BC":  # the formations it produced from since 2022, largest (boe) first, by BCER's names
+        names = dict(conn.execute(select(bc_codes.c.code, bc_codes.c.description).where(bc_codes.c.table_id == "FORT")).all())
+        by_formation = raw.dropna(subset=["formation"]).groupby("formation").boe.sum().sort_values(ascending=False)
+        formations = [names[f].title() if f in names else f for f in by_formation.index]
+    else:
+        formations = [r.formation] if isinstance(r.formation, str) else []
+    prod = raw[["month"] + volumes].groupby("month", as_index=False).sum().sort_values("month")
     boe = (prod.oil_m3 + prod.cond_m3) * BBL_PER_M3 + prod.gas_e3m3 * BOE_PER_10E3M3_GAS
-    c = bc_completions.c
-    fracs = conn.execute(select(c.work_key).where((c.wa_num == wa) & (c.activity == "FRAC"))).all()
-    j = bc_well_injection.c
-    injection = pd.read_sql(select(j.kind, j.volume).where(j.wa_num == wa), conn).groupby("kind").volume.sum()
-    s = bc_well_locations.c
-    site = conn.execute(select(s.surface_location).where(s.wa_num == wa)).scalar()
-    facilities = d["facilities"][d["facilities"].location == site] if site else d["facilities"].iloc[0:0]
-    dormant = d["dormant"][d["dormant"].wa_num == wa]
+    if province == "BC":
+        c = bc_completions.c
+        fracs = len(conn.execute(select(c.work_key).where((c.wa_num == licence) & (c.activity == "FRAC"))).all())
+        j = bc_well_injection.c
+        injection = pd.read_sql(select(j.kind, j.volume).where(j.wa_num == licence), conn).groupby("kind").volume.sum()
+        injection = {k: round(float(v), 1) for k, v in injection.items()}
+    else:
+        fracs = None
+        injection = {label: round(float(raw[column].sum()), 1) for column, label in
+                     (("water_inj_m3", "water injected m3"), ("gas_inj_e3m3", "gas injected e3m3"),
+                      ("steam_inj_m3", "steam injected m3")) if raw[column].fillna(0).sum() > 0}
+    site = r.surface_location if isinstance(r.surface_location, str) else None
+    f = d["facilities"]
+    linked = set(conn.execute(select(well_infrastructure.c.linked_facility_id).where(
+        well_infrastructure.c.well_id.in_(list(events.well_id) or [""]))).scalars()) - {None}
+    facilities = f[(f.facility_id.isin(linked)) | ((f.location == site) & (f.province == province) if site else False)]
+    dormant = d["dormant"][(d["dormant"].province == province) & (d["dormant"].licence_number == licence)]
     nearby = []
     if lat is not None and len(d["incidents"]):
         i = _placed(d["incidents"])
+        box = (i.latitude.between(lat - 0.02, lat + 0.02)) & (i.longitude.between(lon - 0.04, lon + 0.04))
+        i = i[box]
         km = _km(lat, lon, i.latitude.values.astype(float), i.longitude.values.astype(float))
         close = i.assign(km=km)[km <= NEARBY_KM].sort_values("km")
-        nearby = [{"id": x.incident_id, "date": x.date, "product": x.substance, "km": round(float(x.km), 2)}
+        nearby = [{"id": x.key, "date": x.date, "product": x.substance, "km": round(float(x.km), 2)}
                   for x in close.itertuples()]
-    e = well_infrastructure.c
-    spuds = sorted(v for (v,) in conn.execute(select(e.spud_date).where((e.province == "BC") & (e.licence_number == wa)))
-                   if v)
-    return {"kind": "well", "id": wa, "province": "BC", "name": r.well_name, "lat": lat, "lon": lon,
-            "location": site, "operator": r.operator, "operator_name": d["operators"].get(r.operator, [None])[0],
+    spuds = sorted(v for (v,) in conn.execute(select(well_infrastructure.c.spud_date).where(
+        (well_infrastructure.c.province == province) & (well_infrastructure.c.licence_number == licence))) if v)
+    return {"kind": "well", "id": item_id, "province": province, "licence": licence, "label": r.label,
+            "name": r.well_name, "lat": lat, "lon": lon, "location": site, "operator": r.operator,
+            "operator_name": d["operators"].get(r.operator, [None])[0],
             "group": d["operators"].get(r.operator, [None, None])[1], "status": r.status, "fluid": r.fluid,
-            "field": r.field, "formations": formations, "dormant": _records(dormant[["dormancy_status", "dormancy_date"]])[0] if len(dormant) else None,
+            "field": r.field, "formations": formations,
+            "dormant": ({"dormancy_status": dormant.iloc[0].status, "dormancy_date": dormant.iloc[0].since,
+                         "kind": dormant.iloc[0].kind} if len(dormant) else None),
             "spud_dates": spuds, "boe_day_12m": float(r.boe_day),
             "production": {"months": prod.month.tolist(),
                            "boe_day": [round(float(b) / _days(m), 1) for b, m in zip(boe, prod.month)],
-                           **{k: prod[k].round(1).tolist() for k in ("gas_e3m3", "oil_m3", "cond_m3", "water_m3")}},
-            "fracs": len(fracs), "injection": {k: round(float(v), 1) for k, v in injection.items()},
+                           **{k: prod[k].round(1).tolist() for k in volumes}},
+            "fracs": fracs, "injection": injection,
             "facilities": [{"id": x.facility_id, "name": x.facility_name} for x in facilities.itertuples()],
             "incidents_nearby": nearby}
+
+
+def _bc_events(conn, licence):
+    """A BC well's completion events with production ("00", ...)."""
+    p = well_production.c
+    ids = conn.execute(select(p.well_id).where((p.province == "BC") & p.well_id.like(f"{licence}-%")).distinct()).scalars()
+    return sorted(i.split("-", 1)[1] for i in ids)
 
 
 def _facility_detail(conn, d, facility_id):
@@ -503,16 +907,24 @@ def _facility_detail(conn, d, facility_id):
     h = facility_operator_history.c
     history = pd.read_sql(select(h.operator_ba, h.operator_name, h.start_month, h.end_month)
                           .where(h.facility_id == facility_id).order_by(h.start_month), conn)
-    vols = d["facility_volumes"][d["facility_volumes"].facility_id == facility_id].copy()
+    if r.province == "BC":
+        vols = d["facility_volumes"][d["facility_volumes"].facility_id == facility_id].copy()
+    else:
+        v = facility_volumes.c
+        vols = pd.read_sql(select(v.facility_id, v.production_month, v.activity_id, v.product_id, v.volume)
+                           .where(v.facility_id == facility_id), conn)
     series = {}
     if len(vols):
         vols["key"] = vols.activity_id.str.lower() + "_" + vols.product_id.str.lower()
         table = vols.pivot_table(index="production_month", columns="key", values="volume", aggfunc="sum").sort_index()
         series = {"months": table.index.tolist(), **{k: table[k].fillna(0).round(1).tolist() for k in table.columns}}
     w = d["wells"]
-    s = bc_well_locations.c
-    at_site = [wa for (wa,) in conn.execute(select(s.wa_num).where(s.surface_location == r.location))] if r.location else []
-    return {"kind": "facility", "id": facility_id, "province": "BC", "name": r.facility_name, "type": r.facility_type,
+    linked = pd.read_sql(select(well_infrastructure.c.province, well_infrastructure.c.licence_number)
+                         .where(well_infrastructure.c.linked_facility_id == facility_id), conn).dropna().drop_duplicates()
+    ids = {map_id(p, n) for p, n in zip(linked.province, linked.licence_number)}
+    if isinstance(r.location, str) and r.province == "BC":
+        ids |= set(w[(w.province == "BC") & (w.surface_location == r.location)].id)
+    return {"kind": "facility", "id": facility_id, "province": r.province, "name": r.facility_name, "type": r.facility_type,
             "status": r.status, "lat": None if pd.isna(r.latitude) else float(r.latitude),
             "lon": None if pd.isna(r.longitude) else float(r.longitude), "location": r.location,
             "precision": r.location_precision, "operator": r.operator_ba,
@@ -520,21 +932,29 @@ def _facility_detail(conn, d, facility_id):
             "operators": [{"operator": x.operator_ba, "name": x.operator_name, "start": x.start_month, "end": x.end_month}
                           for x in history.itertuples()],
             "production": series,
-            "wells": [{"id": x.id, "name": x.well_name} for x in w[w.id.isin(at_site)].itertuples()]}
+            "wells": [{"id": x.id, "name": x.well_name, "label": x.label} for x in w[w.id.isin(ids)].itertuples()]}
 
 
 def _incident_detail(conn, d, incident_id):
     i = d["incidents"]
-    rows = i[i.incident_id == incident_id]
+    rows = i[i.key == incident_id]
+    if rows.empty:  # an incident id without its source ("I1"): the first match
+        rows = i[i.incident_id == incident_id]
     if rows.empty:
         return None
     r = rows.iloc[0]
-    extra = conn.execute(select(bc_incidents.c.spill, bc_incidents.c.volume_status)
-                         .where(bc_incidents.c.incident_id == incident_id)).first()
-    return {"kind": "incident", "id": incident_id, "province": r.province, "date": r.date, "operator": r.operator_ba,
-            "holder": r.operator_name, "site_type": r.site_type, "product": r.substance,
-            "volume_m3": None if pd.isna(r.volume_released) else float(r.volume_released),
-            "cause": r.cause_category, "cause_description": r.cause,
-            "spill": extra.spill if extra else None, "volume_status": extra.volume_status if extra else None,
-            "lat": None if pd.isna(r.latitude) else float(r.latitude),
-            "lon": None if pd.isna(r.longitude) else float(r.longitude)}
+    out = {"kind": "incident", "id": r.key, "number": r.incident_id, "source": r.source, "province": r.province,
+           "date": r.date, "operator": r.operator_ba, "holder": r.operator_name, "site_type": r.site_type,
+           "product": r.substance, "volume_m3": None if pd.isna(r.volume_released) else float(r.volume_released),
+           "volume_unit": r.volume_unit, "cause": r.cause_category, "cause_description": r.cause, "location": r.location,
+           "lat": None if pd.isna(r.latitude) else float(r.latitude),
+           "lon": None if pd.isna(r.longitude) else float(r.longitude)}
+    if r.source == "bcer":
+        extra = conn.execute(select(bc_incidents.c.spill, bc_incidents.c.volume_status)
+                             .where(bc_incidents.c.incident_id == r.incident_id)).first()
+        out.update(spill=extra.spill if extra else None, volume_status=extra.volume_status if extra else None)
+    elif r.source == "sk":
+        extra = conn.execute(select(sk_incidents.c.volume_recovered, sk_incidents.c.status)
+                             .where(sk_incidents.c.incident_id == r.incident_id)).first()
+        out.update(volume_recovered=extra.volume_recovered if extra else None, status=extra.status if extra else None)
+    return out

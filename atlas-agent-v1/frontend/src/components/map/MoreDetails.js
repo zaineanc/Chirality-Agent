@@ -42,7 +42,7 @@ export default function MoreDetails({ kind, detail, body, result, onOpen, onClos
   const view = kind === "well" ? wellView(detail) : kind === "facility" ? facilityView(detail)
     : extra.data ? selectionView(result, extra.data) : null;
   const title = kind === "selection" ? "Selection" : detail?.name || detail?.id;
-  const sub = kind === "well" ? `WA ${detail.id} · ${detail.operator_name || detail.operator || "No operator"}`
+  const sub = kind === "well" ? `${detail.label || `WA ${detail.id}`} · ${detail.operator_name || detail.operator || "No operator"}`
     : kind === "facility" ? `${detail.id} · ${detail.type || ""} · ${detail.operator_name || detail.operator || "No operator"}`
     : view?.sub;
 
@@ -198,12 +198,12 @@ function wellView(d) {
       { title: "Well", render: () => <Rows rows={[
         ["Status", `${statusLabel[d.status] || d.status}${d.fluid ? ` (${d.fluid})` : ""}`], ["Field", d.field],
         ["Formations", d.formations?.join(", ")], ["Location", d.location], ["Company group", d.group],
-        ["Spud", d.spud_dates?.join(", ")], ["Dormant since", d.dormant?.dormancy_date],
+        ["Spud", d.spud_dates?.join(", ")], [d.dormant?.kind === "AB inactive" ? "Inactive since" : "Dormant since", d.dormant?.dormancy_date],
         ["Fractured", d.fracs ? `${d.fracs} operation${d.fracs > 1 ? "s" : ""} since 2022` : null],
         ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} /> },
       { title: "Facilities at this site", render: onOpen => <List items={d.facilities.map(f => (
         <button type="button" style={s.link} onClick={() => onOpen("facility", f.id)}>{f.name || f.id} ({f.id})</button>))} /> },
-      { title: "Pipeline incidents within 1 km", render: onOpen => <List items={d.incidents_nearby.map(i => (
+      { title: "Incidents within 1 km", render: onOpen => <List items={d.incidents_nearby.map(i => (
         <button type="button" style={s.link} onClick={() => onOpen("incident", i.id)}>
           {i.date} · {i.product || "Incident"} · {i.km} km</button>))} /> }
     ]
@@ -292,7 +292,7 @@ function selectionView(result, x) {
       { key: "wells", label: "Wells", value: num(t.wells), sub: `${num(t.by_status?.producing || 0)} producing` },
       { key: "cut", label: "Water cut", value: water + liquids > 0 ? `${((water / (water + liquids)) * 100).toFixed(0)}%` : null,
         sub: "water ÷ (water + liquids)" },
-      { key: "inc", label: "Pipeline incidents, 5 years", value: num(t.incidents_5y) },
+      { key: "inc", label: "Incidents, 5 years", value: num(t.incidents_5y) },
       { key: "moves", label: "Operator changes since 2022", value: num(t.moves_since_2022) }
     ],
     charts, marks: [...byMonth.values()],
@@ -315,7 +315,7 @@ function selectionView(result, x) {
           <span style={s.value}>{num(t.by_status[k])}</span></>))} /> },
       { title: "Facilities by type", render: () => <List items={x.facilities_by_type.map(([type, n]) => (
         <><span style={s.grow}>{type}</span><span style={s.value}>{num(n)}</span></>))} /> },
-      { title: "Pipeline incidents (5 years)", render: onOpen => <List items={x.incidents.map(i => (
+      { title: "Incidents (5 years)", render: onOpen => <List items={x.incidents.map(i => (
         <><button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("incident", i.id)}>
           {i.date} · {i.product || "Incident"}</button>
           <span style={ui.muted}>{i.volume_m3 != null ? `${num(i.volume_m3, 1)} m³` : ""}</span></>))} /> },

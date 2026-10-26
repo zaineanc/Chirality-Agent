@@ -8,7 +8,7 @@ export default function Footer() {
     <footer style={s.bar}>
       <div style={s.inner}>
         <span><b style={s.brand}>Atlas</b> by Chirality Research</span>
-        <a href="#/sources" style={s.link}>Data: Petrinex (© Government of Alberta), AER, BC Energy Regulator, Government of Canada</a>
+        <a href="#/sources" style={s.link}>Data: Petrinex (© Government of Alberta), AER, BC Energy Regulator, Government of Saskatchewan, Government of Canada</a>
       </div>
     </footer>
   );

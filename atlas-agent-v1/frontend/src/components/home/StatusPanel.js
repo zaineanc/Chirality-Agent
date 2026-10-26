@@ -66,7 +66,7 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
       {composer}
       {job && !running && <><div style={s.rule} />{jobCard}</>}
 
-      <a href="#/sources" style={s.credit}>Data: Petrinex (© Government of Alberta), AER, BC Energy Regulator, Government of Canada</a>
+      <a href="#/sources" style={s.credit}>Data: Petrinex (© Government of Alberta), AER, BC Energy Regulator, Government of Saskatchewan, Government of Canada</a>
     </div>
   );
 }
