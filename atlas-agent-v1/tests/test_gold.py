@@ -284,6 +284,78 @@ def test_monthly_series_per_target(temp_companies, monkeypatch):
     assert list(df.year.unique()) == [2026] and df.columns[4] == "year"
 
 
+def test_monthly_series_for_every_operator(temp_companies, monkeypatch):
+    from sqlalchemy import insert
+    from fastapi.testclient import TestClient
+    from backend import db
+    from backend.pipeline import company_ids, conformed
+    from backend.pipeline.gold import monthly as M
+    from backend.pipeline.gold import operator_summary as S
+    from backend.web import server
+    with company_ids.get_engine().begin() as conn:
+        conn.execute(insert(db.volumes), [
+            {"production_month": "2026-07", "operator_ba_id": "T001", "operator_name": "NORTHWIND RESOURCES LTD.",
+             "activity_id": "PROD", "product_id": "GAS", "volume": 3100.0, "province": "AB"},
+            {"production_month": "2026-08", "operator_ba_id": "10001", "operator_name": "Northwind Resources Ltd",
+             "activity_id": "PROD", "product_id": "OIL", "volume": 300.0, "province": "SK"},
+            {"production_month": "2026-08", "operator_ba_id": "BC00001", "operator_name": "WESTRIDGE GAS LTD.",
+             "activity_id": "PROD", "product_id": "GAS", "volume": 50.0, "province": "BC"}])
+        conn.execute(insert(db.well_infrastructure), [
+            {"well_id": "ABWI100010106603W400", "province": "AB", "licensee_ba": "T001", "spud_date": "2026-07-15"},
+            {"well_id": "ABWI100010106603W402", "province": "AB", "licensee_ba": "T001", "spud_date": "2026-07-15"},  # same bore
+            {"well_id": "ABWI100020106603W400", "province": "AB", "licensee_ba": "T004", "spud_date": "2026-08-01"},
+            {"well_id": "SKWI101010100112W200", "province": "SK", "licensee_ba": "10001", "spud_date": "2026-08-10"}])
+        conn.execute(insert(db.facility_transfers), [
+            {"month": "2026-08", "from_ba": "T006", "to_ba": "T001", "facilities": 12, "kind": "merger"},
+            {"month": "2026-07", "from_ba": "T001", "to_ba": "T003", "facilities": 4, "kind": "asset transfer"},
+            {"month": "2026-08", "from_ba": "T001", "to_ba": "T004", "facilities": 2, "kind": "internal"},
+            {"month": "2026-08", "from_ba": "10009", "to_ba": "10001", "facilities": 3, "kind": "asset transfer"}])
+        conn.execute(insert(db.facility_volumes), [
+            {"production_month": "2026-08", "facility_id": "ABBT0000001", "operator_ba_id": "T001", "activity_id": "PROD",
+             "product_id": "GAS", "volume": 4000.0, "province": "AB"},
+            {"production_month": "2026-08", "facility_id": "ABBT0000002", "operator_ba_id": "T001", "activity_id": "PROD",
+             "product_id": "GAS", "volume": 1000.0, "province": "AB"}])
+        conn.execute(insert(db.incidents), [
+            {"incident_number": "X1", "incident_date": "2026-08-05", "ba_code": "T004"},
+            {"incident_number": "X2", "incident_date": "2026-08-20", "ba_code": "T002"}])
+    company_ids.build_companies(_review(temp_companies / "all_monthly.csv", [
+        {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"}]))
+    conformed.build_conformed()
+    with company_ids.get_engine().begin() as conn:  # a BC pipeline incident, as the conformed table holds them
+        conn.execute(insert(db.incident_events), [{"source": "bcer", "incident_id": "BC-1", "date": "2026-08-03",
+                                                   "operator_ba": "BC00001", "province": "BC"}])
+    S.build_operator_summary()
+
+    df = M.compute_operator_monthly()
+    assert list(df.columns) == M.OPERATOR_MONTHLY_COLUMNS
+    assert list(df.columns[:9]) == ["month", "year", "province", "ba_code", "operator_name", "operator_id", "group_id",
+                                    "group_name", "group_ba_code"], "the join keys first"
+    assert "T003" not in set(df.ba_code), "codes with no volumes (no operator summary row) are left out"
+    row = df.set_index(["ba_code", "month"])
+    t1, t4 = row.loc[("T001", "2026-08")], row.loc[("T004", "2026-08")]
+    assert (t1.province, t1.gas_e3m3, t1.facilities_reporting, t1.facilities_acquired, t1.facilities_divested) == \
+        ("AB", 5000.0, 2, 12, 0), "a merger is acquired; an internal move is neither"
+    assert (row.loc[("T001", "2026-07")].gas_e3m3, row.loc[("T001", "2026-07")].wells_spudded,
+            row.loc[("T001", "2026-07")].facilities_divested) == (3100.0, 1, 4), "one wellbore from two events"
+    assert t4.group_id == t1.group_id and t4.group_ba_code == "T001" and t1.group_ba_code == "T001", \
+        "a subsidiary carries its group's ID and main code"
+    assert (t4.wells_spudded, t4.releases, row.loc[("T002", "2026-08")].releases) == (1, 1, 1)
+    sk, bc = row.loc[("10001", "2026-08")], row.loc[("BC00001", "2026-08")]
+    assert (sk.province, sk.oil_m3, sk.wells_spudded, sk.facilities_acquired) == ("SK", 300.0, 1, 3)
+    assert pd_isna(sk.releases) and pd_isna(bc.releases), "AER releases are Alberta's: blank elsewhere"
+    assert (bc.province, bc.bc_pipeline_incidents) == ("BC", 1) and pd_isna(t1.bc_pipeline_incidents)
+    assert abs(t1.boe_per_day - 5000 * S.BOE_PER_10E3M3_GAS / 31) < 0.1 and t1.year == 2026
+    assert t1.operator_name == "NORTHWIND RESOURCES LTD." and int(t1.operator_id) > 0
+
+    path = M.export_operator_monthly(str(temp_companies / "exports"))
+    assert os.path.basename(path).startswith("operators_monthly_") and path.endswith(".csv")
+    res = TestClient(server.app).get("/export/operator_monthly")
+    assert res.status_code == 200 and res.headers["content-type"].startswith("text/csv")
+    assert 'filename="operators_monthly_' in res.headers["content-disposition"]
+    lines = res.content.decode("utf-8-sig").splitlines()
+    assert lines[0].startswith("month,year,province,ba_code") and len(lines) == 1 + len(df)
+
+
 def test_monthly_series_stored_and_copied_to_an_export_database(temp_companies, tmp_path, monkeypatch):
     import sqlite3
     import pytest as _pytest

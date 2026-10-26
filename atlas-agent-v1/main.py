@@ -18,7 +18,7 @@ OPTIONS = {
     "4": ("Email the operator report only (uses the existing data)",
           "Uses 1 of today's free LLM requests and emails the report to the recipients in .env. No download."),
     "5": ("Export the operator and company summaries to CSV, all rows and the target list, plus each target's\n"
-          "     monthly series (data/exports/)",
+          "     monthly series and every operator's monthly series (data/exports/)",
           "Writes CSV files to data/exports/. The database isn't changed."),
     "6": ("Check the database connection (changes nothing)", "Checks the database settings and the connection."),
     "7": ("List the database tables: rows, last update and what each holds (changes nothing)",
@@ -110,10 +110,10 @@ def run(choice):
             run_email_report(update_data=False)
         case "5":
             from backend.pipeline.gold.operator_summary import export_csv, export_target_csv
-            from backend.pipeline.gold.monthly import export_monthly
+            from backend.pipeline.gold.monthly import export_monthly, export_operator_monthly
             from backend.targets import load_target_operators
             from backend.progress import progress
-            with progress("Exporting", total=3) as steps:
+            with progress("Exporting", total=4) as steps:
                 steps.item("Operator and company summaries")
                 export_csv()
                 steps.advance()
@@ -122,6 +122,9 @@ def run(choice):
                 steps.advance()
                 steps.item("Monthly series and breakdowns (about 40 s)")
                 export_monthly(load_target_operators())
+                steps.advance()
+                steps.item("Every operator's monthly series")
+                print(f"Every operator's monthly series: {export_operator_monthly()}")
                 steps.advance()
         case "6":
             from backend.db_connection import check_connection

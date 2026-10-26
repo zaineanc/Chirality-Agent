@@ -4,7 +4,7 @@ import Card from "../common/Card";
 import Button from "../common/Button";
 import DownloadIcon from "../common/DownloadIcon";
 import { C, ui } from "../../styles/theme";
-import { downloadSummary, downloadMonthly } from "../../api/client";
+import { downloadSummary, downloadMonthly, downloadOperatorMonthly } from "../../api/client";
 
 // CSV downloads of the dataset, exactly as the last update built it, in three equal panels: every operator, the
 // target list only (one row per operator = BA code, or per company group), and each target's monthly series
@@ -72,6 +72,14 @@ export default function ExportsCard({ id, status, compact = false }) {
                 {targets.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
               </select>
               {button("monthly", "Download", hasTargets, () => downloadMonthly(monthlyTarget || null))}
+            </div>
+          </section>
+
+          <section style={s.panel}>
+            <div style={s.title}>Every operator, monthly</div>
+            <div style={s.sub}>One CSV · Since Jan 2022</div>
+            <div style={s.actions}>
+              {button("operator_monthly", "Download", true, downloadOperatorMonthly)}
             </div>
           </section>
         </div>

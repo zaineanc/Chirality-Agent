@@ -294,6 +294,17 @@ def export_target_company_summary():
     return _export("company", targets_only=True)
 
 
+@app.get("/export/operator_monthly")
+def export_operator_monthly():
+    """Every operator's monthly series as one CSV (one row per BA code × month, with the keys that join it to the other
+    data), computed from the stored data, read-only."""
+    from datetime import date
+    from ..pipeline.gold.monthly import compute_operator_monthly
+    from ..pipeline.gold.operator_summary import summary_csv
+    return Response(summary_csv(compute_operator_monthly()), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="operators_monthly_{date.today():%Y%m%d}.csv"'})
+
+
 @app.get("/export/target_monthly")
 def export_target_monthly(target: str | None = None):
     """Monthly series for time-series analysis (computed from the stored data, read-only), as a zip: one target's

@@ -77,6 +77,10 @@ async function download(path, name) {
 export const downloadSummary = (kind, builtAt) => download(`/export/${kind}_summary`,
   () => `${kind}_summary_${builtAt.slice(0, 10).replaceAll("-", "")}.csv`);
 
+// Downloads every operator's monthly series as one CSV (one row per BA code × month)
+export const downloadOperatorMonthly = () => download("/export/operator_monthly",
+  res => /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "operators_monthly.csv");
+
 // Downloads the target list's monthly series: one target's CSV, or (target null) a zip with every target's.
 // The file name comes from the backend.
 export const downloadMonthly = target => download(`/export/target_monthly${target ? `?target=${encodeURIComponent(target)}` : ""}`,

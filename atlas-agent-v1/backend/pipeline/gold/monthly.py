@@ -136,6 +136,130 @@ def compute_monthly(targets):
     return df
 
 
+# ── Every operator, every month (2026-10-26) ─────────────────────────────────────────────────────────────────────
+# One row per BA code × month, for every code in the volume data (the operator summary's rows), from the first stored
+# month: the code's own volumes and events (not its group's), in its own province. The first columns are the keys that
+# join it to Atlas's other tables and to outside data: month / year (any monthly or yearly series, e.g. GHGRP by year),
+# province, ba_code (Petrinex, AER, BCER), operator_id (operator_summary), group_id (company_summary), group_name and
+# group_ba_code (the company group's main code, to roll codes up). A code gets a row for each month it reported
+# volumes or had an event. Events per code: wellbores spudded (its licensed wells), facilities acquired / divested
+# (facility_transfers, internal moves left out, mergers counted), facilities reporting (facility_volumes), AER releases
+# (Alberta; blank in other provinces) and BC pipeline incidents (BC; blank elsewhere).
+OPERATOR_KEYS = ["month", "year", "province", "ba_code", "operator_name", "operator_id", "group_id", "group_name",
+                 "group_ba_code"]
+OPERATOR_EVENTS = ["wells_spudded", "facilities_acquired", "facilities_divested", "facilities_reporting", "releases",
+                   "bc_pipeline_incidents"]
+OPERATOR_MONTHLY_COLUMNS = (OPERATOR_KEYS + ["days"] + [m[0] for m in METRICS]
+                            + ["boe_per_day", "liquids_share", "water_oil_ratio", "flared_vented_share"] + OPERATOR_EVENTS)
+
+
+def _per_code_month(df, code, month, value=None, how="size"):
+    """A count or sum per (BA code, month) as a Series with that two-level index."""
+    if df.empty:
+        return pd.Series(dtype=float)
+    grouped = df.groupby([code, month])
+    return grouped.size() if how == "size" else grouped[value].sum() if how == "sum" else grouped[value].nunique()
+
+
+def compute_operator_monthly():
+    """Every operator's monthly series, one DataFrame (columns as OPERATOR_MONTHLY_COLUMNS), ordered by BA code and
+    month. Built from the stored tables, read-only."""
+    from ..conformed import ensure_built
+    from ...db import operator_summary, operator_numbers
+    ensure_built(get_engine())
+    activities = {activity for _, activity, _ in METRICS}
+    v, s, n = volumes.c, operator_summary.c, operator_numbers.c
+    with get_engine().connect() as conn:
+        rows = pd.read_sql(select(v.production_month, v.operator_ba_id, v.operator_name, v.activity_id, v.product_id,
+                                  v.volume, v.province).where(v.activity_id.in_(activities)), conn)
+        summary = pd.read_sql(select(s.ba_code, s.operator_name, s.operator_id, s.group_id, s.group_name), conn)
+        numbers = dict(conn.execute(select(n.operator_id, n.ba_code)).all())
+        if rows.empty:
+            return pd.DataFrame(columns=OPERATOR_MONTHLY_COLUMNS)
+        first = rows.production_month.min()
+        codes = set(summary.ba_code) | set(rows.operator_ba_id)
+        w = well_infrastructure.c
+        wells = pd.read_sql(select(w.well_id, w.licensee_ba, w.spud_date).where(w.spud_date >= first), conn)
+        t = facility_transfers.c
+        moves = pd.read_sql(select(t.month, t.from_ba, t.to_ba, t.facilities)
+                            .where((t.month >= first) & (t.kind != "internal")), conn)
+        f = facility_volumes.c
+        reporting = pd.read_sql(select(f.production_month, f.operator_ba_id, f.facility_id).distinct(), conn)
+        i = incident_events.c
+        incidents = pd.read_sql(select(i.source, i.operator_ba, i.date).where(i.date >= first), conn)
+
+    # volumes: each metric summed per code × month (a code reports in one province)
+    rows["key"] = list(zip(rows.operator_ba_id, rows.production_month))
+    table = pd.DataFrame(index=pd.MultiIndex.from_tuples(sorted(set(rows.key)), names=["ba_code", "month"]))
+    for name, activity, products in METRICS:
+        chosen = rows[(rows.activity_id == activity) & rows.product_id.isin(products)]
+        table[name] = chosen.groupby(["operator_ba_id", "production_month"]).volume.sum()
+    table = table.astype(float).fillna(0.0)
+
+    # events, per code × month
+    wells = wells.assign(bore=wells.well_id.str[:-1], month=wells.spud_date.str[:7]).drop_duplicates("bore")
+    incidents = incidents.assign(month=incidents.date.str[:7])
+    reporting = reporting.rename(columns={"operator_ba_id": "code", "production_month": "month"})
+    events = {
+        "wells_spudded": _per_code_month(wells, "licensee_ba", "month"),
+        "facilities_acquired": _per_code_month(moves, "to_ba", "month", "facilities", "sum"),
+        "facilities_divested": _per_code_month(moves, "from_ba", "month", "facilities", "sum"),
+        "facilities_reporting": _per_code_month(reporting, "code", "month", "facility_id", "nunique"),
+        "releases": _per_code_month(incidents[incidents.source == "aer"], "operator_ba", "month"),
+        "bc_pipeline_incidents": _per_code_month(incidents[incidents.source == "bcer"], "operator_ba", "month"),
+    }
+    # a month with an event but no volumes still gets a row (volumes blank), for the codes in the volume data
+    extra = sorted({k for e in events.values() for k in e.index if k[0] in codes and k not in table.index})
+    if extra:
+        table = pd.concat([table, pd.DataFrame(index=pd.MultiIndex.from_tuples(extra, names=["ba_code", "month"]))])
+    table = table.sort_index()
+    for name, series in events.items():
+        table[name] = series.reindex(table.index).fillna(0) if len(series) else 0
+    df = table.reset_index()
+    df = df[df.ba_code.isin(codes)]
+
+    # keys
+    latest = rows.sort_values("production_month").drop_duplicates("operator_ba_id", keep="last")
+    df["operator_name"] = df.ba_code.map(summary.set_index("ba_code").operator_name).fillna(
+        df.ba_code.map(dict(zip(latest.operator_ba_id, latest.operator_name))))
+    df["province"] = df.ba_code.map(dict(zip(latest.operator_ba_id, latest.province))).fillna(df.ba_code.map(code_province))
+    info = summary.set_index("ba_code")
+    df["operator_id"] = df.ba_code.map(info.operator_id).astype("Int64")
+    df["group_id"] = df.ba_code.map(info.group_id).astype("Int64")
+    df["group_name"] = df.ba_code.map(info.group_name)
+    df["group_ba_code"] = df.group_id.map(lambda g: numbers.get(int(g)) if pd.notna(g) else None)
+    df["year"] = df.month.str[:4].astype(int)
+
+    # per day and ratios, as the per-target series computes them
+    df["days"] = [pd.Period(m).days_in_month for m in df.month]
+    liquids = (df.oil_m3 + df.condensate_m3) * BBL_PER_M3
+    boe = liquids + df.gas_e3m3 * BOE_PER_10E3M3_GAS
+    df["boe_per_day"] = boe / df.days
+    df["liquids_share"] = (liquids / boe).where(boe > 0)
+    df["water_oil_ratio"] = (df.water_produced_m3 / df.oil_m3).where(df.oil_m3 > 0)
+    df["flared_vented_share"] = ((df.flared_e3m3 + df.vented_e3m3) / df.gas_e3m3).where(df.gas_e3m3 > 0)
+
+    amounts = [m[0] for m in METRICS] + ["boe_per_day"]
+    df[amounts] = df[amounts].astype(float).round(1)
+    ratios = ["liquids_share", "water_oil_ratio", "flared_vented_share"]
+    df[ratios] = df[ratios].astype(float).round(4)
+    df[OPERATOR_EVENTS] = df[OPERATOR_EVENTS].astype("Int64")
+    df.loc[df.province != "AB", "releases"] = pd.NA            # AER releases: Alberta only
+    df.loc[df.province != "BC", "bc_pipeline_incidents"] = pd.NA  # BCER pipeline incidents: BC only
+    return df[OPERATOR_MONTHLY_COLUMNS].reset_index(drop=True)
+
+
+def export_operator_monthly(folder=None):
+    """Write every operator's monthly series to data/exports/operators_monthly_<date>.csv (or into `folder`); returns
+    the path."""
+    folder = folder or EXPORT_DIR
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"operators_monthly_{date.today():%Y%m%d}.csv")
+    with open(path, "wb") as fh:
+        fh.write(summary_csv(compute_operator_monthly()))
+    return path
+
+
 BREAKDOWN_METRICS = ["oil_m3", "gas_e3m3", "condensate_m3", "water_produced_m3", "water_injected_m3",
                      "steam_injected_m3", "flared_e3m3", "vented_e3m3", "fuel_e3m3"]
 BREAKDOWN_COLUMNS = (["target_name", "month", "year", "province", "{kind}", "facilities"] + BREAKDOWN_METRICS
