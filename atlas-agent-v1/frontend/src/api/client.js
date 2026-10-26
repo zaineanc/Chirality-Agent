@@ -77,6 +77,11 @@ async function download(path, name) {
 export const downloadSummary = (kind, builtAt) => download(`/export/${kind}_summary`,
   () => `${kind}_summary_${builtAt.slice(0, 10).replaceAll("-", "")}.csv`);
 
+// The Exports page: the exports built at the last update (rows, size, columns), and each one's download address (the
+// stored file, streamed: a link, so the browser saves it as it arrives)
+export const getExports = () => request("/exports");
+export const exportUrl = key => `${API}/exports/${encodeURIComponent(key)}`;
+
 // Downloads every operator's monthly series as one CSV (one row per BA code × month)
 export const downloadOperatorMonthly = () => download("/export/operator_monthly",
   res => /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "operators_monthly.csv");

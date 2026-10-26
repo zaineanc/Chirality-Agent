@@ -6,6 +6,7 @@ from ..config import EMBEDDING_MODEL
 from .runner import run_pipeline_sources
 from .gold import build_gold
 from .gold.monthly import build_target_monthly
+from .gold.exports import build_exports
 from .company_ids import build_companies
 from .conformed import build_conformed_safely
 from .company_candidates import write_candidates
@@ -111,7 +112,7 @@ def _step_count(keys):
     count = sum(1 for key in SOURCES if not keys or key in keys)
     count += sum(1 for key in ("volumetric", "volumetric_sk") if not keys or key in keys or "volumetric" in keys)
     count += (not keys or "aer" in keys) + (not keys or "pipeline" in keys)
-    return count + 5  # company groups, conformed tables, gold tables, monthly series, link suggestions
+    return count + 6  # company groups, conformed tables, gold tables, monthly series, exports, link suggestions
 
 
 def _update_all(keys, steps):
@@ -180,6 +181,14 @@ def _update_all(keys, steps):
     except Exception as e:
         print(f"[monthly] Rebuild failed [{alerts.record('target_monthly', e).code}], keeping the previous table: {e}")
         failed.append("target_monthly")
+    steps.advance()
+    # The Exports page's files, ready to download (data/exports/latest): a download then only streams a file
+    steps.item("Exports")
+    try:
+        build_exports()
+    except Exception as e:
+        print(f"[exports] Build failed [{alerts.record('exports', e).code}], keeping the previous files: {e}")
+        failed.append("exports")
     steps.advance()
 
     # Company links for a person to check (suggestions only; never applied without "confirmed")

@@ -294,6 +294,30 @@ def export_target_company_summary():
     return _export("company", targets_only=True)
 
 
+@app.get("/exports")
+def exports_index():
+    """The Exports page's list: every export built at the last update, with its rows, size, build time and columns."""
+    from ..pipeline.gold.exports import read_manifest
+    index = read_manifest()
+    if not index:
+        raise HTTPException(status_code=404, detail="No exports yet: run 'Update data' (or menu 5) to build them.")
+    return index
+
+
+@app.get("/exports/{key}")
+def exports_file(key: str):
+    """One export's file as built at the last update, streamed as stored (gzipped; the browser saves a plain .csv)."""
+    from fastapi.responses import FileResponse
+    from ..pipeline.gold.exports import export_file, read_manifest
+    path = export_file(key)
+    if not path:
+        raise HTTPException(status_code=404, detail=f"No {key!r} export: run 'Update data' (or menu 5) to build it.")
+    built = (read_manifest() or {}).get("exports", {}).get(key, {}).get("built_at", "")[:10].replace("-", "")
+    return FileResponse(path, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Encoding": "gzip",
+                                 "Content-Disposition": f'attachment; filename="{key}_{built}.csv"'})
+
+
 @app.get("/export/operator_monthly")
 def export_operator_monthly():
     """Every operator's monthly series as one CSV (one row per BA code × month, with the keys that join it to the other

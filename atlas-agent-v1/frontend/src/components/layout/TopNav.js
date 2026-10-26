@@ -1,11 +1,11 @@
 import React, { useEffect } from "react";
 import { C, FONT_DISPLAY, R } from "../../styles/theme";
 import { PAGES } from "../../constants/pages";
-import { ArrowLeftRight, ChartLine, Database, FileText, Map as MapIcon, TriangleAlert } from "lucide-react";
+import { ArrowLeftRight, ChartLine, Database, FileDown, FileText, Map as MapIcon, TriangleAlert } from "lucide-react";
 import Icon from "../common/Icon";
 
 // Each page's icon in the top bar (lucide-react)
-const NAV_ICONS = { home: MapIcon, report: FileText, data: ChartLine, incidents: TriangleAlert, acquisitions: ArrowLeftRight,
+const NAV_ICONS = { home: MapIcon, report: FileText, data: ChartLine, incidents: TriangleAlert, acquisitions: ArrowLeftRight, exports: FileDown,
                     "source-info": Database };
 
 // The top bar: brand, one link per page (constants/pages.js) with an optional badge (e.g. "New" on Report), logo

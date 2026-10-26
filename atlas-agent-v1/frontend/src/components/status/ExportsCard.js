@@ -84,6 +84,7 @@ export default function ExportsCard({ id, status, compact = false }) {
           </section>
         </div>
       )}
+      <a href="#/exports" style={{ ...ui.linkBtn, alignSelf: "flex-start", marginTop: 10 }}>All exports</a>
       {error && <div style={ui.alert}>{error}</div>}
     </Card>
   );

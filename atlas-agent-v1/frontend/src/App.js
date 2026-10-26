@@ -8,6 +8,7 @@ import DataPage from "./pages/DataPage";
 import IncidentsPage from "./pages/IncidentsPage";
 import AcquisitionsPage from "./pages/AcquisitionsPage";
 import SourceInfo from "./pages/SourceInfo";
+import ExportsPage from "./pages/ExportsPage";
 import usePage from "./hooks/usePage";
 import useStatus from "./hooks/useStatus";
 import useJob from "./hooks/useJob";
@@ -60,6 +61,7 @@ export default function App() {
             {page === "data" && <DataPage status={statusState.status} />}
             {page === "incidents" && <IncidentsPage status={statusState.status} />}
             {page === "acquisitions" && <AcquisitionsPage status={statusState.status} />}
+            {page === "exports" && <ExportsPage />}
             {page === "source-info" && <SourceInfo status={statusState.status} />}
           </ErrorBoundary>
         )}

@@ -113,7 +113,7 @@ def run(choice):
             from backend.pipeline.gold.monthly import export_monthly, export_operator_monthly
             from backend.targets import load_target_operators
             from backend.progress import progress
-            with progress("Exporting", total=4) as steps:
+            with progress("Exporting", total=5) as steps:
                 steps.item("Operator and company summaries")
                 export_csv()
                 steps.advance()
@@ -125,6 +125,11 @@ def run(choice):
                 steps.advance()
                 steps.item("Every operator's monthly series")
                 print(f"Every operator's monthly series: {export_operator_monthly()}")
+                steps.advance()
+                steps.item("The Exports page's files")
+                from backend.pipeline.gold.exports import build_exports, LATEST_DIR
+                build_exports()
+                print(f"The Exports page's files: {LATEST_DIR}")
                 steps.advance()
         case "6":
             from backend.db_connection import check_connection
