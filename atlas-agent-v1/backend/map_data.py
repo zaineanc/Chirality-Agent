@@ -40,6 +40,7 @@ SEARCH_LIMIT = 20
 TOP_COLOURED = 3          # "colour by operator": the operators with most wells on the map (the rest are "Other")
 READ_CHUNK = 500_000     # well_production rows read at a time while building the matrices
 _cache, _lock = {}, threading.Lock()
+CACHE_VERSION = 3  # part of the cache key: bump when the cache's contents change (2: each well's formations; 3: cleaner AB names)
 # The built cache, saved between restarts with its key (the data version): building it reads ~11 million production rows
 # (~1 minute); loading the saved one takes seconds. Rebuilt and saved again when the data changes. None = not saved.
 CACHE_FILE = os.path.join(DATA_DIR, "cache", "map.pkl")
@@ -150,11 +151,33 @@ def _km(lat1, lon1, lat2, lon2):
     return 6371.0 * 2 * np.arcsin(np.sqrt(a))
 
 
+NOT_A_FORMATION = re.compile(r"commingled|temp |undefined|unknown", re.I)  # Alberta pool names that name no formation
+POOL_CODE = re.compile(r"[A-Z]{1,3}|(?=[A-Z0-9]*\d)[A-Z0-9]{1,4}")      # a pool's letters or code: A, BBB, C2C, 2A
+
+
 def _formation_label(pool):
-    """A Petrinex pool name without its pool letters ("CARDIUM A" -> "Cardium"); None for masked or empty names."""
-    if not isinstance(pool, str) or not pool.strip() or "*" in pool:
+    """The formation in a Petrinex pool name: its pool letters / codes and multi-field pool numbers left out ("CARDIUM A",
+    "A CARDIUM A" -> "Cardium"; "CLEARWATER C2C" -> "Clearwater"; "MFP8528 BLUESKY" -> "Bluesky"); None for masked or
+    empty names and for the pools that name no formation (commingled pools, "Temp Commingled Code")."""
+    if not isinstance(pool, str) or not pool.strip() or "*" in pool or NOT_A_FORMATION.search(pool):
         return None
-    return re.sub(r"\s+[A-Z]{1,3}$", "", pool.strip()).title()
+    words = [w for w in pool.strip().upper().split() if not re.fullmatch(r"MFP\d+", w)]
+    while len(words) > 1 and POOL_CODE.fullmatch(words[-1]):
+        words = words[:-1]
+    while len(words) > 1 and re.fullmatch(r"[A-Z]", words[0]):
+        words = words[1:]
+    return " ".join(words).title() or None
+
+
+def sk_formation_names(text):
+    """The formations a Saskatchewan completion lists ("SPARKY MEMBER [6000] - 50.00%, GENERAL PETROLEUM MEMBER [6200]
+    - 50.00%" -> ["Sparky Member", "General Petroleum Member"]), largest share first as given."""
+    names = []
+    for part in str(text or "").split(","):
+        name = re.sub(r"\s*\[\d+\]", "", re.sub(r"\s*-\s*[\d.]+\s*%\s*$", "", part)).strip().title()
+        if name and name not in names:
+            names.append(name)
+    return names
 
 
 # ---------- the cache ----------
@@ -185,9 +208,10 @@ def _wells(conn):
     sk = pd.read_sql(select(sk_well_locations.c.well_id, sk_well_locations.c.formation), conn).dropna()
     sk_licence = events[events.province == "SK"].set_index("well_id").licence_number
     sk_form = sk.assign(licence_number=sk.well_id.map(sk_licence)).dropna().drop_duplicates("licence_number")
-    sk_form = sk_form.set_index("licence_number").formation.str.split(",").str[0].str.strip().str.title()
-    wells["formation"] = np.where(wells.province == "SK", wells.licence_number.map(sk_form),
+    sk_names = sk_form.set_index("licence_number").formation.map(sk_formation_names)
+    wells["formation"] = np.where(wells.province == "SK", wells.licence_number.map(sk_names.map(lambda n: n[0] if n else None)),
                                   wells.pool_name.map(_formation_label))
+    wells["sk_formations"] = wells.licence_number.map(sk_names).where(wells.province == "SK")
     inactive = pd.read_sql(select(inactive_well_events), conn)
     flagged = inactive[(inactive.province != "BC") | (inactive.status == "Dormant")]
     wells["dormant"] = pd.MultiIndex.from_frame(wells[key]).isin(pd.MultiIndex.from_frame(flagged[key])).astype(int)
@@ -224,7 +248,7 @@ def _production(conn, wells, events):
     latest = months[-1] if months else None
     window = [j for j, m in enumerate(months) if latest and m > _month_back(latest, WINDOW)]
     window_months = {months[j] for j in window}
-    rows, cols, values, formations = [], [], {k: [] for k in PRODUCTS}, []
+    rows, cols, values, formations, bc_pairs = [], [], {k: [] for k in PRODUCTS}, [], []
     for chunk in _production_chunks(conn):
         bc = (chunk.province == "BC").values
         w = np.full(len(chunk), np.nan)
@@ -238,6 +262,9 @@ def _production(conn, wells, events):
         cols.append(chunk.month.map(col).values.astype(np.int64))
         for k in PRODUCTS:
             values[k].append(pd.to_numeric(chunk[k], errors="coerce").fillna(0).values.astype(np.float64))
+        named = chunk.formation.notna().values & bc[keep]
+        if named.any():  # every formation a BC well produced from since 2022 (the formation filter)
+            bc_pairs.append(pd.DataFrame({"w": rows[-1][named], "formation": chunk.formation.values[named]}).drop_duplicates())
         recent = chunk.formation.notna().values & chunk.month.isin(window_months).values
         if recent.any():
             f = chunk[recent]
@@ -259,12 +286,13 @@ def _production(conn, wells, events):
     form = pd.concat(formations, ignore_index=True) if formations else pd.DataFrame(columns=["w", "formation", "boe"])
     form["prow"] = prow[form.w.values.astype(np.int64)] if len(form) else []
     bc_form = form.groupby(["prow", "formation"], as_index=False).boe.sum()
-    return prow, matrix, products, months, window, bc_form
+    pairs = pd.concat(bc_pairs, ignore_index=True).drop_duplicates() if bc_pairs else pd.DataFrame(columns=["w", "formation"])
+    return prow, matrix, products, months, window, bc_form, pairs
 
 
 def _build(conn):
     wells, events, inactive = _wells(conn)
-    prow, matrix, products, months, window, bc_form = _production(conn, wells, events)
+    prow, matrix, products, months, window, bc_form, bc_pairs = _production(conn, wells, events)
     wells["prow"] = prow
     latest = months[-1] if months else None
     days = np.array([_days(m) for m in months], dtype=float)
@@ -277,6 +305,18 @@ def _build(conn):
     wells["boe_day"] = (wells.boe_12m / window_days).round(1)
     fort = dict(conn.execute(select(bc_codes.c.code, bc_codes.c.description).where(bc_codes.c.table_id == "FORT")).all())
     bc_form["formation"] = [fort[f].title() if f in fort else f for f in bc_form.formation]
+    # each well's formations, one row per well x formation (the formation filter): Alberta's pool formation, every
+    # formation a Saskatchewan completion lists, every one a BC well produced from (BCER's names)
+    sk = wells.sk_formations.dropna()
+    well_formations = pd.concat([
+        pd.DataFrame({"row": np.flatnonzero((wells.province == "AB").values & wells.formation.notna().values)}).assign(
+            formation=lambda f: wells.formation.values[f.row.values]),
+        pd.DataFrame({"row": np.repeat(sk.index.values, sk.map(len).values.astype(int)),
+                      "formation": [n for names in sk for n in names]}),
+        pd.DataFrame({"row": bc_pairs.w.values.astype(int),
+                      "formation": [fort[f].title() if f in fort else f for f in bc_pairs.formation]}),
+    ], ignore_index=True).drop_duplicates()
+    wells = wells.drop(columns=["sk_formations"])
     named = wells[has & wells.formation.notna() & (wells.province != "BC")]
     formations = pd.concat([bc_form[["prow", "formation", "boe"]],
                             pd.DataFrame({"prow": named.prow, "formation": named.formation, "boe": named.boe_12m})],
@@ -316,6 +356,7 @@ def _build(conn):
     by_id = {i: n for n, i in enumerate(wells.id)}
     return {"wells": wells, "matrix": matrix, "products": products, "formations": formations,
             "months": months, "days": days, "latest": latest, "window": window, "events": events,
+            "well_formations": well_formations,
             "facilities": facilities, "facility_volumes": facility_vols, "moves": moves, "pipelines": pipes,
             "pipe_points": points, "incidents": incidents, "dormant": dormant, "operators": operators, "by_id": by_id}
 
@@ -346,7 +387,7 @@ def _save(cache):
 
 def _data():
     with get_engine().connect() as conn:
-        key = tuple(tuple(r) for r in conn.execute(select(loads.c.source, loads.c.loaded_at).where(
+        key = (CACHE_VERSION,) + tuple(tuple(r) for r in conn.execute(select(loads.c.source, loads.c.loaded_at).where(
             loads.c.source.in_(KEY_SOURCES)).order_by(loads.c.source, loads.c.unit)))
         with _lock:
             if _cache.get("key") != key:
@@ -394,6 +435,58 @@ def _keep(df, layer, codes, province=None):
     return keep & df[OPERATOR_COLUMN[layer]].isin(codes).values
 
 
+def _formation_mask(d, formation):
+    """Which cached wells have `formation` (a bool per well, worked out once per formation); None = no filter."""
+    if not formation:
+        return None
+    masks = d.setdefault("formation_masks", {})
+    if formation not in masks:
+        wf = d["well_formations"]
+        mask = np.zeros(len(d["wells"]), dtype=bool)
+        mask[wf.row.values[(wf.formation == formation).values]] = True
+        masks[formation] = mask
+    return masks[formation]
+
+
+def _field_mask(d, field):
+    """Which cached wells are in `field` (a bool per well, worked out once per field); None = no filter."""
+    if not field:
+        return None
+    masks = d.setdefault("field_masks", {})
+    if field not in masks:
+        masks[field] = (d["wells"].field == field).values
+    return masks[field]
+
+
+def _wells_mask(d, formation=None, field=None):
+    """The wells kept by the formation and field filters (a bool per well); None when neither is set."""
+    masks = [m for m in (_formation_mask(d, formation), _field_mask(d, field)) if m is not None]
+    return masks[0] & masks[1] if len(masks) == 2 else (masks[0] if masks else None)
+
+
+def _fields(d, codes, province, formation=None, field=None):
+    """The fields of the placed wells kept by `codes`, `province` and `formation`, A–Z: [[name, wells], ...]."""
+    wells = d["wells"]
+    keep = _keep(wells, "wells", codes, province) & wells.latitude.notna().values & wells.field.notna().values
+    fm = _formation_mask(d, formation)
+    if fm is not None:
+        keep &= fm
+    counts = wells.field[keep].value_counts()
+    return [[name, int(n)] for name, n in sorted(counts.items(), key=lambda x: str(x[0]).lower())]
+
+
+def _formations(d, codes, province, field=None):
+    """The formations of the placed wells kept by `codes`, `province` and `field`, A–Z: [[name, wells], ...]."""
+    wells = d["wells"]
+    keep = _keep(wells, "wells", codes, province) & wells.latitude.notna().values
+    fd = _field_mask(d, field)
+    if fd is not None:
+        keep &= fd
+    wf = d["well_formations"]
+    counts = wf[keep[wf.row.values]].formation.value_counts()
+    return [[name, int(n)] for name, n in sorted(counts.items(), key=lambda x: x[0].lower())]
+
+
 def _extent(frames):
     """[west, south, east, north] of the points in `frames`, from the 1st to the 99th percentile (a few stray
     coordinates far away don't widen it); None when there are none."""
@@ -407,20 +500,25 @@ def _extent(frames):
 
 # ---------- what the map shows ----------
 
-def layers(codes=None, province=None):
-    """The map's summary for every operator (or only `codes`'s) in every province (or one): operator names, the latest
-    month, where the data is (`extent` [west, south, east, north]), each layer's count (wells by status), the points with
-    no coordinates, and each province's wells and facilities for the operator (`provinces`, whatever province is
-    picked). The points themselves come per view (`view`)."""
-    return _plain(_layers(codes, province))
+def layers(codes=None, province=None, formation=None, field=None):
+    """The map's summary for every operator (or only `codes`'s) in every province (or one), of the wells with
+    `formation` only (None = every well): operator names, the latest month, where the data is (`extent` [west, south,
+    east, north]: the wells shown, so picking a formation frames its wells), each layer's count (wells by status), the
+    points with no coordinates, each province's wells and facilities (`provinces`, whatever province is picked) and the
+    formations of the province and operators shown (`formations`, A–Z with their wells). The points come per view."""
+    return _plain(_layers(codes, province, formation, field))
 
 
-def _layers(codes, province=None):
+def _layers(codes, province=None, formation=None, field=None):
     d = _data()
     frames = _layer_frames(d)
+    fm = _wells_mask(d, formation, field)
     counts, provinces, placed_points = {}, {}, {}
     for layer, df in frames.items():
-        everywhere = _placed(df[_keep(df, layer, codes)])
+        keep = _keep(df, layer, codes)
+        if layer == "wells" and fm is not None:
+            keep = keep & fm
+        everywhere = _placed(df[keep])
         placed = everywhere if province is None else everywhere[everywhere.province == province]
         counts[layer] = int(len(placed))
         if layer in ("wells", "facilities"):
@@ -429,11 +527,12 @@ def _layers(codes, province=None):
                 provinces.setdefault(name, {})[layer] = int(len(rows))
     # framed on the wells (the oil and gas regions; BC's facilities include utilities across the province), else facilities
     extent = _extent([placed_points["wells"]] if len(placed_points.get("wells", [])) else list(placed_points.values()))
-    wells = d["wells"][_keep(d["wells"], "wells", codes, province)]
+    wells = d["wells"][_keep(d["wells"], "wells", codes, province) & (fm if fm is not None else True)]
     pipes = d["pipelines"][_keep(d["pipelines"].rename(columns={"operator": "operator_ba"}), "facilities", codes, province)]
     top = _placed(wells).operator.value_counts().head(TOP_COLOURED).index.tolist()
     return {"operators": d["operators"], "latest_month": d["latest"], "extent": extent, "provinces": provinces,
-            "top_operators": top,
+            "top_operators": top, "formations": _formations(d, codes, province, field), "formation": formation,
+            "fields": _fields(d, codes, province, formation), "field": field,
             "counts": {**counts, "pipelines": int(len(pipes)),
                        "statuses": _placed(wells).status.value_counts().to_dict()},
             "unplaced": {"wells": int(wells.latitude.isna().sum()),
@@ -470,7 +569,7 @@ def _grid(df, bbox, wells=False):
     return {"fields": fields, "rows": out[fields].astype(object).where(out[fields].notna(), None).values.tolist()}
 
 
-def view(bbox, codes=None, statuses=None, layers=None, province=None):
+def view(bbox, codes=None, statuses=None, layers=None, province=None, formation=None, field=None):
     """The points in a view (`bbox` = [west, south, east, north] in degrees) for every layer switched on (`layers`;
     None = all), of every operator or only `codes`, in every province or one, wells of `statuses` only (None = all):
     each layer's points as compact
@@ -478,6 +577,7 @@ def view(bbox, codes=None, statuses=None, layers=None, province=None):
     points. `totals` = each layer's points in the view."""
     w, s, e, n = bbox
     d = _data()
+    fm = _wells_mask(d, formation, field)  # wells with that formation and field only
     out, grids, totals = {}, {}, {}
     for layer, df in _layer_frames(d).items():
         if layers is not None and layer not in layers:
@@ -487,6 +587,8 @@ def view(bbox, codes=None, statuses=None, layers=None, province=None):
         mask = _keep(df, layer, codes, province) & (lon >= w) & (lon <= e) & (lat >= s) & (lat <= n)
         if layer == "wells" and statuses is not None:
             mask &= df.status.isin(statuses).values
+        if layer == "wells" and fm is not None:
+            mask &= fm
         chosen = df[mask]
         totals[layer] = int(mask.sum())
         if totals[layer] > VIEW_LIMITS[layer]:
@@ -527,6 +629,57 @@ def search(text, codes=None, limit=SEARCH_LIMIT, province=None):
     return _plain([{k: v for k, v in f.items() if k != "exact"} for f in found[:limit]])
 
 
+def _orders(d):
+    """The order the map steps through points (worked out once per cache): wells best producers first (average boe/day,
+    none last, then by id), facilities by name."""
+    if "step_orders" not in d:
+        wells, facilities = d["wells"], d["facilities"]
+        boe = wells.boe_day.astype(float).fillna(-1).values
+        d["step_orders"] = (np.lexsort((wells.id.astype(str).values, -boe)),
+                            np.lexsort((facilities.facility_id.astype(str).values,
+                                        facilities.facility_name.fillna("").astype(str).str.lower().values)))
+    return d["step_orders"]
+
+
+def step(index=None, codes=None, statuses=None, layers=None, province=None, formation=None, field=None):
+    """The points the map's filters keep, one at a time: wells (of `codes`, `statuses`, `province`, `formation`, `field`, placed
+    ones) best producers first, then facilities (of `codes`, `province`), each only while its layer is shown (`layers`,
+    None = both). `index` wraps both ways (-1 = the last); None = the counts only. {index, total, wells, facilities,
+    item: {kind, id, label, name, status, boe_day, lat, lon} or None}."""
+    d = _data()
+    shown = lambda layer: layers is None or layer in layers
+    well_order, facility_order = _orders(d)
+    wells, facilities = d["wells"], d["facilities"]
+    keep_w = np.zeros(len(wells), dtype=bool)
+    if shown("wells"):
+        keep_w = _keep(wells, "wells", codes, province) & wells.latitude.notna().values & wells.longitude.notna().values
+        if statuses is not None:
+            keep_w &= wells.status.isin(statuses).values
+        fm = _wells_mask(d, formation, field)
+        if fm is not None:
+            keep_w &= fm
+    keep_f = np.zeros(len(facilities), dtype=bool)
+    if shown("facilities"):
+        keep_f = (_keep(facilities, "facilities", codes, province) & facilities.latitude.notna().values
+                  & facilities.longitude.notna().values)
+    rows_w, rows_f = well_order[keep_w[well_order]], facility_order[keep_f[facility_order]]
+    total = len(rows_w) + len(rows_f)
+    out = {"index": None, "total": total, "wells": len(rows_w), "facilities": len(rows_f), "item": None}
+    if index is None or not total:
+        return _plain(out)
+    i = index % total
+    out["index"] = i
+    if i < len(rows_w):
+        r = wells.iloc[rows_w[i]]
+        out["item"] = {"kind": "well", "id": r.id, "label": r.label, "name": r.well_name, "status": r.status,
+                       "boe_day": r.boe_day, "lat": float(r.latitude), "lon": float(r.longitude)}
+    else:
+        r = facilities.iloc[rows_f[i - len(rows_w)]]
+        out["item"] = {"kind": "facility", "id": r.facility_id, "label": r.facility_id, "name": r.facility_name,
+                       "status": r.status, "boe_day": None, "lat": float(r.latitude), "lon": float(r.longitude)}
+    return _plain(out)
+
+
 def check_shapes(shapes):
     """Raises ValueError for a shape with fewer than 3 points or coordinates off the globe."""
     for shape in shapes:
@@ -537,7 +690,7 @@ def check_shapes(shapes):
                 raise ValueError(f"not a longitude, latitude pair: {point}")
 
 
-def _select(d, wells, facilities, shapes, codes, statuses=None, layers=None, province=None):
+def _select(d, wells, facilities, shapes, codes, statuses=None, layers=None, province=None, formation=None, field=None):
     """Masks over the cached wells, facilities and incidents for a selection, plus one well mask per shape. Only what
     the map shows counts: `codes` (an operator filter), `statuses` (the wells' statuses shown) and `layers` (the layers
     switched on); None = no such filter."""
@@ -555,6 +708,8 @@ def _select(d, wells, facilities, shapes, codes, statuses=None, layers=None, pro
             keep &= (df.province == province).values
         if layer == "wells" and statuses is not None:
             keep &= df.status.isin(statuses).values
+        if layer == "wells" and (formation or field):
+            keep &= _wells_mask(d, formation, field)
         return keep
     w_keep, f_keep = shown("wells", w, "operator"), shown("facilities", f, "operator_ba")
     i_mask &= shown("incidents", i, "operator_ba")
@@ -573,12 +728,12 @@ def _select(d, wells, facilities, shapes, codes, statuses=None, layers=None, pro
             p_mask)
 
 
-def selection(wells, facilities, shapes, codes=None, statuses=None, layers=None, province=None):
+def selection(wells, facilities, shapes, codes=None, statuses=None, layers=None, province=None, formation=None, field=None):
     """Combined numbers for the listed well and facility IDs plus everything inside any of `shapes` ([[lon, lat], ...]
     each), of what the map shows (see _select); a point in several counts once. Production is the wells'
     (well_production), never facility totals."""
     check_shapes(shapes)
-    result = _plain(_selection(wells, facilities, shapes, codes, statuses, layers, province))
+    result = _plain(_selection(wells, facilities, shapes, codes, statuses, layers, province, formation, field))
     if shapes and (layers is None or "land" in layers) and province in (None, "BC"):  # land: BC titles only  # titles are picked by drawn areas only
         from .land_data import land_selection
         try:
@@ -593,10 +748,10 @@ def _pipe_kind(pipes):
     return pipes.line_type.fillna(pipes.substance).fillna("Other")
 
 
-def _selection(wells, facilities, shapes, codes, statuses, layers, province=None):
+def _selection(wells, facilities, shapes, codes, statuses, layers, province=None, formation=None, field=None):
     d = _data()
     w_mask, f_mask, i_mask, w_shapes, f_shapes, p_mask = _select(d, wells, facilities, shapes, codes, statuses, layers,
-                                                                 province)
+                                                                 province, formation, field)
     chosen_pipes = d["pipelines"][p_mask]
     by_type = (chosen_pipes.groupby(_pipe_kind(chosen_pipes)).length_m.sum() / 1000).sort_values(ascending=False)
     w, m, days, latest = d["wells"], d["matrix"], d["days"], d["latest"]
@@ -630,18 +785,18 @@ TOP_WELLS = 10
 TOP_OPERATORS = 5
 
 
-def selection_details(wells, facilities, shapes, codes=None, statuses=None, layers=None, province=None):
+def selection_details(wells, facilities, shapes, codes=None, statuses=None, layers=None, province=None, formation=None, field=None):
     """The selection's "More details": monthly volumes per product (per day: oil and condensate in bbl, gas in 10³m³,
     water in m³, boe) and wells reporting; the largest operators' monthly boe/day; formation shares (last 12 months);
     the largest wells; facilities by type; incidents (5 years) and operator changes since 2022 (month × seller
     × buyer), for the same selection as `selection`."""
     check_shapes(shapes)
-    return _plain(_selection_details(wells, facilities, shapes, codes, statuses, layers, province))
+    return _plain(_selection_details(wells, facilities, shapes, codes, statuses, layers, province, formation, field))
 
 
-def _selection_details(wells, facilities, shapes, codes, statuses, layers, province=None):
+def _selection_details(wells, facilities, shapes, codes, statuses, layers, province=None, formation=None, field=None):
     d = _data()
-    w_mask, f_mask, i_mask = _select(d, wells, facilities, shapes, codes, statuses, layers, province)[:3]
+    w_mask, f_mask, i_mask = _select(d, wells, facilities, shapes, codes, statuses, layers, province, formation, field)[:3]
     days, m, p = d["days"], d["matrix"], d["products"]
     rows = _rows_of(d, w_mask)
     total = lambda k: p[k][rows].sum(axis=0, dtype=np.float64)
@@ -682,12 +837,12 @@ def _selection_details(wells, facilities, shapes, codes, statuses, layers, provi
     }
 
 
-def export_zip(wells, facilities, shapes, codes=None, statuses=None, layers=None, province=None):
+def export_zip(wells, facilities, shapes, codes=None, statuses=None, layers=None, province=None, formation=None, field=None):
     """A zip with selected_wells.csv (one row per selected well) and monthly_totals.csv (the selection's boe/day per
     month), for the same selection as `selection`."""
     check_shapes(shapes)
     d = _data()
-    w_mask = _select(d, wells, facilities, shapes, codes, statuses, layers, province)[0]
+    w_mask = _select(d, wells, facilities, shapes, codes, statuses, layers, province, formation, field)[0]
     m, days = d["matrix"], d["days"]
     rows = _rows_of(d, w_mask)
     chosen = d["wells"][w_mask].copy()

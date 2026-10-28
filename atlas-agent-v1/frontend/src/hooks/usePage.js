@@ -2,10 +2,10 @@ import { useState, useEffect } from "react";
 import { PAGES } from "../constants/pages";
 
 // The page named in the address ("#/sources"), so links, Back and Forward work without a router library.
-// An unknown address shows the first page (Home); "#/map", the map's old page, is Home now.
+// An unknown address shows Home; "#/map", the map's old page, is Home now.
 const pageFromHash = () => {
   const path = window.location.hash.replace(/^#\/?/, "").replace(/^map$/, "");
-  return (PAGES.find(p => p.path === path) || PAGES[0]).key;
+  return (PAGES.find(p => p.path === path) || PAGES.find(p => p.key === "home")).key;
 };
 
 export default function usePage() {

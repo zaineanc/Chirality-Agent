@@ -269,6 +269,43 @@ export const SOURCES = [
     ]
   },
   {
+    name: "Alberta Township System (ATS v4.1)",
+    short: "Alberta township grid",
+    feeds: [],
+    regions: ["Alberta"],
+    provider: "Government of Alberta",
+    site: "https://geospatial.alberta.ca/titan/rest/services/base/alberta_township_system/MapServer",
+    summary: "Alberta's official survey grid: every township, section, quarter section and legal subdivision (the Map page's Township grid layer).",
+    contains: [
+      "Township outlines with township, range and meridian (7,237 townships), fetched once and kept",
+      "Sections, quarters and legal subdivisions with their labels, drawn straight from the province's map service when zoomed in"
+    ],
+    usedFor: "The Map page's Township grid layer in Alberta",
+    updates: "The grid rarely changes: Atlas fetches the townships the first time the layer is switched on",
+    citedAs: [],
+    notes: "Open Government Licence – Alberta. A township in both this grid and Canada's is drawn from this one.",
+    files: [
+      { label: "Open Government Licence – Alberta", url: "https://open.alberta.ca/licence" }
+    ]
+  },
+  {
+    name: "Dominion Land Survey grid",
+    short: "DLS township grid",
+    feeds: [],
+    regions: ["Saskatchewan", "British Columbia"],
+    provider: "Indigenous Services Canada",
+    site: "https://geo.sac-isc.gc.ca/geomatics/rest/services/ATRIS_PRD/DOMINION_LAND_SURVEY_E/MapServer",
+    summary: "The federal grid of Dominion Land Survey townships across Manitoba, Saskatchewan, Alberta and BC's Peace River Block (the Map page's Township grid layer outside Alberta).",
+    contains: [
+      "Township outlines with township, range and meridian, every meridian E1 to W6 (22,137 townships), fetched once and kept"
+    ],
+    usedFor: "The Map page's Township grid layer outside Alberta",
+    updates: "The grid rarely changes: Atlas fetches it the first time the layer is switched on",
+    citedAs: [],
+    notes: "Published on Indigenous Services Canada's ATRIS map service; no licence is stated on the service. Townships only (no sections).",
+    files: []
+  },
+  {
     name: "AER spatial files",
     short: "AB well, facility and pipeline locations",
     feeds: ["infrastructure", "integrity"],

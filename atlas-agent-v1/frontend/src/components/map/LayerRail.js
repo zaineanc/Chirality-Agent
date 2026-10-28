@@ -1,9 +1,13 @@
 import React from "react";
-import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR, PIPELINE_COLOUR } from "../../constants/map";
-import { C, ui } from "../../styles/theme";
+import { Check } from "lucide-react";
+import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR, PIPELINE_COLOUR, GRID_COLOUR } from "../../constants/map";
+import { C, R, ui } from "../../styles/theme";
+import Icon from "../common/Icon";
 
-// The Map page's left rail: layer switches with their swatch and count, "Colour wells by", and the legend for the
-// chosen colouring; in Status mode the legend rows also switch each status on or off.
+// The map's layers panel: layers in two groups (points; lines and areas), each a row with its swatch, name, count and
+// a switch; a layer's own options and key sit under it while it is on (wells: colour by status / production /
+// operator, the statuses as tick boxes that show or hide them; pipelines: in service or not; land: the main holders);
+// the base map last.
 export const LAYERS = [
   ["wells", "Wells", { background: STATUS[0][2], borderRadius: "50%" }],
   ["facilities", "Facilities", { background: "transparent", border: `2px solid ${FACILITY_COLOUR}`, boxSizing: "border-box" }],
@@ -12,13 +16,25 @@ export const LAYERS = [
     justifyContent: "center", boxSizing: "border-box", width: 12, height: 12, text: "!" }],
   ["dormant", "Inactive / dormant wells", { border: `2px solid ${DORMANT_COLOUR}`, borderRadius: "50%" }],
   ["moves", "Operator changes", { border: `2px solid ${MOVE_COLOUR}`, borderRadius: "50%" }],
-  ["pipelines", "Pipelines", { height: 3, background: PIPELINE_COLOUR, alignSelf: "center" }],
-  ["land", "Land (PNG titles)", { background: "rgba(57, 135, 229, 0.3)", border: "1px solid #3987e5" }]
+  ["pipelines", "Pipelines", { height: 3, background: PIPELINE_COLOUR, alignSelf: "center", width: 14 }],
+  ["land", "Land (PNG titles)", { background: "rgba(57, 135, 229, 0.3)", border: "1px solid #3987e5" }],
+  ["grid", "Township grid", { border: `1px solid ${GRID_COLOUR}`, background: `linear-gradient(${GRID_COLOUR}, ${GRID_COLOUR}) center / 1px 100% no-repeat` }]
 ];
+const GROUPS = [["Points", ["wells", "facilities", "incidents", "dormant", "moves"]], ["Lines and areas", ["pipelines", "land", "grid"]]];
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
-
-// landHolders: the three holders with most land shown, each with its colour (the rest are "Other")
 const BASEMAPS = [["dark", "Dark"], ["satellite", "Satellite"]];
+
+// One choice of a few, as joined buttons
+function Segmented({ options, value, onChange, label }) {
+  return (
+    <div style={s.segmented} role="group" aria-label={label}>
+      {options.map(([key, text]) => (
+        <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}
+          style={{ ...s.segment, ...(value === key ? s.segmentOn : {}) }}>{text}</button>
+      ))}
+    </div>
+  );
+}
 
 export default function LayerRail({ layers, counts, show, onShow, colourBy, onColourBy, statuses, onStatuses, operators,
                                    landHolders = [], floating = false, basemap = "dark", onBasemap }) {
@@ -26,98 +42,144 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
     const next = new Set(statuses);
     if (next.has(key)) next.delete(key);
     else next.add(key);
-    if (next.size) onStatuses(next);
+    if (next.size) onStatuses(next);  // at least one status stays shown
   };
+  const allStatuses = statuses.size === STATUS.length;
   const legend = colourBy === "production"
     ? PRODUCTION.map(([, label, c]) => [label, c])
     : colourBy === "operator" ? [...operators.map(o => [o.name, o.colour]), ["Other", OTHER_COLOUR]] : null;
+  const byKey = Object.fromEntries(LAYERS.map(l => [l[0], l]));
+
+  const options = key => {
+    if (!show[key]) return null;
+    if (key === "wells") return (
+      <div style={s.options}>
+        <Segmented label="Colour wells by" options={COLOUR_BY} value={colourBy} onChange={onColourBy} />
+        {colourBy === "status" ? (
+          <>
+            {STATUS.map(([k, label, c]) => {
+              const on = statuses.has(k);
+              return (
+                <button key={k} type="button" role="checkbox" aria-checked={on} onClick={() => toggleStatus(k)}
+                  style={{ ...s.legendRow, ...(on ? {} : s.legendOff) }}>
+                  <span style={{ ...s.tick, ...(on ? { background: c, borderColor: c } : {}) }} aria-hidden="true">
+                    {on && <Icon as={Check} size={10} />}
+                  </span>
+                  <span style={s.name}>{label}</span>
+                  <span style={s.count}>{(counts.status?.[k] || 0).toLocaleString()}</span>
+                </button>
+              );
+            })}
+            {!allStatuses && (
+              <button type="button" style={s.reset} onClick={() => onStatuses(new Set(STATUS.map(([k]) => k)))}>Show all</button>
+            )}
+          </>
+        ) : legend.map(([label, c]) => (
+          <div key={label} style={s.keyRow}>
+            <span style={{ ...s.dot, background: c }} aria-hidden="true" />
+            <span style={s.name}>{label}</span>
+          </div>
+        ))}
+        {colourBy === "production" && <span style={s.unit}>Average boe/day, last 12 months</span>}
+      </div>
+    );
+    if (key === "pipelines") return (
+      <div style={{ ...s.options, ...s.inline }}>
+        <span style={s.keyRow}><span style={{ ...s.line, borderTop: `2px solid ${PIPELINE_COLOUR}` }} aria-hidden="true" />In service</span>
+        <span style={s.keyRow}><span style={{ ...s.line, borderTop: `2px dashed ${PIPELINE_COLOUR}` }} aria-hidden="true" />Other</span>
+      </div>
+    );
+    if (key === "land" && landHolders.length) return (
+      <div style={s.options}>
+        {[...landHolders, ...(landHolders.more ? [{ name: "Other holders", colour: OTHER_COLOUR }] : [])].map(h => (
+          <span key={h.name} style={s.keyRow}>
+            <span style={{ ...s.swatch, background: `${h.colour}55`, border: `1px solid ${h.colour}` }} aria-hidden="true" />
+            <span style={s.name}>{h.name}</span>
+          </span>
+        ))}
+      </div>
+    );
+    return null;
+  };
+
   return (
     <aside className={floating ? undefined : "map-rail"} style={floating ? s.floating : s.rail} aria-label="Map layers">
-      <div style={s.group}>
-        {!floating && <span style={ui.label}>Layers</span>}
-        {LAYERS.filter(([key]) => layers.includes(key)).map(([key, label, swatch]) => (
-          <label key={key} style={s.row}>
-            <input type="checkbox" checked={!!show[key]} onChange={() => onShow({ ...show, [key]: !show[key] })} />
-            <span style={{ ...s.swatch, ...swatch, text: undefined }} aria-hidden="true">{swatch.text}</span>
-            <span style={s.name}>{label}</span>
-            <span style={s.count}>{counts[key] != null ? counts[key].toLocaleString() : ""}</span>
-          </label>
-        ))}
-        {show.land && landHolders.length > 0 && (
-          <div style={s.landKey}>
-            {[...landHolders, ...(landHolders.more ? [{ name: "Other holders", colour: OTHER_COLOUR }] : [])].map(h => (
-              <span key={h.name} style={s.landRow}>
-                <span style={{ ...s.swatch, background: `${h.colour}55`, border: `1px solid ${h.colour}` }} aria-hidden="true" />
-                <span style={s.name}>{h.name}</span>
-              </span>
-            ))}
+      {GROUPS.map(([title, keys]) => {
+        const shown = keys.filter(k => layers.includes(k));
+        if (!shown.length) return null;
+        return (
+          <div key={title} style={s.group}>
+            <span style={s.groupTitle}>{title}</span>
+            {shown.map(key => {
+              const [, label, swatch] = byKey[key];
+              const on = !!show[key];
+              return (
+                <div key={key} style={s.layer}>
+                  <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onShow({ ...show, [key]: !on })}
+                    className="layer-row" style={{ ...s.row, ...(on ? {} : s.rowOff) }}>
+                    <span style={s.swatchBox} aria-hidden="true">
+                      <span style={{ ...s.swatch, ...swatch, text: undefined }}>{swatch.text}</span>
+                    </span>
+                    <span style={s.name}>{label}</span>
+                    <span style={s.count}>{counts[key] != null ? counts[key].toLocaleString() : ""}</span>
+                    <span style={{ ...s.track, ...(on ? s.trackOn : {}) }} aria-hidden="true">
+                      <span style={{ ...s.knob, ...(on ? s.knobOn : {}) }} />
+                    </span>
+                  </button>
+                  {options(key)}
+                </div>
+              );
+            })}
           </div>
-        )}
-        {show.pipelines && (
-          <div style={s.lineKey}>
-            <span style={{ ...s.line, borderTop: `2px solid ${PIPELINE_COLOUR}` }} aria-hidden="true" />In service
-            <span style={{ ...s.line, borderTop: `2px dashed ${PIPELINE_COLOUR}`, marginLeft: 10 }} aria-hidden="true" />Other
-          </div>
-        )}
-      </div>
+        );
+      })}
       {onBasemap && (
         <div style={s.group}>
-          <span style={ui.label}>Base map</span>
-          <div style={s.chips} role="group" aria-label="Base map">
-            {BASEMAPS.map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={basemap === key} onClick={() => onBasemap(key)}
-                style={{ ...s.chip, ...(basemap === key ? s.chipOn : {}) }}>{label}</button>
-            ))}
-          </div>
+          <span style={s.groupTitle}>Base map</span>
+          <Segmented label="Base map" options={BASEMAPS} value={basemap} onChange={onBasemap} />
         </div>
       )}
-      <div style={s.group}>
-        <span style={ui.label}>Colour wells by</span>
-        <div style={s.chips} role="group">
-          {COLOUR_BY.map(([key, label]) => (
-            <button key={key} type="button" aria-pressed={colourBy === key} onClick={() => onColourBy(key)}
-              style={{ ...s.chip, ...(colourBy === key ? s.chipOn : {}) }}>{label}</button>
-          ))}
-        </div>
-        {colourBy === "status" ? STATUS.map(([key, label, c]) => (
-          <button key={key} type="button" aria-pressed={statuses.has(key)} onClick={() => toggleStatus(key)}
-            style={{ ...s.legendRow, ...(statuses.has(key) ? {} : s.legendOff) }}>
-            <span style={{ ...s.dot, background: c }} aria-hidden="true" />
-            <span style={s.name}>{label}</span>
-            <span style={s.count}>{(counts.status?.[key] || 0).toLocaleString()}</span>
-          </button>
-        )) : legend.map(([label, c]) => (
-          <div key={label} style={s.legendRow}>
-            <span style={{ ...s.dot, background: c }} aria-hidden="true" />
-            <span style={s.name}>{label}</span>
-          </div>
-        ))}
-        {colourBy === "production" && <span style={s.unit}>average boe/day, last 12 months</span>}
-      </div>
     </aside>
   );
 }
 
 const s = {
-  landKey: { display: "flex", flexDirection: "column", gap: 4, paddingLeft: 24, fontSize: 12, color: "#d3dbe4" },
-  landRow: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 },
-  rail: { display: "flex", flexDirection: "column", gap: 18, padding: 14, background: C.panel, borderRight: `1px solid ${C.border}`,
+  rail: { display: "flex", flexDirection: "column", gap: 16, padding: 14, background: C.panel, borderRight: `1px solid ${C.border}`,
           overflowY: "auto" },
-  floating: { display: "flex", flexDirection: "column", gap: 16, padding: "4px 16px 16px" },
-  group: { display: "flex", flexDirection: "column", gap: 6 },
-  row: { display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: C.text, cursor: "pointer" },
+  floating: { display: "flex", flexDirection: "column", gap: 14, padding: "2px 10px 14px" },
+  group: { display: "flex", flexDirection: "column", gap: 2 },
+  groupTitle: { ...ui.label, padding: "0 6px 4px" },
+  layer: { display: "flex", flexDirection: "column" },
+  row: { display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "7px 6px", background: "none", border: "none",
+         borderRadius: R.control, color: C.text, fontFamily: "inherit", fontSize: 14, textAlign: "left", cursor: "pointer" },
+  rowOff: { color: C.textSoft },
+  swatchBox: { width: 14, display: "flex", justifyContent: "center", flex: "none" },
   swatch: { width: 10, height: 10, flex: "none", boxSizing: "border-box" },
   name: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   count: { fontSize: 12, color: C.muted, fontVariantNumeric: "tabular-nums" },
-  chips: { display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 4 },
-  chip: { background: C.raised, color: C.textSoft, border: "1px solid transparent", borderRadius: 999, padding: "4px 9px",
-          fontFamily: "inherit", fontSize: 13, cursor: "pointer" },
-  chipOn: { color: C.cyanText, background: C.cyanTint, border: "1px solid rgba(72, 184, 200, 0.35)", fontWeight: 600 },
+  track: { width: 28, height: 16, borderRadius: R.chip, background: C.raised, borderWidth: 1, borderStyle: "solid",
+           borderColor: C.line, flex: "none",
+           position: "relative", transition: "background 120ms ease" },
+  trackOn: { background: C.cyan, borderColor: C.cyan },
+  knob: { position: "absolute", top: 2, left: 2, width: 10, height: 10, borderRadius: "50%", background: C.muted,
+          transition: "left 120ms ease" },
+  knobOn: { left: 14, background: "#0b0f14" },
+  options: { display: "flex", flexDirection: "column", gap: 2, margin: "2px 0 8px 30px" },
+  inline: { flexDirection: "row", gap: 14 },
+  segmented: { display: "flex", padding: 2, borderRadius: R.control, background: C.raised, marginBottom: 6 },
+  segment: { flex: 1, padding: "5px 8px", border: "none", borderRadius: 6, background: "none", color: C.textSoft,
+             fontFamily: "inherit", fontSize: 13, cursor: "pointer" },
+  segmentOn: { background: C.cyanTint, color: C.cyanText, fontWeight: 600 },
   legendRow: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, background: "none", border: "none",
-               padding: "2px 0", fontFamily: "inherit", textAlign: "left", cursor: "pointer", width: "100%" },
-  legendOff: { opacity: 0.4, textDecoration: "line-through" },
+               padding: "3px 0", fontFamily: "inherit", textAlign: "left", cursor: "pointer", width: "100%" },
+  legendOff: { color: C.muted },
+  tick: { width: 14, height: 14, borderRadius: 4, borderWidth: 1.5, borderStyle: "solid", borderColor: C.muted, flex: "none",
+          display: "flex",
+          alignItems: "center", justifyContent: "center", color: "#0b0f14", boxSizing: "border-box" },
+  reset: { alignSelf: "flex-start", background: "none", border: "none", padding: "2px 0", color: C.cyanText, fontFamily: "inherit",
+           fontSize: 12, cursor: "pointer" },
+  keyRow: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, padding: "2px 0", minWidth: 0 },
   dot: { width: 10, height: 10, borderRadius: "50%", flex: "none" },
-  unit: { fontSize: 12, color: C.muted },
-  lineKey: { display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.muted, paddingLeft: 24 },
+  unit: { fontSize: 12, color: C.muted, marginTop: 2 },
   line: { width: 18, height: 0, display: "inline-block" }
 };

@@ -212,3 +212,32 @@ def test_saskatchewan_detail_search_and_pipelines(province_map):
     assert [f["properties"]["id"] for f in lines["features"]] == ["SK PS 1"] and lines["partial"] is False
     assert lines["features"][0]["geometry"]["coordinates"] == [[[-102.6, 53.28], [-102.61, 53.29]]]
     assert [f["properties"]["id"] for f in province_map.pipelines({"A001"})["features"]] == ["51822"]
+
+
+def test_formation_names():
+    """Alberta pool names that name no formation are left out; Saskatchewan's completion lists are cleaned to names."""
+    from backend.map_data import _formation_label, sk_formation_names
+    assert _formation_label("CARDIUM A") == "Cardium" and _formation_label("COMMINGLED POOL 001") is None
+    assert [_formation_label(p) for p in ("A CARDIUM A", "CLEARWATER C2C", "MFP8528 BLUESKY", "BASAL BELLY RIVER BBB",
+                                          "D-3 A", "UPPER MANNVILLE")] == [
+        "Cardium", "Clearwater", "Bluesky", "Basal Belly River", "D-3", "Upper Mannville"]
+    assert _formation_label("TEMP COMMINGLED CODE") is None and _formation_label("*** CONFIDENTIAL") is None
+    assert sk_formation_names("SPARKY MEMBER [6000] - 50.00%, GENERAL PETROLEUM MEMBER [6200] - 50.00%") == [
+        "Sparky Member", "General Petroleum Member"]
+    assert sk_formation_names("Viking Formation [4500]") == ["Viking Formation"] and sk_formation_names(None) == []
+
+
+def test_formation_filter(province_map):
+    """The formations of the province (and operators) shown, A–Z with their wells; picking one keeps its wells only, in
+    the view, the counts, the extent (the map frames them) and selections."""
+    sk = province_map.layers(province="SK")
+    assert sk["formations"] == [["Bakken", 1], ["Torquay", 1]], "every formation a completion lists"
+    assert province_map.layers(province="AB")["formations"] == [["Cardium", 1]]
+    assert [r["id"] for r in _rows(province_map.view([-180, -90, 180, 90], formation="Torquay")["wells"])] == ["SK-87514"]
+    cardium = province_map.layers(formation="Cardium")
+    assert cardium["counts"]["wells"] == 1 and cardium["counts"]["statuses"] == {"producing": 1}
+    w, s, e, n = cardium["extent"]
+    assert abs(s - 50.75) < 0.01 and abs(n - 50.75) < 0.01, "framed on that formation's wells"
+    s = province_map.selection([], [], [ALBERTA], formation="Cardium")
+    assert s["totals"]["wells"] == 1, "licence 0000002 has no formation"
+    assert province_map.layers(province="AB", formation="Bakken")["counts"]["wells"] == 0

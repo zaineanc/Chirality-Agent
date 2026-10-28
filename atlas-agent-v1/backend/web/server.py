@@ -5,9 +5,10 @@ import re
 import threading
 import time
 import traceback
+import requests
 from collections import OrderedDict
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
@@ -498,14 +499,29 @@ class MapSelection(BaseModel):
     wells: list[str] = []
     facilities: list[str] = []
     shapes: list[list[list[float]]] = []   # each [[lon, lat], ...]
-    target: str | None = None
+    target: str | list[str] | None = None  # one target-list operator or up to MAP_TARGETS (their company groups)
     statuses: list[str] | None = None     # the well statuses the map shows (None = all)
     layers: list[str] | None = None       # the layers switched on (None = all)
     province: str | None = None           # BC, AB or SK (None = every province)
+    formation: str | None = None          # wells with this formation only (None = every well)
+    field: str | None = None              # wells in this field only (None = every well)
+
+
+MAP_TARGETS = 2  # operators the map shows at once
+
+
+def _targets(target):
+    """The target names asked for (one name, a list of them, or none), at most MAP_TARGETS; 400 beyond."""
+    names = [t for t in ([target] if isinstance(target, str) else (target or [])) if t]
+    if len(names) > MAP_TARGETS:
+        raise HTTPException(status_code=400, detail=f"at most {MAP_TARGETS} operators at once")
+    return names
 
 
 def _map_codes(target):
-    return set(_target_codes(target)[1]) if target else None
+    """The BA codes of the company groups of the targets asked for (None = every operator)."""
+    names = _targets(target)
+    return set().union(*(_target_codes(t)[1] for t in names)) if names else None
 
 
 def _bbox(text):
@@ -533,39 +549,57 @@ def _province(province):
 
 
 @app.get("/map/layers")
-def map_layers(request: Request, target: str | None = None, province: str | None = None):
+def map_layers(request: Request, target: list[str] | None = Query(None), province: str | None = None,
+               formation: str | None = None, field: str | None = None):
     """The Map page's summary (BC, Alberta and Saskatchewan): operator names, the latest month, where the data is and
     each layer's counts, for every operator or a target's company group; gzipped, built once until the next update.
     The points come per view (/map/view)."""
     from ..map_data import layers
-    return _json(request, {**layers(_map_codes(target), _province(province)), "target": target, "province": province})
+    names = _targets(target)
+    groups = [{"name": t, "codes": sorted(_target_codes(t)[1])} for t in names]  # "colour by operator": a colour each
+    return _json(request, {**layers(_map_codes(names), _province(province), formation or None, field or None), "target": names,
+                           "targets": groups, "province": province})
 
 
 @app.get("/map/view")
-def map_view(request: Request, bbox: str, target: str | None = None, statuses: str | None = None,
-             layers: str | None = None, province: str | None = None):
+def map_view(request: Request, bbox: str, target: list[str] | None = Query(None), statuses: str | None = None,
+             layers: str | None = None, province: str | None = None, formation: str | None = None,
+             field: str | None = None):
     """The points in a view (bbox = west,south,east,north): wells, facilities, incidents, inactive / dormant wells and
     operator changes, each as compact rows, or a grid of counts when too many are in the view; gzipped."""
     from ..map_data import view
-    return _json(request, view(_bbox(bbox), _map_codes(target), _list(statuses), _list(layers), _province(province)))
+    return _json(request, view(_bbox(bbox), _map_codes(target), _list(statuses), _list(layers), _province(province),
+                               formation or None, field or None))
 
 
 @app.get("/map/search")
-def map_search(q: str, target: str | None = None, province: str | None = None):
+def map_search(q: str, target: list[str] | None = Query(None), province: str | None = None):
     """Wells and facilities matching a name, id, licence or location (at most 20)."""
     from ..map_data import search
     return search(q, _map_codes(target), province=_province(province))
 
 
+@app.get("/map/step")
+def map_step(index: int | None = None, target: list[str] | None = Query(None), statuses: str | None = None,
+             layers: str | None = None, province: str | None = None, formation: str | None = None,
+             field: str | None = None):
+    """The wells (best producers first) and facilities the map's filters keep, one at a time: the `index`-th (wrapping;
+    none = the counts only), for the map's ‹ › buttons."""
+    from ..map_data import step
+    return step(index, _map_codes(target), _list(statuses), _list(layers), _province(province), formation or None,
+                field or None)
+
+
 @app.get("/map/pipelines")
-def map_pipelines(request: Request, target: str | None = None, bbox: str | None = None, limit: int = 10_000,
+def map_pipelines(request: Request, target: list[str] | None = Query(None), bbox: str | None = None, limit: int = 10_000,
                   province: str | None = None, zoom: int | None = None):
     """The Map page's pipeline routes as GeoJSON (asked for when the layer is switched on): in a view (bbox) or
     everywhere, at most `limit`, the longest first when there are too many, thinned for `zoom`; gzipped. The last
     answers are kept (panning back to a view costs nothing) until the map's data changes."""
     from .. import map_data
     zoom = None if zoom is None else max(0, min(22, zoom))
-    key = (map_data._data().get("key"), target, bbox, limit, province, zoom, "gzip" in request.headers.get("accept-encoding", ""))
+    key = (map_data._data().get("key"), tuple(_targets(target)), bbox, limit, province, zoom,
+           "gzip" in request.headers.get("accept-encoding", ""))
     with _pipelines_lock:
         body = _pipelines_answers.get(key)
         if body is not None:
@@ -585,11 +619,25 @@ _pipelines_answers, _pipelines_lock = OrderedDict(), threading.Lock()
 
 
 @app.get("/map/land")
-def map_land(request: Request, target: str | None = None):
+def map_land(request: Request, target: list[str] | None = Query(None)):
     """The Map page's BC land (active petroleum and natural gas titles: filled boxes and outlines) as GeoJSON, asked for
-    when the layer is switched on, gzipped; every holder or a target's company group."""
+    when the layer is switched on, gzipped; every holder or the targets' company groups."""
     from ..land_data import land
     return _json(request, land(_map_codes(target)))
+
+
+@app.get("/map/grid")
+def map_grid(request: Request):
+    """The township grid (every Dominion Land Survey township's outline and label, from Alberta's and Canada's grids) as
+    GeoJSON, asked for when the layer is switched on; fetched from the governments' map services the first time."""
+    from ..survey_grid import grid_gzip
+    try:
+        body = grid_gzip()
+    except (requests.RequestException, RuntimeError) as e:
+        raise HTTPException(status_code=502, detail=f"Couldn't download the township grid: {e}")
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        return Response(body, media_type="application/json", headers={"Content-Encoding": "gzip"})
+    return Response(gzip.decompress(body), media_type="application/json")
 
 
 @app.get("/map/detail")
@@ -608,7 +656,7 @@ def map_selection(body: MapSelection):
     from ..map_data import selection
     try:
         return selection(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses, body.layers,
-                         _province(body.province))
+                         _province(body.province), body.formation or None, body.field or None)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -620,7 +668,7 @@ def map_selection_details(body: MapSelection):
     from ..map_data import selection_details
     try:
         return selection_details(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses,
-                                 body.layers, _province(body.province))
+                                 body.layers, _province(body.province), body.formation or None, body.field or None)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -632,7 +680,7 @@ def map_export(body: MapSelection):
     from ..map_data import export_zip
     try:
         data = export_zip(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses, body.layers,
-                          _province(body.province))
+                          _province(body.province), body.formation or None, body.field or None)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return Response(data, media_type="application/zip",

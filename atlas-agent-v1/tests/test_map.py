@@ -207,7 +207,12 @@ def test_map_endpoints(map_client):
     assert layers.status_code == 200 and layers.headers.get("content-encoding") == "gzip"
     assert {"counts", "extent", "operators", "latest_month", "unplaced"} <= set(layers.json())
     mine = map_client.get("/map/layers", params={"target": "BC Target"}).json()
-    assert mine["target"] == "BC Target" and mine["counts"]["wells"] == 2
+    assert mine["target"] == ["BC Target"] and mine["counts"]["wells"] == 2
+    assert mine["targets"] == [{"name": "BC Target", "codes": ["BC00010"]}], "each operator's codes, for its colour"
+    both = map_client.get("/map/layers", params={"target": ["BC Target", "AB Only"]}).json()
+    assert both["target"] == ["BC Target", "AB Only"] and both["counts"]["wells"] == 2
+    three = map_client.get("/map/layers", params={"target": ["BC Target", "AB Only", "BC Target"]})
+    assert three.status_code == 400, "at most 2 operators"
     assert map_client.get("/map/layers", params={"target": "Nobody"}).status_code == 404
     view = map_client.get("/map/view", params={"bbox": "-180,-90,180,90", "target": "BC Target"}).json()
     assert {r[0] for r in view["wells"]["rows"]} == {"00001", "00002"}
@@ -269,6 +274,8 @@ def test_well_detail_names_its_formations(map_db):
     conformed.build_conformed(map_db.get_engine())  # BC's production is copied into well_production by this step
     map_db._cache.clear()
     assert map_db.detail("well", "00001")["formations"] == ["Montney"]
+    assert map_db.layers()["formations"] == [["Montney", 1]], "a BC well's formations come from its production"
+    assert [r["id"] for r in _rows(map_db.view(WORLD, formation="Montney")["wells"])] == ["00001"]
     assert map_db.detail("well", "00003")["formations"] == []
 
 
@@ -368,3 +375,89 @@ def test_pipelines_for_an_operator_in_a_view(map_db):
     narrowing it in place failed with "output array is read-only")."""
     lines = map_db.pipelines({"BC00010"}, bbox=[-123, 55, -120, 58], province="BC", zoom=8)
     assert [f["properties"]["id"] for f in lines["features"]] == ["000000027-1"]
+
+
+# ---------- the township grid ----------
+
+def test_township_grid_alberta_first_kept_and_served(map_client, tmp_path, monkeypatch):
+    """Townships from Alberta's grid and Canada's; a township both have comes from Alberta's; each gets an outline and a
+    label point; the grid is fetched once and kept; /map/grid sends it gzipped."""
+    import gzip
+    import json
+    from backend import survey_grid
+    box = lambda x, y: [[[x, y], [x + 0.1, y], [x + 0.1, y + 0.1], [x, y + 0.1], [x, y]]]
+    alberta = [{"attributes": {"TWP": 24, "RGE": 1, "M": 5}, "geometry": {"rings": box(-114.1, 51.0)}}]
+    canada = [{"attributes": {"TWP": 24, "RGE": 1, "MERIDIAN": "W5"}, "geometry": {"rings": box(-114.2, 50.9)}},
+              {"attributes": {"TWP": 1, "RGE": 1, "MERIDIAN": "W2 "}, "geometry": {"rings": box(-102.1, 49.0)}}]
+    calls = []
+
+    def layer(url, fields):
+        calls.append(url)
+        return alberta if url == survey_grid.ALBERTA else canada
+    monkeypatch.setattr(survey_grid, "_layer", layer)
+    monkeypatch.setattr(survey_grid, "GRID_FILE", str(tmp_path / "grid.json.gz"))
+
+    grid = json.loads(gzip.decompress(survey_grid.grid_gzip()))
+    outlines = {f["properties"]["label"]: f for f in grid["features"] if f["properties"].get("line")}
+    labels = {f["properties"]["label"]: f for f in grid["features"] if not f["properties"].get("line")}
+    assert sorted(outlines) == sorted(labels) == ["T1 R1 W2", "T24 R1 W5"]
+    assert outlines["T24 R1 W5"]["properties"]["source"] == "ab"
+    assert outlines["T24 R1 W5"]["geometry"]["coordinates"] == box(-114.1, 51.0)
+    assert outlines["T1 R1 W2"]["properties"]["source"] == "canada"
+    assert labels["T24 R1 W5"]["geometry"]["coordinates"] == [-114.05, 51.05]
+
+    survey_grid.grid_gzip()
+    assert len(calls) == 2  # kept: the second call reads the file
+    answer = map_client.get("/map/grid", headers={"Accept-Encoding": "gzip"})
+    assert answer.status_code == 200 and len(answer.json()["features"]) == 4
+    assert len(calls) == 2
+
+
+# ---------- stepping through what the filters keep ----------
+
+def test_step_through_filtered_wells_and_facilities(map_client, map_db):
+    """The wells the filters keep (placed ones only), best producers first, then the facilities; the index wraps both
+    ways; statuses, operators, province and the layers shown narrow it; no index = the counts only."""
+    everything = map_db.step(None)
+    assert (everything["wells"], everything["facilities"], everything["total"]) == (3, 1, 4)
+    assert everything["item"] is None
+    items = [map_db.step(i)["item"] for i in range(4)]
+    wells = [i for i in items if i["kind"] == "well"]
+    assert [i["kind"] for i in items] == ["well", "well", "well", "facility"]
+    assert sorted(w["id"] for w in wells) == ["00001", "00002", "00003"]
+    assert [w["boe_day"] or 0 for w in wells] == sorted([w["boe_day"] or 0 for w in wells], reverse=True)
+    assert items[3]["id"] == "BC00000001" and items[3]["lat"] is not None
+    assert map_db.step(4)["item"] == items[0] and map_db.step(-1)["item"] == items[3]   # wraps
+    producing = map_db.step(0, statuses=["producing"])
+    assert producing["wells"] == 2 and producing["item"]["status"] == "producing"
+    assert map_db.step(0, codes={"BC00011"})["wells"] == 1
+    assert map_db.step(0, codes={"BC00011"})["item"]["id"] == "00003"
+    only_facilities = map_db.step(0, layers=["facilities"])
+    assert (only_facilities["wells"], only_facilities["total"]) == (0, 1)
+    assert map_db.step(0, province="AB")["total"] == 0 and map_db.step(0, province="AB")["item"] is None
+    answer = map_client.get("/map/step", params={"index": 1, "statuses": "producing", "layers": "wells,facilities"})
+    assert answer.status_code == 200 and answer.json()["total"] == 3 and answer.json()["index"] == 1
+
+
+def test_field_filter_with_formation_and_stepping(map_client, map_db):
+    """A field keeps its wells only (counts, the stepper, the view, a selection); the field list narrows to the
+    operators and province shown; /map/layers takes `field` and lists `fields`."""
+    from sqlalchemy import update
+    from backend import db
+    with map_db.get_engine().begin() as conn:
+        conn.execute(update(db.well_infrastructure).where(db.well_infrastructure.c.licence_number == "00003")
+                     .values(field_name="BUICK CREEK"))
+    map_db._cache.clear()
+    summary = map_db.layers()
+    assert summary["fields"] == [["ADSETT", 2], ["BUICK CREEK", 1]]
+    assert map_db.layers(codes={"BC00011"})["fields"] == [["BUICK CREEK", 1]]
+    buick = map_db.layers(field="BUICK CREEK")
+    assert buick["counts"]["wells"] == 1 and buick["field"] == "BUICK CREEK"
+    assert map_db.step(0, field="BUICK CREEK", layers=["wells"])["item"]["id"] == "00003"
+    assert map_db.step(None, field="ADSETT", layers=["wells"])["total"] == 2
+    shown = map_db.view([-123, 55, -120, 58], field="ADSETT")
+    assert sorted(r[0] for r in shown["wells"]["rows"]) == ["00001", "00002"]
+    chosen = map_db.selection(["00001", "00003"], [], [], field="ADSETT")
+    assert chosen["totals"]["wells"] == 1
+    answer = map_client.get("/map/layers", params={"field": "BUICK CREEK"})
+    assert answer.status_code == 200 and answer.json()["counts"]["wells"] == 1

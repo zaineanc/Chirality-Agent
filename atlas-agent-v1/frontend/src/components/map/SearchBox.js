@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Search } from "lucide-react";
 import { getMapSearch } from "../../api/client";
+import Icon from "../common/Icon";
 import { C, ui } from "../../styles/theme";
 
 // The Map page's search: wells and facilities of every province by name, WA or licence number, facility code or survey
@@ -35,7 +37,8 @@ export default function SearchBox({ target, province, onChoose }) {
   };
   return (
     <div className="search-box" style={s.box} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
-      <input type="search" value={text} placeholder="Search wells and facilities" aria-label="Search wells and facilities"
+      <span style={s.icon} aria-hidden="true"><Icon as={Search} size={15} /></span>
+      <input type="search" value={text} placeholder="Search" aria-label="Search wells and facilities"
         style={s.input} onChange={e => { setText(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
         onKeyDown={e => {
           if (e.key === "Enter" && matches[0]) choose(matches[0]);
@@ -59,7 +62,9 @@ export default function SearchBox({ target, province, onChoose }) {
 
 const s = {
   box: { position: "relative", minWidth: 0, flex: "0 1 300px" },
-  input: { ...ui.input, minWidth: 0, width: "100%", boxSizing: "border-box", padding: "6px 10px" },
+  input: { ...ui.input, minWidth: 0, width: "100%", boxSizing: "border-box", padding: "6px 10px 6px 32px" },
+  icon: { position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: C.muted, display: "flex",
+          pointerEvents: "none" },
   list: { position: "absolute", zIndex: 20, top: "100%", left: 0, right: 0, margin: 0, padding: 0, listStyle: "none",
           background: C.header, border: `1px solid ${C.border}`, maxHeight: 360, overflowY: "auto",
           boxShadow: "0 4px 10px rgba(0,0,0,0.35)" },

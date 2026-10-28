@@ -33,15 +33,26 @@ export const sendErrorReport = () => request("/jobs/alert", { method: "POST" });
 // The Map page: its layers (every operator, or a target's company group), one point's details, and a selection's
 // combined numbers (`body` = {wells, facilities, shapes, target}) or its CSV zip
 // BC land (active petroleum and natural gas titles) as GeoJSON, asked for when the Land layer is switched on
-export const getMapLand = target => request(`/map/land${target ? `?target=${encodeURIComponent(target)}` : ""}`);
+export const getMapLand = target => request(`/map/land?${query({ target })}`);
+// Every Dominion Land Survey township's outline and label (Alberta's and Canada's official grids)
+export const getMapGrid = () => request("/map/grid");
 // The points in a view: { wells, facilities, incidents, dormant, moves } compact, or `grids` of counts when a layer has too
 // many; bbox = [west, south, east, north]
-const query = params => Object.entries(params).filter(([, v]) => v != null && v !== "")
-  .map(([k, v]) => `${k}=${encodeURIComponent(Array.isArray(v) ? v.join(",") : v)}`).join("&");
-export const getMapLayers = (target, province) => request(`/map/layers?${query({ target, province })}`);
+// `target` (the map's operators: a name or a list) goes as repeated parameters (names may hold commas); other lists
+// are joined with commas
+function query(params) {
+  return Object.entries(params).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length))
+    .flatMap(([k, v]) => (k === "target" ? [].concat(v).map(t => `target=${encodeURIComponent(t)}`)
+      : [`${k}=${encodeURIComponent(Array.isArray(v) ? v.join(",") : v)}`])).join("&");
+}
+export const getMapLayers = (target, province, formation, field) =>
+  request(`/map/layers?${query({ target, province, formation, field })}`);
 // `signal` (an AbortController's) cancels a request the map no longer needs (it has moved on)
-export const getMapView = ({ bbox, target, statuses, layers, province, signal }) =>
-  request(`/map/view?${query({ bbox, target, statuses, layers, province })}`, { signal });
+export const getMapView = ({ bbox, target, statuses, layers, province, formation, field, signal }) =>
+  request(`/map/view?${query({ bbox, target, statuses, layers, province, formation, field })}`, { signal });
+// The wells and facilities the map's filters keep, one at a time (`index` wraps; none = the counts only)
+export const getMapStep = ({ index, target, statuses, layers, province, formation, field, signal }) =>
+  request(`/map/step?${query({ index, target, statuses, layers, province, formation, field })}`, { signal });
 export const getMapSearch = (q, target, province) => track(null, call(`/map/search?${query({ q, target, province })}`));
 export const getMapPipelines = ({ target, bbox, limit, province, zoom, signal }) =>
   request(`/map/pipelines?${query({ target, bbox, limit, province, zoom })}`, { signal });

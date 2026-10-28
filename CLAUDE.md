@@ -878,6 +878,55 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       0.03–0.7 s warm; well details 0.2 s; a drawn area's totals and More details work; no console errors; no overflow at
       420 px. Tests: `tests/test_map_provinces.py` (6) + `test_map.py` updated (20); suite 239 pass, 2 fail as expected
       (the export-database test; `test_data_status_staleness`, whose DB copy hasn't run the two new sources).
+    - **Two operators and a formation filter (2026-10-28, user asked):** the toolbar's operator dropdown is
+      `components/map/MapPicker.js` `OperatorPicker` (PickList, tick up to `MAP_TARGETS` = 2; remembered as
+      `atlas.map.operators`); every map endpoint takes `target` repeated (server `_targets` → 400 beyond 2, `_map_codes`
+      = the union of the groups' codes; `/map/layers` returns `targets` [{name, codes}] so "colour by operator" gives each
+      operator one colour across its group). `FormationPicker` lists `layers()["formations"]` (A–Z with wells, for the
+      province and operators shown); `formation` filters wells in `layers` (counts, extent: the map frames them), `view`
+      and selections (`_formation_mask`). Per-well formations (`d["well_formations"]`): AB = the pool name cleaned
+      (`_formation_label`: pool letters/codes, MFP numbers and leading pool letters dropped; commingled / temp / masked
+      pools left out: 9,863 pool names → 195 formations, 137,482 wells), SK = every formation a completion lists
+      (`sk_formation_names`, "[code] - x%" removed), BC = every formation the well produced from since 2022 (BCER FORT
+      names). `CACHE_VERSION` (3) is part of the map cache key. Checked in Edge: two operators (a third refused),
+      Clearwater in Alberta for them 267 wells framed, SK 59 formations; tests 33 map tests pass.
+    - **Township grid layer (2026-10-28, user asked: an official township grid, Canada-wide):** Home's layers panel
+      "Township grid" (Lines and areas, off by default). `backend/survey_grid.py` (no heavy imports) fetches every
+      Dominion Land Survey township once from two official map services and keeps it gzipped in
+      `data/cache/survey_grid.json.gz` (delete it to fetch again; tests point `GRID_FILE` at tmp in conftest):
+      Alberta's ATS v4.1 (layer 7, 7,237 townships, Open Government Licence – Alberta) and Indigenous Services Canada's
+      DLS grid (ATRIS_PRD/DOMINION_LAND_SURVEY_E layer 2, 22,137 townships, MB/SK/AB/BC Peace River Block, meridians
+      E1–W6; **no licence stated on the service**); a township in both comes from Alberta's (22,153 drawn). First fetch
+      34 s, 0.88 MB gzipped. `GET /map/grid` (502 when the services can't be reached). Frontend: outlines from zoom 6,
+      labels "T24 R1 W5" from zoom 8.5; zoomed in on Alberta (zoom 12+) the province's own sections, quarters and LSDs
+      with labels come straight from its ATS export service as raster tiles (`constants/map.js` ATS_DETAIL_TILES,
+      layers 1–6 and 15–20; brightness inverted so they read on the dark map). Saskatchewan's official ISC grid needs a
+      token (not used), so outside Alberta there are townships only. Compared at one corner: Alberta's and Canada's
+      outlines differ by ~70 m. Facility icons now ignore label placement (they hid township labels). Data sources page:
+      two entries. Test `test_township_grid_alberta_first_kept_and_served`; map/app/land tests 72 pass; build clean;
+      checked in Edge on :3001/:8001 (Alberta, Calgary at zoom 9.5 and 13, SE Saskatchewan, no errors, no overflow).
+    - **Type filter, stepper and Clear filters (2026-10-28, user asked):** toolbar **Type** dropdown (Wells /
+      Facilities / Wells and facilities, in that order; **defaults to Wells** = `FIRST_TYPE`, so the map opens with the
+      Facilities layer off) = the Wells and Facilities switches in Layers (derived from `show`; changing either changes
+      the other). Row 2 always shows `StepThrough` (MapPicker.js: "‹ 39,817 wells ›", then "3 of 39,817"); **Clear
+      filters** shows when anything differs from the defaults (operators, formation, a status unticked in Layers, type
+      other than Wells) and resets them (type back to Wells; keeps the province). ‹ › call `GET /map/step` (`map_data.step`: placed wells kept by the filters,
+      best producers first (`_orders`, boe/day then id, cached), then facilities by name; `index` wraps, none = counts)
+      and fly to the point and open its details. Test `test_step_through_filtered_wells_and_facilities`. Checked in Edge
+      (Alberta, producing only: 151,026 wells, next ×3 / previous, Clear filters).
+    - **Two operators shown as pills, field filter (2026-10-28, user asked: the operator box spilled over the province
+      box with 2 picked):** `OperatorPicker` shows each picked operator as a pill with a dot in its map colour
+      (OPERATOR_COLOURS by pick order, the same as /map/layers `targets` and "colour by operator"); the dropdown box
+      shrinks in its row (`maxWidth` 300, button `width: 100%`) and long names are cut with an ellipsis (full names in
+      the button's title). Picking a 2nd operator switches wells to colour by operator (`pickOperators`, `autoColour`
+      ref); going back below 2 returns to status unless the user chose a colouring meanwhile. **Field** filter
+      (`FieldPicker`, names title-cased for display, kept as published): `field` beside `formation` in `layers`, `view`,
+      `step`, selections and exports (`map_data._field_mask`, `_wells_mask` = both; `_fields` / `_formations` narrow to
+      the other's choice: e.g. Hardy for CNRL + Cenovus lists 3 formations); every map endpoint and `MapSelection` take
+      `field`. Fields: AB (Petrinex field names) and BC (BCER field names); SK wells have none. Toolbar rows: operators,
+      province, search / type, formation, field / select, stepper, Clear filters (also clears the field), 2D / 3D.
+      Test `test_field_filter_with_formation_and_stepping`. Checked in Edge: no overlap, Hardy 3,338 wells, stepper and
+      Clear filters, no errors, no overflow at 420 px.
     - Open: SK incident volume units aren't stated; SK facilities have no published points under Petrinex IDs (the SK
       facility layer uses its own `INFRAID`); AB/SK land rights not on the map (SK PNG dispositions exist in the
       Petroleum service, layer 13); the first Update data after this takes ~20 extra minutes (backfill + ~400 MB of

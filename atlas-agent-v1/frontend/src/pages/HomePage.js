@@ -5,16 +5,16 @@ import DetailPanel from "../components/map/DetailPanel";
 import SelectionPanel from "../components/map/SelectionPanel";
 import MoreDetails from "../components/map/MoreDetails";
 import SearchBox from "../components/map/SearchBox";
-import OperatorSelect from "../components/common/OperatorSelect";
+import { OperatorPicker, FormationPicker, FieldPicker, StepThrough } from "../components/map/MapPicker";
 import StatusPanel from "../components/home/StatusPanel";
 import ReportComposer from "../components/run/ReportComposer";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { namedRows } from "../utils/rows";
-import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapLand, postMapSelection, downloadMapSelection } from "../api/client";
+import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapLand, getMapGrid, getMapStep, postMapSelection, downloadMapSelection } from "../api/client";
 import { STATUS, OPERATOR_COLOURS } from "../constants/map";
 import { C, ui } from "../styles/theme";
-import { Box, ChevronDown, Mountain, ChevronUp, Lasso, Layers, Map as MapIcon, MousePointer2, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { Box, ChevronDown, FilterX, Mountain, ChevronUp, Lasso, Layers, Map as MapIcon, MousePointer2, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import Icon from "../components/common/Icon";
 
 // Home: the map of British Columbia, Alberta and Saskatchewan filling the window, with Atlas's controls floating over it. Left: the status, the next
@@ -22,12 +22,13 @@ import Icon from "../components/common/Icon";
 // search and the selection tools. Right: a picked point's details or a selection's combined numbers, and the layers.
 // On a phone the map comes first and the panels sit under it as tabs. Kept mounted by App while another page shows, so
 // the job, the report choices, the map view and the selection survive a page switch.
-const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "land"];
+const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "land", "grid"];
 const POINT_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];  // asked for per view
 const VIEW_WAIT = 200;  // ms after the map stops before asking for the points in its view
 // The map's provinces: one at a time (each regulator's data in one view, and fewer points to draw), BC first on opening
 const MAP_PROVINCES = [["BC", "British Columbia"], ["AB", "Alberta"], ["SK", "Saskatchewan"], [null, "All provinces"]];
 const FIRST_PROVINCE = "BC";
+const MAP_TARGETS = 2;  // operators shown on the map at once
 // pipelines sent for a view: zoomed out (a province or more) the longest few thousand, the trunk lines, else up to 10,000
 const pipeLimit = zoom => (zoom < 7 ? 3000 : 10000);
 // The pipelines asked for cover the view snapped outward to a grid (a quarter of a map tile at that zoom), so small
@@ -43,6 +44,9 @@ function pipeView(bbox, zoom) {
 const aborted = e => e?.name === "AbortError";
 const ALL_STATUSES = new Set(STATUS.map(([k]) => k));
 const NO_SELECTION = { wells: [], facilities: [] };
+// The type filter: which of the point layers Wells and Facilities are on (the same switches as in Layers)
+const POINT_TYPES = [["wells", "Wells"], ["facilities", "Facilities"], ["all", "Wells and facilities"]];
+const FIRST_TYPE = "wells";  // the map opens on wells (and Clear filters goes back to them)
 const TABS = [["status", "Status and report"], ["layers", "Layers"], ["details", "Details"]];
 
 const LINK_MIN_M = 25;  // a facility's wells closer than this get no link line (most sit at the facility's own point)
@@ -78,17 +82,24 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
 
   // ---- the map
   const targets = useMemo(() => status?.target_operators || [], [status]);
-  const [target, setTarget] = useRemembered("atlas.map.operator", "");
+  // the map's operators: up to MAP_TARGETS target-list names (none = every operator), remembered between visits
+  const [mapTargets, setMapTargets] = useRemembered("atlas.map.operators", []);
+  const pickedTargets = useMemo(() => (Array.isArray(mapTargets) ? mapTargets : []), [mapTargets]);
+  const target = pickedTargets;  // what the map's requests send (an empty list = every operator)
+  const targetKey = pickedTargets.join("|");
+  const [formation, setFormation] = useState(null);  // wells with this formation only (null = every well)
+  const [field, setField] = useState(null);          // wells in this field only (null = every well)
   const [mapProvince, setMapProvince] = useState(FIRST_PROVINCE);  // the map's province (null = all three)
   const [summary, setSummary] = useState(null);       // counts, where the data is, operator names (/map/layers)
   const [view, setView] = useState(null);             // {bbox, zoom}: what the map shows (MapView reports it)
   const [points, setPoints] = useState(null);         // the points in the view (/map/view)
   const [error, setError] = useState(null);
-  const [show, setShow] = useState({ wells: true, facilities: true, incidents: false, dormant: false, moves: false,
-                                     pipelines: false, land: false });
+  const [show, setShow] = useState({ wells: true, facilities: FIRST_TYPE !== "wells", incidents: false, dormant: false, moves: false,
+                                     pipelines: false, land: false, grid: false });
   const [pipes, setPipes] = useState({ key: null, data: null });    // the view's pipelines, asked for when the layer is on
   const [pipeError, setPipeError] = useState(null);
-  const [land, setLand] = useState({ target: null, data: null });    // the same for the Land layer
+  const [land, setLand] = useState({ key: null, data: null });       // the same for the Land layer
+  const [grid, setGrid] = useState(null);                            // the township grid, asked for once when switched on
   const [colourBy, setColourBy] = useState("status");
   const [statuses, setStatuses] = useState(ALL_STATUSES);
   const [picked, setPicked] = useState(null);           // {kind, id}
@@ -108,17 +119,26 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [tab, setTab] = useState("status");
   const asked = useRef(0);
 
-  useEffect(() => {
-    if (target && targets.length && !targets.some(t => t.name === target)) setTarget("");
-  }, [targets, target]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {  // a name no longer on the target list drops out
+    if (targets.length && pickedTargets.some(n => !targets.some(t => t.name === n))) {
+      setMapTargets(pickedTargets.filter(n => targets.some(t => t.name === n)));
+    }
+  }, [targets, targetKey]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let current = true;
     setError(null);
-    getMapLayers(target, mapProvince).then(d => { if (current) setSummary(d); }).catch(e => { if (current) setError(e.message); });
+    getMapLayers(target, mapProvince, formation, field).then(d => {
+      if (!current) return;
+      setSummary(d);
+      // a formation or field the province or operators don't have is let go
+      if (formation && !(d.formations || []).some(([name]) => name === formation)) setFormation(null);
+      if (field && !(d.fields || []).some(([name]) => name === field)) setField(null);
+    }).catch(e => { if (current) setError(e.message); });
     return () => { current = false; };
-  }, [target, mapProvince, dataVersion]);  // a new data version (after an update): the old map stays until the new one arrives
+  }, [targetKey, mapProvince, formation, field, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
+  // (a new data version, after an update: the old map stays until the new one arrives)
   // the points in the view, for the layers switched on and the statuses shown (asked again after each move)
   const shownPoints = POINT_LAYERS.filter(k => show[k]).join(",");
   const shownStatuses = statuses.size === ALL_STATUSES.size ? null : [...statuses].sort().join(",");
@@ -126,23 +146,23 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     if (!view) return;
     const control = new AbortController();  // a newer view cancels this one's request
     const timer = setTimeout(() => {
-      getMapView({ bbox: view.bbox, target: target || null, statuses: shownStatuses, layers: shownPoints || "none",
-                   province: mapProvince, signal: control.signal })
+      getMapView({ bbox: view.bbox, target, statuses: shownStatuses, layers: shownPoints || "none",
+                   province: mapProvince, formation, field, signal: control.signal })
         .then(d => { setPoints(d); setError(null); })
         .catch(e => { if (!aborted(e)) setError(e.message); });
     }, VIEW_WAIT);
     return () => { control.abort(); clearTimeout(timer); };
-  }, [view, target, mapProvince, shownPoints, shownStatuses, dataVersion]);
+  }, [view, targetKey, mapProvince, formation, field, shownPoints, shownStatuses, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
   const data = useMemo(() => (points && summary ? { ...points, operators: summary.operators } : null), [points, summary]);
 
   // the pipelines of the view: one request at a time (a newer view cancels the older one), retried once when the
   // connection drops (e.g. while the backend restarts); a failure shows its own note and clears on the next success
   const pv = view ? pipeView(view.bbox, view.zoom) : null;
-  const pipeKey = pv ? `${target}|${mapProvince}|${pv.bbox.join(",")}|${pv.zoom}|${pipeLimit(pv.zoom)}|${dataVersion}` : null;
+  const pipeKey = pv ? `${targetKey}|${mapProvince}|${pv.bbox.join(",")}|${pv.zoom}|${pipeLimit(pv.zoom)}|${dataVersion}` : null;
   useEffect(() => {
     if (!show.pipelines || !pipeKey || pipes.key === pipeKey) return;
     const control = new AbortController();
-    const ask = () => getMapPipelines({ target: target || null, bbox: pv.bbox, limit: pipeLimit(pv.zoom), province: mapProvince,
+    const ask = () => getMapPipelines({ target, bbox: pv.bbox, limit: pipeLimit(pv.zoom), province: mapProvince,
                                         zoom: pv.zoom, signal: control.signal });
     const timer = setTimeout(() => {
       ask().catch(e => {
@@ -156,12 +176,18 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   }, [show.pipelines, pipeKey]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!show.land || (land.data && land.target === target && land.version === dataVersion)) return;
+    if (!show.land || (land.data && land.key === targetKey && land.version === dataVersion)) return;
     let current = true;
-    getMapLand(target).then(d => { if (current) setLand({ target, version: dataVersion, data: d }); }).catch(e => { if (current) setError(e.message); });
+    getMapLand(target).then(d => { if (current) setLand({ key: targetKey, version: dataVersion, data: d }); }).catch(e => { if (current) setError(e.message); });
     return () => { current = false; };
-  }, [show.land, target, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
-  const landData = land.target === target ? land.data : null;
+  }, [show.land, targetKey, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const landData = land.key === targetKey ? land.data : null;
+  useEffect(() => {
+    if (!show.grid || grid) return;
+    let current = true;
+    getMapGrid().then(d => { if (current) setGrid(d); }).catch(e => { if (current) setError(e.message); });
+    return () => { current = false; };
+  }, [show.grid]);  // eslint-disable-line react-hooks/exhaustive-deps
   // The three holders with most land shown get the operator hues; the rest are "Other holders"
   const landHolders = useMemo(() => {
     const area = {}, names = {};
@@ -189,8 +215,58 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     return () => { current = false; };
   }, [picked, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ---- the filters: operators, province, formation, type (= the Wells and Facilities layers) and well statuses (in
+  // Layers). Clear filters resets all but the province; ‹ › steps through the wells and facilities they keep, best
+  // producers first, flying to each and opening its details
+  const pointType = show.wells && show.facilities ? "all" : show.wells ? "wells" : show.facilities ? "facilities" : "none";
+  const setPointType = t => setShow(v => ({ ...v, wells: t !== "facilities", facilities: t !== "wells" }));
+  const filtered = pickedTargets.length > 0 || !!formation || !!field || statuses.size !== ALL_STATUSES.size || pointType !== FIRST_TYPE;
+  // two operators picked: wells take each operator's colour (the colours of their pills), until the user picks
+  // another colouring; back to status when fewer are picked again, if Atlas had switched it
+  const autoColour = useRef(false);
+  const pickOperators = names => {
+    if (names.length >= 2 && pickedTargets.length < 2 && colourBy !== "operator") {
+      autoColour.current = true;
+      setColourBy("operator");
+    } else if (names.length < 2 && autoColour.current) {
+      autoColour.current = false;
+      if (colourBy === "operator") setColourBy("status");
+    }
+    setMapTargets(names);
+  };
+  const clearFilters = () => {
+    pickOperators([]);
+    setFormation(null);
+    setField(null);
+    setStatuses(ALL_STATUSES);
+    setPointType(FIRST_TYPE);
+  };
+  const stepLayers = ["wells", "facilities"].filter(k => show[k]).join(",") || "none";
+  const stepQuery = { target, statuses: shownStatuses, layers: stepLayers, province: mapProvince, formation, field };
+  const stepKey = `${targetKey}|${mapProvince}|${formation || ""}|${field || ""}|${shownStatuses || ""}|${stepLayers}|${dataVersion}`;
+  const [stepping, setStepping] = useState({ key: null, total: 0, at: null, busy: false });
+  useEffect(() => {
+    const control = new AbortController();
+    setStepping({ key: stepKey, total: 0, at: null, busy: true });
+    getMapStep({ ...stepQuery, signal: control.signal })
+      .then(d => setStepping({ key: stepKey, total: d.total, at: null, busy: false }))
+      .catch(e => { if (!aborted(e)) setStepping(v => ({ ...v, busy: false })); });
+    return () => control.abort();
+  }, [stepKey]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const stepBy = delta => {
+    const next = stepping.at == null ? (delta > 0 ? 0 : -1) : stepping.at + delta;
+    setStepping(v => ({ ...v, busy: true }));
+    getMapStep({ ...stepQuery, index: next }).then(d => {
+      setStepping({ key: stepKey, total: d.total, at: d.index, busy: false });
+      if (!d.item) return;
+      setFlyTo({ lat: d.item.lat, lon: d.item.lon, zoomIn: true });
+      setPicked({ kind: d.item.kind, id: d.item.id });
+    }).catch(e => { setStepping(v => ({ ...v, busy: false })); setError(e.message); });
+  };
+  const stepNoun = pointType === "wells" ? "wells" : pointType === "facilities" ? "facilities" : "wells and facilities";
+
   // only what the map shows counts: the statuses and layers switched on
-  const body = { ...selection, shapes, target: target || null, statuses: [...statuses], province: mapProvince,
+  const body = { ...selection, shapes, target, statuses: [...statuses], province: mapProvince, formation, field,
                  layers: Object.keys(show).filter(k => show[k]) };
   const selecting = selection.wells.length + selection.facilities.length + shapes.length > 0;
   useEffect(() => {
@@ -203,22 +279,23 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         .catch(e => { if (n === asked.current) setCombined({ data: null, loading: false, error: e.message }); });
     }, 150);
     return () => clearTimeout(timer);
-  }, [selection, shapes, target, mapProvince, statuses, show]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selection, shapes, targetKey, mapProvince, formation, field, statuses, show]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The layers' counts (the whole map, for the operator picked) and "colour by operator": the three operators with most
-  // wells on the map, each named in the legend
+  // The layers' counts (the whole map, for the operators picked) and "colour by operator": each operator picked in its
+  // colour (its whole company group), else the three operators with most wells on the map; each named in the legend
   const { counts, operators } = useMemo(() => {
     const c = summary?.counts || {};
+    const picked = (summary?.targets || []).map((t, i) => ({ name: t.name, codes: t.codes, colour: OPERATOR_COLOURS[i] }));
     return {
       counts: { wells: c.wells, facilities: c.facilities, incidents: c.incidents, dormant: c.dormant, moves: c.moves,
                 status: c.statuses || {}, pipelines: c.pipelines,
-                land: land.target === target ? land.data?.features.filter(f => !f.properties.line).length : undefined },
-      operators: (summary?.top_operators || []).slice(0, OPERATOR_COLOURS.length)
-        .map((ba, i) => ({ ba, name: summary.operators[ba]?.[0] || ba, colour: OPERATOR_COLOURS[i] }))
+                land: land.key === targetKey ? land.data?.features.filter(f => !f.properties.line).length : undefined },
+      operators: picked.length ? picked : (summary?.top_operators || []).slice(0, OPERATOR_COLOURS.length)
+        .map((ba, i) => ({ name: summary.operators[ba]?.[0] || ba, codes: [ba], colour: OPERATOR_COLOURS[i] }))
     };
-  }, [summary, land, target]);
-  const operatorColours = useMemo(() => Object.fromEntries(operators.map(o => [o.ba, o.colour])), [operators]);
-  const noData = target && summary && !summary.counts.wells && !summary.counts.facilities;
+  }, [summary, land, targetKey]);
+  const operatorColours = useMemo(() => Object.fromEntries(operators.flatMap(o => o.codes.map(c => [c, o.colour]))), [operators]);
+  const noData = pickedTargets.length > 0 && summary && !summary.counts.wells && !summary.counts.facilities;
 
   // where a well, facility or incident is (from the layers), for the camera and the picked point's highlight
   const places = useMemo(() => {
@@ -295,11 +372,13 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     <StatusPanel status={status} statusError={statusError} running={running} job={job} onUpdate={() => start("update")}
       composer={composer} reportReady={reportReady} />
   );
-  // Two rows: what the map shows (operator, province, search), then how to work with it (select, 2D / 3D)
+  // Three rows: whose and where (operators, province, search), which wells (type, formation, field), then how to
+  // work with them (select, step through the filtered points, clear filters, 2D / 3D)
   const toolbar = (
     <div style={s.toolbar}>
       <div className="toolbar-row" style={s.row}>
-        <OperatorSelect targets={targets} value={target} onChange={setTarget} all labelClassName="visually-hidden" />
+        <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators} max={MAP_TARGETS}
+          colours={OPERATOR_COLOURS} />
         <select className="province-select" style={s.province} value={mapProvince || ""} aria-label="Province"
           onChange={e => setMapProvince(e.target.value || null)}>
           {MAP_PROVINCES.map(([code, label]) => {
@@ -310,12 +389,26 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         <SearchBox target={target} province={mapProvince} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} />
       </div>
       <div className="toolbar-row" style={s.row}>
+        <select className="province-select" style={s.province} value={pointType} aria-label="Type"
+          onChange={e => setPointType(e.target.value)}>
+          {pointType === "none" && <option value="none" disabled>No wells or facilities</option>}
+          {POINT_TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} />
+        <FieldPicker fields={summary?.fields} value={field} onChange={setField} />
+      </div>
+      <div className="toolbar-row" style={s.row}>
       <div style={s.tools} role="group" aria-label="Select">
         <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
           style={{ ...ui.chip, ...(!drawing ? ui.chipOn : {}) }}><Icon as={MousePointer2} />Click</button>
         <button type="button" aria-pressed={drawing} onClick={() => setDrawing(true)}
-          style={{ ...ui.chip, ...(drawing ? ui.chipOn : {}) }}><Icon as={Lasso} />Draw area</button>
+          style={{ ...ui.chip, ...(drawing ? ui.chipOn : {}) }}><Icon as={Lasso} />Select area</button>
         {(selecting || drawing) && <button type="button" onClick={clear} style={ui.chip}><Icon as={X} />Clear</button>}
+      </div>
+      <div style={s.tools} role="group" aria-label="Filters">
+        <StepThrough total={stepping.key === stepKey ? stepping.total : 0} at={stepping.key === stepKey ? stepping.at : null}
+          noun={stepNoun} busy={stepping.busy} onStep={stepBy} />
+        {filtered && <button type="button" onClick={clearFilters} style={ui.chip}><Icon as={FilterX} />Clear filters</button>}
       </div>
       <div style={{ ...s.tools, marginLeft: "auto" }} role="group" aria-label="View">
         <button type="button" aria-pressed={!view3d} onClick={() => setView3d(false)}
@@ -340,20 +433,20 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   ) : null;
   const layers = (
     <LayerRail layers={SHOWN_LAYERS} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
-      onColourBy={setColourBy} statuses={statuses} onStatuses={setStatuses} operators={operators} landHolders={landHolders}
+      onColourBy={c => { autoColour.current = false; setColourBy(c); }} statuses={statuses} onStatuses={setStatuses} operators={operators} landHolders={landHolders}
       basemap={basemap} onBasemap={setBasemap} floating />
   );
   const map = (
     <>
-      <MapView data={data} extent={summary?.extent} fitKey={mapProvince || "all"} onView={setView} pipelines={show.pipelines ? pipes.data : null}
-        land={landData} landColours={landColours}
+      <MapView data={data} extent={summary?.extent} fitKey={`${mapProvince || "all"}|${targetKey}|${formation || ""}|${field || ""}`} onView={setView} pipelines={show.pipelines ? pipes.data : null}
+        land={landData} grid={grid} landColours={landColours}
         show={show} colourBy={colourBy}
         operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
         onDrawCancel={() => setDrawing(false)} visible={visible} view3d={view3d} terrain={terrain} basemap={basemap} related={related}
         pickedPipe={picked?.kind === "pipeline" ? picked.id : null} links={links}
         fitPadding={phone ? 24 : { top: 120, bottom: 40, left: 400, right: 360 }} />
-      {noData && <div className="home-note">No map data for {target}{mapProvince ? ` in ${MAP_PROVINCES.find(([c]) => c === mapProvince)[1]}` : ""}</div>}
+      {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{mapProvince ? ` in ${MAP_PROVINCES.find(([c]) => c === mapProvince)[1]}` : ""}</div>}
       {show.pipelines && pipes.data?.partial && (
         <div className="home-note">The {pipes.data.features.length.toLocaleString()} longest of {pipes.data.total.toLocaleString()} pipelines in view: zoom in for every one</div>
       )}
@@ -407,7 +500,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         <aside className="float-panel" aria-label="Layers">
           <button type="button" style={s.layersHead} aria-expanded={layersOpen} onClick={() => setLayersOpen(o => !o)}>
             <span style={ui.iconRow}><Icon as={Layers} />Layers</span>
-            <span style={s.caret}><Icon as={layersOpen ? ChevronUp : ChevronDown} size={16} /></span>
+            <span style={s.caret}>
+              <span style={s.layersOn}>{SHOWN_LAYERS.filter(k => show[k]).length} on</span>
+              <Icon as={layersOpen ? ChevronUp : ChevronDown} size={16} />
+            </span>
           </button>
           {layersOpen && layers}
         </aside>
@@ -425,7 +521,8 @@ const s = {
   layersHead: { display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", background: "none",
                 border: "none", color: C.text, fontFamily: "inherit", fontSize: 14, fontWeight: 600, padding: "12px 16px",
                 cursor: "pointer" },
-  caret: { color: C.muted, fontSize: 16 },
+  caret: { color: C.muted, fontSize: 16, display: "flex", alignItems: "center", gap: 8 },
+  layersOn: { fontSize: 12, fontWeight: 400 },
   hide: { position: "absolute", top: 10, right: 10, width: 28, height: 28, borderRadius: "50%", border: "none",
           display: "flex", alignItems: "center", justifyContent: "center",
           background: C.raised, color: C.textSoft, fontSize: 18, lineHeight: "26px", cursor: "pointer", zIndex: 1 },

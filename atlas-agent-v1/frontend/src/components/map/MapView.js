@@ -5,7 +5,8 @@ import { namedRows } from "../../utils/rows";
 import {
   BASEMAP_STYLE, WESTERN_CANADA, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
   SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION, SATELLITE_TILES,
-  SATELLITE_MAX_ZOOM, SATELLITE_ATTRIBUTION, RELATED_COLOUR
+  SATELLITE_MAX_ZOOM, SATELLITE_ATTRIBUTION, RELATED_COLOUR, GRID_COLOUR, ATS_DETAIL_TILES, ATS_DETAIL_FROM, ALBERTA_BOUNDS,
+  GRID_ATTRIBUTION
 } from "../../constants/map";
 
 // The map (MapLibre GL, drawn on the graphics card): one GeoJSON source per layer, built once per data load; colour,
@@ -167,7 +168,7 @@ const landColour = colours => {
   return pairs.length ? ["match", ["get", "holder"], ...pairs, OTHER_COLOUR] : OTHER_COLOUR;
 };
 
-export default function MapView({ data, extent = null, fitKey = null, onView, pipelines, land, landColours, show, colourBy, operatorColours,
+export default function MapView({ data, extent = null, fitKey = null, onView, pipelines, land, grid = null, landColours, show, colourBy, operatorColours,
                                   statuses, selected, shapes, drawing, flyTo, focus, onPick, onShape, onDrawCancel,
                                   visible = true, fitPadding = FIT_PADDING, view3d = false, terrain = false, basemap = "dark",
                                   related = [], pickedPipe = null, links = null }) {
@@ -203,6 +204,24 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       m.addSource("focus", { type: "geojson", data: empty });
       m.addImage("facility", hollowSquare(13, FACILITY_COLOUR, "#0b0f14"));
       const r = (small, large) => ["interpolate", ["linear"], ["zoom"], 4, small, 12, large];
+      // the township grid under every Atlas layer: outlines (getting firmer zoomed in) and labels from zoom 8.5; zoomed
+      // in on Alberta, its official sections, quarters and LSDs as images from the province's map service
+      m.addSource("survey-grid", { type: "geojson", data: empty, attribution: GRID_ATTRIBUTION });
+      m.addSource("ats-detail", { type: "raster", tiles: [ATS_DETAIL_TILES], tileSize: 256, minzoom: ATS_DETAIL_FROM,
+                                  bounds: ALBERTA_BOUNDS });
+      m.addLayer({ id: "ats-detail", type: "raster", source: "ats-detail", minzoom: ATS_DETAIL_FROM, layout: { visibility: "none" },
+                   // brightness reversed (min above max inverts the image): the service's dark labels on white halos and
+                   // light grey lines become light labels on dark halos and mid-grey lines, readable on the dark map
+                   paint: { "raster-brightness-min": 0.95, "raster-brightness-max": 0.2, "raster-opacity": 0.9,
+                            "raster-fade-duration": 0 } });
+      m.addLayer({ id: "survey-grid", type: "line", source: "survey-grid", minzoom: 6, filter: ["has", "line"], layout: { visibility: "none" },
+                   paint: { "line-color": GRID_COLOUR, "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.3, 10, 1.1],
+                            "line-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0.22, 9, 0.6] } });
+      m.addLayer({ id: "survey-grid-labels", type: "symbol", source: "survey-grid", minzoom: 8.5, filter: ["!", ["has", "line"]],
+                   layout: { visibility: "none", "text-field": ["get", "label"], "text-font": ["Noto Sans Regular"],
+                             "text-size": ["interpolate", ["linear"], ["zoom"], 8.5, 10, 12, 13] },
+                   paint: { "text-color": GRID_COLOUR, "text-halo-color": "#0b0f14", "text-halo-width": 1.4,
+                            "text-opacity": 0.85 } });
       m.addLayer({ id: "shapes-fill", type: "fill", source: "shapes", paint: { "fill-color": SELECTION_COLOUR, "fill-opacity": 0.08 } });
       m.addLayer({ id: "shapes-line", type: "line", source: "shapes", paint: { "line-color": SELECTION_COLOUR, "line-width": 2 } });
       // BC land under everything else: each title's boxes faintly filled, its outline drawn (the outline features carry
@@ -255,7 +274,9 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                    paint: { "circle-radius": r(3.5, 10), "circle-opacity": 0, "circle-stroke-color": MOVE_COLOUR,
                             "circle-stroke-width": 1.5 } });
       m.addLayer({ id: "facilities", type: "symbol", source: "facilities",
-                   layout: { "icon-image": "facility", "icon-allow-overlap": true, "icon-size": r(0.35, 1.2) } });
+                   // ignore-placement: the squares never push the township labels off the map
+                   layout: { "icon-image": "facility", "icon-allow-overlap": true, "icon-ignore-placement": true,
+                             "icon-size": r(0.35, 1.2) } });
       m.addImage("incident", incidentMarker(), { pixelRatio: 2 });
       m.addLayer({ id: "incidents", type: "symbol", source: "incidents",
                    layout: { "icon-image": "incident", "icon-size": r(0.55, 0.95), "icon-allow-overlap": true,
@@ -471,6 +492,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     m.getSource("pipe-highlight").setData(pipeHighlight(pipeById.current.get(pickedPipe)));
   }), [pickedPipe, pipelines]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => whenReady(m => m.getSource("land").setData(land || empty)), [land]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => whenReady(m => m.getSource("survey-grid").setData(grid || empty)), [grid]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => whenReady(m => {
     m.setPaintProperty("land-fill", "fill-color", landColour(landColours));
     m.setPaintProperty("land-line", "line-color", landColour(landColours));
@@ -483,6 +505,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     ["pipelines", "pipelines-old", "pipe-casing", "pipe-line", "pipe-ends", "pipe-end-labels"]
       .forEach(id => m.setLayoutProperty(id, "visibility", show.pipelines ? "visible" : "none"));
     ["land-fill", "land-line"].forEach(id => m.setLayoutProperty(id, "visibility", show.land ? "visible" : "none"));
+    ["survey-grid", "survey-grid-labels", "ats-detail"].forEach(id => m.setLayoutProperty(id, "visibility", show.grid ? "visible" : "none"));
     m.setLayoutProperty("selected", "visibility", show.wells ? "visible" : "none");
     ["well-stack", "related"].forEach(id => m.setLayoutProperty(id, "visibility", show.wells ? "visible" : "none"));
     m.setLayoutProperty("selected-facilities", "visibility", show.facilities ? "visible" : "none");

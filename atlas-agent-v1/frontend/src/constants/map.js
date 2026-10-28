@@ -18,6 +18,19 @@ export const SATELLITE_MAX_ZOOM = 14;  // Sentinel-2's detail; the map enlarges 
 export const SATELLITE_ATTRIBUTION =
   '<a href="https://cloudless.eox.at">Sentinel-2 cloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025)';
 
+// Township grid: every Dominion Land Survey township from the backend (/map/grid: Alberta's ATS v4.1 and Indigenous
+// Services Canada's DLS grid). Zoomed in, Alberta's sections, quarters and legal subdivisions come straight from the
+// Government of Alberta's ATS map service (Open Government Licence – Alberta; answers the page's CORS), drawn as images:
+// its layers 1–6 and 15–20 (section, quarter and LSD outlines and labels; townships are drawn by Atlas).
+export const GRID_COLOUR = "#c9d3df";
+export const ATS_DETAIL_TILES = "https://geospatial.alberta.ca/titan/rest/services/base/alberta_township_system/MapServer/export" +
+  "?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&dpi=96" +
+  "&layers=show:1,2,3,4,5,6,15,16,17,18,19,20&f=image";
+export const ATS_DETAIL_FROM = 12;  // the service draws sections from about this zoom
+export const ALBERTA_BOUNDS = [-120.1, 48.9, -109.9, 60.1];
+export const GRID_ATTRIBUTION =
+  'Township grid: <a href="https://open.alberta.ca/licence">Government of Alberta (ATS)</a>, Indigenous Services Canada (DLS)';
+
 // What the map shows before the data says where it is: British Columbia, Alberta and Saskatchewan
 export const WESTERN_CANADA = [[-139.1, 48.2], [-101.3, 60.1]];
 
