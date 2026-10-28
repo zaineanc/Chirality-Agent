@@ -26,10 +26,21 @@ const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "p
 const POINT_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];  // asked for per view
 const VIEW_WAIT = 200;  // ms after the map stops before asking for the points in its view
 // The map's provinces: one at a time (each regulator's data in one view, and fewer points to draw), BC first on opening
-const MAP_PROVINCES = [["BC", "BC"], ["AB", "Alberta"], ["SK", "Saskatchewan"], [null, "All"]];
+const MAP_PROVINCES = [["BC", "British Columbia"], ["AB", "Alberta"], ["SK", "Saskatchewan"], [null, "All provinces"]];
 const FIRST_PROVINCE = "BC";
 // pipelines sent for a view: zoomed out (a province or more) the longest few thousand, the trunk lines, else up to 10,000
 const pipeLimit = zoom => (zoom < 7 ? 3000 : 10000);
+// The pipelines asked for cover the view snapped outward to a grid (a quarter of a map tile at that zoom), so small
+// pans keep the same request and the lines already loaded; routes come thinned for the zoom (whole levels)
+function pipeView(bbox, zoom) {
+  const z = Math.floor(zoom), step = 360 / 2 ** z / 4;
+  const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+  const [w, s, e, n] = bbox;
+  return { zoom: z, bbox: [clamp(Math.floor(w / step) * step, -180, 180), clamp(Math.floor(s / step) * step, -90, 90),
+                           clamp(Math.ceil(e / step) * step, -180, 180), clamp(Math.ceil(n / step) * step, -90, 90)]
+    .map(v => +v.toFixed(4)) };
+}
+const aborted = e => e?.name === "AbortError";
 const ALL_STATUSES = new Set(STATUS.map(([k]) => k));
 const NO_SELECTION = { wells: [], facilities: [] };
 const TABS = [["status", "Status and report"], ["layers", "Layers"], ["details", "Details"]];
@@ -76,6 +87,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [show, setShow] = useState({ wells: true, facilities: true, incidents: false, dormant: false, moves: false,
                                      pipelines: false, land: false });
   const [pipes, setPipes] = useState({ key: null, data: null });    // the view's pipelines, asked for when the layer is on
+  const [pipeError, setPipeError] = useState(null);
   const [land, setLand] = useState({ target: null, data: null });    // the same for the Land layer
   const [colourBy, setColourBy] = useState("status");
   const [statuses, setStatuses] = useState(ALL_STATUSES);
@@ -112,26 +124,35 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const shownStatuses = statuses.size === ALL_STATUSES.size ? null : [...statuses].sort().join(",");
   useEffect(() => {
     if (!view) return;
-    let current = true;
+    const control = new AbortController();  // a newer view cancels this one's request
     const timer = setTimeout(() => {
       getMapView({ bbox: view.bbox, target: target || null, statuses: shownStatuses, layers: shownPoints || "none",
-                   province: mapProvince })
-        .then(d => { if (current) { setPoints(d); setError(null); } })
-        .catch(e => { if (current) setError(e.message); });
+                   province: mapProvince, signal: control.signal })
+        .then(d => { setPoints(d); setError(null); })
+        .catch(e => { if (!aborted(e)) setError(e.message); });
     }, VIEW_WAIT);
-    return () => { current = false; clearTimeout(timer); };
+    return () => { control.abort(); clearTimeout(timer); };
   }, [view, target, mapProvince, shownPoints, shownStatuses, dataVersion]);
   const data = useMemo(() => (points && summary ? { ...points, operators: summary.operators } : null), [points, summary]);
 
-  const pipeKey = view ? `${target}|${mapProvince}|${view.bbox.join(",")}|${pipeLimit(view.zoom)}|${dataVersion}` : null;
+  // the pipelines of the view: one request at a time (a newer view cancels the older one), retried once when the
+  // connection drops (e.g. while the backend restarts); a failure shows its own note and clears on the next success
+  const pv = view ? pipeView(view.bbox, view.zoom) : null;
+  const pipeKey = pv ? `${target}|${mapProvince}|${pv.bbox.join(",")}|${pv.zoom}|${pipeLimit(pv.zoom)}|${dataVersion}` : null;
   useEffect(() => {
     if (!show.pipelines || !pipeKey || pipes.key === pipeKey) return;
-    let current = true;
+    const control = new AbortController();
+    const ask = () => getMapPipelines({ target: target || null, bbox: pv.bbox, limit: pipeLimit(pv.zoom), province: mapProvince,
+                                        zoom: pv.zoom, signal: control.signal });
     const timer = setTimeout(() => {
-      getMapPipelines(target || null, view.bbox, pipeLimit(view.zoom), mapProvince).then(d => { if (current) setPipes({ key: pipeKey, data: d }); })
-        .catch(e => { if (current) setError(e.message); });
+      ask().catch(e => {
+        if (aborted(e) || !(e instanceof TypeError)) throw e;  // TypeError = no answer at all ("Failed to fetch")
+        return new Promise(resolve => setTimeout(resolve, 1500)).then(() => (control.signal.aborted ? null : ask()));
+      })
+        .then(d => { if (d) { setPipes({ key: pipeKey, data: d }); setPipeError(null); } })
+        .catch(e => { if (!aborted(e)) setPipeError(e.message); });
     }, VIEW_WAIT);
-    return () => { current = false; clearTimeout(timer); };
+    return () => { control.abort(); clearTimeout(timer); };
   }, [show.pipelines, pipeKey]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -274,10 +295,21 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     <StatusPanel status={status} statusError={statusError} running={running} job={job} onUpdate={() => start("update")}
       composer={composer} reportReady={reportReady} />
   );
+  // Two rows: what the map shows (operator, province, search), then how to work with it (select, 2D / 3D)
   const toolbar = (
     <div style={s.toolbar}>
-      <OperatorSelect targets={targets} value={target} onChange={setTarget} all labelClassName="visually-hidden" />
-      <SearchBox target={target} province={mapProvince} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} />
+      <div className="toolbar-row" style={s.row}>
+        <OperatorSelect targets={targets} value={target} onChange={setTarget} all labelClassName="visually-hidden" />
+        <select className="province-select" style={s.province} value={mapProvince || ""} aria-label="Province"
+          onChange={e => setMapProvince(e.target.value || null)}>
+          {MAP_PROVINCES.map(([code, label]) => {
+            const empty = code && summary && !summary.provinces?.[code];  // the operator picked has nothing there
+            return <option key={label} value={code || ""}>{empty ? `${label} (no data)` : label}</option>;
+          })}
+        </select>
+        <SearchBox target={target} province={mapProvince} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} />
+      </div>
+      <div className="toolbar-row" style={s.row}>
       <div style={s.tools} role="group" aria-label="Select">
         <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
           style={{ ...ui.chip, ...(!drawing ? ui.chipOn : {}) }}><Icon as={MousePointer2} />Click</button>
@@ -285,23 +317,14 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
           style={{ ...ui.chip, ...(drawing ? ui.chipOn : {}) }}><Icon as={Lasso} />Draw area</button>
         {(selecting || drawing) && <button type="button" onClick={clear} style={ui.chip}><Icon as={X} />Clear</button>}
       </div>
-      <div style={s.tools} role="group" aria-label="Province">
-        {MAP_PROVINCES.map(([code, label]) => {
-          const empty = code && summary && !summary.provinces?.[code];  // the operator picked has nothing there
-          return (
-            <button key={label} type="button" aria-pressed={mapProvince === code} onClick={() => setMapProvince(code)}
-              title={empty ? `No map data for ${target} in ${label}` : undefined}
-              style={{ ...ui.chip, ...(mapProvince === code ? ui.chipOn : {}), ...(empty ? s.emptyChip : {}) }}>{label}</button>
-          );
-        })}
-      </div>
-      <div style={s.tools} role="group" aria-label="View">
+      <div style={{ ...s.tools, marginLeft: "auto" }} role="group" aria-label="View">
         <button type="button" aria-pressed={!view3d} onClick={() => setView3d(false)}
           style={{ ...ui.chip, ...(!view3d ? ui.chipOn : {}) }}><Icon as={MapIcon} />2D</button>
         <button type="button" aria-pressed={view3d} onClick={() => setView3d(true)}
           style={{ ...ui.chip, ...(view3d ? ui.chipOn : {}) }}><Icon as={Box} />3D</button>
         {view3d && <button type="button" aria-pressed={terrain} onClick={() => setTerrain(t => !t)}
           style={{ ...ui.chip, ...(terrain ? ui.chipOn : {}) }}><Icon as={Mountain} />Terrain</button>}
+      </div>
       </div>
     </div>
   );
@@ -335,6 +358,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         <div className="home-note">The {pipes.data.features.length.toLocaleString()} longest of {pipes.data.total.toLocaleString()} pipelines in view: zoom in for every one</div>
       )}
       {error && <div className="home-note home-note-error">{error}</div>}
+      {!error && show.pipelines && pipeError && <div className="home-note home-note-error">Pipelines couldn't load: {pipeError}</div>}
     </>
   );
 
@@ -394,9 +418,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
 }
 
 const s = {
-  toolbar: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
+  toolbar: { display: "flex", flexDirection: "column", gap: 8 },
+  row: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
   tools: { display: "flex", gap: 6 },
-  emptyChip: { opacity: 0.45 },
+  province: { ...ui.input, padding: "6px 10px", flex: "0 0 auto", cursor: "pointer" },
   layersHead: { display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", background: "none",
                 border: "none", color: C.text, fontFamily: "inherit", fontSize: 14, fontWeight: 600, padding: "12px 16px",
                 cursor: "pointer" },

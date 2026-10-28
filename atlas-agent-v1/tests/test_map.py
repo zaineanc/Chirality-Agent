@@ -198,6 +198,7 @@ def map_client(map_db, monkeypatch):
             raise HTTPException(status_code=404, detail="not on the list")
         return groups[target]
     monkeypatch.setattr(server, "_target_codes", codes)
+    server._pipelines_answers.clear()
     return TestClient(server.app)
 
 
@@ -313,3 +314,57 @@ def test_selection_details_endpoint(map_client):
     d = map_client.post("/map/selection/details", json=body).json()
     assert d["top_wells"][0][0] == "00003" and d["monthly"]["gas_e3m3_day"][-1] == round(600 / DAYS_AUG, 2)
     assert map_client.post("/map/selection/details", json={"shapes": [[[0, 0], [1, 1]]]}).status_code == 400
+
+
+ORIGIN = {"Origin": "http://localhost:3000", "Accept-Encoding": "gzip"}
+
+
+def test_server_errors_reach_the_page_as_json(map_client, monkeypatch):
+    """An error inside a request comes back as JSON with the CORS header, so the page can show it (without the header
+    the browser only says "Failed to fetch")."""
+    from backend import map_data
+
+    def broken(*a, **k):
+        raise RuntimeError("database is locked")
+    monkeypatch.setattr(map_data, "pipelines", broken)
+    res = map_client.get("/map/pipelines", params={"bbox": "-180,-90,180,90"}, headers=ORIGIN)
+    assert res.status_code == 500 and res.json() == {"detail": "RuntimeError: database is locked"}
+    assert res.headers.get_list("access-control-allow-origin") == ["http://localhost:3000"]
+
+
+def test_pipeline_answers_kept_and_sent_with_one_cors_header(map_client, map_db, monkeypatch):
+    """The same view asked twice is answered from the kept bytes (no new build), each answer with the CORS header
+    once."""
+    calls = []
+    real = map_db.pipelines
+    monkeypatch.setattr(map_db, "pipelines", lambda *a, **k: calls.append(1) or real(*a, **k))
+    params = {"bbox": "-123,55,-120,58", "zoom": 8}
+    first = map_client.get("/map/pipelines", params=params, headers=ORIGIN)
+    second = map_client.get("/map/pipelines", params=params, headers=ORIGIN)
+    assert first.status_code == second.status_code == 200 and first.content == second.content and len(calls) == 1
+    assert second.headers.get_list("access-control-allow-origin") == ["http://localhost:3000"]
+    assert {f["properties"]["id"] for f in second.json()["features"]} == {"000000027-1", "000000028-1"}
+
+
+def test_pipelines_thinned_by_zoom(map_db):
+    """Zoomed out, points closer than a pixel are dropped; each route keeps its first and last point."""
+    from sqlalchemy import update
+    from backend import db
+    from backend.pipeline import conformed
+    path = "[[" + ",".join(f"[{-121 - i * 0.0001:.4f},56.0]" for i in range(50)) + ",[-121.05,56.02]]]"
+    with map_db.get_engine().begin() as conn:
+        conn.execute(update(db.bc_pipelines).where(db.bc_pipelines.c.segment_id == "000000027-1").values(paths=path))
+    conformed.build_conformed(map_db.get_engine())
+    map_db._cache.clear()
+    full = next(f for f in map_db.pipelines()["features"] if f["properties"]["id"] == "000000027-1")
+    thin = next(f for f in map_db.pipelines(zoom=6)["features"] if f["properties"]["id"] == "000000027-1")
+    full_line, thin_line = full["geometry"]["coordinates"][0], thin["geometry"]["coordinates"][0]
+    assert len(full_line) == 51 and len(thin_line) < 6
+    assert thin_line[0] == [-121.0, 56.0] and thin_line[-1] == [-121.05, 56.02]
+
+
+def test_pipelines_for_an_operator_in_a_view(map_db):
+    """An operator filter with a view and a province, as the map asks (pandas gives the operator mask read-only:
+    narrowing it in place failed with "output array is read-only")."""
+    lines = map_db.pipelines({"BC00010"}, bbox=[-123, 55, -120, 58], province="BC", zoom=8)
+    assert [f["properties"]["id"] for f in lines["features"]] == ["000000027-1"]

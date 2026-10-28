@@ -39,11 +39,12 @@ export const getMapLand = target => request(`/map/land${target ? `?target=${enco
 const query = params => Object.entries(params).filter(([, v]) => v != null && v !== "")
   .map(([k, v]) => `${k}=${encodeURIComponent(Array.isArray(v) ? v.join(",") : v)}`).join("&");
 export const getMapLayers = (target, province) => request(`/map/layers?${query({ target, province })}`);
-export const getMapView = ({ bbox, target, statuses, layers, province }) =>
-  request(`/map/view?${query({ bbox, target, statuses, layers, province })}`);
+// `signal` (an AbortController's) cancels a request the map no longer needs (it has moved on)
+export const getMapView = ({ bbox, target, statuses, layers, province, signal }) =>
+  request(`/map/view?${query({ bbox, target, statuses, layers, province })}`, { signal });
 export const getMapSearch = (q, target, province) => track(null, call(`/map/search?${query({ q, target, province })}`));
-export const getMapPipelines = (target, bbox, limit, province) =>
-  request(`/map/pipelines?${query({ target, bbox, limit, province })}`);
+export const getMapPipelines = ({ target, bbox, limit, province, zoom, signal }) =>
+  request(`/map/pipelines?${query({ target, bbox, limit, province, zoom })}`, { signal });
 export const getMapDetail = (kind, id) => request(`/map/detail?kind=${kind}&id=${encodeURIComponent(id)}`);
 export const postMapSelection = body => request("/map/selection", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)

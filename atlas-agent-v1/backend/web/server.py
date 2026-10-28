@@ -4,8 +4,11 @@ import json
 import re
 import threading
 import time
+import traceback
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from . import jobs
@@ -28,6 +31,34 @@ async def _lifespan(app):
 
 app = FastAPI(lifespan=_lifespan)
 
+
+class ErrorsAsJson:
+    """An error inside a request answered as JSON (500, {"detail": ...}) inside the CORS middleware, so the browser
+    can read it and the page shows what went wrong (an error that escapes reaches the browser without CORS headers,
+    which it reports only as "Failed to fetch"). The traceback is printed in the backend's console."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        started = False
+
+        async def sending(message):
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+        try:
+            await self.app(scope, receive, sending)
+        except Exception as e:
+            if started:  # the answer had begun: nothing more can be sent
+                raise
+            traceback.print_exc()
+            await JSONResponse({"detail": f"{type(e).__name__}: {e}"}, status_code=500)(scope, receive, send)
+
+
+app.add_middleware(ErrorsAsJson)  # added before CORS, so CORS wraps it and adds its headers to the error too
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000"],
@@ -528,12 +559,29 @@ def map_search(q: str, target: str | None = None, province: str | None = None):
 
 @app.get("/map/pipelines")
 def map_pipelines(request: Request, target: str | None = None, bbox: str | None = None, limit: int = 10_000,
-                  province: str | None = None):
+                  province: str | None = None, zoom: int | None = None):
     """The Map page's pipeline routes as GeoJSON (asked for when the layer is switched on): in a view (bbox) or
-    everywhere, at most `limit`, the longest first when there are too many; gzipped."""
-    from ..map_data import pipelines
-    return _json(request, pipelines(_map_codes(target), _bbox(bbox) if bbox else None, max(1, limit),
-                                    _province(province)))
+    everywhere, at most `limit`, the longest first when there are too many, thinned for `zoom`; gzipped. The last
+    answers are kept (panning back to a view costs nothing) until the map's data changes."""
+    from .. import map_data
+    zoom = None if zoom is None else max(0, min(22, zoom))
+    key = (map_data._data().get("key"), target, bbox, limit, province, zoom, "gzip" in request.headers.get("accept-encoding", ""))
+    with _pipelines_lock:
+        body = _pipelines_answers.get(key)
+        if body is not None:
+            _pipelines_answers.move_to_end(key)
+    if body is None:
+        body = _json(request, map_data.pipelines(_map_codes(target), _bbox(bbox) if bbox else None, max(1, limit),
+                                                 _province(province), zoom)).body
+        with _pipelines_lock:
+            _pipelines_answers[key] = body
+            while len(_pipelines_answers) > PIPELINE_ANSWERS:
+                _pipelines_answers.popitem(last=False)
+    return Response(body, media_type="application/json", headers={"Content-Encoding": "gzip"} if key[-1] else None)
+
+
+PIPELINE_ANSWERS = 40  # pipeline answers kept (their bytes, gzipped: ~1 MB each at most)
+_pipelines_answers, _pipelines_lock = OrderedDict(), threading.Lock()
 
 
 @app.get("/map/land")

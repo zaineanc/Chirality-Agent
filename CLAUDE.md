@@ -1507,7 +1507,21 @@ says. Suggested order, cheapest first: F2 → F1 → F4 → F3.
   (`bc_pipelines`). Gap to check first: well status is stored as the current status only (no status history), so
   "producing then abandoned" needs an abandonment/status date from the BCER files or would be inferred from production
   stopping; history before 2022 has no production. BC only on the map (AB/SK wells have no coordinates yet).
-- **F7. Faster pipeline loading on the map (POTENTIAL TASK, 2026-10-26: user asked to keep it on the list, not now).**
+- **F7. Faster pipeline loading on the map. PARTLY DONE 2026-10-28 (user asked: "it fails to fetch").** Not reproduced on
+  the user's data (every direct and browser request answered 200), but found: (a) a backend error reaches the browser
+  without CORS headers, which it reports only as "Failed to fetch" → `ErrorsAsJson` ASGI middleware in `web/server.py`
+  (added before CORS, so CORS wraps it) answers 500 `{"detail": "<Type>: <message>"}` and prints the traceback; (b)
+  pipeline requests piled up (up to 8 open, slowest 9.2 s) → Home cancels superseded view and pipeline requests
+  (AbortController), retries a pipelines request once on a dropped connection, shows pipeline failures in their own note
+  (they used to stick in the shared error until a points request succeeded); (c) the view asked for snaps outward to a
+  quarter-tile grid (`pipeView`), so small pans reuse the loaded lines; (d) `pipelines(..., zoom)` thins routes to ~1 point
+  per pixel (`_route` tolerance = 360 / (256 × 2^zoom) degrees; zoomed-out Alberta keeps ~5% of points, zoom 8 ~26%) and
+  rounds coordinates to match; (e) the last 40 answers are kept as gzipped bytes keyed by the map cache key + query
+  (`_pipelines_answers`). After: 1 request open at a time, slowest 1.2 s, no failures (14 cancelled as intended). Tests:
+  `test_server_errors_reach_the_page_as_json`, `test_pipeline_answers_kept_and_sent_with_one_cors_header`,
+  `test_pipelines_thinned_by_zoom`. (Checked on the way: Starlette's CORS middleware does not duplicate headers on a
+  reused Response.) Still open below: vector tiles, binary coordinates.
+  Original note (2026-10-26):
   Today (`map_data.pipelines`, `GET /map/pipelines`): 429,366 segments (AB 323,510, SK 99,695, BC 6,161), ~3.5M route
   points kept as flat numpy arrays in the map cache; each view asks again after every move (200 ms wait) and gets
   GeoJSON for the segments with a point in the view, at most 10,000 (3,000 below zoom 7), longest first, `partial` when

@@ -34,7 +34,7 @@ export default function SearchBox({ target, province, onChoose }) {
     onChoose(item);
   };
   return (
-    <div style={s.box} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+    <div className="search-box" style={s.box} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
       <input type="search" value={text} placeholder="Search wells and facilities" aria-label="Search wells and facilities"
         style={s.input} onChange={e => { setText(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
         onKeyDown={e => {

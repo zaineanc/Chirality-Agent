@@ -756,23 +756,44 @@ def _pipelines_frame(conn):
     return pipes, points
 
 
-def _route(points, row):
-    """A pipeline's parts as [[[lon, lat], ...], ...] from the flat point arrays."""
+def _route(points, row, tolerance=None, decimals=5):
+    """A pipeline's parts as [[[lon, lat], ...], ...] from the flat point arrays. With `tolerance` (degrees), points
+    that fall in the same tolerance-sized cell as the point before are dropped (each part keeps its first and last), so
+    a route has about one point per screen pixel at the zoom it is drawn at."""
     a, b = row["first"], row["last"]
     xy = np.column_stack([points["lon"][a:b], points["lat"][a:b]])
     cuts = list(np.flatnonzero(points["start"][a:b])) + [b - a]
-    return [xy[i:j].tolist() for i, j in zip(cuts[:-1], cuts[1:])]
+    parts = []
+    for i, j in zip(cuts[:-1], cuts[1:]):
+        part = xy[i:j]
+        if tolerance and len(part) > 2:
+            cell = np.round(part / tolerance)
+            keep = np.ones(len(part), dtype=bool)
+            keep[1:] = np.any(cell[1:] != cell[:-1], axis=1)
+            keep[-1] = True
+            part = part[keep]
+        parts.append(np.round(part, decimals).tolist())
+    return parts
 
 
-def pipelines(codes=None, bbox=None, limit=PIPELINE_LIMIT, province=None):
+def _text(value):
+    """A cell as text or None (missing values are None, NaN or pandas NA depending on the column's type)."""
+    return value if isinstance(value, str) and value else None
+
+
+def pipelines(codes=None, bbox=None, limit=PIPELINE_LIMIT, province=None, zoom=None):
     """The pipeline layer as GeoJSON (MultiLineString per segment; properties id, province, operator, operator_name,
     type, substance, status, length_m), every operator's or only `codes`'s, in `bbox` ([west, south, east, north];
     None = everywhere). At most `limit` segments (PIPELINE_LIMIT at most), the longest first, with `partial` when some
-    were left out."""
+    were left out. With `zoom` (the map's), routes are thinned to about one point per pixel and rounded to match:
+    zoomed out to a province that keeps ~5% of the points."""
     limit = min(limit, PIPELINE_LIMIT)
+    tolerance = 360 / (256 * 2 ** zoom) if zoom is not None else None  # degrees per pixel at that zoom
+    decimals = int(min(5, max(3, np.ceil(-np.log10(tolerance)) + 1))) if tolerance else 5
     d = _data()
     pipes, points = d["pipelines"], d["pipe_points"]
-    keep = np.ones(len(pipes), dtype=bool) if codes is None else pipes.operator.isin(codes).values
+    # a copy: pandas hands the mask out read-only, and it is narrowed in place below
+    keep = np.ones(len(pipes), dtype=bool) if codes is None else pipes.operator.isin(codes).to_numpy(copy=True)
     if province is not None:
         keep &= (pipes.province == province).values
     if bbox is not None and len(points["seg"]):
@@ -786,10 +807,13 @@ def pipelines(codes=None, bbox=None, limit=PIPELINE_LIMIT, province=None):
     if partial:
         chosen = chosen.sort_values("length_m", ascending=False).head(limit)
     # properties made JSON-safe; coordinates are plain floats already (walking millions of them would take seconds)
-    features = [{"type": "Feature", "geometry": {"type": "MultiLineString", "coordinates": _route(points, r)},
-                 "properties": _plain({"id": r["segment_id"], "province": r["province"], "operator": r["operator"],
-                                       "operator_name": r["operator_name"], "type": r["line_type"] or r["substance"],
-                                       "substance": r["substance"], "status": r["status"], "length_m": r["length_m"]})}
+    features = [{"type": "Feature",
+                 "geometry": {"type": "MultiLineString", "coordinates": _route(points, r, tolerance, decimals)},
+                 "properties": _plain({"id": r["segment_id"], "province": r["province"], "operator": _text(r["operator"]),
+                                       "operator_name": _text(r["operator_name"]),
+                                       "type": _text(r["line_type"]) or _text(r["substance"]),
+                                       "substance": _text(r["substance"]), "status": _text(r["status"]),
+                                       "length_m": r["length_m"]})}
                 for r in chosen.to_dict("records")]
     return {"type": "FeatureCollection", "features": features, "partial": bool(partial), "total": int(keep.sum())}
 

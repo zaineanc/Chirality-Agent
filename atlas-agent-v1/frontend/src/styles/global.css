@@ -127,9 +127,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border: 1px solid #263345; border-radius: 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
 }
 .home-toolbar { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); padding: 8px 10px; z-index: 3; }
-.home-toolbar > div { flex-wrap: nowrap !important; }
+.home-toolbar .toolbar-row { flex-wrap: nowrap !important; }
 .home-toolbar select { min-width: 190px !important; }
-.home-toolbar input[type=search] { width: 210px; }
+.home-toolbar .province-select { min-width: 150px !important; }
+.home-toolbar input[type=search] { width: 100%; }
+.home-toolbar .search-box { flex: 1 1 170px !important; min-width: 170px; }
 .home-left { position: absolute; top: 76px; left: 16px; width: 360px; max-height: calc(100% - 92px); overflow-y: auto; z-index: 3; }
 .home-show { position: absolute; top: 76px; left: 16px; z-index: 3; }
 .home-right { position: absolute; top: 76px; right: 16px; width: 320px; max-height: calc(100% - 76px - 120px); z-index: 3;
@@ -142,7 +144,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 1460px) {
   .home-toolbar { left: 392px; right: 352px; transform: none; min-width: 0; max-width: none; }
-  .home-toolbar > div { flex-wrap: wrap !important; }
+  .home-toolbar .toolbar-row { flex-wrap: wrap !important; }
   .panel-hidden .home-toolbar { left: 170px; }
 }
 /* Phone: the map first, then the panels as tabs under it */
