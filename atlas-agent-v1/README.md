@@ -35,7 +35,7 @@ cd frontend && npm install && cd ..
 Then add your business context to `business_context/` (see the README in that folder): the company
 profile, and `target_operators.csv` with the operators to profile.
 
-`.env` settings (see `.env.example` and `backend/config.py`):
+`.env` settings (see `.env.example` and `backend/core/config.py`):
 
 | Setting | Needed for |
 |---|---|
@@ -107,7 +107,7 @@ summary: each failure with its code, then what to do. If anything failed, it off
 
 The email holds only error details: source, code, message and what to do. It has no report text and no
 target-list names, so `EMAIL_ALLOWED_DOMAINS` (which keeps *reports* inside the company) doesn't apply to it.
-Codes are defined in `backend/alerts.py`.
+Codes are defined in `backend/core/alerts.py`.
 
 | Code | What happened | What to do |
 |---|---|---|
@@ -142,7 +142,7 @@ report needs (until 2026-10-02 they were also embedded, 42,917 chunks no report 
 ### AER in-situ performance presentations (vector DB)
 
 Every thermal oil-sands scheme (SAGD, cyclic steam) presents its performance to the AER each year, and the AER posts
-the slide deck (~130 PDFs since 2021; `backend/pipeline/sources/aer_insitu.py`). Each update reads the
+the slide deck (~130 PDFs since 2021; `backend/pipeline/step1_sources/aer_insitu.py`). Each update reads the
 [presentations page](https://www.aer.ca/data-and-performance-reports/activity-and-data/in-situ-performance-presentations),
 downloads only decks it hasn't seen, and caches their text page by page in `data/documents/aer_insitu/` (the PDFs
 themselves aren't kept; charts aren't read, since their numbers are in the Petrinex volumes). Each deck is linked to an
@@ -174,17 +174,17 @@ previous data and is retried on the next update, and months Petrinex hasn't publ
 
 ### AER data
 
-`backend/pipeline/sources/aer.py` downloads three Alberta Energy Regulator snapshots into the database: the Well
+`backend/pipeline/step1_sources/aer.py` downloads three Alberta Energy Regulator snapshots into the database: the Well
 Licence List (daily CSV, ~60 MB, ~2 min to download), the FIS Incident Release Report (monthly CSV, ~42 MB)
 and the Inactive Well Licence List (daily XLSX, ~12 MB). Each table is replaced whole, in one transaction,
 and only when the file changed; a failed or incomplete download keeps the previous snapshot. AER blocks
-Python's default User-Agent, so every download (`fetch` in `backend/pipeline/bronze.py`) sends a descriptive one. This is an internal
+Python's default User-Agent, so every download (`fetch` in `backend/pipeline/common/bronze.py`) sends a descriptive one. This is an internal
 research tool: AER's terms allow that use with attribution (reports cite AER as the source). Sharing reports
 or the dataset outside Chirality would need AER's permission first.
 
 ### BC Energy Regulator (British Columbia)
 
-`backend/pipeline/sources/bcer.py` (source `bcer`, a medallion source scoped to `BC`, see `backend/provinces.py`)
+`backend/pipeline/step1_sources/bcer.py` (source `bcer`, a medallion source scoped to `BC`, see `backend/core/provinces.py`)
 downloads three BCER open-data files: well production (`prod_csv.zip`, ~124 MB), drilling and operator tables
 (`drill_csv.zip`, ~46 MB) and the facility index (`facindex.csv`, ~4 MB): ~173 MB, about 1 minute to download
 (measured 2026-10-20; all three files answer Last-Modified, so an unchanged file gets a 304 (1.4 s measured), with the fingerprint as a backstop). It fills, for
@@ -205,10 +205,10 @@ British Columbia only (the other provinces' rows are never touched):
 | `bc_facilities` | The facility list (`facindex.csv`), every status, with coordinates: a well's at the same site, else the NTS unit's centre or the wells in its section (`location_precision`) |
 | `facility_volumes` / `volume_facilities` (also) | Production, flaring and venting per facility from facility receipts, under the facility's operator that month |
 
-A second source, `bcer_registers` (`backend/pipeline/sources/bcer_registers.py`), downloads BCER's pipeline incidents
+A second source, `bcer_registers` (`backend/pipeline/step1_sources/bcer_registers.py`), downloads BCER's pipeline incidents
 (the "Incidents in BC" map service, pipelines only, with coordinates) into `bc_incidents` and the Dormant Well
 Population report into `bc_dormant_wells` (BC's dormancy rule, not Alberta's inactive list); their operators are
-names, linked to BA codes by exact name. `backend/pipeline/conformed.py` then puts every source's incidents into
+names, linked to BA codes by exact name. `backend/pipeline/step3_conformed/conformed.py` then puts every source's incidents into
 one table, `incident_events` (the report and summaries count AER's rows only; the Incidents page shows all).
 
 BC operator codes never overlap Alberta's (4 characters) or Saskatchewan's (5 digits). A BC operator joins a company
@@ -254,7 +254,7 @@ Newer sources load through `backend/pipeline/` in three layers, automatically on
 | Petrinex Facility Operator History (zip-in-zip CSVs, Alberta ~7 MB + Saskatchewan ~1.4 MB, rebuilt nightly by Petrinex) | `facility_operator_history` (every facility's operator periods, by production month, with `province`) | Acquisitions and divestitures `[TRANSFERS-n]`: facilities bought and sold over 36 months, mergers first, then the largest moves |
 | Petrinex Well Infrastructure (zip-in-zip CSVs, Alberta ~67 MB + Saskatchewan ~13 MB, rebuilt nightly by Petrinex) | `well_infrastructure` (every well event: province, status, licensee, field, pool, spud date; ~824k rows, only the columns used) | Wells `[WELLINFRA-n]`: producing (flowing, pumping, gas lift; Saskatchewan: active producers), active thermal (SAGD, cyclic steam), injection, suspended and abandoned wells; producing fields and zones (Saskatchewan: pools, as its file has no fields); wellbores drilled per year, with the Saskatchewan part |
 
-**Facility transfers** (`backend/pipeline/gold/transfers.py`): a facility whose operator changes from one production
+**Facility transfers** (`backend/pipeline/step4_summaries/transfers.py`): a facility whose operator changes from one production
 month to the next is a move; moves are grouped by month, seller and buyer. Each group gets a kind: **merger** (the
 seller is a confirmed successor of the buyer, or its BA status turned AMALGAMATED within 6 months of the move),
 **internal** (seller and buyer in the same confirmed company group; left out of the report and the summary) or
@@ -264,8 +264,8 @@ include inactive facilities, so they show a deal's size, not its production. Pet
 terms allow non-commercial use with acknowledgement and ask for consent before commercial use. Atlas is
 purely research and non-commercial, so it uses the data under those terms; commercial use would need consent first.
 
-A new source is a `PipelineSource` subclass in `backend/pipeline/sources/` (fetch, to_silver, checks), its tables in
-`backend/db.py`, and a line in `SOURCES`. Petrinex and AER live in `backend/pipeline/sources/` too, but still load their own way for now.
+A new source is a `PipelineSource` subclass in `backend/pipeline/step1_sources/` (fetch, to_silver, checks), its tables in
+`backend/db/`, and a line in `SOURCES`. Petrinex and AER live in `backend/pipeline/step1_sources/` too, but still load their own way for now.
 
 ### Company IDs
 
@@ -274,7 +274,7 @@ Business Numbers in `company_identifiers`. A company can have a parent (a subsid
 company) and a `group_company_id` for adding numbers up. Parents come only from rows marked `confirmed` in
 `reference/company_review.csv` (see `reference/README.md`); the data suggests candidates there from shared
 Business Numbers, shared brand words, facilities still named after a merged company, and unlinked GHGRP reporters.
-Menu 3 rebuilds the tables (`backend/pipeline/company_ids.py`) and writes new suggestions to
+Menu 3 rebuilds the tables (`backend/pipeline/step2_companies/company_ids.py`) and writes new suggestions to
 `data/company_candidates.csv` (`company_candidates.py`). The summaries and the report use the groups: a report on
 an operator covers every BA code of its group (parent, subsidiaries, merged companies), and a company's confirmed
 aliases (e.g. a partnership reporting to GHGRP under its own name) count under it.
@@ -282,7 +282,7 @@ aliases (e.g. a partnership reporting to GHGRP under its own name) count under i
 ### Database
 
 Structured data lives in a SQLite file, `data/metafor.db` (git-ignored, ~330 MB), with the tables defined in
-`backend/db.py`:
+`backend/db/`:
 
 | Table | Holds |
 |---|---|
@@ -303,7 +303,7 @@ update might be running.
 ### Company database (SQL Server or Azure SQL)
 
 The local SQLite file is the default. To keep the data in a company database instead, set a few lines in `.env`;
-`backend/db_connection.py` builds the connection and nothing else changes. Supported: **SQL Server** (a company
+`backend/db/connection.py` builds the connection and nothing else changes. Supported: **SQL Server** (a company
 server, the kind you open in SSMS) and **Azure SQL Database** / Managed Instance.
 
 1. Install the driver: `pip install -r requirements-sqlserver.txt` and
@@ -359,12 +359,12 @@ real server yet.
 A company with no confirmed links has the same numbers in both. A bought company counts under its buyer for the
 whole period, including months before the deal ("pro forma"), so a group can show more than its parent reported.
 
-`operator_summary` (`backend/pipeline/gold/operator_summary.py`) has one row per BA code that reported Petrinex volumetric
+`operator_summary` (`backend/pipeline/step4_summaries/operator_summary.py`) has one row per BA code that reported Petrinex volumetric
 data (~610 operators; filter on `last_production_month` for current producers). The source tables hold many
 rows per operator (months, facilities, wells, incidents), so they are never joined row to row, which would
 multiply the totals: each table is totalled per BA code first, and those results are joined on the code. It
 is rebuilt at the end of every update, and menu option 5 exports it (largest producers first). Columns
-(comments in `backend/db.py`):
+(comments in `backend/db/`):
 
 | Columns | From |
 |---|---|
@@ -397,7 +397,7 @@ Each target operator also gets **month-by-month** files: menu 5 writes `data/exp
 per target (`<target>/monthly.csv`, `by_facility_type.csv`, `by_area.csv`) and `all_targets_monthly.csv`,
 `all_targets_by_facility_type.csv` and `all_targets_by_area.csv` with every target (long format: filter or pivot on
 `target_name`, `month`, `province` and the breakdown column); the panel's Exports card downloads one target's three
-files or all of them, as a zip (`/export/target_monthly?target=<name>`). Computed by `backend/pipeline/gold/monthly.py` from the stored tables in a
+files or all of them, as a zip (`/export/target_monthly?target=<name>`). Computed by `backend/pipeline/step5_monthly/monthly.py` from the stored tables in a
 few seconds. Every update also stores it as the gold table `target_monthly` (for the target list at that time), and
 menus 8 and 9 copy that table to an external database (see the menu table); the CSV files are computed afresh when
 exported, so they follow the current target list.
@@ -456,33 +456,38 @@ atlas-agent-v1/
 ├── main.py                        # Menu entry point
 ├── business_context/              # Files the LLM gets as business context (.md/.txt/.csv/.xlsx)
 ├── backend/                       # one folder per job
-│   ├── config.py                  # Paths and .env settings
-│   ├── db.py                      # Every table definition; get_engine()
-│   ├── db_connection.py           # Which database (SQLite / SQL Server / Azure SQL), check (menu 6)
-│   ├── db_tables.py               # List the tables: layer, rows, last update, purpose (menu 7)
-│   ├── targets.py                 # Reads the target list (business_context/target_operators.csv)
-│   ├── pipeline/                  # DATA IN (menu 3): bronze → silver → gold
-│   │   ├── update.py              # Runs every source in order, then gold (update_all_sources)
-│   │   ├── base.py, runner.py     # The per-source contract, and running it
-│   │   ├── bronze.py, silver.py   # Raw files kept; silver transaction + cleaning helpers
-│   │   ├── quality.py             # Quality checks, recorded in quality_checks
-│   │   ├── companies.py           # Links published company names to BA codes (exact rules)
-│   │   ├── company_ids.py         # Company IDs, parents and groups (+ confirmed rows of reference/)
-│   │   ├── company_candidates.py  # Suggests company links for review
-│   │   ├── sources/               # One module per source
-│   │   │   ├── petrinex_reference.py  # Petrinex PDF lists → BA/facility tables
-│   │   │   ├── aer_insitu.py          # AER in-situ presentations → text cache + vector DB
-│   │   │   ├── petrinex_volumes.py    # Petrinex monthly volumes → per-operator totals
-│   │   │   ├── aer.py                 # AER well licences, incidents, inactive wells
-│   │   │   ├── bcer.py                # Medallion source: BC Energy Regulator (BC wells, production, facilities)
-│   │   │   ├── ghgrp.py, grants.py    # Medallion sources: ECCC GHGRP, federal grants
-│   │   │   ├── petrinex_operator_history.py  # Medallion source: facility operator periods
-│   │   │   ├── petrinex_well_infrastructure.py  # Medallion source: every well's status, field, pool
+│   ├── core/                      # Shared by everything (no heavy imports)
+│   │   ├── config.py              # Paths and .env settings
+│   │   ├── targets.py             # Reads the target list (business_context/target_operators.csv)
+│   │   ├── provinces.py, metrics.py, geo.py  # Provinces; volume/emissions metrics; survey-grid geometry
+│   │   └── alerts.py, progress.py, run_lock.py  # Error codes; terminal progress; one action at a time
+│   ├── db/                        # The database: every table, one file per layer; get_engine()
+│   │   ├── tables_downloaded.py   # Petrinex and AER as published (volumes, lists, AER snapshots)
+│   │   ├── tables_sources.py      # Cleaned per-source tables (step 1)
+│   │   ├── tables_companies.py    # Company groups and name links (step 2)
+│   │   ├── tables_conformed.py    # One table per kind, every province (step 3)
+│   │   ├── tables_summaries.py    # Transfers, operator/company summaries, monthly series (steps 4-5)
+│   │   ├── tables_housekeeping.py # Loads, quality checks, update history
+│   │   ├── migrate.py, rows.py    # Bring an old database up to date; what a load writes
+│   │   ├── connection.py          # Which database (SQLite / SQL Server / Azure SQL), check (menu 6)
+│   │   └── catalog.py             # List the tables: layer, rows, last update, purpose (menu 7)
+│   ├── pipeline/                  # DATA IN (menu 3): Update data, steps run in this order
+│   │   ├── run_update.py          # The conductor: steps 1 → 9 (update_all_sources)
+│   │   ├── step1_sources/         # 1 Download and clean every source, one module per source
+│   │   │   ├── petrinex_volumes.py, petrinex_reference.py  # Petrinex volumes; PDF lists → BA/facility tables
+│   │   │   ├── petrinex_well_infrastructure.py, petrinex_operator_history.py, petrinex_business_associates.py
+│   │   │   ├── aer.py, aer_spatial.py, aer_insitu.py  # AER snapshots; locations; in-situ decks → vector DB
+│   │   │   ├── bcer.py, bcer_registers.py, bc_tenure.py  # BC Energy Regulator; registers; land titles
+│   │   │   ├── sk_energy.py           # Saskatchewan wells, incidents, pipelines
+│   │   │   ├── ghgrp.py, grants.py    # ECCC GHGRP, federal grants
 │   │   │   └── petrinex_files.py      # Petrinex public-data API URLs, zip-in-zip CSV reader
-│   │   └── gold/
-│   │       ├── transfers.py           # Facilities changing operator → facility_transfers (deals, mergers)
-│   │       ├── operator_summary.py    # One row per operator from every table; CSV export (menu 5)
-│   │       └── monthly.py             # Each target's monthly series, for time-series analysis (menu 5)
+│   │   ├── step2_companies/       # 2 Company groups (company_ids.py); link suggestions (company_candidates.py, step 8)
+│   │   ├── step3_conformed/       # 3 One table per kind, every province (conformed.py, conformed_map.py)
+│   │   ├── step4_summaries/       # 4 Facility transfers (transfers.py); operator/company summaries (operator_summary.py)
+│   │   ├── step5_monthly/         # 5 Each target's monthly series (monthly.py)
+│   │   ├── step6_exports/         # 6 CSV exports (exports.py); 7 map cache, 9 statistics: see pipeline/__init__.py
+│   │   ├── common/                # Shared by the steps: source contract, bronze/silver, quality checks, name links
+│   │   └── update_log.py          # What each update did (the Sources page's history)
 │   ├── documents/                 # The vector DB: narrative documents only
 │   │   ├── base.py, registry.py   # Document source contract; the registered sources
 │   │   ├── loaders.py, chunking.py    # File loaders (PDF); row-aware, change-stable chunking
@@ -521,10 +526,10 @@ atlas-agent-v1/
 
 ## Adding a data source
 
-**A table of records** (the usual case): write a `PipelineSource` in `backend/pipeline/sources/<name>.py`
-(`fetch`, `to_silver`, `checks`; see `ghgrp.py`), define its silver tables in `backend/db.py`, add it to
-`SOURCES` in `backend/pipeline/sources/__init__.py`, then add its columns to
-`backend/pipeline/gold/operator_summary.py` and an evidence section in `backend/report/evidence.py`.
+**A table of records** (the usual case): write a `PipelineSource` in `backend/pipeline/step1_sources/<name>.py`
+(`fetch`, `to_silver`, `checks`; see `ghgrp.py`), define its silver tables in `backend/db/`, add it to
+`SOURCES` in `backend/pipeline/step1_sources/__init__.py`, then add its columns to
+`backend/pipeline/step4_summaries/operator_summary.py` and an evidence section in `backend/report/evidence.py`.
 
 **Documents** (PDFs or pages of text). Only narrative text belongs in the vector DB; for rows, set `embed = False`
 and store them with `save_tables` instead:
@@ -535,7 +540,7 @@ and store them with `save_tables` instead:
    `retrieved_at` in their metadata.
 2. If you need a new file type (HTML, CSV, a Playwright download), add a loader to `documents/loaders.py`.
    Prose documents can use the default chunking (v2's text splitter). For tables, override
-   `split_documents()` like `pipeline/sources/petrinex_reference.py` does. It uses `documents/chunking.py` to
+   `split_documents()` like `pipeline/step1_sources/petrinex_reference.py` does. It uses `documents/chunking.py` to
    keep whole rows together, with chunk boundaries that don't move when rows are added, so unchanged chunks are
    never re-embedded.
 3. Register an instance in `backend/documents/registry.py`.

@@ -39,7 +39,7 @@ OPTIONS = {
 MENU = "\nAtlas by Chirality — Oil & Gas E&P Tool\n" + "".join(f"  {k}  {label}\n" for k, (label, _) in OPTIONS.items())
 
 
-# Options that change the data or use an LLM request: they hold the shared run lock (backend/run_lock.py), so only
+# Options that change the data or use an LLM request: they hold the shared run lock (backend/core/run_lock.py), so only
 # one runs at a time across this terminal and the web panel
 LOCKED = {"1", "3", "4", "8", "9", "10"}
 
@@ -78,7 +78,7 @@ def main():
         return
     lock = None
     if choice in LOCKED:
-        from backend.run_lock import RunLock, Busy
+        from backend.core.run_lock import RunLock, Busy
         try:
             lock = RunLock(RUN_LABELS[choice], "terminal menu").acquire()
         except Busy as e:
@@ -87,7 +87,7 @@ def main():
     try:
         if choice not in RUN_LABELS:
             return run(choice)
-        from backend import alerts
+        from backend.core import alerts
         alerts.start_run()
         try:
             run(choice)
@@ -113,16 +113,16 @@ def run(choice):
             from backend.web.launcher import startup_frontend_and_backend
             startup_frontend_and_backend()
         case "3":
-            from backend.pipeline.update import update_all_sources
+            from backend.pipeline.run_update import update_all_sources
             update_all_sources()
         case "4":
             from backend.report import run_email_report
             run_email_report(update_data=False)
         case "5":
-            from backend.pipeline.gold.operator_summary import export_csv, export_target_csv
-            from backend.pipeline.gold.monthly import export_monthly, export_operator_monthly
-            from backend.targets import load_target_operators
-            from backend.progress import progress
+            from backend.pipeline.step4_summaries.operator_summary import export_csv, export_target_csv
+            from backend.pipeline.step5_monthly.monthly import export_monthly, export_operator_monthly
+            from backend.core.targets import load_target_operators
+            from backend.core.progress import progress
             with progress("Exporting", total=5) as steps:
                 steps.item("Operator and company summaries")
                 export_csv()
@@ -137,34 +137,34 @@ def run(choice):
                 print(f"Every operator's monthly series: {export_operator_monthly()}")
                 steps.advance()
                 steps.item("The Exports page's files")
-                from backend.pipeline.gold.exports import build_exports, LATEST_DIR
+                from backend.pipeline.step6_exports.exports import build_exports, LATEST_DIR
                 build_exports()
                 print(f"The Exports page's files: {LATEST_DIR}")
                 steps.advance()
         case "6":
-            from backend.db_connection import check_connection
+            from backend.db.connection import check_connection
             check_connection()
         case "7":
-            from backend.db_tables import list_tables
+            from backend.db.catalog import list_tables
             list_tables()
         case "8":
-            from backend.pipeline.gold.monthly import export_monthly_to_db
+            from backend.pipeline.step5_monthly.monthly import export_monthly_to_db
             export_monthly_to_db()
         case "9":
-            from backend.pipeline.gold.monthly import export_monthly_to_db, check_export_settings
+            from backend.pipeline.step5_monthly.monthly import export_monthly_to_db, check_export_settings
             check_export_settings()  # first, so a wrong setting doesn't cost a whole update
-            from backend.pipeline.update import update_all_sources
+            from backend.pipeline.run_update import update_all_sources
             update_all_sources()
             export_monthly_to_db(rebuild=False)  # the update just stored it
         case "10":
-            from backend import update_log
+            from backend.pipeline import update_log
             from backend.db import get_engine
             sources = update_log.retry_sources(get_engine())
             if not sources:
                 print("Nothing to update: no source failed in its last update and every source has been checked.")
                 return
             print("Updating: " + ", ".join(update_log.LABELS[k] for k in sources))
-            from backend.pipeline.update import update_all_sources
+            from backend.pipeline.run_update import update_all_sources
             update_all_sources(sources)
         case _:
             print("Not a valid input.")

@@ -83,17 +83,38 @@ commingled); priorities and unfunded initiatives are not in the
 data yet (listed in `NOT_IN_DATA` in `backend/report/prompt.py`). A first version of the **dataset** exists: `operator_summary` (roadmap step 5, below),
 exported to CSV with menu 5; the report doesn't read from it yet.
 
+## Backend layout, phase 1 of 2 (reorganised again 2026-10-30, user asked: "easy to follow", pipeline numbered; files
+moved with git mv, no logic changed)
+- `backend/core/`: config, provinces, metrics, geo, alerts, progress, run_lock, targets (shared, no heavy imports;
+  `config.PROJECT_ROOT` now goes up three folders).
+- `backend/db/` (was db.py, db_connection.py, db_tables.py): `tables_downloaded / _sources / _companies / _conformed /
+  _summaries / _housekeeping.py` (each table with its comments, text unchanged), `metadata.py`, `rows.py`
+  (`data_columns`, `unique_rows`), `migrate.py` (ADDED_COLUMNS, `_add_missing_columns`, `_add_missing_keys`),
+  `connection.py`, `catalog.py` (menu 7); `__init__.py` keeps `get_engine` / `optimize` and re-exports every table, so
+  `from backend.db import x` is unchanged.
+- `backend/pipeline/`: `run_update.py` (was update.py) runs, in order, `step1_sources/` (was sources/),
+  `step2_companies/` (company_ids, company_candidates), `step3_conformed/` (conformed, conformed_map),
+  `step4_summaries/` (was gold/: transfers, operator_summary, `build_gold`), `step5_monthly/`, `step6_exports/`, then
+  7 map cache (`map_data.prepare`), 8 link suggestions, 9 statistics; `common/` (base, bronze, silver, quality, runner,
+  shapefile, companies); `update_log.py` (was backend/update_log.py). The numbered list is `pipeline/__init__.py`'s
+  docstring; each step package has one too. (Python can't import a name starting with a digit, so `stepN_`.)
+- Proof: a baseline on the DB copy (the update's build steps run, then 49 tables' content hashes, every target's
+  evidence and sources, both summaries, the monthly series, the map summary) identical before and after; the CREATE
+  SQL of all 56 tables and their indexes identical for SQLite and SQL Server; tests 264 pass (+2 known data-dependent);
+  menu 7 runs. Phase 2 (not done): `app/` (server.py split into routes; map_data / land_data / survey_grid /
+  incident_log / acquisitions into `app/pages/`). Older notes below name the old paths in places.
+
 ## Backend layout (reorganised 2026-09-30: files moved, no logic changed)
 `backend/` has one folder per job: `pipeline/` = data in (menu 3: `update.py`, the medallion modules, `sources/`
 with every source incl. `petrinex_reference.py`, `petrinex_volumes.py`, `aer.py`, `ghgrp.py`, `grants.py`,
 `petrinex_operator_history.py`, `petrinex_files.py` (Petrinex public-data API URL + zip-in-zip CSV reader), and
-`gold/transfers.py`, `gold/operator_summary.py`; **since 2026-10-20** `sources/bcer.py` = BC Energy Regulator, scoped to
-`BC`; `backend/provinces.py` (no heavy imports) = the one province registry `PROVINCES`, `code_province`); `documents/` = the vector DB kept for company documents (`base.py`, `registry.py`,
+`step4_summaries/transfers.py`, `step4_summaries/operator_summary.py`; **since 2026-10-20** `sources/bcer.py` = BC Energy Regulator, scoped to
+`BC`; `backend/core/provinces.py` (no heavy imports) = the one province registry `PROVINCES`, `code_province`); `documents/` = the vector DB kept for company documents (`base.py`, `registry.py`,
 `loaders.py`, `chunking.py`, `embeddings.py`, `vector_store.py`, `retrieval.py`); `report/` = data out (menus 4/1:
 `run.py`, `evidence.py`, `sections/`, `prompt.py`, `llm.py`, `output.py`, `mail.py`, `business_context.py`, `quota.py`); `web/` =
 the control panel (`server.py` = uvicorn `backend.web.server:app`, `jobs.py`, `launcher.py`). `config.py` and
 `db.py` stay at the top. The email writer is `mail.py`, not `email.py` (that would shadow Python's `email`).
-**Code-health split (2026-10-07, user asked; no logic changed):** `backend/metrics.py` (no heavy imports) is the one
+**Code-health split (2026-10-07, user asked; no logic changed):** `backend/core/metrics.py` (no heavy imports) is the one
 home of the volume and emissions metrics (`VOLUMES`, `EMISSIONS`: summary column, report label, activity, products),
 `BBL_PER_M3`, `MCF_PER_10E3M3`, `BOE_PER_10E3M3_GAS`, `MIN_VOLUME_FOR_CHANGE`, `WATER_TYPES`; `by_column` / `by_label`
 give the summaries' and the evidence's views. `report/evidence.py` (~200 lines) keeps picking operators, company
@@ -111,14 +132,14 @@ imports pull in sentence-transformers + transformers). Importing `report.evidenc
 went from ~9 s to ~1 s; a report loads the model only for an operator with in-situ decks. Keep these imports lazy.
 
 ## How a report works (keep it this way)
-1. Menu 3 (`update_all_sources` in `pipeline/update.py`) downloads data — no LLM involved, 0 requests:
+1. Menu 3 (`update_all_sources` in `pipeline/run_update.py`) downloads data — no LLM involved, 0 requests:
    - Petrinex PDFs (BA list, Facility IDs, field/pool codes) → chunks → FAISS in `data/vector_db/`, and the
      BA and Facility ID rows → SQLite `petrinex_ba`, `petrinex_facilities` (`save_reference_tables` in
-     `pipeline/sources/petrinex_reference.py`, called from `update_source` in `pipeline/update.py`).
+     `pipeline/step1_sources/petrinex_reference.py`, called from `update_source` in `pipeline/run_update.py`).
    - Petrinex monthly volumetric CSVs (2022-01 →) → totals per operator × activity × product → SQLite
-     `volumes` table (`backend/pipeline/sources/petrinex_volumes.py`, tables in `backend/db.py`).
+     `volumes` table (`backend/pipeline/step1_sources/petrinex_volumes.py`, tables in `backend/db/`).
    - AER snapshots (Well Licence List, FIS Incident Release Report, Inactive Well Licence List) → SQLite
-     `well_licences`, `incidents`, `inactive_wells` (`backend/pipeline/sources/aer.py`, downloads via `bronze.fetch`).
+     `well_licences`, `incidents`, `inactive_wells` (`backend/pipeline/step1_sources/aer.py`, downloads via `bronze.fetch`).
    - Then the **medallion pipeline** (`backend/pipeline/`, added 2026-09-30) runs its sources, one after another:
      bronze (the latest copy of each raw file in `data/bronze/<source>/`, recorded in `bronze_files`; unchanged
      downloads skipped by "not modified"/fingerprint) → silver (`to_silver` builds cleaned tables, quality checks
@@ -129,7 +150,7 @@ went from ~9 s to ~1 s; a report loads the model only for an operator with in-si
      `petrinex_operator_history` (→ `facility_operator_history`: every facility's operator periods, 375,747 rows /
      155,797 facilities; `end_month` None = current; ~7 MB zip, nightly, no Last-Modified so fingerprint) and
      `petrinex_well_infrastructure` (→ `well_infrastructure`, 666,037 well events; 67 MB zip, nightly). A source =
-     `PipelineSource` subclass (`fetch`, `to_silver`, `checks`) in `pipeline/sources/` + tables in `db.py` + a line
+     `PipelineSource` subclass (`fetch`, `to_silver`, `checks`) in `pipeline/step1_sources/` + tables in `db.py` + a line
      in `SOURCES`. Bump `rules_version` when cleaning changes: silver rebuilds from bronze with no download.
      A silver table whose columns changed in `db.py` is dropped and recreated inside the load's transaction
      (`silver._columns_changed`, 2026-09-30); the DELETE runs first so SQLite's driver has opened the transaction
@@ -138,19 +159,19 @@ went from ~9 s to ~1 s; a report loads the model only for an operator with in-si
      sources share by province** (`well_infrastructure`, `facility_operator_history`, `business_associates`, and `volumes`
      for BC's rows): a scoped replace (`provinces=`) raises "columns changed: rebuild every source that writes it" instead
      of recreating them; to change such a table's columns, drop it by hand and bump every writer's `rules_version`.
-     `pipeline/companies.py` links published names to BA codes by **exact rules only** (cleaned name =
+     `pipeline/common/companies.py` links published names to BA codes by **exact rules only** (cleaned name =
      `match_key`; volumetric names first, then unique ACTIVE BA-list names; grants also via GHGRP's Business
-     Numbers). Petrinex and AER live in `pipeline/sources/` but still load their own way; they move onto the contract in the
+     Numbers). Petrinex and AER live in `pipeline/step1_sources/` but still load their own way; they move onto the contract in the
      cleaning phase (`pipeline/download.py` is gone: since 2026-10-19 every source downloads through `bronze.fetch`).
-   - Last, gold: `build_gold` (`pipeline/gold/__init__.py`) first rebuilds `facility_transfers` (`gold/transfers.py`:
+   - Last, gold: `build_gold` (`pipeline/step4_summaries/__init__.py`) first rebuilds `facility_transfers` (`step4_summaries/transfers.py`:
      operator changes between consecutive periods, grouped by month × seller × buyer; kind = `merger` if the seller
      is a confirmed successor of the buyer or turned AMALGAMATED within 6 months, `internal` if both are in one
      confirmed group, else `asset transfer`; a deal = 10+ facilities in one move; 18,160 moves, 2,363 deals),
-     then `operator_summary` (`pipeline/gold/operator_summary.py`, ~3 s): one row per BA code in the
+     then `operator_summary` (`pipeline/step4_summaries/operator_summary.py`, ~3 s): one row per BA code in the
      volumetric data (612), each table **totalled per BA code first, then joined on the code** (never a
      row-to-row join: different grains multiply rows). Menu 5 exports it to `data/exports/operator_summary_<date>.csv`.
      The module must not import `backend.documents` or `pipeline.update` (they load the embedding model); it takes the metric
-     definitions from `backend/metrics.py`, as the report's evidence does (a test checks both). Since 2026-09-30 it also has GHGRP columns
+     definitions from `backend/core/metrics.py`, as the report's evidence does (a test checks both). Since 2026-09-30 it also has GHGRP columns
      (`ghgrp_year`, facilities, CO2e, change, methane, flaring/venting/fugitive; blank, not 0, when not reported)
      and grant columns (`grants`, `grants_value`, `grants_latest_start`; relevant agreements only). When db.py's
      columns change, the table is dropped and recreated on the next build (`_schema_current`); until then
@@ -192,7 +213,7 @@ The web app (menu 2) is a **control panel, not a chat** (since 2026-09-28): `bac
 **Export CSV** button: the stored table as the last update built it, never rebuilt there, so it can't clash
 with a running update; 404 until built); `backend/web/jobs.py` runs **one action at a time** in a background
 thread (a second start returns 409, so the database never has two writers) and captures printed output as a
-live log. **Shared run lock (2026-10-02):** `backend/run_lock.py` `RunLock(action, where)` = an OS lock on
+live log. **Shared run lock (2026-10-02):** `backend/core/run_lock.py` `RunLock(action, where)` = an OS lock on
 `data/atlas.lock` (msvcrt / fcntl, freed when the process ends, even on a crash; holder info in `atlas.lock.json`),
 held by every web job and by menu options 1, 3, 4, 8, 9 (`main.LOCKED`), so the terminal and the panel never run two
 of them at once (the panel answers 409 with who holds it; the menu prints it). Keep a reference to the acquired lock
@@ -206,7 +227,7 @@ the backend, waits until `/jobs/current` answers (60 s limit), then starts `npm 
 port 8000 is already in use (another copy would answer the readiness check). React's dev server prints
 "Local" / "On Your Network" URLs on start — that is Create React App output, not a menu option.
 
-- **Failures and error codes (2026-10-01, user asked):** `backend/alerts.py` (no heavy imports): `CODES` (E1xx download,
+- **Failures and error codes (2026-10-01, user asked):** `backend/core/alerts.py` (no heavy imports): `CODES` (E1xx download,
   E2xx file/quality, E3xx database/disk, E401 setting, E5xx LLM, E601 email, E70x no data/operators, E900 other),
   `classify(exception)`, `AtlasError(code, msg)` (a `RuntimeError`; raised by report/run.py and llm.py), a run-level
   failure log (`start_run`, `record`, `failures`). Every catch that keeps a source's previous data also calls
@@ -260,7 +281,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   logs), and `business_context/*` except README and `_example_*` (company profile and target list are
   confidential — don't copy target-list names into committed files). The business_context README already
   pushed to GitHub names a few example target-list companies (repo is private; low risk; reword only if asked).
-- **Company database connector (2026-09-30, set up, not connected):** `backend/db_connection.py` picks the database
+- **Company database connector (2026-09-30, set up, not connected):** `backend/db/connection.py` picks the database
   from `.env`: `DB_TYPE` = `sqlite` (default, `data/metafor.db`) | `sqlserver` (company server / SSMS) | `azure_sql`,
   with `DB_SERVER`, `DB_NAME`, `DB_AUTH` (named after SSMS's list: `sql`, `windows`, `entra_mfa`, `entra_integrated`,
   `entra_managed_identity`, `entra_service_principal`), `DB_USER`, `DB_PASSWORD`, optional `DB_PORT`/`DB_DRIVER`/
@@ -286,7 +307,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
 - Petrinex reference tables: `save_reference_tables` replaces both tables and their `loads` record
   (`petrinex_reference`) in one transaction; facility rows repeated across a page break collapse by code
   (first position, last copy); a `position` column keeps the Petrinex list order. A facility's `operator_ba`
-  must be a real BA code from the BA list (`_operator_code` in `pipeline/sources/petrinex_reference.py`): the trailing code, else the first
+  must be a real BA code from the BA list (`_operator_code` in `pipeline/step1_sources/petrinex_reference.py`): the trailing code, else the first
   standalone code after the status date, else a code glued to its own BA name ("PARTNERSHIPA5D1"). Fixed
   2026-09-30: 66 facilities had a misread code (the name's last 4 letters, or a location such as "22W4") or
   none; 3 cut-off rows ("ABGS0122588 16-22-13-17W4 GGS FOR") correctly have none. Proven with a baseline:
@@ -376,7 +397,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     comparisons as ratios on normalized figures, scope stated, group codes named, ranking on NEED and WINNABILITY,
     every engagement point cites its number and says why it favours this operator, notes never the main support,
     grants not presented as Alberta upstream unless the title says so.
-  - Step 5, Petrinex Well Infrastructure (`pipeline/sources/petrinex_well_infrastructure.py`, silver
+  - Step 5, Petrinex Well Infrastructure (`pipeline/step1_sources/petrinex_well_infrastructure.py`, silver
     `well_infrastructure`: 666,037 well events, 19 columns, first facility link kept; 67 MB zip, loads in ~67 s;
     DB 213 -> 333 MB). Evidence `_well_evidence` (WELLINFRA-n, by licensee): producing (FLOW/PUMP/GASLFT) by fluid,
     **active thermal wells = no mode + type SAGD/CYCL** (producers and steam injectors, not told apart: SAGD wells
@@ -484,7 +505,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
 - **AER in-situ presentations + vector DB in use (2026-10-02, user asked):** the vector DB now holds **narrative text
   only**. `PetrinexSource.embed = False` (`documents/base.py` flag; `update_source` saves its tables, skips embedding and
   removes old vectors via `vector_store.remove_db`): the 42,917 Petrinex chunks (96 MB, ~28 min first build) are gone.
-  New document source `pipeline/sources/aer_insitu.py` (`AerInsituSource`, registered in `documents/registry.py`;
+  New document source `pipeline/step1_sources/aer_insitu.py` (`AerInsituSource`, registered in `documents/registry.py`;
   `EMBEDDED` = embed sources): lists the PDFs on AER's in-situ presentations page (131, 2021–2025), downloads only new
   ones (~1.4 GB first time), caches page text in `data/documents/aer_insitu/*.json` (PDFs not kept; copyright footers
   stripped; pages < 80 chars dropped), links each deck to a BA code via the approval number in its file name and AER's
@@ -568,7 +589,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     refreshed every month (`[-0:]`); the tests' data fingerprint skips `atlas.lock*` (locked while an action runs).
 - **British Columbia (BCER) (2026-10-20, user asked; branch `worktree-bc-integration`, built and verified on a copy of the
   DB, never on the real `metafor.db`):**
-  - Source `pipeline/sources/bcer.py` (`BCERSource`, key `bcer`, `rules_version = 5`): `prod_csv.zip` ~124 MB, `drill_csv.zip`
+  - Source `pipeline/step1_sources/bcer.py` (`BCERSource`, key `bcer`, `rules_version = 5`): `prod_csv.zip` ~124 MB, `drill_csv.zip`
     ~46 MB, `facindex.csv` ~4 MB (173 MB, 53 s to download measured; all three answer Last-Modified, so `fetch` sends
     If-Modified-Since and gets 304 when unchanged (1.4 s measured), with the fingerprint as a backstop). Feeds
     `volumes` (province `BC`), `bc_well_production` (per-well monthly rows, new table), `well_infrastructure`,
@@ -654,7 +675,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
 - **BC Map (2026-10-20, user asked: Atlas towards a data integration tool with spatial analysis; BC first, the boss's
   deadline end of October; branch `bc-registers`, spec `docs/superpowers/specs/2026-10-20-bc-map-design.md`, plan
   `docs/superpowers/plans/2026-10-20-bc-map.md`; built and checked on the DB copy only):**
-  - **Conformed tables** (`backend/pipeline/conformed.py`, `build_conformed` after company groups, before gold):
+  - **Conformed tables** (`backend/pipeline/step3_conformed/conformed.py`, `build_conformed` after company groups, before gold):
     `incident_events` = every source's incidents (AER's projected unchanged, BC's from `bc_incidents`, `source`
     aer/bcer); the report, summaries and monthly series count `source = "aer"` only, the Incidents page shows all (BC
     rows with AER-only columns blank). `inactive_well_events` (the earlier plan's Task 2) is NOT built yet.
@@ -801,7 +822,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     Used for the Filter's Month From / To. Checked on the Data overview's production table (Mar 2024 – Apr 2026 →
     26 of 56 rows); `CI=true` build clean.
   - **BC land / acquisition footprint (2026-10-21, user asked: explore mineral and land rights, "start with BC"; branch
-    `bc-land`):** new pipeline source `bc_tenure` (`pipeline/sources/bc_tenure.py`, after `bcer_registers`): the Provincial
+    `bc-land`):** new pipeline source `bc_tenure` (`pipeline/step1_sources/bc_tenure.py`, after `bcer_registers`): the Provincial
     Oil and Gas Tenure Registry Extract (`ips_extract.zip`, ~40 MB, monthly, pipe-separated latin-1 CSVs in a month-named
     folder; Open Government Licence – BC) → `bc_titles` (44,817; 11,043 active, ~5.77 M ha), `bc_title_owners`,
     `bc_title_tracts`, `bc_title_rights`, `bc_title_wells`, `bc_title_shapes`; holders linked by exact name (`company_links`
@@ -852,7 +873,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       540,379 licences with surface lat/long; ST102 shapefile → `ab_facility_locations` 125,162; FIS release shapefile →
       `ab_release_locations` 86,317; Enhanced Pipeline shapefile → `ab_pipelines` 323,510 segments, routes ~59 MB) and
       `sk_energy` (`sources/sk_energy.py`, gis.saskatchewan.ca ArcGIS, paged: `sk_well_locations` 174,072 completions,
-      `sk_incidents` 51,752, `sk_pipelines` 99,695 pipelines + flowlines). `pipeline/shapefile.py` reads .shp/.dbf
+      `sk_incidents` 51,752, `sk_pipelines` 99,695 pipelines + flowlines). `pipeline/common/shapefile.py` reads .shp/.dbf
       without a GIS library. Licences: AER copyright (internal non-commercial, AER named; whole-file redistribution needs
       permission); SK Standard Unrestricted Use Data Licence v2.0 (attribution required; the Pipelines service states no
       licence: assumed the same, not confirmed with the ministry).
@@ -860,7 +881,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       event (FromToIDType WI) → `well_production` (WITHOUT ROWID), loads `petrinex_well_volumes[_sk]`; a one-time
       backfill re-downloads every stored month (measured 13 min AB + 5.5 min SK). Per-well oil equals the operator
       totals exactly (2026-07: AB 13,031,753, SK 2,089,252 m³). 11.47M rows with BC's copy; **DB copy 829 MB → 2.07 GB**.
-    - Conformed map tables (`pipeline/conformed_map.py`, built in `build_conformed`): `well_locations` (a map well = a
+    - Conformed map tables (`pipeline/step3_conformed/conformed_map.py`, built in `build_conformed`): `well_locations` (a map well = a
       licence; BC = WA number), `facility_locations` (BC list, AB ST102, Petrinex facilities without a point placed at
       their wells by LSD → section → township; all SK ones: 12,408 by section), `pipeline_segments`, `inactive_well_events`
       (BC dormant + AB inactive), AER release points and SK incidents (source `sk`) in `incident_events`, BC per-well rows
@@ -1081,7 +1102,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       facility layer uses its own `INFRAID`); AB/SK land rights not on the map (SK PNG dispositions exist in the
       Petroleum service, layer 13); the first Update data after this takes ~20 extra minutes (backfill + ~400 MB of
       AER/SK downloads; bronze measured AER 370 MB, SK 279 MB before the incident fields were trimmed).
-- **Terminal progress display (2026-10-05, user asked):** `backend/progress.py` `progress(label, total=None)`, a
+- **Terminal progress display (2026-10-05, user asked):** `backend/core/progress.py` `progress(label, total=None)`, a
   context manager: `.item(text)`, `.advance(n)`; no total = a spinner with elapsed time. One redrawn bottom line;
   nested displays share it (outer step › inner bar; outer shrinks to `3/11` when the line is too long); while
   active, sys.stdout is a proxy that clears the bar before printed text and redraws it after a complete line, so
@@ -1093,7 +1114,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   decks (`_read_deck`), embedding (chunks of 512, replaces sentence-transformers' own bar), the report (steps +
   an LLM spinner), menu 5 exports and menu 8. Tests: a fake terminal (`_FakeTerminal` in test_app.py).
 - **Decision (2026-09-28): keep the vector DB and RAG code** (now `backend/documents/`: `vector_store.py`,
-  `retrieval.py`, `embeddings.py`; the embed step in `pipeline/update.py`) for company documents (roadmap 4). Today menu 3 still embeds
+  `retrieval.py`, `embeddings.py`; the embed step in `pipeline/run_update.py`) for company documents (roadmap 4). Today menu 3 still embeds
   the Petrinex PDFs, but the report doesn't search them, so `documents/retrieval.py` has no callers yet. Don't remove
   these without asking.
 - Also still open from earlier reviews: steps 2–11 of the roadmap.
@@ -1200,7 +1221,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   the range's Gas tile is in boe (`gasRangeBoe` = range gas × 35.3147 ÷ 6, "average boe/day" or "boe/month") with
   10³m³ and MMcf under it (the latest month's Gas tile is still in 10³m³). **boe verified (same day, user asked):** every
   boe in Atlas = (oil + condensate) m³ × 6.2898 + gas 10³m³ × 35.3147 ÷ 6 (6 Mcf : 1 bbl, the convention in company
-  reports): `DataPage.js`, `gold/monthly.py`, `gold/operator_summary.py`, `report/sections/` (the last two from `backend/metrics.py`). Recomputed from raw `volumes` for all 41 targets × 5,600 month-province rows: backend and page match within
+  reports): `DataPage.js`, `step5_monthly/monthly.py`, `step4_summaries/operator_summary.py`, `report/sections/` (the last two from `backend/core/metrics.py`). Recomputed from raw `volumes` for all 41 targets × 5,600 month-province rows: backend and page match within
   0.0002% (beyond the 0.1 rounding). Every Total production tip and the coverage note say boe is an energy
   equivalence, not a value equivalence (`BOE_NOTE`). **Gas is never shown as barrels (same day, user asked):** both
   Gas tiles (`GasTile`) headline the volume in 10³m³ with "≈ N MMcf · N boe as oil equivalent" under it; the production
@@ -1380,14 +1401,14 @@ Suggested order: A → B (after asking) → 2 → 3 → 4 → 6 → 7 → 8 → 
 ### Company IDs (steps 1–2 built 2026-09-30)
 - `companies` (`company_id` = `CO-` + main BA code; `parent_company_id`, `group_company_id` = top of the chain,
   `relation` subsidiary/successor, `since`) and `company_identifiers` (company, `id_type` ba_code/business_number/
-  name, value, source, method), rebuilt on every update by `pipeline/company_ids.py` (`build_companies`, between the
+  name, value, source, method), rebuilt on every update by `pipeline/step2_companies/company_ids.py` (`build_companies`, between the
   pipeline sources and gold): 706 companies (every Petrinex reporter plus codes GHGRP/grants names link to), 2,120
   identifiers. Checks: every reporter has a company, no parent cycles (fail), confirmed rows that can't be applied,
   a BN shared by two groups, placeholder BNs (GHGRP has `123456789`).
 - Parents come **only** from rows marked `confirmed` in `reference/company_review.csv` (committed; public names only;
   `reference/README.md` explains the columns). Kinds: `subsidiary` (child code → parent code), `successor` (merged
   code → buyer, `since`), `alias` (a published name without a BA code, e.g. a GHGRP partnership → parent).
-- `pipeline/company_candidates.py` suggests rows (status `candidate`): shared CRA Business Numbers (strong, but
+- `pipeline/step2_companies/company_candidates.py` suggests rows (status `candidate`): shared CRA Business Numbers (strong, but
   direction must be checked: 7 pairs, one of them the wrong way round and one false, a forestry company paired with
   a power producer), facilities still named after a merged code now under another operator
   (strong if ≥50% and ≥5 facilities; the best reach 88–100%), shared brand words (check;
@@ -1415,16 +1436,16 @@ Suggested order: A → B (after asking) → 2 → 3 → 4 → 6 → 7 → 8 → 
   597 groups. Proven: evidence, prompt and data line identical; in `operator_summary` only the new columns and
   the GHGRP columns of the 7 alias parents changed; group sums equal per-code sums for all 46 summed columns.
   Menu 5 and the panel (`/export/company_summary`, "Export companies") export both.
-- **Target-list exports (2026-09-30, user asked):** `target_summaries(targets)` in `gold/operator_summary.py` cuts the
+- **Target-list exports (2026-09-30, user asked):** `target_summaries(targets)` in `step4_summaries/operator_summary.py` cuts the
   stored tables to the target list: operators = one row per target × BA code in the list's order (`target_name`
   first; `target_priority` removed 2026-10-12; the list's code, else the report's name search; no match = a blank row kept),
   companies = the groups holding those codes (`target_names` first). Menu 5 writes `target_operators_<date>.csv`
   and `target_companies_<date>.csv` (`export_target_csv`); the panel has `/export/target_operator_summary` and
   `/export/target_company_summary` ("Target list: operators / companies"). Real data: 38 targets → 39 operator
   rows (the blank-code row matches 2 codes), 37 groups; codes identical to the report's for all 38. The target
-  reader (`load_target_operators`, `search_term`, `TARGET_LIST_FILES`) moved unchanged to `backend/targets.py`
+  reader (`load_target_operators`, `search_term`, `TARGET_LIST_FILES`) moved unchanged to `backend/core/targets.py`
   (evidence.py imports it) so gold and menu 5 don't load the embedding model; evidence baseline identical.
-- **Monthly series per target (2026-10-02, user asked: time-series analysis):** `backend/pipeline/gold/monthly.py`
+- **Monthly series per target (2026-10-02, user asked: time-series analysis):** `backend/pipeline/step5_monthly/monthly.py`
   (no embedding import; patched in the `temp_pipeline` fixture). `target_groups` = each target's codes from
   `target_summaries` expanded to their whole groups' `member_ba_codes`; `compute_monthly` = rows month × province
   (`All` + each province with volumes), 2022-01 → latest month, `VOLUME_METRICS` + `EMISSION_METRICS`, `boe_per_day`
@@ -1647,7 +1668,7 @@ says. Suggested order, cheapest first: F2 → F1 → F4 → F3.
   Incidents). Backend `backend/acquisitions.py` (no heavy
   imports; `_compute` ~16–20 s, cached on the facility_transfers `loads` time behind a lock; the backend warms it and the
   incident log in a thread at startup via a FastAPI lifespan handler, so visits answer in ~0.5–1 s): facility moves from
-  `facility_operator_history` (consecutive periods, as `gold/transfers.py`), production = `facility_volumes` PROD oil +
+  `facility_operator_history` (consecutive periods, as `step4_summaries/transfers.py`), production = `facility_volumes` PROD oil +
   condensate (bbl) + gas (6 Mcf = 1 boe) per facility × month (raw rows summed in pandas: faster than SQL GROUP BY, ~6 s),
   running totals for the windows. **Method:** `WINDOW` = 6 months before vs 6 after, the move month left out; only moves
   2022-07..2026-02 (both windows inside the data). **Typical** = facilities that did not change operator within 6
