@@ -546,6 +546,18 @@ def test_map_cache_prepared_once_then_ready(map_db, tmp_path, monkeypatch):
     assert map_db.prepare()[0] is False and builds == [], "loaded from the saved file, not built"
 
 
+def test_map_cache_kept_beside_its_database(tmp_path):
+    """Atlas's own database keeps its map cache in data/cache; another SQLite file (DATABASE_URL, e.g. a copy used for
+    checks) keeps one beside itself, so a second backend on a copy never replaces the real database's saved cache."""
+    import os
+    from backend import map_data
+    from backend.config import DATA_DIR
+    copy = tmp_path / "copy" / "metafor.db"
+    assert map_data._cache_file({}) == os.path.join(DATA_DIR, "cache", "map.pkl")
+    assert map_data._cache_file({"DATABASE_URL": f"sqlite:///{copy.as_posix()}"}) \
+        == os.path.join(str(copy.parent), "cache", "map.pkl")
+
+
 def test_formation_and_field_filters_keep_only_those_inactive_wells(map_db):
     """The inactive / dormant wells layer follows the formation and field filters like the wells do (counts and the
     view), so picking a field never leaves other fields' dormant wells on the map."""

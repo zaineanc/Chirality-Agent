@@ -1030,6 +1030,20 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       real DB) and the data fingerprint skips `-wal` / `-shm` files. **The real `metafor.db` was NOT switched yet** (the
       user's Atlas was running): it switches the first time Atlas opens it with this code. Test
       `test_sqlite_opens_in_wal_mode_and_statistics_are_kept`; 92 tests pass against the copy.
+    - **Map cache beside its database (2026-10-30, after "map is taking a long time to load"):** the saved map cache was
+      one file (`data/cache/map.pkl`) for every backend, so a check server on a DB copy (DATABASE_URL) replaced the real
+      database's cache and the user's app rebuilt it on its next start (~80 s measured, 13:37:21 → 13:38:43). Now
+      `map_data._cache_file()`: Atlas's own database keeps `data/cache/map.pkl`; any other SQLite file keeps
+      `<its folder>/cache/map.pkl`. Test `test_map_cache_kept_beside_its_database`. Open from the same look: both
+      updates on 2026-10-30 (12:49, 13:09; web jobs) logged Petrinex volumes AB and SK as failed [E900] although the
+      refreshed months were saved; the same AB step on the DB copy in a plain process finished with 0 failed. The
+      update log keeps only the code, not the message, so the cause is unknown.
+    - **Point details in the side navbar (2026-10-30, user asked):** a picked well / facility / incident / pipeline /
+      title opens a **Details** panel in Home's side navbar (Info icon with a dot, between Selection and Report; shown only
+      while a point is picked), on desktop as on the phone; the floating details box on the right is gone (map fit padding
+      right 24). Switching to another panel keeps the point and its icon; closing Details (its ×, the icon again or Esc)
+      lets go of the point (`choose` in HomePage.js); DetailPanel has no × of its own there. Checked in Edge at 1400 and
+      390 px on the built app (:8001, DB copy): stepping to a well opens Details, no errors.
     - **Sources page as one screen (2026-10-30, user asked: compact, one page, dropdowns, sub side navigation,
       scrolling):** `pages/SourceInfo.js` = the Data overview's layout (App's `fixed` covers `source-info` too): a left
       list of sections (`ViewList`, now with `controls` / `label` props; each section's headline figure) and the picked

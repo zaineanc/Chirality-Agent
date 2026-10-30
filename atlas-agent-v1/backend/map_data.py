@@ -16,6 +16,7 @@ from .db import (get_engine, loads, well_locations, well_infrastructure, well_pr
                  inactive_well_events, business_associates, bc_codes, pipeline_segments, ab_pipelines, sk_pipelines,
                  sk_well_locations, sk_incidents, bc_pipelines)
 from .config import DATA_DIR
+from .db_connection import LOCAL_SQLITE_URL, DatabaseSettings
 from .incident_log import _group_names
 from .metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS
 
@@ -42,9 +43,19 @@ TOP_COLOURED = 3          # "colour by operator": the operators with most wells 
 READ_CHUNK = 500_000     # well_production rows read at a time while building the matrices
 _cache, _lock = {}, threading.Lock()
 CACHE_VERSION = 3  # part of the cache key: bump when the cache's contents change (2: each well's formations; 3: cleaner AB names)
+def _cache_file(env=None):
+    """Where the map's cache is saved: data/cache/map.pkl for Atlas's own database; for another SQLite file
+    (DATABASE_URL, e.g. a copy used for checks) a cache folder beside that file. One shared file made a second backend
+    on a copy replace the real database's cache, and the app then rebuilt it (~80 s) on its next start."""
+    url = DatabaseSettings.from_env(env).url
+    if url.startswith("sqlite:///") and url != LOCAL_SQLITE_URL:
+        return os.path.join(os.path.dirname(os.path.normpath(url[len("sqlite:///"):])), "cache", "map.pkl")
+    return os.path.join(DATA_DIR, "cache", "map.pkl")
+
+
 # The built cache, saved between restarts with its key (the data version): building it reads ~11 million production rows
 # (~1 minute); loading the saved one takes seconds. Rebuilt and saved again when the data changes. None = not saved.
-CACHE_FILE = os.path.join(DATA_DIR, "cache", "map.pkl")
+CACHE_FILE = _cache_file()
 
 # Well statuses (Petrinex / BCER codes) as the map colours them; a licence takes the most active of its events
 PRODUCING_MODES = ("FLOW", "PUMP", "GASLFT")
