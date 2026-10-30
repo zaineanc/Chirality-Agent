@@ -5,7 +5,7 @@ import { C, FONT_DISPLAY, R } from "../../styles/theme";
 // The Data overview's list of views (tabs): each with its headline figure, a line under it and, for a series, a small
 // trend. Picking one shows it in the stage beside the list. ↑ ↓ (or ← → on a phone, where the list is a row) move
 // between views. views: [{ key, label, value, sub, trend }]
-export default function ViewList({ views, value, onChange, horizontal = false }) {
+export default function ViewList({ views, value, onChange, horizontal = false, controls = "data-stage", label = "Views" }) {
   const refs = useRef({});
   const onKey = e => {
     const keys = horizontal ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
@@ -18,13 +18,13 @@ export default function ViewList({ views, value, onChange, horizontal = false })
     refs.current[next.key]?.focus();
   };
   return (
-    <div role="tablist" aria-label="Views" aria-orientation={horizontal ? "horizontal" : "vertical"} onKeyDown={onKey}
+    <div role="tablist" aria-label={label} aria-orientation={horizontal ? "horizontal" : "vertical"} onKeyDown={onKey}
       className={horizontal ? "data-views-row" : undefined} style={horizontal ? s.row : s.list}>
       {views.map(v => {
         const on = v.key === value;
         return (
           <button key={v.key} ref={el => { refs.current[v.key] = el; }} type="button" role="tab" id={`view-${v.key}`}
-            aria-selected={on} aria-controls="data-stage" tabIndex={on ? 0 : -1} onClick={() => onChange(v.key)}
+            aria-selected={on} aria-controls={controls} tabIndex={on ? 0 : -1} onClick={() => onChange(v.key)}
             style={{ ...s.item, ...(horizontal ? s.itemRow : {}), ...(on ? s.itemOn : {}) }}>
             <span style={s.text}>
               <span style={{ ...s.label, ...(on ? { color: C.text } : {}) }}>{v.label}</span>

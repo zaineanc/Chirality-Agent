@@ -39,9 +39,9 @@ export default function App() {
   // The data's version (the last warm-up's): after an update the backend prepares the pages again, then every page,
   // the status and the update history reload, so nobody has to refresh the browser
   const dataVersion = warmup.version;
-  // The Data overview fills the window and never scrolls on a wide screen (its views scroll inside); on a phone it scrolls
+  // The Data overview and Sources fill the window and never scroll on a wide screen (their panels scroll inside); on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
-  const fixed = page === "data" && !phone;
+  const fixed = (page === "data" || page === "source-info") && !phone;
   const [lastReport, setLastReport] = useState(null);  // {job's started_at, finished_at, result}: kept across later jobs
   const [seen, setSeen] = useState(null);              // the report the user last opened (its started_at)
 

@@ -1030,6 +1030,19 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       real DB) and the data fingerprint skips `-wal` / `-shm` files. **The real `metafor.db` was NOT switched yet** (the
       user's Atlas was running): it switches the first time Atlas opens it with this code. Test
       `test_sqlite_opens_in_wal_mode_and_statistics_are_kept`; 92 tests pass against the copy.
+    - **Sources page as one screen (2026-10-30, user asked: compact, one page, dropdowns, sub side navigation,
+      scrolling):** `pages/SourceInfo.js` = the Data overview's layout (App's `fixed` covers `source-info` too): a left
+      list of sections (`ViewList`, now with `controls` / `label` props; each section's headline figure) and the picked
+      section in a panel whose content scrolls inside (`#sources-stage`); sections Update sources (`UpdateSources`:
+      buttons, log, freshness list), Update history (`UpdateHistory`: what's new + the last 10), Sources (Provider and
+      Province dropdowns, provider headings stick while scrolling), Coverage of the brief (bar + matrix), Production
+      numbers (CoverageNote open), Not in the data yet. `UpdatesPanel.js` now exports those two components (the combined
+      default export is gone). Every section stays mounted (hidden), so ticks, the log and scroll positions survive
+      switching; the pick is remembered (`atlas.sources.section`). Phone (<= 860 px): the sections are a row of tabs and
+      the page scrolls. Checked in Edge (built app on :8001, DB copy) at 1400×900 and 1024×768: page = window height for
+      every section, no sideways overflow, no errors; 390×844 scrolls; filters AER + British Columbia = 0 sources.
+      Also fixed: a pasted command had corrupted DataPage's chip style (`alignItems: "cenpython -m pip install …"`,
+      commit 41dd608), now `center`.
     - Open: SK incident volume units aren't stated; SK facilities have no published points under Petrinex IDs (the SK
       facility layer uses its own `INFRAID`); AB/SK land rights not on the map (SK PNG dispositions exist in the
       Petroleum service, layer 13); the first Update data after this takes ~20 extra minutes (backfill + ~400 MB of
