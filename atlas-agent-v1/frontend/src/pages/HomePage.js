@@ -395,9 +395,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // to work with them (select, step through the filtered points, clear filters); stacked for the side panel
   const filtersPanel = (
     <div style={s.stack}>
-      <label style={s.field}><span style={ui.label}>Operators</span>
+      <div style={s.field}><span style={ui.label}>Operators</span>
         <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators} max={MAP_TARGETS}
-          colours={OPERATOR_COLOURS} /></label>
+          colours={OPERATOR_COLOURS} /></div>
       <label style={s.field}><span style={ui.label}>Province</span>
         <select style={s.select} value={mapProvince || ""} aria-label="Province" onChange={e => setMapProvince(e.target.value || null)}>
           {MAP_PROVINCES.map(([code, label]) => {
@@ -410,12 +410,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
           {pointType === "none" && <option value="none" disabled>No wells or facilities</option>}
           {POINT_TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
-      <div style={s.pair}>
-        <label style={s.field}><span style={ui.label}>Formation</span>
-          <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} /></label>
-        <label style={s.field}><span style={ui.label}>Field</span>
-          <FieldPicker fields={summary?.fields} value={field} onChange={setField} /></label>
-      </div>
+      <div style={s.field}><span style={ui.label}>Formation</span>
+        <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} /></div>
+      <div style={s.field}><span style={ui.label}>Field</span>
+        <FieldPicker fields={summary?.fields} value={field} onChange={setField} /></div>
       <div style={s.field}><span style={ui.label}>Find a well or facility</span>
         <SearchBox target={target} province={mapProvince} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} /></div>
       <div style={s.field}><span style={ui.label}>Select on the map</span>
@@ -516,7 +514,6 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
 const s = {
   stack: { display: "flex", flexDirection: "column", gap: 12, padding: "12px 14px 16px" },
   field: { display: "flex", flexDirection: "column", gap: 5, minWidth: 0 },
-  pair: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 },
   tools: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" },
   select: { ...ui.input, width: "100%", padding: "6px 10px", cursor: "pointer" }
 };

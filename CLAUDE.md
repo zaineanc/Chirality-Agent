@@ -998,7 +998,11 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       rail and panels sit under. **Filters kept in step with Layers:** the Wells count follows the status ticks (as the
       stepper and the table do); the inactive / dormant wells layer follows formation and field (`map_data._layer_mask`,
       test `test_formation_and_field_filters_keep_only_those_inactive_wells`). Checked in Edge at 1400×900, 1024×768 and
-      390×844: no overflow, no errors.
+      390×844: no overflow, no errors. **Dropdowns in place (same day, user asked: they spilled out of the panel):**
+      MapPicker's lists (Operators, Formation, Field) open in the flow under their button, as wide as it, inside the
+      panel (the panel scrolls); Formation and Field have a row each; their wrappers are divs, not labels (a label would
+      turn a click in the list into a click on the button); Esc closes just the list (`preventDefault`, which SideNav's
+      Esc respects). Checked: each list inside the panel (290 of 320 px; phone 360 of 390), no sideways scroll, picks work.
     - Open: SK incident volume units aren't stated; SK facilities have no published points under Petrinex IDs (the SK
       facility layer uses its own `INFRAID`); AB/SK land rights not on the map (SK PNG dispositions exist in the
       Petroleum service, layer 13); the first Update data after this takes ~20 extra minutes (backfill + ~400 MB of

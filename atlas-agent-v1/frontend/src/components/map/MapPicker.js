@@ -5,16 +5,18 @@ import { sortedTargets } from "../../utils/targets";
 import Icon from "../common/Icon";
 import { C, R, ui } from "../../styles/theme";
 
-// The map toolbar's dropdowns: a button showing the current choice that opens a panel under it (a click outside or
-// Esc closes it). OperatorPicker ticks up to `max` target-list operators, each shown on the button as a pill in its map
+// The map Filters panel's dropdowns: a button showing the current choice that opens its list in place, under the button
+// and as wide as it (pushing what follows down), so it always stays inside the side panel; a click outside or Esc
+// closes it. OperatorPicker ticks up to `max` target-list operators, each shown on the button as a pill in its map
 // colour; FormationPicker and FieldPicker pick one formation or field of what the map shows (or all).
-function Dropdown({ label, text, active, children, width = 320, title }) {
+function Dropdown({ label, text, active, children, title }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
     if (!open) return;
     const away = e => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
-    const key = e => { if (e.key === "Escape") setOpen(false); };
+    // Esc closes just this list: marked as handled, so the side panel around it stays open
+    const key = e => { if (e.key === "Escape") { e.preventDefault(); setOpen(false); } };
     document.addEventListener("mousedown", away);
     document.addEventListener("keydown", key);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", key); };
@@ -26,7 +28,7 @@ function Dropdown({ label, text, active, children, width = 320, title }) {
         {typeof text === "string" ? <span style={s.text}>{text}</span> : text}
         <Icon as={ChevronDown} size={15} />
       </button>
-      {open && <div role="dialog" aria-label={label} style={{ ...s.panel, width }}>{children(() => setOpen(false))}</div>}
+      {open && <div role="dialog" aria-label={label} style={s.panel}>{children(() => setOpen(false))}</div>}
     </div>
   );
 }
@@ -70,7 +72,7 @@ function WellListPicker({ label, plural, items, value, onChange, show = n => n }
   const options = (items || []).map(([name, wells]) => ({ value: name, label: show(name), count: wells }));
   const lower = plural.toLowerCase();
   return (
-    <Dropdown label={label} text={value ? show(value) : (options.length ? `All ${lower}` : `No ${lower}`)} active={!!value} width={300}>
+    <Dropdown label={label} text={value ? show(value) : (options.length ? `All ${lower}` : `No ${lower}`)} active={!!value}>
       {close => (
         <>
           <div style={s.head}>
@@ -126,8 +128,8 @@ const s = {
   dot: { width: 8, height: 8, borderRadius: "50%", flex: "none" },
   buttonActive: { border: "1px solid rgba(72, 184, 200, 0.55)", color: C.cyanText },
   text: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  panel: { position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 30, padding: 10, background: C.surface,
-           border: `1px solid ${C.line}`, borderRadius: R.panel, boxShadow: "0 12px 32px rgba(0, 0, 0, 0.45)",
-           display: "flex", flexDirection: "column", gap: 8, maxWidth: "min(calc(100vw - 24px), 340px)" },
+  panel: { marginTop: 6, width: "100%", boxSizing: "border-box", padding: 8, background: C.raised,
+           border: `1px solid ${C.line}`, borderRadius: R.control, display: "flex", flexDirection: "column", gap: 8,
+           minWidth: 0 },
   head: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }
 };
