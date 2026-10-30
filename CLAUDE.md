@@ -927,6 +927,42 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       province, search / type, formation, field / select, stepper, Clear filters (also clears the field), 2D / 3D.
       Test `test_field_filter_with_formation_and_stepping`. Checked in Edge: no overlap, Hardy 3,338 wells, stepper and
       Clear filters, no errors, no overflow at 420 px.
+    - **Update only failed / unchecked / picked sources (2026-10-28, user asked):** `update_all_sources(keys)` takes the
+      update log's source names one by one (`aer_incidents`, `sk_energy`, `petrinex_volumetric_sk`...; `update_log.
+      UPDATE_NAMES` maps the three that the update names differently) as well as the groups; `_picked` splits them into
+      document sources, volume provinces, AER datasets and pipeline sources (each run alone). The rebuild steps always
+      run. `update_log.start(engine, sources=)` records `covered(keys)`, and a partial run logs only those sources;
+      `freshness` now takes each source's last result and check from the latest run that ran it.
+      `retry_sources` = last result failed + never checked. `/updates` returns `retry`; `POST /jobs` takes `sources`
+      (update only; unknown names → 400). Menu **10** and the Sources page's update section (`UpdatesPanel`: **Update
+      failed and unchecked (N)**, tick boxes + **Update selected (N)**, a "Not checked yet" badge; the job shows in Home's
+      activity card too). Found and fixed on the way: `test_update_rebuilds_operator_summary_last` didn't stub
+      `build_conformed_safely`, so every run of it rebuilt the REAL database's conformed tables (~3.5 min; it was the cause
+      of the 13:41 fingerprint error, not the user's app). Tests: `test_partial_update_logs_its_sources_and_retry_lists_
+      failed_and_unchecked`, `test_update_runs_only_the_sources_named`, `test_update_job_takes_sources`.
+      **Update log box (same day, user asked):** under those buttons, `UpdateLog` shows the current or last web update job
+      (kind update / update_report, from App's shared job): state badge (Running / Finished / Finished with N failures /
+      Stopped), started time, "running for" (ticks each second) or "took … · finished …", the sources it covers (as
+      picked on the page, else `result.sources`, else "Every source") and the job's log (`job.log`, kept scrolled to the
+      newest line while running; Hide / Show log). Updates run from the terminal don't show here (no shared job).
+    - **Map table drawer (2026-10-30, user asked):** `components/map/MapTable.js` along the bottom of Home (a "Table" tab on
+      phones): the wells or facilities the map's filters keep (operators, province, formation, field, statuses; the kind
+      toggle shows only the layers switched on), 100 a page (« ‹ › »), in the stepper's order until a header is clicked
+      (sort; again reverses; a third time back), "Only what's in view" (the map's bbox), **Export CSV** (every filtered row,
+      headers in words), Hide / a "Table · N wells" pull-up tab, drag the top edge to resize (remembered:
+      `atlas.home.table`, `atlas.home.tableHeight`); the Well / Facility, Name and location cells fly to the point and open
+      its details (the picked row is tinted); columns blank on every row of the page are left out (Alberta wells have no
+      names). While open, the side panels and the map's controls sit above it (`.table-open`, `--table-h`). Backend:
+      `map_data._filtered` (the one filter the stepper, table and CSV share), `TABLE_COLUMNS`, `table` / `table_csv`;
+      `GET /map/table` (gzipped), `GET /map/table.csv`. Text sorts ignore case with empty text last (pandas 3 text columns
+      aren't `object`: check "not numeric"). Test `test_map_table_pages_sorts_and_exports_what_the_filters_keep`.
+      **Selection rows (same day, user asked):** the drawer's Rows switch = All filtered / In view / Selection (shown while
+      a selection exists; picked automatically when one is made, back to All filtered when it's cleared; the selection
+      panel's **Show in table** opens the drawer on it). Selection = `_select`'s masks (points picked + inside drawn
+      areas, with the map's filters) intersected with `_filtered`; `table(..., selection=)` / `table_csv`; `POST
+      /map/table` and `POST /map/table.csv` (body `TableSelection` = MapSelection + kind, page, sort, desc; shapes are
+      checked: 400). Test `test_map_table_lists_a_selection`; Edge: a drawn area of 229 wells = the selection panel's 229,
+      CSV 229 rows.
     - Open: SK incident volume units aren't stated; SK facilities have no published points under Petrinex IDs (the SK
       facility layer uses its own `INFRAID`); AB/SK land rights not on the map (SK PNG dispositions exist in the
       Petroleum service, layer 13); the first Update data after this takes ~20 extra minutes (backfill + ~400 MB of

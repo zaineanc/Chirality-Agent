@@ -188,9 +188,10 @@ def _target_provinces(targets):
     return [{"name": t["name"], "provinces": _provinces_cache["found"].get(t["name"], [])} for t in targets]
 
 
-def _update_data():
+def _update_data(sources=None):
+    """Menu 3, or only `sources` (the update log's names, e.g. the failed and unchecked ones)."""
     from ..pipeline.update import update_all_sources
-    return {"failed": update_all_sources()}
+    return {"failed": update_all_sources(sources or None), "sources": sources}
 
 
 def _report(update_data, send, operators, recipients, province=None):
@@ -208,7 +209,7 @@ def _report(update_data, send, operators, recipients, province=None):
 
 
 ACTIONS = {
-    "update": lambda req: _update_data(),                                                 # menu 3
+    "update": lambda req: _update_data(req.sources),                                                 # menu 3
     "report": lambda req: _report(False, req.email, req.operators, req.recipients, req.province),       # menu 4
     "update_report": lambda req: _report(True, req.email, req.operators, req.recipients, req.province), # menu 1
 }
@@ -222,6 +223,7 @@ class JobRequest(BaseModel):
     operators: list[str] | None = None   # target-list names; None = the first rows of the list
     province: str | None = None          # "AB", "SK" or "BC": a report on that province only; None = every province
     recipients: list[str] | None = None  # this run only; None = EMAIL_RECIPIENTS from .env
+    sources: list[str] | None = None     # an update of these sources only (update log names); None = every one
 
 
 @app.get("/status")
@@ -285,6 +287,12 @@ def start_job(req: JobRequest):
                 check_province(chosen, req.province)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
+    if req.sources is not None:
+        from .. import update_log
+        unknown = [k for k in req.sources if k not in update_log.LABELS]
+        if req.kind != "update" or unknown or not req.sources:
+            raise HTTPException(status_code=400, detail=f"Unknown sources: {', '.join(unknown)}" if unknown
+                                else "Pick at least one source" if not req.sources else "Sources apply to an update only")
     if req.email and req.kind != "update":
         recipients = req.recipients if req.recipients is not None else EMAIL_RECIPIENTS
         bad = [r for r in recipients if not _email.match(r)]
@@ -359,7 +367,9 @@ def updates(limit: int = 20):
     result) and each source's freshness (last change, last check, usual rhythm, overdue)."""
     from .. import update_log
     engine = update_log.get_engine()
-    return {"runs": update_log.history(engine, limit), "sources": update_log.freshness(engine)}
+    fresh = update_log.freshness(engine)
+    return {"runs": update_log.history(engine, limit), "sources": fresh,
+            "retry": update_log.retry_sources(engine, fresh)}  # the failed and the unchecked, for "Update failed and unchecked"
 
 
 @app.get("/exports")
@@ -577,6 +587,77 @@ def map_search(q: str, target: list[str] | None = Query(None), province: str | N
     """Wells and facilities matching a name, id, licence or location (at most 20)."""
     from ..map_data import search
     return search(q, _map_codes(target), province=_province(province))
+
+
+def _table_args(target, statuses, province, formation, field, bbox):
+    return dict(codes=_map_codes(target), statuses=_list(statuses), province=_province(province),
+                formation=formation or None, field=field or None, bbox=_bbox(bbox) if bbox else None)
+
+
+@app.get("/map/table")
+def map_table(request: Request, kind: str = "wells", page: int = 0, sort: str | None = None, desc: bool = False,
+              target: list[str] | None = Query(None), statuses: str | None = None, province: str | None = None,
+              formation: str | None = None, field: str | None = None, bbox: str | None = None):
+    """Home's table: one page (100 rows) of the wells or facilities the map's filters keep, in the stepper's order or
+    sorted by a column; `bbox` keeps only the view."""
+    from ..map_data import table
+    try:
+        return _json(request, table(kind, page, sort=sort, desc=desc,
+                                    **_table_args(target, statuses, province, formation, field, bbox)))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/map/table.csv")
+def map_table_csv(kind: str = "wells", sort: str | None = None, desc: bool = False, target: list[str] | None = Query(None),
+                  statuses: str | None = None, province: str | None = None, formation: str | None = None,
+                  field: str | None = None, bbox: str | None = None):
+    """Every row of Home's table (the filters' wells or facilities, in the table's order) as a CSV file."""
+    from datetime import date
+    from ..map_data import table_csv
+    try:
+        text = table_csv(kind, sort=sort, desc=desc, **_table_args(target, statuses, province, formation, field, bbox))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return Response(text, media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="map_{kind}_{date.today().isoformat()}.csv"'})
+
+
+class TableSelection(MapSelection):
+    """Home's table of a selection: the selection and the map's filters (MapSelection), plus the table's own picks."""
+    kind: str = "wells"
+    page: int = 0
+    sort: str | None = None
+    desc: bool = False
+
+
+def _table_selection_args(body):
+    return dict(sort=body.sort, desc=body.desc, codes=_map_codes(body.target), statuses=body.statuses,
+                province=_province(body.province), formation=body.formation or None, field=body.field or None,
+                selection={"wells": body.wells, "facilities": body.facilities, "shapes": body.shapes})
+
+
+@app.post("/map/table")
+def map_table_selection(request: Request, body: TableSelection):
+    """Home's table of a selection (the points picked and those inside the drawn areas), one page at a time."""
+    from ..map_data import table
+    try:
+        return _json(request, table(body.kind, body.page, **_table_selection_args(body)))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/map/table.csv")
+def map_table_selection_csv(body: TableSelection):
+    """Every row of Home's table of a selection as a CSV file."""
+    from datetime import date
+    from ..map_data import table_csv
+    try:
+        text = table_csv(body.kind, **_table_selection_args(body))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return Response(text, media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="map_selection_{body.kind}_{date.today().isoformat()}.csv"'})
 
 
 @app.get("/map/step")

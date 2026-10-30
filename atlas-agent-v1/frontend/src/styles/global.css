@@ -151,6 +151,21 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .home-phone { position: relative; inset: auto; }
 .home-phone .home-map { position: relative; height: 58vh; }
 .home-phone .home-note { top: 12px; }
+/* The table drawer along the bottom (Home): full width, resized from its top edge; the side panels and the map's own
+   controls stay above it while it is open */
+.home-table { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 4; display: flex; flex-direction: column;
+  min-height: 0; }
+.home-table-handle { position: absolute; top: -5px; left: 0; right: 0; height: 10px; cursor: ns-resize; touch-action: none; z-index: 2; }
+.home-table-handle::after { content: ""; position: absolute; left: 50%; top: 4px; width: 44px; height: 4px; margin-left: -22px;
+  border-radius: 2px; background: #3a4a60; }
+.home-table-handle:hover::after { background: #48b8c8; }
+.home-table-tab { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 4; display: inline-flex;
+  align-items: center; gap: 8px; padding: 9px 16px; color: #e8edf3; font: inherit; font-size: 14px; font-weight: 500;
+  cursor: pointer; }
+.table-open .home-left { max-height: calc(100% - 92px - var(--table-h) - 16px); }
+.table-open .home-right { max-height: calc(100% - 76px - var(--table-h) - 32px); }
+.table-open .maplibregl-ctrl-bottom-right, .table-open .maplibregl-ctrl-bottom-left { bottom: calc(var(--table-h) + 16px); }
+.map-table-row:hover td { background: #1d2838; }
 .home-tabs { display: flex; gap: 6px; padding: 12px; overflow-x: auto; scrollbar-width: none; }
 
 /* Printing the report page (or saving it as PDF): no navigation bars or buttons, dark text on white, the sources

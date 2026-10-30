@@ -17,7 +17,7 @@ const ORDERED = [...SOURCES].sort((a, b) => PROVIDERS.indexOf(a.provider) - PROV
 // brief they cover), the coverage matrix (brief variables × sources), the sources by provider (filterable, each with
 // how fresh it is from /status), what the production numbers cover (folded) and what isn't in the data yet. Longer
 // explanations sit in tooltips and behind Details, not on the page.
-export default function SourceInfo({ status, updates = { runs: [], sources: [], loaded: false } }) {
+export default function SourceInfo({ status, updates = { runs: [], sources: [], retry: [], loaded: false }, jobState }) {
   const [provider, setProvider] = useState("All");
   const [region, setRegion] = useState("All");
   const shown = ORDERED.filter(src => provider === "All" || src.provider === provider)
@@ -62,7 +62,8 @@ export default function SourceInfo({ status, updates = { runs: [], sources: [], 
         </div>
       </section>
 
-      <UpdatesPanel runs={updates.runs} sources={updates.sources} loaded={updates.loaded} />
+      <UpdatesPanel runs={updates.runs} sources={updates.sources} retry={updates.retry} loaded={updates.loaded}
+        jobState={jobState} />
 
       <Card title="Coverage of the brief">
         <CoverageMatrix brief={BRIEF} sources={ORDERED} />

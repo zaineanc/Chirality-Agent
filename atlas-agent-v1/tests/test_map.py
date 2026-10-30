@@ -461,3 +461,71 @@ def test_field_filter_with_formation_and_stepping(map_client, map_db):
     assert chosen["totals"]["wells"] == 1
     answer = map_client.get("/map/layers", params={"field": "BUICK CREEK"})
     assert answer.status_code == 200 and answer.json()["counts"]["wells"] == 1
+
+
+# ---------- the map's table ----------
+
+def test_map_table_pages_sorts_and_exports_what_the_filters_keep(map_client, map_db):
+    """The table lists the points the filters keep (the stepper's order: best producers first), 100 a page; sorts by a
+    column; can keep only the view; its CSV holds every filtered row; facilities have their own columns."""
+    import csv
+    import io
+    everything = map_db.table("wells")
+    assert (everything["total"], everything["page"], everything["pages"]) == (3, 0, 1)
+    ids = [r[everything["fields"].index("id")] for r in everything["rows"]]
+    stepped = [map_db.step(i, layers=["wells"])["item"]["id"] for i in range(3)]
+    assert ids == stepped, "the same order as the stepper"
+    assert {"label", "name", "operator", "operator_name", "status", "field", "formation", "boe_day", "lat", "lon"} <= \
+        set(everything["fields"])
+    producing = map_db.table("wells", statuses=["producing"])
+    assert producing["total"] == 2
+    by_id = map_db.table("wells", sort="id", desc=True)
+    assert [r[0] for r in by_id["rows"]] == ["00003", "00002", "00001"]
+    assert map_db.table("wells", size=2, page=1)["rows"][0][0] == ids[2], "the second page of 2"
+    from sqlalchemy import update
+    from backend import db
+    with map_db.get_engine().begin() as conn:   # an empty name sorts as a blank: last
+        conn.execute(update(db.well_locations).where(db.well_locations.c.licence_number == "00001").values(well_name=""))
+    import os
+    map_db._cache.clear()
+    if os.path.exists(map_db.CACHE_FILE):   # the saved copy too (same loads times, so it would be read back)
+        os.remove(map_db.CACHE_FILE)
+    names = [r[everything["fields"].index("name")] for r in map_db.table("wells", sort="name")["rows"]]
+    assert names == ["WELL THREE", "WELL TWO", ""]
+    assert map_db.table("wells", bbox=[-121.5, 55.5, -120.5, 56.5])["total"] == 2, "only the view"
+    facilities = map_db.table("facilities")
+    assert facilities["total"] == 1 and facilities["rows"][0][facilities["fields"].index("id")] == "BC00000001"
+    assert "type" in facilities["fields"]
+    with pytest.raises(ValueError):
+        map_db.table("wells", sort="nope")
+
+    answer = map_client.get("/map/table", params={"kind": "wells", "statuses": "producing", "page": 0})
+    assert answer.status_code == 200 and answer.json()["total"] == 2
+    assert map_client.get("/map/table", params={"kind": "pipes"}).status_code == 400
+    exported = map_client.get("/map/table.csv", params={"kind": "wells", "statuses": "producing"})
+    assert exported.status_code == 200 and "attachment" in exported.headers["content-disposition"]
+    rows = list(csv.DictReader(io.StringIO(exported.text)))
+    assert len(rows) == 2 and {"Well", "Operator", "Status"} <= set(rows[0])
+
+
+def test_map_table_lists_a_selection(map_client, map_db):
+    """The table can keep only a selection (points picked + points inside drawn areas, with the map's filters), and
+    its CSV the same; the web endpoints take it as a POST body."""
+    import csv
+    import io
+    area = [[-121.2, 55.9], [-120.8, 55.9], [-120.8, 56.1], [-121.2, 56.1]]   # around wells 00001 and 00002
+    picked = map_db.table("wells", selection={"wells": [], "facilities": [], "shapes": [area]})
+    assert sorted(r[0] for r in picked["rows"]) == ["00001", "00002"] and picked["total"] == 2
+    one = map_db.table("wells", selection={"wells": ["00003"], "facilities": [], "shapes": []})
+    assert [r[0] for r in one["rows"]] == ["00003"]
+    assert map_db.table("wells", statuses=["producing"],
+                        selection={"wells": [], "facilities": [], "shapes": [area]})["total"] == 1, "filters still apply"
+    facilities = map_db.table("facilities", selection={"wells": [], "facilities": [], "shapes": [area]})
+    assert [r[0] for r in facilities["rows"]] == ["BC00000001"]
+
+    body = {"kind": "wells", "page": 0, "shapes": [area]}
+    answer = map_client.post("/map/table", json=body)
+    assert answer.status_code == 200 and answer.json()["total"] == 2
+    exported = map_client.post("/map/table.csv", json=body)
+    assert exported.status_code == 200 and len(list(csv.DictReader(io.StringIO(exported.text)))) == 2
+    assert map_client.post("/map/table", json={**body, "shapes": [[[0, 0], [1, 1]]]}).status_code == 400

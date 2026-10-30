@@ -641,28 +641,114 @@ def _orders(d):
     return d["step_orders"]
 
 
+def _filtered(d, codes=None, statuses=None, layers=None, province=None, formation=None, field=None, bbox=None):
+    """The rows of the cached wells and facilities the map's filters keep (placed ones, inside `bbox` when given), in
+    the stepper's order (wells best producers first, facilities by name): (well rows, facility rows). A layer not in
+    `layers` (None = both) keeps none. The stepper, the table and its CSV all use this, so they always agree."""
+    shown = lambda layer: layers is None or layer in layers
+    well_order, facility_order = _orders(d)
+    out = []
+    for layer, df, order in (("wells", d["wells"], well_order), ("facilities", d["facilities"], facility_order)):
+        keep = np.zeros(len(df), dtype=bool)
+        if shown(layer):
+            lat, lon = df.latitude.values.astype(float), df.longitude.values.astype(float)
+            keep = _keep(df, layer, codes, province) & ~np.isnan(lat) & ~np.isnan(lon)
+            if bbox is not None:
+                w, s, e, n = bbox
+                keep &= (lon >= w) & (lon <= e) & (lat >= s) & (lat <= n)
+            if layer == "wells":
+                if statuses is not None:
+                    keep &= df.status.isin(statuses).values
+                fm = _wells_mask(d, formation, field)
+                if fm is not None:
+                    keep &= fm
+        out.append(order[keep[order]])
+    return tuple(out)
+
+
+# The map's table (Home's bottom panel): per kind, (field, cached column, CSV header); operator_name is looked up
+TABLE_COLUMNS = {
+    "wells": [("id", "id", "Map id"), ("label", "label", "Well"), ("name", "well_name", "Name"),
+              ("operator", "operator", "Operator code"), ("operator_name", None, "Operator"), ("status", "status", "Status"),
+              ("field", "field", "Field"), ("formation", "formation", "Formation"), ("province", "province", "Province"),
+              ("boe_day", "boe_day", "Production (average boe/day, last 12 months)"),
+              ("location", "surface_location", "Surface location"), ("lat", "latitude", "Latitude"),
+              ("lon", "longitude", "Longitude")],
+    "facilities": [("id", "facility_id", "Facility"), ("name", "facility_name", "Name"), ("type", "facility_type", "Type"),
+                   ("operator", "operator_ba", "Operator code"), ("operator_name", None, "Operator"),
+                   ("status", "status", "Status"), ("province", "province", "Province"), ("location", "location", "Location"),
+                   ("lat", "latitude", "Latitude"), ("lon", "longitude", "Longitude")]}
+TABLE_PAGE = 100
+
+
+def _table_frame(d, kind, rows):
+    """The table's columns for those rows of a kind's cache (in that order)."""
+    df = d[kind].iloc[rows]
+    operator = "operator" if kind == "wells" else "operator_ba"
+    names = {c: v[0] for c, v in d["operators"].items()}
+    return pd.DataFrame({name: (df[operator].map(names) if column is None else df[column]).values
+                         for name, column, _ in TABLE_COLUMNS[kind]})
+
+
+def _table_rows(d, kind, codes, statuses, province, formation, field, bbox, sort, desc, selection=None):
+    if kind not in TABLE_COLUMNS:
+        raise ValueError(f"no table for {kind!r}")
+    if selection is not None:
+        check_shapes(selection.get("shapes") or [])
+    names = [f for f, _, _ in TABLE_COLUMNS[kind]]
+    if sort is not None and sort not in names:
+        raise ValueError(f"can't sort by {sort!r}")
+    rows_w, rows_f = _filtered(d, codes, statuses, [kind], province, formation, field, bbox)
+    rows = rows_w if kind == "wells" else rows_f
+    if selection is not None:  # the points picked and those inside the drawn areas, as a selection counts them
+        masks = _select(d, selection.get("wells") or [], selection.get("facilities") or [], selection.get("shapes") or [],
+                        codes, statuses, [kind], province, formation, field)
+        mask = masks[0] if kind == "wells" else masks[1]
+        rows = rows[mask[rows]]
+    if sort is None:
+        return rows
+    key = _table_frame(d, kind, rows)[sort]
+    if not pd.api.types.is_numeric_dtype(key):  # text sorts ignoring case; empty text counts as blank (last)
+        text = key.astype(str).str.strip()
+        key = text.str.lower().where(key.notna() & (text != ""))
+    order = key.sort_values(ascending=not desc, na_position="last", kind="stable").index.values
+    return rows[order]
+
+
+def table(kind, page=0, size=TABLE_PAGE, sort=None, desc=False, codes=None, statuses=None, province=None, formation=None,
+          field=None, bbox=None, selection=None):
+    """One page of the map's table: the wells or facilities (`kind`) the filters keep (only a `selection`'s, {wells,
+    facilities, shapes}, when given), in the stepper's order or sorted by `sort` (a field; `desc` = largest / Z first,
+    blanks last). {kind, total, page, pages, size, fields, rows}."""
+    d = _data()
+    rows = _table_rows(d, kind, codes, statuses, province, formation, field, bbox, sort, desc, selection)
+    pages = max(1, -(-len(rows) // size))
+    page = min(max(int(page), 0), pages - 1)
+    frame = _table_frame(d, kind, rows[page * size:(page + 1) * size])
+    for c in ("lat", "lon"):
+        frame[c] = frame[c].astype(float).round(5)
+    return _plain({"kind": kind, "total": int(len(rows)), "page": page, "pages": pages, "size": size,
+                   "fields": list(frame.columns), "rows": frame.astype(object).where(frame.notna(), None).values.tolist()})
+
+
+def table_csv(kind, sort=None, desc=False, codes=None, statuses=None, province=None, formation=None, field=None, bbox=None,
+              selection=None):
+    """Every row of the map's table as CSV text (headers in words), in the table's order."""
+    d = _data()
+    rows = _table_rows(d, kind, codes, statuses, province, formation, field, bbox, sort, desc, selection)
+    frame = _table_frame(d, kind, rows)
+    frame.columns = [header for _, _, header in TABLE_COLUMNS[kind]]
+    return frame.to_csv(index=False)
+
+
 def step(index=None, codes=None, statuses=None, layers=None, province=None, formation=None, field=None):
     """The points the map's filters keep, one at a time: wells (of `codes`, `statuses`, `province`, `formation`, `field`, placed
     ones) best producers first, then facilities (of `codes`, `province`), each only while its layer is shown (`layers`,
     None = both). `index` wraps both ways (-1 = the last); None = the counts only. {index, total, wells, facilities,
     item: {kind, id, label, name, status, boe_day, lat, lon} or None}."""
     d = _data()
-    shown = lambda layer: layers is None or layer in layers
-    well_order, facility_order = _orders(d)
     wells, facilities = d["wells"], d["facilities"]
-    keep_w = np.zeros(len(wells), dtype=bool)
-    if shown("wells"):
-        keep_w = _keep(wells, "wells", codes, province) & wells.latitude.notna().values & wells.longitude.notna().values
-        if statuses is not None:
-            keep_w &= wells.status.isin(statuses).values
-        fm = _wells_mask(d, formation, field)
-        if fm is not None:
-            keep_w &= fm
-    keep_f = np.zeros(len(facilities), dtype=bool)
-    if shown("facilities"):
-        keep_f = (_keep(facilities, "facilities", codes, province) & facilities.latitude.notna().values
-                  & facilities.longitude.notna().values)
-    rows_w, rows_f = well_order[keep_w[well_order]], facility_order[keep_f[facility_order]]
+    rows_w, rows_f = _filtered(d, codes, statuses, layers, province, formation, field)
     total = len(rows_w) + len(rows_f)
     out = {"index": None, "total": total, "wells": len(rows_w), "facilities": len(rows_f), "item": None}
     if index is None or not total:

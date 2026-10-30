@@ -5,6 +5,7 @@ import DetailPanel from "../components/map/DetailPanel";
 import SelectionPanel from "../components/map/SelectionPanel";
 import MoreDetails from "../components/map/MoreDetails";
 import SearchBox from "../components/map/SearchBox";
+import MapTable from "../components/map/MapTable";
 import { OperatorPicker, FormationPicker, FieldPicker, StepThrough } from "../components/map/MapPicker";
 import StatusPanel from "../components/home/StatusPanel";
 import ReportComposer from "../components/run/ReportComposer";
@@ -47,7 +48,8 @@ const NO_SELECTION = { wells: [], facilities: [] };
 // The type filter: which of the point layers Wells and Facilities are on (the same switches as in Layers)
 const POINT_TYPES = [["wells", "Wells"], ["facilities", "Facilities"], ["all", "Wells and facilities"]];
 const FIRST_TYPE = "wells";  // the map opens on wells (and Clear filters goes back to them)
-const TABS = [["status", "Status and report"], ["layers", "Layers"], ["details", "Details"]];
+const TABS = [["status", "Status and report"], ["layers", "Layers"], ["details", "Details"], ["table", "Table"]];
+const TABLE_HEIGHT = 300;  // px: the table drawer when first opened (dragged taller or shorter, remembered)
 
 const LINK_MIN_M = 25;  // a facility's wells closer than this get no link line (most sit at the facility's own point)
 const metresApart = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180));
@@ -116,6 +118,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [terrain, setTerrain] = useRemembered("atlas.map.terrain", false);
   const [basemap, setBasemap] = useRemembered("atlas.map.base", "dark");  // raised terrain in 3D: slow on most laptops
   const [panelOpen, setPanelOpen] = useRemembered("atlas.home.panel", true);  // the left panel, hidden for a map view
+  const [tableOpen, setTableOpen] = useRemembered("atlas.home.table", false);   // the table drawer at the bottom
+  const [tableHeight, setTableHeight] = useRemembered("atlas.home.tableHeight", TABLE_HEIGHT);
   const [tab, setTab] = useState("status");
   const asked = useRef(0);
 
@@ -264,6 +268,19 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     }).catch(e => { setStepping(v => ({ ...v, busy: false })); setError(e.message); });
   };
   const stepNoun = pointType === "wells" ? "wells" : pointType === "facilities" ? "facilities" : "wells and facilities";
+
+  // ---- the table (bottom drawer): the same filters' wells or facilities, 100 a page; a cell flies to its point
+  const tableKinds = useMemo(() => ["wells", "facilities"].filter(k => show[k]), [show.wells, show.facilities]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const tableQuery = { target, statuses: shownStatuses, province: mapProvince, formation, field };
+  const goTo = (kind, id, lat, lon) => {
+    if (lat != null && lon != null) setFlyTo({ lat, lon, zoomIn: true });
+    setPicked({ kind, id });
+  };
+  const tableLabel = stepping.key === stepKey && !stepping.busy ? `${stepping.total.toLocaleString()} ${stepNoun}` : null;
+  const [showSelection, setShowSelection] = useState(0);  // "Show in table" on the selection panel (a counter: each click)
+  const tableSelection = useMemo(() => ({ ...selection, shapes }), [selection, shapes]);
+  const tableProps = { kinds: tableKinds, query: tableQuery, view, onGo: goTo, picked, dataVersion, closedLabel: tableLabel,
+                       selection: tableSelection, showSelection };
 
   // only what the map shows counts: the statuses and layers switched on
   const body = { ...selection, shapes, target, statuses: [...statuses], province: mapProvince, formation, field,
@@ -429,7 +446,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     <SelectionPanel result={combined.data} loading={combined.loading} error={combined.error}
       counts={{ shapes: shapes.length, points: selection.wells.length + selection.facilities.length }}
       onExport={exportSelection} exporting={exporting} onClear={clear}
-      onMore={combined.data ? () => setMore("selection") : null} />
+      onMore={combined.data ? () => setMore("selection") : null}
+      onTable={() => { setShowSelection(n => n + 1); if (phone) setTab("table"); else setTableOpen(true); }} />
   ) : null;
   const layers = (
     <LayerRail layers={SHOWN_LAYERS} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
@@ -445,7 +463,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
         onDrawCancel={() => setDrawing(false)} visible={visible} view3d={view3d} terrain={terrain} basemap={basemap} related={related}
         pickedPipe={picked?.kind === "pipeline" ? picked.id : null} links={links}
-        fitPadding={phone ? 24 : { top: 120, bottom: 40, left: 400, right: 360 }} />
+        fitPadding={phone ? 24 : { top: 120, bottom: tableOpen ? tableHeight + 40 : 40, left: 400, right: 360 }} />
       {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{mapProvince ? ` in ${MAP_PROVINCES.find(([c]) => c === mapProvince)[1]}` : ""}</div>}
       {show.pipelines && pipes.data?.partial && (
         <div className="home-note">The {pipes.data.features.length.toLocaleString()} longest of {pipes.data.total.toLocaleString()} pipelines in view: zoom in for every one</div>
@@ -465,7 +483,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   ) : null;
 
   if (phone) {
-    const sheet = { status: statusPanel, layers, details: side || <div style={{ ...ui.muted, padding: 18 }}>Pick a point on the map</div> };
+    const sheet = { status: statusPanel, layers, details: side || <div style={{ ...ui.muted, padding: 18 }}>Pick a point on the map</div>,
+                    table: <MapTable {...tableProps} docked={false} /> };
     return (
       <div className="home-page home-phone">
         <div style={{ padding: "10px 12px" }}>{toolbar}</div>
@@ -482,7 +501,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     );
   }
   return (
-    <div className={`home-page${panelOpen ? "" : " panel-hidden"}`}>
+    <div className={`home-page${panelOpen ? "" : " panel-hidden"}${tableOpen ? " table-open" : ""}`}
+      style={{ "--table-h": `${tableHeight}px` }}>
       <div className="home-map">{map}</div>
       <div className="home-toolbar float-panel">{toolbar}</div>
       {panelOpen ? (
@@ -508,6 +528,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
           {layersOpen && layers}
         </aside>
       </div>
+      <MapTable {...tableProps} open={tableOpen} onOpen={setTableOpen} height={tableHeight} onHeight={setTableHeight} />
       {moreWindow}
     </div>
   );

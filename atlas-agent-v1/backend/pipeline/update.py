@@ -101,11 +101,14 @@ def update_source(source):
 
 def update_all_sources(keys=None):
     """Rebuild every registered source, then the volumetric and AER data, then the pipeline sources (GHGRP,
-    federal grants), then the gold tables. `keys` limits it to some ("volumetric", "aer" and "pipeline" name
-    those groups). One failing source doesn't stop the others."""
+    federal grants), then the gold tables. `keys` limits it to some: a group ("volumetric", "aer", "pipeline") or a
+    source by the update log's name (e.g. "aer_incidents", "sk_energy", "petrinex_volumetric_sk"). The steps after
+    the sources (company groups, summaries...) always run. One failing source doesn't stop the others."""
     from .. import update_log
     from ..db import get_engine
-    run = update_log.start(get_engine())  # the update log: what this run changes, kept as history
+    if keys:  # the update log's names, as this update names its steps
+        keys = [update_log.UPDATE_NAMES.get(k, k) for k in keys]
+    run = update_log.start(get_engine(), sources=keys) if keys else update_log.start(get_engine())
     try:
         with progress("Updating data", total=_step_count(keys)) as steps:
             return _update_all(keys, steps)
@@ -113,18 +116,31 @@ def update_all_sources(keys=None):
         update_log.finish(get_engine(), run, alerts.failures())
 
 
+def _picked(keys):
+    """What an update of `keys` runs: (document sources, volume provinces, AER datasets, pipeline sources); a None
+    list = every one of that kind, an empty one = none."""
+    from .sources import SOURCES as PIPELINE
+    from .sources.aer import DATASETS
+    if not keys:
+        return list(SOURCES), ["AB", "SK"], None, None
+    keys = set(keys)
+    provinces = [p for p, k in (("AB", "volumetric_ab"), ("SK", "volumetric_sk")) if "volumetric" in keys or k in keys]
+    aer = None if "aer" in keys else [k for k in DATASETS if k in keys]
+    pipeline = None if "pipeline" in keys else [s.key for s in PIPELINE if s.key in keys]
+    return [k for k in SOURCES if k in keys], provinces, aer, pipeline
+
+
 def _step_count(keys):
     """How many steps update_all_sources will take (for the progress display)."""
-    count = sum(1 for key in SOURCES if not keys or key in keys)
-    count += sum(1 for key in ("volumetric", "volumetric_sk") if not keys or key in keys or "volumetric" in keys)
-    count += (not keys or "aer" in keys) + (not keys or "pipeline" in keys)
-    return count + 6  # company groups, conformed tables, gold tables, monthly series, exports, link suggestions
+    documents, provinces, aer, pipeline = _picked(keys)
+    return len(documents) + len(provinces) + (aer is None or bool(aer)) + (pipeline is None or bool(pipeline)) + 6  # company groups, conformed tables, gold tables, monthly series, exports, link suggestions
 
 
 def _update_all(keys, steps):
     failed = []
+    documents, provinces, aer, pipeline = _picked(keys)
     for key, source in SOURCES.items():
-        if keys and key not in keys:
+        if key not in documents:
             continue
         steps.item(source.name)
         try:
@@ -134,10 +150,8 @@ def _update_all(keys, steps):
             failed.append(key)
         steps.advance()
 
-    for province in ("AB", "SK"):  # Petrinex volumes, one province after the other
+    for province in provinces:  # Petrinex volumes, one province after the other
         key = "volumetric" if province == "AB" else "volumetric_sk"
-        if keys and key not in keys and "volumetric" not in keys:
-            continue
         steps.item(f"Petrinex volumes ({'Alberta' if province == 'AB' else 'Saskatchewan'})")
         try:
             if update_volumetric(province=province):
@@ -147,15 +161,15 @@ def _update_all(keys, steps):
             failed.append(key)
         steps.advance()
 
-    if not keys or "aer" in keys:
+    if aer is None or aer:
         steps.item("AER datasets")
-        failed += update_aer()  # each AER dataset fails on its own
+        failed += update_aer(aer) if aer else update_aer()  # each AER dataset fails on its own
         steps.advance()
 
     # Medallion pipeline sources (bronze → silver): after Petrinex, whose names they are linked to
-    if not keys or "pipeline" in keys:
+    if pipeline is None or pipeline:
         steps.item("GHGRP, grants and Petrinex lists")
-        failed += run_pipeline_sources()
+        failed += run_pipeline_sources(pipeline) if pipeline else run_pipeline_sources()
         steps.advance()
 
     # Company IDs from all the names and codes now stored, plus the confirmed rows of reference/company_review.csv

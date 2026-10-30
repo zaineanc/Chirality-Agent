@@ -92,10 +92,11 @@ export const getAcquisitions = target => request(`/data/acquisitions${target ? `
 export const getCurrentJob = () => request("/jobs/current");
 
 // Starts a menu action; the backend refuses a second one while one runs (409)
-export const startJob = ({ kind, email, operators, recipients, province }) => request("/jobs", {
+// `sources` (an update only): the update log's names of the sources to update; none = every source
+export const startJob = ({ kind, email, operators, recipients, province, sources }) => request("/jobs", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ kind, email, operators, recipients, province: province || null })
+  body: JSON.stringify({ kind, email, operators, recipients, province: province || null, sources: sources || null })
 });
 
 // A file from the backend, handed to the viewer to save; `name(response)` picks its file name
@@ -105,6 +106,26 @@ async function save(path, name) {
   if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
   saveBlob(name(res), await res.blob());
 }
+
+// Home's table: one page (100 rows) of the wells or facilities the map's filters keep, or every filtered row as a CSV
+export const getMapTable = ({ kind, page, sort, desc, target, statuses, province, formation, field, bbox, signal }) =>
+  request(`/map/table?${query({ kind, page, sort, desc, target, statuses, province, formation, field, bbox })}`, { signal });
+// The same for a selection (the points picked and those inside the drawn areas): POST, since shapes don't fit a URL
+export const postMapTable = (body, signal) => request("/map/table", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal
+});
+export const downloadMapTableSelection = body => track(labelFor("/map/table.csv"), saveTableSelection(body));
+async function saveTableSelection(body) {
+  const res = await fetch(`${API}/map/table.csv`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+  });
+  if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "map_selection.csv";
+  saveBlob(name, await res.blob());
+}
+export const downloadMapTable = ({ kind, sort, desc, target, statuses, province, formation, field, bbox }) =>
+  download(`/map/table.csv?${query({ kind, sort, desc, target, statuses, province, formation, field, bbox })}`,
+           res => /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || `map_${kind}.csv`);
 
 // Downloads a summary CSV as the last update built it (the backend never rebuilds it here).
 // kind: "operator" (one row per BA code) or "company" (one row per company group)

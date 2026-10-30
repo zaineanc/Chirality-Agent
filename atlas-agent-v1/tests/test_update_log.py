@@ -81,3 +81,37 @@ def test_updates_endpoint(temp_pipeline, monkeypatch):
     monkeypatch.setattr(U, "get_engine", lambda: temp_pipeline)
     body = TestClient(server.app).get("/updates").json()
     assert body["runs"][0]["run_id"] == "2026-10-26T09:00:00" and body["sources"]
+    assert body["retry"] == [], "the full update checked every source and none failed"
+
+
+def test_partial_update_logs_its_sources_and_retry_lists_failed_and_unchecked(temp_pipeline):
+    """An update of some sources records only those (the others keep their last result); the sources to retry are the
+    ones whose last result was a failure plus those no update has checked yet."""
+    from backend import update_log as U
+    from backend.alerts import Failure
+    with temp_pipeline.begin() as conn:
+        _load(conn, "ghgrp", "silver", "2026-09-30T09:00:00", 500)
+        _load(conn, "bcer", "silver", "2026-10-01T09:00:00", 800)
+    run = U.start(temp_pipeline, now=datetime(2026, 10, 26, 9, 0, 0))   # a full update: BCER fails
+    U.finish(temp_pipeline, run, [Failure("bcer", "E102", "Connection failed", "x", "2026-10-26T09:06:00")],
+             now=datetime(2026, 10, 26, 9, 10, 0))
+    run = U.start(temp_pipeline, now=datetime(2026, 10, 27, 9, 0, 0), sources=["ghgrp"])   # GHGRP only, unchanged
+    U.finish(temp_pipeline, run, [], now=datetime(2026, 10, 27, 9, 5, 0))
+
+    latest = U.history(temp_pipeline)[0]
+    assert [s["source"] for s in latest["sources"]] == ["ghgrp"], "a partial update records only what it ran"
+    assert latest["lines"] == ["No new data: every source was unchanged"]
+    fresh = {s["source"]: s for s in U.freshness(temp_pipeline)}
+    assert (fresh["bcer"]["last_result"], fresh["bcer"]["last_checked"]) == ("failed", "2026-10-26T09:10:00"), \
+        "BCER keeps the failure of the update that last ran it"
+    assert (fresh["ghgrp"]["last_result"], fresh["ghgrp"]["last_checked"]) == ("unchanged", "2026-10-27T09:05:00")
+    assert fresh["sk_energy"]["last_checked"] is not None, "the full update checked every source"
+
+    # a source the full update never reached (added since): never checked
+    with temp_pipeline.begin() as conn:
+        from backend import db
+        conn.execute(db.update_log.delete().where(db.update_log.c.source == "sk_energy"))
+    assert U.retry_sources(temp_pipeline) == ["bcer", "sk_energy"], "failed, then never checked, in the update's order"
+    assert U.covered(["volumetric"]) == {"petrinex_volumetric", "petrinex_volumetric_sk"}
+    assert U.covered(["aer", "sk_energy"]) == {"aer_well_licences", "aer_incidents", "aer_inactive_wells", "sk_energy"}
+    assert U.covered(None) == {key for key, _, _ in U.SOURCES}

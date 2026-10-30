@@ -39,7 +39,24 @@ STEPS = {"companies": "Company groups", "conformed": "Conformed tables", "operat
          "target_monthly": "Monthly series", "exports": "Exports", "company_candidates": "Company link suggestions"}
 # Failure keys that name a source differently from its loads key
 ALIASES = {"volumetric": "petrinex_volumetric", "volumetric_sk": "petrinex_volumetric_sk", "petrinex": "petrinex_reference"}
+# An update can run some sources only: by these names, by a group ("volumetric", "aer", "pipeline"), or under the name
+# the update itself uses (UPDATE_NAMES; the rest are the same)
+GROUPS = {"petrinex_volumetric": "volumetric", "petrinex_volumetric_sk": "volumetric",
+          "aer_well_licences": "aer", "aer_incidents": "aer", "aer_inactive_wells": "aer",
+          **{k: "pipeline" for k in ("bcer", "bcer_registers", "bc_tenure", "aer_spatial", "sk_energy", "ghgrp",
+                                     "federal_grants", "petrinex_operator_history", "petrinex_business_associates",
+                                     "petrinex_well_infrastructure")}}
+UPDATE_NAMES = {"petrinex_reference": "petrinex", "petrinex_volumetric": "volumetric_ab", "petrinex_volumetric_sk": "volumetric_sk"}
 OVERDUE_FACTOR = 1.5
+
+
+def covered(keys):
+    """The sources (by their names here) an update of `keys` runs; None = every one."""
+    if not keys:
+        return {key for key, _, _ in SOURCES}
+    keys = set(keys)
+    return {key for key, _, _ in SOURCES
+            if key in keys or UPDATE_NAMES.get(key) in keys or GROUPS.get(key) in keys}
 MONTH = re.compile(r"\d{4}-\d{2}$")
 
 
@@ -58,11 +75,12 @@ def _snapshot(conn):
     return out
 
 
-def start(engine, now=None):
-    """The run's start: its id and the records before it (None if they can't be read: nothing is then logged)."""
+def start(engine, now=None, sources=None):
+    """The run's start: its id, the sources it runs (`sources` as an update names them; None = every one) and the
+    records before it (None if they can't be read: nothing is then logged)."""
     try:
         with engine.connect() as conn:
-            return {"run_id": _now(now), "before": _snapshot(conn)}
+            return {"run_id": _now(now), "before": _snapshot(conn), "covered": covered(sources)}
     except Exception as e:
         print(f"[update log] Not recording this update: {e}")
         return None
@@ -72,14 +90,16 @@ def _month(m):
     return datetime.strptime(m, "%Y-%m").strftime("%b %Y")
 
 
-def _entries(before, after, failures):
-    """(per-source rows, failure lines for the later steps)."""
+def _entries(before, after, failures, ran=None):
+    """(per-source rows, failure lines for the later steps): only the sources the run ran (`ran`; None = every one)."""
     failed = {}
     for f in failures:
         key = f.source.split()[0]
         failed.setdefault(ALIASES.get(key, key), f.code)
     rows = []
     for key, _, _ in SOURCES:
+        if ran is not None and key not in ran and key not in failed:
+            continue
         b, a = before.get(key), after.get(key)
         new_months = sorted(u for u in (a or {}).get("units", set()) - (b or {}).get("units", set()) if MONTH.match(u))
         changed = a is not None and (b is None or a["loaded_at"] > b["loaded_at"])
@@ -113,7 +133,7 @@ def finish(engine, run, failures, now=None):
         return
     try:
         with engine.begin() as conn:
-            rows, steps = _entries(run["before"], _snapshot(conn), failures)
+            rows, steps = _entries(run["before"], _snapshot(conn), failures, run.get("covered"))
             lines = _lines(rows, steps)
             conn.execute(delete(update_log).where(update_log.c.run_id == run["run_id"]))
             conn.execute(delete(update_runs).where(update_runs.c.run_id == run["run_id"]))
@@ -152,15 +172,24 @@ def freshness(engine, now=None):
                                   .group_by(bronze_files.c.source)).all())
         checked_files = dict(conn.execute(select(bronze_files.c.source, func.max(bronze_files.c.checked_at))
                                           .group_by(bronze_files.c.source)).all())
-        last_run = conn.execute(select(update_runs).order_by(update_runs.c.run_id.desc()).limit(1)).mappings().first()
-        results = dict(conn.execute(select(update_log.c.source, update_log.c.result)
-                                    .where(update_log.c.run_id == last_run["run_id"])).all()) if last_run else {}
+        # each source's latest logged result and the end of the update that ran it (a partial update logs only its own)
+        logged = conn.execute(select(update_log.c.source, update_log.c.result, update_runs.c.finished_at)
+                              .join(update_runs, update_runs.c.run_id == update_log.c.run_id)
+                              .order_by(update_log.c.run_id)).all()
+    results = {source: result for source, result, _ in logged}
+    checks = {source: finished for source, _, finished in logged}
     out = []
     for key, label, days in SOURCES:
         last = max(filter(None, [changed.get(key), files.get(key)]), default=None)
         since = (now - datetime.fromisoformat(last)).days if last else None
-        checked = last_run["finished_at"] if last_run and key in results else checked_files.get(key)
+        checked = checks.get(key) or checked_files.get(key)
         out.append({"source": key, "label": label, "last_changed": last, "last_checked": checked,
                     "expected_days": days, "days_since_change": since,
                     "overdue": since is not None and since > days * OVERDUE_FACTOR, "last_result": results.get(key)})
     return out
+
+
+def retry_sources(engine, fresh=None):
+    """The sources an update of "the failed and the unchecked" runs, in the update's order: those whose last result
+    was a failure and those no update has checked yet (from `fresh`, freshness's answer, when given)."""
+    return [s["source"] for s in (fresh or freshness(engine)) if s["last_result"] == "failed" or s["last_checked"] is None]

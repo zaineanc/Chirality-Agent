@@ -3,14 +3,14 @@ import Sparkline from "../data/Sparkline";
 import { Panel } from "./DetailPanel";
 import { STATUS } from "../../constants/map";
 import { C, ui } from "../../styles/theme";
-import { Download } from "lucide-react";
+import { Download, Table2 } from "lucide-react";
 import Icon from "../common/Icon";
 
 // The right-hand panel for a selection (several clicked points and/or drawn areas): their combined numbers from
 // POST /map/selection, each point counted once, and the export of its wells and monthly totals.
 const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits }));
 
-export default function SelectionPanel({ result, loading, error, counts, onExport, exporting, onClear, onMore }) {
+export default function SelectionPanel({ result, loading, error, counts, onExport, exporting, onClear, onMore, onTable }) {
   const sub = [counts.shapes && `${counts.shapes} area${counts.shapes > 1 ? "s" : ""}`,
                counts.points && `${counts.points} point${counts.points > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
   if (error) return <Panel title="Selection" sub={sub} onClose={onClear}><div style={ui.alert}>{error}</div></Panel>;
@@ -79,6 +79,8 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
       )}
       <button type="button" style={{ ...ui.button, ...ui.buttonSecondary, ...(exporting ? ui.buttonDisabled : {}) }}
         disabled={exporting} onClick={onExport}><Icon as={Download} />{exporting ? "Exporting…" : "Export selection (CSV)"}</button>
+      {onTable && <button type="button" style={{ ...ui.button, ...ui.buttonSecondary, marginTop: 8 }} onClick={onTable}>
+        <Icon as={Table2} />Show in table</button>}
     </Panel>
   );
 }

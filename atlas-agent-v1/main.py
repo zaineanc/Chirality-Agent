@@ -29,17 +29,21 @@ OPTIONS = {
     "9": ("Update data sources, then write the monthly series to the export database",
           "Downloads the latest data (about 5 minutes), then replaces the target_monthly table in the export "
           "database."),
+    "10": ("Update only the sources that failed or were never checked",
+           "Updates the sources whose last update failed and those no update has checked yet, then rebuilds the "
+           "summaries. No LLM request, no email."),
 }
 MENU = "\nAtlas by Chirality — Oil & Gas E&P Tool\n" + "".join(f"  {k}  {label}\n" for k, (label, _) in OPTIONS.items())
 
 
 # Options that change the data or use an LLM request: they hold the shared run lock (backend/run_lock.py), so only
 # one runs at a time across this terminal and the web panel
-LOCKED = {"1", "3", "4", "8", "9"}
+LOCKED = {"1", "3", "4", "8", "9", "10"}
 
 # Menu actions whose failures are summarized at the end, with the option to email the error report
 RUN_LABELS = {"1": "update + report (menu 1)", "3": "update (menu 3)", "4": "report (menu 4)", "5": "export (menu 5)",
-              "8": "monthly to export database (menu 8)", "9": "update + monthly to export database (menu 9)"}
+              "8": "monthly to export database (menu 8)", "9": "update + monthly to export database (menu 9)",
+              "10": "update of failed and unchecked sources (menu 10)"}
 
 
 def confirm(choice, ask=None):
@@ -146,6 +150,16 @@ def run(choice):
             from backend.pipeline.update import update_all_sources
             update_all_sources()
             export_monthly_to_db(rebuild=False)  # the update just stored it
+        case "10":
+            from backend import update_log
+            from backend.db import get_engine
+            sources = update_log.retry_sources(get_engine())
+            if not sources:
+                print("Nothing to update: no source failed in its last update and every source has been checked.")
+                return
+            print("Updating: " + ", ".join(update_log.LABELS[k] for k in sources))
+            from backend.pipeline.update import update_all_sources
+            update_all_sources(sources)
         case _:
             print("Not a valid input.")
 

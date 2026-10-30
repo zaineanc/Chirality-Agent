@@ -110,7 +110,7 @@ export default function App() {
             {page === "incidents" && <IncidentsPage status={statusState.status} dataVersion={dataVersion} />}
             {page === "acquisitions" && <AcquisitionsPage status={statusState.status} dataVersion={dataVersion} />}
             {page === "exports" && <ExportsPage dataVersion={dataVersion} />}
-            {page === "source-info" && <SourceInfo status={statusState.status} updates={updates} />}
+            {page === "source-info" && <SourceInfo status={statusState.status} updates={updates} jobState={jobState} />}
           </ErrorBoundary>
         )}
       </main>
