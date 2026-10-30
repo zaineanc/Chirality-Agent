@@ -22,7 +22,7 @@ import Icon from "../components/common/Icon";
 // Home: the map of British Columbia, Alberta and Saskatchewan filling the window. Left: the side navbar, an icon rail with
 // one panel open at a time (Filters: operators, province, type, formation, field, search, selection tools, the stepper;
 // Layers; Details: a picked point's; Selection: a selection's combined numbers; Report and status: the next report, the
-// running or last action, exports). Clicking a point on the map opens Details; drawing an area only lights Selection.
+// running or last action, exports). Picking a point or drawing an area lights its icon; panels open only when clicked.
 // Bottom: the table drawer. On a phone the rail is a tab bar along the bottom and each panel (plus the table) a sheet
 // above it. Kept mounted by App while another page shows, so the job, the report choices, the map view and the
 // selection survive a page switch.
@@ -371,7 +371,6 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       return;
     }
     setPicked(kind ? { kind, id } : null);
-    if (kind) openPanel("details");  // a point clicked on the map opens its details in the side navbar
   };
   const clear = () => {
     setSelection(NO_SELECTION);
