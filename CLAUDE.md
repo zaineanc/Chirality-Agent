@@ -1080,9 +1080,9 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       incident / pipeline / title shows in Home's side navbar **Details** panel (desktop and phone); the floating details
       box on the right is gone (map fit padding right 24). Rail order: Filters, Layers, Details, Selection, Report and
       status (phone + Table). Details is always in the rail; with nothing picked it says to select something on the map.
-      **Nothing opens a panel by itself:** picking a point lights Details (gold + dot), drawing an area lights Selection
-      (badge = areas); the panel opens only when its icon is clicked (exception: picking a point inside the More details
-      window opens Details, since that window closes). Closing a panel keeps the point; clicking empty map lets go of
+      **Clicking a point on the map opens Details** (`pick` in HomePage.js; user asked, 2026-10-30, after first asking for
+      no pop-up); other ways of picking (the stepper, links in panels) only light Details (gold + dot); drawing an area
+      lights Selection (badge = areas) without opening it; picking a point inside the More details window opens Details. Closing a panel keeps the point; clicking empty map lets go of
       it. Checked in Edge at 1400 and 390 px (:8001, DB copy): stepping to a well keeps Filters open and lights Details;
       opening Details shows the well; no errors.
     - **Sources page as one screen (2026-10-30, user asked: compact, one page, dropdowns, sub side navigation,
