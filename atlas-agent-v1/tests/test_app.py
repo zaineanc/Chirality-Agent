@@ -140,12 +140,13 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
     monkeypatch.setattr(build_db, "build_exports", lambda: calls.append("exports"))
     monkeypatch.setattr(build_db, "build_conformed_safely", lambda: True)   # never the real database's conformed tables
     monkeypatch.setattr(build_db, "prepare_map", lambda: calls.append("map") or (True, 1.0))   # nor its map cache
+    monkeypatch.setattr(build_db, "optimize_database", lambda: calls.append("stats") or 1.0)   # nor its statistics
     from backend import update_log
     monkeypatch.setattr(update_log, "start", lambda engine, sources=None: None)   # no update log written to the real database
     monkeypatch.setattr(build_db, "write_candidates", lambda: (calls.append("candidates"), ("x", 0))[1])
     assert build_db.update_all_sources(keys=["nothing"]) == []
-    assert calls == ["companies", "summary", "monthly", "exports", "map", "candidates"], \
-        "the exports, then the map's cache, from what's stored"
+    assert calls == ["companies", "summary", "monthly", "exports", "map", "candidates", "stats"], \
+        "the exports, then the map's cache, from what's stored; the planner's statistics last"
 
     def fail():
         raise ValueError("boom")
@@ -170,6 +171,7 @@ def test_update_runs_only_the_sources_named(monkeypatch):
         monkeypatch.setattr(build_db, name, lambda name=name: calls.append(name))
     monkeypatch.setattr(build_db, "build_conformed_safely", lambda: calls.append("conformed") or True)
     monkeypatch.setattr(build_db, "prepare_map", lambda: (False, 0.1))   # never the real database's map cache
+    monkeypatch.setattr(build_db, "optimize_database", lambda: 0.1)        # nor its statistics
     monkeypatch.setattr(build_db, "write_candidates", lambda: ("x", 0))
     monkeypatch.setattr(build_db, "update_source", lambda source: calls.append(f"document {source.key}"))
     monkeypatch.setattr(build_db, "update_volumetric", lambda province: calls.append(f"volumes {province}") and [])
@@ -352,6 +354,25 @@ def test_backend_serves_the_built_app_next_to_its_endpoints(tmp_path):
     assert client.get("/static/js/main.js").text == "console.log(1)"
     assert client.get("/jobs/current").json() == {"job": None}, "the endpoints come first"
     assert server.mount_frontend(FastAPI(), str(tmp_path / "missing")) is False, "no build: nothing mounted"
+
+
+def test_sqlite_opens_in_wal_mode_and_statistics_are_kept(tmp_path):
+    """Atlas's SQLite engines use WAL (readers aren't blocked while an update writes), wait for a lock instead of failing
+    at once, and optimize() leaves the planner statistics for every table."""
+    from sqlalchemy import text
+    from backend import db
+    from backend.db_connection import make_engine
+    engine = make_engine(f"sqlite:///{tmp_path / 'atlas.db'}")
+    with engine.connect() as conn:
+        assert conn.execute(text("pragma journal_mode")).scalar() == "wal"
+        assert conn.execute(text("pragma busy_timeout")).scalar() >= 30000
+        assert conn.execute(text("pragma synchronous")).scalar() == 1, "NORMAL: safe with WAL"
+    db.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.execute(db.loads.insert(), [{"source": "x", "unit": "u", "loaded_at": "2026-10-30", "rows": 1}])
+    seconds = db.optimize(engine)
+    with engine.connect() as conn:
+        assert seconds >= 0 and conn.execute(text("select count(*) from sqlite_stat1")).scalar() > 0
 
 
 # ---------- database connection (no server, no network: connection strings, settings checks, schema) ----------

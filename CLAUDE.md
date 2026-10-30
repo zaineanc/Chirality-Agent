@@ -1017,6 +1017,19 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       draws each kind as a gold rounded square with its Lucide icon in dark ink (SVG -> image, `fac-<kind>`, pixelRatio
       2); MapView sets each facility's `kind` and the layer's icon-image once the images load (the hollow square until
       then); size grows with zoom (0.5 at z4 -> 1.3 at z14). Layers shows the 13 kinds as a key under Facilities.
+    - **Suspended and abandoned wells off by default (2026-10-30, user asked):** Home's status filter starts as
+      `FIRST_STATUSES` (producing, injection / disposal, other); Clear filters returns to it and the Filters badge counts
+      the statuses only when they differ from it; Layers' Show all turns every status on. Checked on the copy (BC):
+      23,251 wells on opening (39,817 with Show all), the same in the stepper, table and Layers count.
+    - **Database: WAL + planner statistics (2026-10-30, user asked: database optimizations):** `db_connection.
+      make_engine` sets every SQLite connection to `busy_timeout` 30 s, `journal_mode = WAL` and `synchronous = NORMAL`
+      (`_sqlite_settings`; a one-time switch of the file, which then stays WAL). Measured on the DB copy while a write
+      transaction deleted Alberta's per-well production rows: a read waited 39.8 s in the old rollback-journal mode, 0.02 s
+      in WAL. `db.optimize()` = sampled `ANALYZE` (`analysis_limit` 1000; 7.4 s on the copy, 56 tables; SQLite only) is the
+      update's last step ("Database statistics", failure key `db_statistics`). Tests patch `optimize_database` (never the
+      real DB) and the data fingerprint skips `-wal` / `-shm` files. **The real `metafor.db` was NOT switched yet** (the
+      user's Atlas was running): it switches the first time Atlas opens it with this code. Test
+      `test_sqlite_opens_in_wal_mode_and_statistics_are_kept`; 92 tests pass against the copy.
     - Open: SK incident volume units aren't stated; SK facilities have no published points under Petrinex IDs (the SK
       facility layer uses its own `INFRAID`); AB/SK land rights not on the map (SK PNG dispositions exist in the
       Petroleum service, layer 13); the first Update data after this takes ~20 extra minutes (backfill + ~400 MB of

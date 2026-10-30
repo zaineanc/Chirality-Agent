@@ -13,7 +13,7 @@ def _tree_fingerprint(*folders):
     for folder in folders:
         for root, _, files in os.walk(folder):
             for name in files:
-                if name.startswith("atlas.lock"):
+                if name.startswith("atlas.lock") or name.endswith(("-wal", "-shm")):  # SQLite's WAL files: runtime state
                     continue
                 path = os.path.join(root, name)
                 with open(path, "rb") as f:
