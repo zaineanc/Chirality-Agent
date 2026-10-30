@@ -28,14 +28,14 @@ def nothing_written():
 @pytest.fixture(autouse=True)
 def run_lock_in_tmp(monkeypatch, tmp_path):
     """The shared run lock lives in a temp folder, so tests never create data/atlas.lock."""
-    from backend import run_lock
+    from backend.core import run_lock
     monkeypatch.setattr(run_lock, "LOCK_PATH", str(tmp_path / "atlas.lock"))
 
 
 @pytest.fixture(autouse=True)
 def exports_in_tmp(monkeypatch, tmp_path):
     """The Exports page's files and the saved map cache go to a temp folder, so no test writes data/."""
-    from backend.pipeline.gold import exports
+    from backend.pipeline.step6_exports import exports
     monkeypatch.setattr(exports, "LATEST_DIR", str(tmp_path / "exports_latest"))
     from backend import map_data
     monkeypatch.setattr(map_data, "CACHE_FILE", str(tmp_path / "map_cache.pkl"))  # never data/cache in tests
@@ -56,7 +56,7 @@ def no_network_llm_or_email(monkeypatch):
 def temp_volumetric(tmp_path, monkeypatch):
     """The volumetric module pointed at an empty throwaway SQLite database."""
     from backend import db
-    from backend.pipeline.sources import petrinex_volumes as V
+    from backend.pipeline.step1_sources import petrinex_volumes as V
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'test.db').as_posix()}")
     monkeypatch.setattr(V, "get_engine", lambda: engine)
     return V, engine
@@ -65,10 +65,10 @@ def temp_volumetric(tmp_path, monkeypatch):
 @pytest.fixture
 def temp_aer(tmp_path, monkeypatch):
     from backend import db
-    from backend.pipeline.sources import aer
+    from backend.pipeline.step1_sources import aer
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'aer.db').as_posix()}")
     monkeypatch.setattr(aer, "get_engine", lambda: engine)
-    from backend.pipeline import conformed
+    from backend.pipeline.step3_conformed import conformed
     monkeypatch.setattr(conformed, "get_engine", lambda: engine)  # the report reads AER rows from the conformed tables
     return aer
 
@@ -78,7 +78,7 @@ def temp_summary(tmp_path, monkeypatch):
     """A temp database with two volumetric operators (T001, T002) and one code with no volumes (T999)."""
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline.gold import operator_summary as S
+    from backend.pipeline.step4_summaries import operator_summary as S
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'summary.db').as_posix()}")
     monkeypatch.setattr(S, "get_engine", lambda: engine)
     monkeypatch.setattr(S, "PERIOD_MONTHS", 1)  # period = 2026-08, compared with 2026-07
@@ -124,13 +124,16 @@ def temp_pipeline(tmp_path, monkeypatch):
     and T002 (BLUEFIELD ENERGY INC.)."""
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline.gold import operator_summary
+    from backend.pipeline.step4_summaries import operator_summary
     from backend.report import evidence
     from backend.report.sections import common as ev_common, petrinex as ev_petrinex, aer as ev_aer, federal as ev_federal
     from backend.report.sections import bcer as ev_bcer
-    from backend.pipeline import bronze, silver, quality, companies, company_ids, company_candidates, conformed
-    from backend.pipeline.gold import transfers, monthly
-    from backend.pipeline.sources import grants
+    from backend.pipeline.common import bronze, silver, quality, companies
+    from backend.pipeline.step2_companies import company_ids, company_candidates
+    from backend.pipeline.step3_conformed import conformed
+    from backend.pipeline.step4_summaries import transfers
+    from backend.pipeline.step5_monthly import monthly
+    from backend.pipeline.step1_sources import grants
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'pipeline.db').as_posix()}")
     for module in (bronze, silver, quality, companies, company_ids, company_candidates, conformed, grants, evidence, ev_common, ev_petrinex,
                    ev_aer, ev_federal, ev_bcer, operator_summary, transfers, monthly):
@@ -155,7 +158,7 @@ def temp_companies(temp_pipeline, tmp_path):
     and T006 SUEDECO ENERGY LTD. (AMALGAMATED; its facilities now run by T002), and an operator summary."""
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline.gold import operator_summary as S
+    from backend.pipeline.step4_summaries import operator_summary as S
     with temp_pipeline.begin() as conn:
         conn.execute(insert(db.volumes), [
             {"production_month": "2026-08", "operator_ba_id": "T004", "operator_name": "NORTHWIND MIDSTREAM LTD.",

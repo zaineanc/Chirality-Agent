@@ -5,10 +5,10 @@ import pandas as pd
 from sqlalchemy import select
 from .db import (get_engine, facility_operator_history, facility_volumes, facility_transfers, loads,
                  volume_facilities)
-from .metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS
-from .provinces import code_province
+from .core.metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS
+from .core.provinces import code_province
 from .incident_log import _group_names
-from .pipeline.gold.transfers import DEAL_FACILITIES
+from .pipeline.step4_summaries.transfers import DEAL_FACILITIES
 
 # The Acquisitions page: every operator move from the gold table `facility_transfers` (month × seller × buyer, with its
 # kind), and for the moves inside the volume data, how the moved facilities produced in the WINDOW months after the

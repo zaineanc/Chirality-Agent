@@ -9,7 +9,7 @@ from .db import get_engine, incidents, incident_events, companies, company_ident
 # The whole log (~79k releases, ~33 MB of JSON, ~3.5 MB gzipped) is read once and kept until the releases or the company
 # links are loaded again (their `loads` times are the cache key).
 
-# The log's fields in order; columns the stored table doesn't have yet (added to db.py, loaded by the next update) are
+# The log's fields in order; columns the stored table doesn't have yet (added to backend/db, loaded by the next update) are
 # left out, so the page shows what is there
 FIELDS = ["incident_number", "incident_date", "ba_code", "licensee_name", "group_name", "source", "cause_category",
           "cause_type", "failure_type", "substance", "volume_released", "volume_recovered", "volume_unit",
@@ -60,7 +60,7 @@ def _read(conn):
 
 
 def _full_log():
-    from .pipeline.conformed import ensure_built
+    from .pipeline.step3_conformed.conformed import ensure_built
     ensure_built(get_engine())  # a database no update has built the conformed table in yet
     with get_engine().connect() as conn:
         key = tuple(conn.execute(select(loads.c.source, loads.c.loaded_at)

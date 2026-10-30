@@ -41,13 +41,13 @@ def _ghgrp_csvs():
         out = io.StringIO()
         csv.writer(out).writerows([header] + rows)
         return out.getvalue().encode("utf-8-sig")
-    from backend.pipeline.sources.ghgrp import BY_GAS, BY_SOURCE
+    from backend.pipeline.step1_sources.ghgrp import BY_GAS, BY_SOURCE
     return {BY_GAS: as_csv(gas_header, gas_rows), BY_SOURCE: as_csv(src_header, src_rows)}
 
 
 def test_cleaning_helpers():
     import pandas as pd
-    from backend.pipeline.silver import match_key, business_number, number, text
+    from backend.pipeline.common.silver import match_key, business_number, number, text
     assert match_key("Headwater Exploration Incorporated") == match_key("HEADWATER EXPLORATION INC.") == "HEADWATER EXPLORATION"
     assert match_key("Westbrick Energy Ltd (1)") == "WESTBRICK ENERGY" and match_key("Oil & Gas Co.") == "OIL AND GAS"
     bns = business_number(pd.Series(["897686440RT0001", "897686440", "12345", None])).tolist()
@@ -56,7 +56,7 @@ def test_cleaning_helpers():
 
 
 def test_bronze_keeps_latest_copy_and_spots_unchanged(temp_pipeline):
-    from backend.pipeline import bronze
+    from backend.pipeline.common import bronze
     assert bronze.save("demo", "file.csv", "http://x", b"one") is True
     first = bronze.records("demo")["file.csv"]
     assert bronze.save("demo", "file.csv", "http://x", b"one") is False, "same content: not a change"
@@ -68,7 +68,7 @@ def test_bronze_keeps_latest_copy_and_spots_unchanged(temp_pipeline):
 
 def test_ghgrp_to_silver(temp_pipeline):
     from backend.db import ghgrp_emissions, ghgrp_sources
-    from backend.pipeline.sources.ghgrp import GHGRPSource
+    from backend.pipeline.step1_sources.ghgrp import GHGRPSource
     tables, links = GHGRPSource().to_silver(_ghgrp_csvs())
     e, s = tables[ghgrp_emissions], tables[ghgrp_sources]
     assert sorted(e.ghgrp_id.unique()) == ["G1", "G2"], "Alberta only"
@@ -84,7 +84,7 @@ def test_grants_keep_latest_amendment_and_link(temp_pipeline):
     import json
     from sqlalchemy import insert
     from backend.db import company_links, federal_grants
-    from backend.pipeline.sources.grants import FederalGrantsSource, RESULTS, FIELDS
+    from backend.pipeline.step1_sources.grants import FederalGrantsSource, RESULTS, FIELDS
     with temp_pipeline.begin() as conn:  # GHGRP linked this business number to T001
         conn.execute(insert(company_links).values(source="ghgrp", published_name="Northwind Resources Incorporated",
                                                   business_number="123456789", ba_code="T001", method="name"))
@@ -119,8 +119,8 @@ def test_runner_skips_unchanged_and_keeps_silver_when_checks_fail(temp_pipeline)
     import pandas as pd
     from sqlalchemy import select, func
     from backend.db import quality_checks, federal_grants
-    from backend.pipeline import runner, quality, silver
-    from backend.pipeline.base import PipelineSource
+    from backend.pipeline.common import runner, quality, silver
+    from backend.pipeline.common.base import PipelineSource
 
     class Fake(PipelineSource):
         key, name, content, fail = "fake", "Fake source", b"v1", False
@@ -151,11 +151,11 @@ def test_runner_skips_unchanged_and_keeps_silver_when_checks_fail(temp_pipeline)
 
 def test_ghgrp_and_grants_reach_gold_and_evidence(temp_pipeline, monkeypatch):
     import json
-    from backend.pipeline.gold import operator_summary as S
+    from backend.pipeline.step4_summaries import operator_summary as S
     from backend.report import evidence
-    from backend.pipeline import runner
-    from backend.pipeline.sources.ghgrp import GHGRPSource
-    from backend.pipeline.sources.grants import FederalGrantsSource, RESULTS
+    from backend.pipeline.common import runner
+    from backend.pipeline.step1_sources.ghgrp import GHGRPSource
+    from backend.pipeline.step1_sources.grants import FederalGrantsSource, RESULTS
 
     class OfflineGHGRP(GHGRPSource):
         def fetch(self, previous):
@@ -197,11 +197,11 @@ def test_ghgrp_and_grants_reach_gold_and_evidence(temp_pipeline, monkeypatch):
 
 
 def test_silver_table_gains_a_column(temp_pipeline):
-    """A silver table whose columns changed in db.py is recreated in the load's transaction: a failed load keeps the
+    """A silver table whose columns changed in backend/db is recreated in the load's transaction: a failed load keeps the
     old table and its rows (the DROP must be undone too), the next good load gets the new column."""
     import pandas as pd
     from sqlalchemy import MetaData, Table, Column, String, insert, inspect, select
-    from backend.pipeline import silver
+    from backend.pipeline.common import silver
     old = Table("test_silver", MetaData(), Column("id", String(10), primary_key=True), Column("a", String(10)))
     new = Table("test_silver", MetaData(), Column("id", String(10), primary_key=True), Column("a", String(10)),
                 Column("b", String(10)))
@@ -230,7 +230,7 @@ def test_silver_table_gains_a_column(temp_pipeline):
 def test_real_pipeline_sources_loaded():
     from sqlalchemy import select, func
     from backend.db import get_engine, ghgrp_emissions, federal_grants, company_links
-    from backend.pipeline.silver import loaded
+    from backend.pipeline.common.silver import loaded
     assert loaded("ghgrp").get("rows", 0) > 10_000 and loaded("federal_grants").get("rows", 0) > 50
     with get_engine().connect() as conn:
         assert conn.execute(select(func.min(ghgrp_emissions.c.year))).scalar() == 2004
@@ -269,9 +269,10 @@ OPERATOR_HISTORY_SK_CSV = (
 def test_operator_history_silver_and_transfers(temp_companies):
     from datetime import date
     from backend.db import facility_operator_history
-    from backend.pipeline import company_ids, runner
-    from backend.pipeline.gold import transfers, operator_summary as S
-    from backend.pipeline.sources.petrinex_operator_history import FacilityOperatorHistorySource, FILES
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.common import runner
+    from backend.pipeline.step4_summaries import transfers, operator_summary as S
+    from backend.pipeline.step1_sources.petrinex_operator_history import FacilityOperatorHistorySource, FILES
     from backend.report import evidence
     raw = {FILES["AB"]: _petrinex_zip(OPERATOR_HISTORY_CSV), FILES["SK"]: _petrinex_zip(OPERATOR_HISTORY_SK_CSV)}
     company_ids.build_companies(_review(temp_companies / "history.csv", [
@@ -326,9 +327,10 @@ def test_operator_history_silver_and_transfers(temp_companies):
 def test_amalgamated_seller_merges_only_into_its_main_buyer(temp_companies):
     """No confirmed links: T006 (AMALGAMATED 2026-02) hands 5 facilities to T002 and 1 to T003 around its
     amalgamation. T002 got most of them: the merger. T003's single facility: an asset sale."""
-    from backend.pipeline import company_ids, runner
-    from backend.pipeline.gold import transfers
-    from backend.pipeline.sources.petrinex_operator_history import FacilityOperatorHistorySource, FILES
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.common import runner
+    from backend.pipeline.step4_summaries import transfers
+    from backend.pipeline.step1_sources.petrinex_operator_history import FacilityOperatorHistorySource, FILES
     company_ids.build_companies(_review(temp_companies / "none.csv", []))
     header = OPERATOR_HISTORY_CSV.split("\n")[0]
     rows = [f"ABBT000009{n},AB,BT,000009{n},SUEDECO {n},322,CRUDE OIL,T006,SUEDECO ENERGY LTD.,2020-01,2026-01\n"
@@ -397,9 +399,10 @@ WELL_ROWS_SK = [
 def test_well_infrastructure_silver_evidence_and_summary(temp_companies):
     from datetime import date
     from backend.db import well_infrastructure
-    from backend.pipeline import company_ids, runner
-    from backend.pipeline.gold import operator_summary as S
-    from backend.pipeline.sources.petrinex_well_infrastructure import WellInfrastructureSource, FILES
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.common import runner
+    from backend.pipeline.step4_summaries import operator_summary as S
+    from backend.pipeline.step1_sources.petrinex_well_infrastructure import WellInfrastructureSource, FILES
     from backend.report import evidence
     raw = {FILES["AB"]: _petrinex_zip(_well_csv(WELL_ROWS)), FILES["SK"]: _petrinex_zip(_well_csv(WELL_ROWS_SK))}
     tables, _ = WellInfrastructureSource().to_silver(raw)
@@ -455,8 +458,8 @@ def test_well_infrastructure_silver_evidence_and_summary(temp_companies):
 
 
 def test_real_well_infrastructure_loaded():
-    from backend.pipeline.silver import loaded
-    from backend.pipeline.gold.operator_summary import stored_summary
+    from backend.pipeline.common.silver import loaded
+    from backend.pipeline.step4_summaries.operator_summary import stored_summary
     assert loaded("petrinex_well_infrastructure").get("rows", 0) > 500_000
     s = stored_summary()
     current = s[(s.last_production_month >= "2025-09") & (s.province == "AB")]  # the well list is Alberta's
@@ -469,7 +472,7 @@ def test_real_well_infrastructure_loaded():
 def test_real_operator_history_loaded():
     from sqlalchemy import select, func
     from backend.db import get_engine, facility_operator_history, facility_transfers
-    from backend.pipeline.silver import loaded
+    from backend.pipeline.common.silver import loaded
     assert loaded("petrinex_operator_history").get("rows", 0) > 300_000
     with get_engine().connect() as conn:
         open_periods = conn.execute(select(func.count()).select_from(facility_operator_history)
@@ -483,7 +486,7 @@ def test_real_operator_history_loaded():
 
 def test_ghgrp_keeps_saskatchewan_facilities(temp_pipeline):
     from backend.db import ghgrp_emissions
-    from backend.pipeline.sources.ghgrp import GHGRPSource, BY_GAS
+    from backend.pipeline.step1_sources.ghgrp import GHGRPSource, BY_GAS
     raw = _ghgrp_csvs()
     raw[BY_GAS] = (raw[BY_GAS].decode("utf-8-sig") +
                    'G4,2024,Prairie Battery,Estevan,Saskatchewan,49,-103,4,211110,Oil and gas,'
@@ -495,7 +498,7 @@ def test_ghgrp_keeps_saskatchewan_facilities(temp_pipeline):
 
 def test_ghgrp_keeps_british_columbia_facilities_and_links_them_by_name(temp_pipeline):
     from backend.db import ghgrp_emissions
-    from backend.pipeline.sources.ghgrp import GHGRPSource, BY_GAS
+    from backend.pipeline.step1_sources.ghgrp import GHGRPSource, BY_GAS
     raw = _ghgrp_csvs()
     raw[BY_GAS] = (raw[BY_GAS].decode("utf-8-sig") +
                    'G5,2024,Montney Plant,Fort St. John,British Columbia,56,-120,5,211110,Oil and gas,'
@@ -514,7 +517,7 @@ def test_name_index_prefers_alberta_names_then_saskatchewan_then_the_ba_list(tem
     name with no volumes."""
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline.companies import ba_code_index, match_key
+    from backend.pipeline.common.companies import ba_code_index, match_key
     rows = [("10001", "NORTHWIND RESOURCES LTD."), ("10003", "PRAIRIE OIL LTD."), ("10004", "GREYSTONE MIDSTREAM LTD.")]
     with temp_pipeline.begin() as conn:
         conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": code, "operator_name": name,
@@ -535,7 +538,7 @@ BA_HEADER = ("BAIdentifier,BALegalName,BAAddress,BAPhoneNumber,BACorporateStatus
 
 def test_business_associates_silver():
     from backend.db import business_associates
-    from backend.pipeline.sources.petrinex_business_associates import BusinessAssociatesSource, FILES
+    from backend.pipeline.step1_sources.petrinex_business_associates import BusinessAssociatesSource, FILES
     raw = {FILES["AB"]: _petrinex_zip(BA_HEADER + "T001,NORTHWIND RESOURCES LTD.,x,1,ACTIVE,2000-01-01,,,,L,Licensee,NW\n"),
            FILES["SK"]: _petrinex_zip(BA_HEADER + "10001,NORTHWIND SK LTD.,x,1,AMALGAMATED,2025-05-12 00:00:00,10002,"
                                                   "PRAIRIE OIL LTD.,2025-08-31,L,Licensee,NW\n")}
@@ -554,7 +557,7 @@ def test_conformed_incidents_project_aer_rows(temp_pipeline):
     import pandas as pd
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline import conformed
+    from backend.pipeline.step3_conformed import conformed
     with temp_pipeline.begin() as conn:
         conn.execute(insert(db.incidents), [
             {"incident_number": "20260001", "incident_date": "2026-08-05", "incident_type": "Release",
@@ -579,7 +582,7 @@ def test_first_conformed_build_stays_in_the_readers_database(temp_summary, tmp_p
     from datetime import date
     import pandas as pd
     from backend import db
-    from backend.pipeline import conformed
+    from backend.pipeline.step3_conformed import conformed
     S, engine = temp_summary
     other = db.get_engine(f"sqlite:///{(tmp_path / 'other.db').as_posix()}")
     monkeypatch.setattr(conformed, "get_engine", lambda: other)

@@ -28,7 +28,7 @@ def pd_isna(value):
 
 def _review(path, rows):
     import csv
-    from backend.pipeline.company_ids import REVIEW_COLUMNS
+    from backend.pipeline.step2_companies.company_ids import REVIEW_COLUMNS
     with open(path, "w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=REVIEW_COLUMNS)
         writer.writeheader()
@@ -136,7 +136,7 @@ def _bcer_prod_zip(old=(), new=()):
     """BCER's prod_csv.zip with the two production members Atlas reads (real header with the stray space); `old` /
     `new` = rows (wa, event, period, gas, oil, water, cond, days) for the 2016-2024 / 2025-on members."""
     import zipfile
-    from backend.pipeline.sources.bcer import PROD_COLUMNS
+    from backend.pipeline.step1_sources.bcer import PROD_COLUMNS
     header = [c + " " if c == "Prod_days" else c for c in PROD_COLUMNS]
     out = io_bytes()
     with zipfile.ZipFile(out, "w") as z:

@@ -5,7 +5,7 @@ import socket
 import subprocess
 import webbrowser
 import requests
-from ..config import PROJECT_ROOT
+from ..core.config import PROJECT_ROOT
 
 FRONTEND = os.path.join(PROJECT_ROOT, "frontend")
 # What a build is made from: when any of it is newer than the build's index.html, the build is out of date

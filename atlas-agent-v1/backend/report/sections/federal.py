@@ -2,9 +2,9 @@
 import pandas as pd
 from sqlalchemy import func, select
 from ...db import federal_grants, get_engine, ghgrp_emissions, ghgrp_sources
-from ...pipeline.sources.petrinex_volumes import operator_volumes
-from ...pipeline.sources.ghgrp import SITE as GHGRP_SITE
-from ...pipeline.sources.grants import SITE as GRANTS_SITE
+from ...pipeline.step1_sources.petrinex_volumes import operator_volumes
+from ...pipeline.step1_sources.ghgrp import SITE as GHGRP_SITE
+from ...pipeline.step1_sources.grants import SITE as GRANTS_SITE
 from .common import BBL_PER_M3, BOE_PER_10E3M3_GAS, PROVINCE_NAMES, _fmt, _published_names
 
 

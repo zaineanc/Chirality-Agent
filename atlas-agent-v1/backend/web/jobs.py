@@ -2,12 +2,12 @@ import sys
 import threading
 import traceback
 from datetime import datetime
-from .. import alerts
-from ..run_lock import RunLock, Busy
+from ..core import alerts
+from ..core.run_lock import RunLock, Busy
 
 # Runs the menu's actions for the web app in a background thread, one at a time: a second action can't
 # start while one is running, so the database never has two writers. Each job also holds the shared run lock
-# (backend/run_lock.py), so it can't start while the terminal menu runs an update or report, and vice versa.
+# (backend/core/run_lock.py), so it can't start while the terminal menu runs an update or report, and vice versa.
 # Everything the action prints goes into the job's log, which the web app shows live.
 
 MAX_LOG_LINES = 400

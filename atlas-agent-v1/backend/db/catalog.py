@@ -1,0 +1,148 @@
+import os
+from sqlalchemy import inspect, select, func, table
+from . import metadata, loads
+from .connection import make_engine, database_url, DatabaseSettings, describe
+from ..core.config import DATA_DIR
+
+# Menu option 7: every table in the database, by layer, with its rows, when it was last updated and what it holds.
+# Opens the database without creating anything (make_engine, not db.get_engine) and only reads.
+
+LAYERS = ["Downloaded data", "Silver (cleaned sources)", "Companies", "Conformed (one table per kind)",
+          "Gold (built for use)", "Bookkeeping"]
+
+# table: (layer, the loads sources that date it, what it holds)
+TABLES = {
+    "volumes": ("Downloaded data", ["petrinex_volumetric", "petrinex_volumetric_sk"],
+                "Petrinex monthly volumes per operator x activity x product, Alberta and Saskatchewan"),
+    "facility_volumes": ("Downloaded data", ["petrinex_facility_volumes", "petrinex_facility_volumes_sk"],
+                         "Petrinex monthly volumes per reporting facility x operator x activity x product, AB and SK"),
+    "volume_facilities": ("Downloaded data", ["petrinex_facility_volumes", "petrinex_facility_volumes_sk"],
+                          "The reporting facilities' type, name and location (from the latest month)"),
+    "petrinex_ba": ("Downloaded data", ["petrinex_reference"], "Petrinex Business Associate list (BA codes, status)"),
+    "petrinex_facilities": ("Downloaded data", ["petrinex_reference"], "Petrinex Facility ID list (type, status, operator)"),
+    "well_licences": ("Downloaded data", ["aer_well_licences"], "AER Well Licence List (licensee, status)"),
+    "incidents": ("Downloaded data", ["aer_incidents"], "AER FIS incident (release) reports: the Incidents page's log"),
+    "inactive_wells": ("Downloaded data", ["aer_inactive_wells"], "AER Inactive Well Licence List (Directive 013)"),
+    "insitu_presentations": ("Downloaded data", ["aer_insitu"],
+                             "AER in-situ scheme presentations: one row per deck (its text is in the vector DB)"),
+    "ghgrp_emissions": ("Silver (cleaned sources)", ["ghgrp"], "ECCC GHGRP reported emissions per facility-year, Alberta and Saskatchewan"),
+    "ghgrp_sources": ("Silver (cleaned sources)", ["ghgrp"], "ECCC GHGRP emissions by source (flaring, venting...)"),
+    "federal_grants": ("Silver (cleaned sources)", ["federal_grants"], "Federal grants and contributions to operators"),
+    "facility_operator_history": ("Silver (cleaned sources)", ["petrinex_operator_history"],
+                                  "Petrinex: every facility's operator periods, AB and SK (builds facility_transfers)"),
+    "well_infrastructure": ("Silver (cleaned sources)", ["petrinex_well_infrastructure"],
+                            "Petrinex well events, AB and SK: status, field, pool, spud date, licensee"),
+    "bc_well_production": ("Silver (cleaned sources)", ["bcer"],
+                           "BC Energy Regulator production per well completion event x month, from 2022-01"),
+    "bc_well_injection": ("Silver (cleaned sources)", ["bcer"],
+                          "BC Energy Regulator water/gas injection and disposal per well x month, with scheme type"),
+    "bc_codes": ("Silver (cleaned sources)", ["bcer"], "BC Energy Regulator code lists: formation names, scheme types"),
+    "bc_well_locations": ("Silver (cleaned sources)", ["bcer"], "BC Energy Regulator well surface coordinates (the map)"),
+    "bc_facilities": ("Silver (cleaned sources)", ["bcer"], "BC Energy Regulator facility list, with coordinates"),
+    "bc_incidents": ("Silver (cleaned sources)", ["bcer_registers"], "BC Energy Regulator pipeline incidents (map points)"),
+    "bc_pipelines": ("Silver (cleaned sources)", ["bcer_registers"], "BC Energy Regulator permitted pipeline routes (map lines)"),
+    "bc_titles": ("Silver (cleaned sources)", ["bc_tenure"], "BC Crown petroleum and natural gas titles (tenure registry)"),
+    "bc_title_owners": ("Silver (cleaned sources)", ["bc_tenure"], "BC title holders and their shares"),
+    "bc_title_tracts": ("Silver (cleaned sources)", ["bc_tenure"], "BC title tract locations (NTS units, DLS sections)"),
+    "bc_title_rights": ("Silver (cleaned sources)", ["bc_tenure"], "BC title rights by zone and formation"),
+    "bc_title_wells": ("Silver (cleaned sources)", ["bc_tenure"], "The wells on each BC title"),
+    "bc_title_shapes": ("Silver (cleaned sources)", ["bc_tenure"], "Active BC titles' land on the grid, for the map"),
+    "bc_dormant_wells": ("Silver (cleaned sources)", ["bcer_registers"],
+                         "BC Energy Regulator dormant wells (BC's dormancy rule, not Alberta's inactive list)"),
+    "bc_completions": ("Silver (cleaned sources)", ["bcer"],
+                       "BC Energy Regulator completion and workover records from 2022 (fracs, perforations...)"),
+    "ab_well_locations": ("Silver (cleaned sources)", ["aer_spatial"], "AER ST37 well surface coordinates, per licence (the map)"),
+    "ab_facility_locations": ("Silver (cleaned sources)", ["aer_spatial"], "AER ST102 facility points (the map)"),
+    "ab_release_locations": ("Silver (cleaned sources)", ["aer_spatial"], "AER FIS release points, per incident number"),
+    "ab_pipelines": ("Silver (cleaned sources)", ["aer_spatial"], "AER pipeline segments with routes (map lines)"),
+    "sk_well_locations": ("Silver (cleaned sources)", ["sk_energy"],
+                          "Saskatchewan well completions' surface coordinates, formation and pool (the map)"),
+    "sk_incidents": ("Silver (cleaned sources)", ["sk_energy"], "Saskatchewan oil and gas incidents, with coordinates"),
+    "sk_pipelines": ("Silver (cleaned sources)", ["sk_energy"], "Saskatchewan pipelines and flowlines with routes"),
+    "well_production": ("Downloaded data", ["petrinex_well_volumes", "petrinex_well_volumes_sk", "conformed"],
+                        "Monthly volumes per well, AB and SK from Petrinex, BC copied from bc_well_production"),
+    "well_locations": ("Conformed (one table per kind)", ["conformed"], "Every province's wells with a place (the map)"),
+    "facility_locations": ("Conformed (one table per kind)", ["conformed"], "Every province's facilities with a place"),
+    "pipeline_segments": ("Conformed (one table per kind)", ["conformed"], "Every province's pipeline routes"),
+    "inactive_well_events": ("Conformed (one table per kind)", ["conformed"],
+                             "BC dormant and Alberta inactive wells (each province's own rule)"),
+    "business_associates": ("Silver (cleaned sources)", ["petrinex_business_associates"],
+                            "Petrinex Business Associate lists, AB and SK: status and official amalgamations"),
+    "company_links": ("Companies", ["ghgrp", "federal_grants"], "Published names (GHGRP, grants) linked to BA codes"),
+    "companies": ("Companies", ["companies"], "Company groups: parent, subsidiaries, successors"),
+    "company_identifiers": ("Companies", ["companies"], "Each company's BA codes, Business Numbers and names"),
+    "facility_transfers": ("Gold (built for use)", ["facility_transfers"],
+                           "Facilities changing operator, by month x seller x buyer (acquisitions)"),
+    "incident_events": ("Conformed (one table per kind)", ["conformed"],
+                        "Every release / incident, all sources: what the report, summaries and Incidents page read"),
+    "operator_summary": ("Gold (built for use)", ["operator_summary"], "The dataset: one row per BA code (menu 5)"),
+    "company_summary": ("Gold (built for use)", ["company_summary"], "The dataset: one row per company group (menu 5)"),
+    "target_monthly": ("Gold (built for use)", ["target_monthly"],
+                       "Each target's monthly series, month x province (menu 8/9 copy it to the export database)"),
+    "operator_numbers": ("Gold (built for use)", [], "Our permanent operator_id per BA code (never rebuilt)"),
+    "loads": ("Bookkeeping", [], "When each source, month and table was last loaded"),
+    "update_runs": ("Bookkeeping", [], "Every Update data run: when, sources changed, failures, its \"what's new\" lines"),
+    "update_log": ("Bookkeeping", [], "What each source did in each update: changed, unchanged or failed, rows, new months"),
+    "bronze_files": ("Bookkeeping", [], "The latest raw download of each pipeline source (files in data/bronze/)"),
+    "quality_checks": ("Bookkeeping", [], "Results of the pipeline's quality checks"),
+}
+
+
+def _sqlite_path(engine):
+    return engine.url.database if engine.url.get_backend_name() == "sqlite" else None
+
+
+def _size(path):
+    if os.path.isfile(path):
+        return os.path.getsize(path)
+    return sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(path) for f in files) if os.path.isdir(path) else 0
+
+
+def table_rows(engine):
+    """[(table, layer, rows, updated, purpose)] for every table in the database, plus the backend/db tables it lacks
+    (rows None). Tables that backend/db doesn't define come last with layer "Not used by Atlas"."""
+    present = set(inspect(engine).get_table_names())
+    updated = {}
+    with engine.connect() as conn:
+        if "loads" in present:
+            updated = dict(conn.execute(select(loads.c.source, func.max(loads.c.loaded_at)).group_by(loads.c.source)).all())
+        counts = {name: conn.execute(select(func.count()).select_from(table(name))).scalar() for name in sorted(present)}
+    out = []
+    for name in sorted(set(metadata.tables) | present, key=lambda n: (LAYERS.index(TABLES[n][0]) if n in TABLES else 99, n)):
+        layer, keys, purpose = TABLES.get(name, ("Not used by Atlas", [], "Not defined in backend/db/: left over from "
+                                                 "an earlier version, or created by hand"))
+        if name in metadata.tables and name not in TABLES:
+            layer, purpose = "Bookkeeping", "(no description yet: add one to TABLES in backend/db/catalog.py)"
+        dates = [updated[k] for k in keys if updated.get(k)]
+        out.append((name, layer, counts.get(name), max(dates)[:16].replace("T", " ") if dates else "", purpose))
+    return out
+
+
+def list_tables(settings=None):
+    """Menu option 7: print every table by layer. Changes nothing."""
+    s = settings or DatabaseSettings.from_env()
+    engine = make_engine(database_url(s), s)
+    path = _sqlite_path(engine)
+    print(f"Database: {describe(s)}")
+    if path and not os.path.isfile(path):
+        print("No database yet: run menu option 3 (Update data sources) to build it.")
+        return []
+    rows = table_rows(engine)
+    layer = None
+    for name, this_layer, count, updated, purpose in rows:
+        if this_layer != layer:
+            layer = this_layer
+            print(f"\n{layer}")
+        shown = "not created yet" if count is None else f"{count:,} rows"
+        print(f"  {name:<26} {shown:>16}  {updated or '':<16}  {purpose}")
+    extra = [r[0] for r in rows if r[1] == "Not used by Atlas"]
+    missing = [r[0] for r in rows if r[2] is None]
+    print(f"\n{len(rows) - len(missing)} tables, {sum(r[2] or 0 for r in rows):,} rows."
+          + (f" Not used by Atlas: {', '.join(extra)}." if extra else "")
+          + (f" Not created yet (menu 3 creates them): {', '.join(missing)}." if missing else ""))
+    if path:
+        print(f"Database file: {_size(path) / 1e6:,.0f} MB ({path})")
+    vector_db = os.path.join(DATA_DIR, "vector_db")
+    if os.path.isdir(vector_db):
+        print(f"The vector DB (document passages) is separate, as FAISS files: {_size(vector_db) / 1e6:,.1f} MB ({vector_db})")
+    return rows

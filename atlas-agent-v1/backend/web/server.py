@@ -15,10 +15,10 @@ from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from . import jobs
-from .. import alerts
-from ..run_lock import holder as lock_holder
-from ..config import PROJECT_ROOT
-from ..config import EMAIL_RECIPIENTS, SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_ALLOWED_DOMAINS
+from ..core import alerts
+from ..core.run_lock import holder as lock_holder
+from ..core.config import PROJECT_ROOT
+from ..core.config import EMAIL_RECIPIENTS, SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_ALLOWED_DOMAINS
 from ..report.mail import check_recipients
 from ..report.quota import free_requests_left
 from ..report.output import split_answer, link_sources
@@ -156,8 +156,8 @@ def _json(request, data):
 
 def _target_codes(target):
     """(group name, BA codes) of a target-list name: its whole company group; 404 if it isn't on the list."""
-    from ..pipeline.gold.monthly import target_groups
-    from ..targets import load_target_operators
+    from ..pipeline.step5_monthly.monthly import target_groups
+    from ..core.targets import load_target_operators
     chosen = [t for t in load_target_operators() if t["name"] == target]
     if not chosen:
         raise HTTPException(status_code=404, detail=f"{target!r} isn't on the target list.")
@@ -193,7 +193,7 @@ def _target_provinces(targets):
 
 def _update_data(sources=None):
     """Menu 3, or only `sources` (the update log's names, e.g. the failed and unchecked ones)."""
-    from ..pipeline.update import update_all_sources
+    from ..pipeline.run_update import update_all_sources
     return {"failed": update_all_sources(sources or None), "sources": sources}
 
 
@@ -233,7 +233,7 @@ class JobRequest(BaseModel):
 def status():
     from ..report import run
     from ..report.evidence import load_report_operators, load_target_operators
-    from ..pipeline.gold.operator_summary import summary_record
+    from ..pipeline.step4_summaries.operator_summary import summary_record
     data_note, found = run.data_status()
     warnings = [w for w in found if not run.is_lag(w)]   # what an update can fix: "Needs an update"
     notes = [w for w in found if run.is_lag(w)]          # a regulator publishing later: no update changes it
@@ -291,7 +291,7 @@ def start_job(req: JobRequest):
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
     if req.sources is not None:
-        from .. import update_log
+        from ..pipeline import update_log
         unknown = [k for k in req.sources if k not in update_log.LABELS]
         if req.kind != "update" or unknown or not req.sources:
             raise HTTPException(status_code=400, detail=f"Unknown sources: {', '.join(unknown)}" if unknown
@@ -322,8 +322,8 @@ def _export(kind, targets_only=False):
     """A summary table as a CSV download, exactly as the last update built it (never rebuilt here, so it can't
     clash with a running update; the update replaces the tables in one transaction). `targets_only`: just the
     rows for the target list."""
-    from ..pipeline.gold.operator_summary import summary_record, stored_summary, summary_csv, target_summaries
-    from ..targets import load_target_operators
+    from ..pipeline.step4_summaries.operator_summary import summary_record, stored_summary, summary_csv, target_summaries
+    from ..core.targets import load_target_operators
     record = summary_record(kind)
     if not record:
         raise HTTPException(status_code=404, detail="The operator summary hasn't been built yet: run 'Update data' first.")
@@ -368,7 +368,7 @@ def export_target_company_summary():
 def updates(limit: int = 20):
     """The update log: the latest Update data runs (newest first, with their "what's new" lines and each source's
     result) and each source's freshness (last change, last check, usual rhythm, overdue)."""
-    from .. import update_log
+    from ..pipeline import update_log
     engine = update_log.get_engine()
     fresh = update_log.freshness(engine)
     return {"runs": update_log.history(engine, limit), "sources": fresh,
@@ -378,7 +378,7 @@ def updates(limit: int = 20):
 @app.get("/exports")
 def exports_index():
     """The Exports page's list: every export built at the last update, with its rows, size, build time and columns."""
-    from ..pipeline.gold.exports import read_manifest
+    from ..pipeline.step6_exports.exports import read_manifest
     index = read_manifest()
     if not index:
         raise HTTPException(status_code=404, detail="No exports yet: run 'Update data' (or menu 5) to build them.")
@@ -389,7 +389,7 @@ def exports_index():
 def exports_file(key: str):
     """One export's file as built at the last update, streamed as stored (gzipped; the browser saves a plain .csv)."""
     from fastapi.responses import FileResponse
-    from ..pipeline.gold.exports import export_file, read_manifest
+    from ..pipeline.step6_exports.exports import export_file, read_manifest
     path = export_file(key)
     if not path:
         raise HTTPException(status_code=404, detail=f"No {key!r} export: run 'Update data' (or menu 5) to build it.")
@@ -404,8 +404,8 @@ def export_operator_monthly():
     """Every operator's monthly series as one CSV (one row per BA code × month, with the keys that join it to the other
     data), computed from the stored data, read-only."""
     from datetime import date
-    from ..pipeline.gold.monthly import compute_operator_monthly
-    from ..pipeline.gold.operator_summary import summary_csv
+    from ..pipeline.step5_monthly.monthly import compute_operator_monthly
+    from ..pipeline.step4_summaries.operator_summary import summary_csv
     return Response(summary_csv(compute_operator_monthly()), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="operators_monthly_{date.today():%Y%m%d}.csv"'})
 
@@ -415,8 +415,8 @@ def export_target_monthly(target: str | None = None):
     """Monthly series for time-series analysis (computed from the stored data, read-only), as a zip: one target's
     monthly.csv, by_facility_type.csv and by_area.csv, or without `target` a folder per target plus all_targets_*.csv."""
     from datetime import date
-    from ..pipeline.gold.monthly import monthly_zip, _slug
-    from ..targets import load_target_operators
+    from ..pipeline.step5_monthly.monthly import monthly_zip, _slug
+    from ..core.targets import load_target_operators
     targets = load_target_operators()
     if not targets:
         raise HTTPException(status_code=404, detail="No target list: add business_context/target_operators.csv.")
@@ -435,8 +435,8 @@ def export_target_monthly(target: str | None = None):
 def production_series(target: str):
     """One target's monthly production for the Data page's chart: its company group's volumes per month and province
     (the same series as the monthly export, computed from the stored data, read-only)."""
-    from ..pipeline.gold.monthly import compute_monthly
-    from ..targets import load_target_operators
+    from ..pipeline.step5_monthly.monthly import compute_monthly
+    from ..core.targets import load_target_operators
     chosen = [t for t in load_target_operators() if t["name"] == target]
     if not chosen:
         raise HTTPException(status_code=404, detail=f"{target!r} isn't on the target list.")
@@ -487,9 +487,9 @@ def production_areas(target: str):
     township-range), per month and province, from the stored facility volumes. Compact: area names once, then rows
     [month, province, area index, boe in the month, facilities]. ~5 s for the largest target, so kept until the next
     data build (keyed on the operator summary's build time)."""
-    from ..pipeline.gold.monthly import compute_breakdowns
-    from ..pipeline.gold.operator_summary import summary_record
-    from ..targets import load_target_operators
+    from ..pipeline.step5_monthly.monthly import compute_breakdowns
+    from ..pipeline.step4_summaries.operator_summary import summary_record
+    from ..core.targets import load_target_operators
     chosen = [t for t in load_target_operators() if t["name"] == target]
     if not chosen:
         raise HTTPException(status_code=404, detail=f"{target!r} isn't on the target list.")

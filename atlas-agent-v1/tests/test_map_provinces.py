@@ -44,7 +44,7 @@ def _zip(stem, files):
 
 
 def test_shapefile_reader_points_and_lines():
-    from backend.pipeline import shapefile
+    from backend.pipeline.common import shapefile
     points = _shapefile(1, [(-113.5, 53.4), (-110.0, 49.0)], [("FAC_ID", 11), ("STATUS", 8)],
                         [("ABBT0000001", "Active"), ("ABBT0000002", "")])
     a, g = shapefile.read(_zip("ST102_Facility_GCS_NAD83", points), "ST102_Facility_GCS_NAD83")
@@ -54,14 +54,14 @@ def test_shapefile_reader_points_and_lines():
                        [("ID", 4)], [("7",)])
     _, g = shapefile.read(_zip("Pipelines_GCS_NAD83", lines), "Pipelines_GCS_NAD83")
     assert [part.tolist() for part in g[0]] == [[[-114.0, 51.0], [-114.1, 51.1]], [[-114.2, 51.2], [-114.3, 51.3], [-114.4, 51.4]]]
-    from backend.pipeline.sources.aer_spatial import route
+    from backend.pipeline.step1_sources.aer_spatial import route
     assert route(g[0]) == "[[[-114.0,51.0],[-114.1,51.1]],[[-114.2,51.2],[-114.3,51.3],[-114.4,51.4]]]"
 
 
 def test_per_well_volumes_from_a_monthly_file():
     """Each well event's volumes (rows whose From/To is a well), products as columns, zeros blank; a well's oil adds up
     to the file's production oil."""
-    from backend.pipeline.sources.petrinex_volumes import _well_totals
+    from backend.pipeline.step1_sources.petrinex_volumes import _well_totals
     row = lambda well, activity, product, volume: {"FromToID": well, "FromToIDType": "WI", "ActivityID": activity,
                                                    "ProductID": product, "Volume": volume}
     df = pd.DataFrame([row("ABWI1", "PROD", "OIL", 10.0), row("ABWI1", "PROD", "GAS", 2.0), row("ABWI1", "PROD", "OIL", 5.0),
@@ -75,7 +75,7 @@ def test_per_well_volumes_from_a_monthly_file():
 
 
 def test_place_facilities_at_their_wells():
-    from backend.pipeline.conformed_map import place, dls_keys
+    from backend.pipeline.step3_conformed.conformed_map import place, dls_keys
     assert dls_keys("00/07-21-057-21W4/0") == (7, 21, 57, 21, 4) and dls_keys("16-006-19W2") == (None, 16, 6, 19, 2)
     wells = pd.DataFrame({"surface_location": ["07-21-057-21W4", "08-21-057-21W4", "01-01-001-01W4"],
                           "latitude": [53.0, 53.2, 49.0], "longitude": [-113.0, -113.2, -110.0]})
@@ -94,7 +94,7 @@ def province_map(temp_pipeline, monkeypatch):
     incident 51832 (00181); flowline SK PS 1 (00181)."""
     from sqlalchemy import insert
     from backend import db, map_data
-    from backend.pipeline import conformed
+    from backend.pipeline.step3_conformed import conformed
     monkeypatch.setattr(map_data, "get_engine", lambda: temp_pipeline)
     map_data._cache.clear()
     event = lambda well_id, province, licence, ba, mode, kind=None, facility=None, pool=None: dict(

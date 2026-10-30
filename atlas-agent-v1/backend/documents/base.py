@@ -14,8 +14,8 @@ class Source:
     Any other metadata (e.g. an operator's BA code) is kept with each chunk, so retrieval can filter on it.
 
     split_documents() turns those into chunks (same metadata). The default is v2's text
-    splitter; tabular sources can override it (see pipeline/sources/petrinex_reference.py). The update
-    (pipeline/update.py) handles embedding and saving.
+    splitter; tabular sources can override it (see pipeline/step1_sources/petrinex_reference.py). The update
+    (pipeline/run_update.py) handles embedding and saving.
     """
 
     key = ""          # short id: used for DB file names and the vector DB file names

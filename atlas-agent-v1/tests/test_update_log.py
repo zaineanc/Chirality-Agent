@@ -1,4 +1,4 @@
-"""The update log (backend/update_log.py): every update's per-source result (changed / unchanged / failed, rows, new
+"""The update log (backend/pipeline/update_log.py): every update's per-source result (changed / unchanged / failed, rows, new
 months) kept as history, its "what's new" lines, and each source's freshness (last change, usual rhythm, overdue)."""
 from datetime import datetime
 from sqlalchemy import insert
@@ -11,8 +11,8 @@ def _load(conn, source, unit, at, rows):
 
 
 def test_update_log_records_what_changed(temp_pipeline):
-    from backend import update_log as U
-    from backend.alerts import Failure
+    from backend.pipeline import update_log as U
+    from backend.core.alerts import Failure
     with temp_pipeline.begin() as conn:
         _load(conn, "petrinex_volumetric", "2026-08", "2026-10-01T09:00:00", 1000)
         _load(conn, "ghgrp", "silver", "2026-09-30T09:00:00", 500)
@@ -47,7 +47,7 @@ def test_update_log_records_what_changed(temp_pipeline):
 
 
 def test_source_freshness_flags_overdue(temp_pipeline):
-    from backend import update_log as U
+    from backend.pipeline import update_log as U
     with temp_pipeline.begin() as conn:
         _load(conn, "petrinex_volumetric", "2026-09", "2026-10-25T09:00:00", 1000)   # 1 day ago: fresh
         _load(conn, "bcer", "silver", "2026-08-01T09:00:00", 800)                      # 86 days: monthly → overdue
@@ -63,7 +63,7 @@ def test_source_freshness_flags_overdue(temp_pipeline):
 
 
 def test_update_log_never_breaks_the_update(temp_pipeline, monkeypatch):
-    from backend import update_log as U
+    from backend.pipeline import update_log as U
     def broken(*a, **k):
         raise RuntimeError("database gone")
     monkeypatch.setattr(U, "_snapshot", broken)
@@ -74,7 +74,7 @@ def test_update_log_never_breaks_the_update(temp_pipeline, monkeypatch):
 
 def test_updates_endpoint(temp_pipeline, monkeypatch):
     from fastapi.testclient import TestClient
-    from backend import update_log as U
+    from backend.pipeline import update_log as U
     from backend.web import server
     run = U.start(temp_pipeline, now=datetime(2026, 10, 26, 9, 0, 0))
     U.finish(temp_pipeline, run, [], now=datetime(2026, 10, 26, 9, 5, 0))
@@ -87,8 +87,8 @@ def test_updates_endpoint(temp_pipeline, monkeypatch):
 def test_partial_update_logs_its_sources_and_retry_lists_failed_and_unchecked(temp_pipeline):
     """An update of some sources records only those (the others keep their last result); the sources to retry are the
     ones whose last result was a failure plus those no update has checked yet."""
-    from backend import update_log as U
-    from backend.alerts import Failure
+    from backend.pipeline import update_log as U
+    from backend.core.alerts import Failure
     with temp_pipeline.begin() as conn:
         _load(conn, "ghgrp", "silver", "2026-09-30T09:00:00", 500)
         _load(conn, "bcer", "silver", "2026-10-01T09:00:00", 800)

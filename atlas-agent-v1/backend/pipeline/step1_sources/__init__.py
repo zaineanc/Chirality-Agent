@@ -1,0 +1,29 @@
+"""Step 1 of Update data: download and clean every source, one module per source. The pipeline sources below follow
+the bronze → silver contract (common/base.py); Petrinex volumes and reference lists, the AER snapshots and the AER
+in-situ decks load their own way (run_update.py runs them first)."""
+from .bcer import BCERSource
+from .bcer_registers import BCERRegistersSource
+from .bc_tenure import BCTenureSource
+from .aer_spatial import AERSpatialSource
+from .sk_energy import SKEnergySource
+from .ghgrp import GHGRPSource
+from .grants import FederalGrantsSource
+from .petrinex_operator_history import FacilityOperatorHistorySource
+from .petrinex_business_associates import BusinessAssociatesSource
+from .petrinex_well_infrastructure import WellInfrastructureSource
+
+# Pipeline sources, run in this order (grants queries the names GHGRP links, so GHGRP comes first; BCER comes before
+# both because their name linking (companies.ba_code_index) includes BC volume names, which BCER writes).
+# To add a source: a module here with a PipelineSource subclass, its silver tables in backend/db/, a line below.
+SOURCES = [
+    BCERSource(),
+    BCERRegistersSource(),  # links its names through BC volume names too, so after BCER
+    BCTenureSource(),       # the same, and its DLS grid is fitted to BCER's well locations
+    AERSpatialSource(),     # Alberta's map: well, facility, release and pipeline locations
+    SKEnergySource(),       # Saskatchewan's map: wells, incidents, pipelines
+    GHGRPSource(),
+    FederalGrantsSource(),
+    FacilityOperatorHistorySource(),
+    BusinessAssociatesSource(),
+    WellInfrastructureSource(),
+]

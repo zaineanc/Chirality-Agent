@@ -9,9 +9,9 @@ from helpers import PROJECT
 def test_list_tables_reads_only_and_flags_leftover_and_missing_tables(tmp_path):
     import sqlite3
     from sqlalchemy import create_engine
-    from backend.db_tables import table_rows, TABLES
+    from backend.db.catalog import table_rows, TABLES
     from backend.db import metadata
-    assert set(TABLES) == set(metadata.tables), "every table in db.py has a layer and a description"
+    assert set(TABLES) == set(metadata.tables), "every table in backend/db has a layer and a description"
     path = tmp_path / "old.db"
     con = sqlite3.connect(path)
     con.execute("create table loads (source varchar(60), unit varchar(20), rows integer, loaded_at varchar(19))")
@@ -24,7 +24,7 @@ def test_list_tables_reads_only_and_flags_leftover_and_missing_tables(tmp_path):
     rows = {r[0]: r for r in table_rows(create_engine(f"sqlite:///{path.as_posix()}"))}
     assert rows["incidents"][1:4] == ("Downloaded data", 2, "2026-09-27 14:37")
     assert rows["old_stuff"][1:3] == ("Not used by Atlas", 0)
-    assert rows["volumes"][2] is None, "a db.py table the database lacks is listed as not created"
+    assert rows["volumes"][2] is None, "a backend/db table the database lacks is listed as not created"
     con = sqlite3.connect(path)
     names = {n for (n,) in con.execute("select name from sqlite_master where type='table'")}
     assert names == {"loads", "incidents", "old_stuff"}, "listing created nothing"
@@ -132,7 +132,7 @@ def test_job_log_answers_like_a_console(monkeypatch):
 # ---------- the update's order of steps ----------
 
 def test_update_rebuilds_operator_summary_last(monkeypatch):
-    from backend.pipeline import update as build_db
+    from backend.pipeline import run_update as build_db
     calls = []
     monkeypatch.setattr(build_db, "build_companies", lambda: calls.append("companies"))
     monkeypatch.setattr(build_db, "build_gold", lambda: calls.append("summary"))
@@ -141,7 +141,7 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
     monkeypatch.setattr(build_db, "build_conformed_safely", lambda: True)   # never the real database's conformed tables
     monkeypatch.setattr(build_db, "prepare_map", lambda: calls.append("map") or (True, 1.0))   # nor its map cache
     monkeypatch.setattr(build_db, "optimize_database", lambda: calls.append("stats") or 1.0)   # nor its statistics
-    from backend import update_log
+    from backend.pipeline import update_log
     monkeypatch.setattr(update_log, "start", lambda engine, sources=None: None)   # no update log written to the real database
     monkeypatch.setattr(build_db, "write_candidates", lambda: (calls.append("candidates"), ("x", 0))[1])
     assert build_db.update_all_sources(keys=["nothing"]) == []
@@ -164,8 +164,8 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
 def test_update_runs_only_the_sources_named(monkeypatch):
     """Sources named one by one (the update log's names): only those run, each through its own step; the later steps
     (company groups, summaries...) always run."""
-    from backend.pipeline import update as build_db
-    from backend import update_log
+    from backend.pipeline import run_update as build_db
+    from backend.pipeline import update_log
     calls = []
     for name in ("build_companies", "build_gold", "build_target_monthly", "build_exports"):
         monkeypatch.setattr(build_db, name, lambda name=name: calls.append(name))
@@ -371,7 +371,7 @@ def test_tables_made_without_keys_get_them_in_place(tmp_path, monkeypatch):
     import sqlite3
     from sqlalchemy import text
     from backend import db
-    from backend.db_connection import make_engine
+    from backend.db.connection import make_engine
     path = tmp_path / "old.db"
     con = sqlite3.connect(path)   # the old layout: no key
     con.execute("CREATE TABLE well_licences (licence_number VARCHAR(20) NOT NULL, ba_code VARCHAR(10) NOT NULL, "
@@ -382,8 +382,9 @@ def test_tables_made_without_keys_get_them_in_place(tmp_path, monkeypatch):
     con.commit()
     con.close()
     engine = make_engine(f"sqlite:///{path.as_posix()}")
-    real_create = db.Table.create
-    monkeypatch.setattr(db.Table, "create", lambda self, *a, **k: (_ for _ in ()).throw(RuntimeError("disk full")))
+    from sqlalchemy import Table
+    real_create = Table.create
+    monkeypatch.setattr(Table, "create", lambda self, *a, **k: (_ for _ in ()).throw(RuntimeError("disk full")))
     try:
         db._add_missing_keys(engine)
     except RuntimeError:
@@ -391,7 +392,7 @@ def test_tables_made_without_keys_get_them_in_place(tmp_path, monkeypatch):
     with engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM well_licences")).scalar() == 3, "a failure changes nothing"
         assert not conn.execute(text("SELECT name FROM sqlite_master WHERE name LIKE '%without_key%'")).all()
-    monkeypatch.setattr(db.Table, "create", real_create)
+    monkeypatch.setattr(Table, "create", real_create)
     db._add_missing_keys(engine)
     with engine.connect() as conn:
         pk = [r[1] for r in sorted(conn.execute(text("PRAGMA table_info(well_licences)")).all(), key=lambda r: r[5]) if r[5]]
@@ -408,7 +409,7 @@ def test_sqlite_opens_in_wal_mode_and_statistics_are_kept(tmp_path):
     at once, and optimize() leaves the planner statistics for every table."""
     from sqlalchemy import text
     from backend import db
-    from backend.db_connection import make_engine
+    from backend.db.connection import make_engine
     engine = make_engine(f"sqlite:///{tmp_path / 'atlas.db'}")
     with engine.connect() as conn:
         assert conn.execute(text("pragma journal_mode")).scalar() == "wal"
@@ -425,12 +426,12 @@ def test_sqlite_opens_in_wal_mode_and_statistics_are_kept(tmp_path):
 # ---------- database connection (no server, no network: connection strings, settings checks, schema) ----------
 
 def _db(**env):
-    from backend.db_connection import DatabaseSettings
+    from backend.db.connection import DatabaseSettings
     return DatabaseSettings.from_env(env)
 
 
 def test_database_defaults_to_the_local_sqlite_file():
-    from backend.db_connection import database_url, problems, LOCAL_SQLITE_URL, describe
+    from backend.db.connection import database_url, problems, LOCAL_SQLITE_URL, describe
     s = _db()
     assert s.type == "sqlite" and problems(s) == [] and database_url(s) == LOCAL_SQLITE_URL
     assert describe(s).startswith("Local SQLite file") and LOCAL_SQLITE_URL.endswith("data/metafor.db")
@@ -439,7 +440,7 @@ def test_database_defaults_to_the_local_sqlite_file():
 
 
 def test_sql_server_connection_strings_are_encrypted_and_escaped():
-    from backend.db_connection import odbc_connection_string
+    from backend.db.connection import odbc_connection_string
     azure = odbc_connection_string(_db(DB_TYPE="azure_sql", DB_SERVER="atlas.database.windows.net", DB_NAME="metafor",
                                        DB_AUTH="sql", DB_USER="atlas_app", DB_PASSWORD="p;a}ss"))
     parts = azure.split(";")
@@ -458,7 +459,7 @@ def test_sql_server_connection_strings_are_encrypted_and_escaped():
 
 
 def test_database_settings_problems_name_the_setting_to_fix():
-    from backend.db_connection import problems, database_url
+    from backend.db.connection import problems, database_url
     assert problems(_db(DB_TYPE="oracle")) == ["DB_TYPE='oracle' is not one of: sqlite, sqlserver, azure_sql"]
     found = problems(_db(DB_TYPE="sqlserver", DB_AUTH="sql", DB_USER="u"))
     assert found == ["DB_SERVER is not set", "DB_NAME is not set", "DB_PASSWORD is not set (needed for DB_AUTH=sql)"]
@@ -473,7 +474,7 @@ def test_database_settings_problems_name_the_setting_to_fix():
 
 
 def test_database_description_never_shows_a_password():
-    from backend.db_connection import describe
+    from backend.db.connection import describe
     s = _db(DB_TYPE="azure_sql", DB_SERVER="a.database.windows.net", DB_NAME="m", DB_AUTH="sql", DB_USER="u",
             DB_PASSWORD="hunter2secret")
     assert "hunter2secret" not in describe(s) and "hunter2secret" not in repr(s)
@@ -486,7 +487,7 @@ def test_database_description_never_shows_a_password():
 
 def test_sql_server_engine_needs_pyodbc_and_uses_bulk_inserts(monkeypatch):
     import sys
-    from backend.db_connection import make_engine, engine_options, database_url
+    from backend.db.connection import make_engine, engine_options, database_url
     s = _db(DB_TYPE="azure_sql", DB_SERVER="a.database.windows.net", DB_NAME="m", DB_AUTH="entra_integrated", DB_TIMEOUT="60")
     options = engine_options(database_url(s), s)
     assert options["fast_executemany"] and options["pool_pre_ping"] and options["connect_args"] == {"timeout": 60}
@@ -520,7 +521,7 @@ def test_schema_compiles_for_sql_server():
 
 
 def test_check_connection_on_a_local_file(tmp_path, capsys):
-    from backend.db_connection import check_connection
+    from backend.db.connection import check_connection
     from backend.db import get_engine
     url = f"sqlite:///{(tmp_path / 'check.db').as_posix()}"
     assert check_connection(_db(DATABASE_URL=url)) and "No Atlas tables yet" in capsys.readouterr().out
@@ -547,8 +548,8 @@ def test_errors_get_codes():
     import smtplib, sqlite3, zipfile
     import requests
     from sqlalchemy.exc import OperationalError
-    from backend import alerts
-    from backend.pipeline.quality import QualityError
+    from backend.core import alerts
+    from backend.pipeline.common.quality import QualityError
     response = requests.Response()
     response.status_code = 403
     cases = {
@@ -571,8 +572,8 @@ def test_errors_get_codes():
 
 
 def test_failures_are_recorded_and_summarized(monkeypatch):
-    from backend import alerts
-    from backend.pipeline.sources import aer
+    from backend.core import alerts
+    from backend.pipeline.step1_sources import aer
 
     def slow(key):
         raise TimeoutError("AER slow")
@@ -589,7 +590,7 @@ def test_failures_are_recorded_and_summarized(monkeypatch):
 
 
 def test_error_report_email_holds_error_details_only(monkeypatch):
-    from backend import alerts
+    from backend.core import alerts
     sent = []
 
     class FakeSMTP:
@@ -632,7 +633,7 @@ def test_error_report_email_holds_error_details_only(monkeypatch):
 
 def test_end_of_run_offers_the_error_report(monkeypatch, capsys):
     import types
-    from backend import alerts
+    from backend.core import alerts
     sent = []
     monkeypatch.setattr(alerts, "send_alert", lambda items, label: sent.append((len(items), label)))
     monkeypatch.setattr(alerts, "alert_configured", lambda: True)
@@ -652,7 +653,7 @@ def test_end_of_run_offers_the_error_report(monkeypatch, capsys):
 
 def test_menu_records_a_stopped_report(monkeypatch, capsys):
     import main
-    from backend import alerts
+    from backend.core import alerts
     import backend.report as report
     asked = []
 
@@ -669,7 +670,7 @@ def test_menu_records_a_stopped_report(monkeypatch, capsys):
 
 def test_web_job_failures_and_error_report(monkeypatch):
     from fastapi.testclient import TestClient
-    from backend import alerts
+    from backend.core import alerts
     from backend.web import jobs, server
     sent = []
     monkeypatch.setattr(alerts, "send_alert", lambda items, label: sent.append(([f.code for f in items], label)))
@@ -734,9 +735,9 @@ def test_run_lock_is_shared_between_processes_and_freed_when_one_ends(tmp_path):
     import subprocess
     import sys
     import pytest as _pytest
-    from backend.run_lock import RunLock, Busy, holder
+    from backend.core.run_lock import RunLock, Busy, holder
     path = str(tmp_path / "atlas.lock")
-    child = ("import sys, time; sys.path.insert(0, {root!r}); from backend.run_lock import RunLock; "
+    child = ("import sys, time; sys.path.insert(0, {root!r}); from backend.core.run_lock import RunLock; "
              "held = RunLock('update (menu 3)', 'terminal menu', {path!r}).acquire(); print('held', flush=True); "
              "time.sleep({hold})").format(root=PROJECT, path=path, hold=60)
     proc = subprocess.Popen([sys.executable, "-c", child], stdout=subprocess.PIPE, text=True)
@@ -759,7 +760,7 @@ def test_run_lock_is_shared_between_processes_and_freed_when_one_ends(tmp_path):
 
 def test_menu_and_web_jobs_wait_for_the_run_lock(monkeypatch, capsys):
     import main
-    from backend.run_lock import RunLock
+    from backend.core.run_lock import RunLock
     from backend.web import jobs
     monkeypatch.setattr(jobs, "_job", None)
     ran = []
@@ -808,7 +809,7 @@ class _FakeTerminal:
 
 def test_progress_draws_on_a_terminal_and_keeps_printed_lines(monkeypatch):
     import sys
-    from backend import progress as P
+    from backend.core import progress as P
     term = _FakeTerminal()
     monkeypatch.setattr(sys, "stdout", term)
     monkeypatch.delenv("ATLAS_PROGRESS", raising=False)
@@ -833,7 +834,7 @@ def test_progress_draws_on_a_terminal_and_keeps_printed_lines(monkeypatch):
 def test_progress_is_silent_off_a_terminal(monkeypatch, capsys):
     import io
     import sys
-    from backend import progress as P
+    from backend.core import progress as P
     with P.progress("Updating data", total=3) as steps:  # pytest's capture: not a terminal (like the web job log)
         print("a line")
         steps.advance()

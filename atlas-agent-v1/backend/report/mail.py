@@ -4,7 +4,7 @@ import smtplib
 from datetime import date
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from ..config import SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_ALLOWED_DOMAINS
+from ..core.config import SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_ALLOWED_DOMAINS
 from .output import split_answer, link_sources
 from .prompt import OPERATOR_FIELDS, NOT_IN_SOURCES
 

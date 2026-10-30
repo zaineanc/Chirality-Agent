@@ -114,11 +114,11 @@ def test_frontend_fields_match_backend():
 
 
 def test_source_info_page_links_every_cited_source():
-    from backend.pipeline.sources.aer import DATASETS
-    from backend.pipeline.sources.petrinex_volumes import CITATION_URL
-    from backend.pipeline.sources.petrinex_reference import REPORTS, BASE_URL
+    from backend.pipeline.step1_sources.aer import DATASETS
+    from backend.pipeline.step1_sources.petrinex_volumes import CITATION_URL
+    from backend.pipeline.step1_sources.petrinex_reference import REPORTS, BASE_URL
     from backend.report.evidence import BCER_SITE, GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE, INSITU_SITE
-    from backend.pipeline.sources.bcer import FILES as BCER_FILES
+    from backend.pipeline.step1_sources.bcer import FILES as BCER_FILES
     js = open(os.path.join(PROJECT, "frontend", "src", "constants", "sources.js"), encoding="utf-8").read()
     cited = ([CITATION_URL] + [BASE_URL + r["file"] for r in REPORTS] + [d[2] for d in DATASETS.values()]
              + [GHGRP_SITE, GRANTS_SITE, TRANSFERS_SITE, WELLS_SITE, INSITU_SITE, BCER_SITE] + list(BCER_FILES.values()))
@@ -430,8 +430,8 @@ def test_report_evidence_for_a_three_province_group(temp_companies, monkeypatch)
     from datetime import date
     from sqlalchemy import delete, insert
     from backend import db
-    from backend.pipeline import company_ids
-    from backend.pipeline.sources import petrinex_volumes
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step1_sources import petrinex_volumes
     from backend.report import evidence
     monkeypatch.setattr(petrinex_volumes, "get_engine", lambda: company_ids.get_engine())
     base = {"activity_id": "PROD", "operator_name": "Northwind Resources Ltd", "production_month": "2026-08"}
@@ -491,8 +491,8 @@ def test_bc_flaring_evidence_names_bcer_and_leaves_out_fuel(temp_companies, monk
     flaring covers and that its fuel gas is left out; an Alberta-only group reads as before."""
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline import company_ids
-    from backend.pipeline.sources import petrinex_volumes
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step1_sources import petrinex_volumes
     from backend.report import evidence
     monkeypatch.setattr(petrinex_volumes, "get_engine", lambda: company_ids.get_engine())
     row = {"production_month": "2026-08", "operator_name": "X", "product_id": "GAS"}
@@ -606,8 +606,8 @@ def test_bc_citations_and_nameless_bc_counterparts(temp_companies, monkeypatch):
     from datetime import date
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline import company_ids
-    from backend.pipeline.sources import petrinex_volumes
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step1_sources import petrinex_volumes
     from backend.report import evidence
     monkeypatch.setattr(petrinex_volumes, "get_engine", lambda: company_ids.get_engine())
     with company_ids.get_engine().begin() as conn:
@@ -723,7 +723,7 @@ def test_province_report_is_checked_before_it_starts(monkeypatch):
 
 
 def test_province_evidence_keeps_that_province_only():
-    from backend.provinces import code_province
+    from backend.core.provinces import code_province
     from backend.report.evidence import load_target_operators, operator_provinces, build_report_evidence
     target = next(t for t in load_target_operators() if {"AB", "BC"} <= set(operator_provinces(t)))
     everything, _ = build_report_evidence([target])

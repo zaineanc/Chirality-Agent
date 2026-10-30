@@ -6,8 +6,8 @@ from collections import Counter
 from datetime import date, timedelta
 from sqlalchemy import select
 from ...db import get_engine, insitu_presentations
-from ...pipeline.conformed import incident_rows
-from ...pipeline.sources.aer import DATASETS as AER_DATASETS, operator_rows as aer_rows
+from ...pipeline.step3_conformed.conformed import incident_rows
+from ...pipeline.step1_sources.aer import DATASETS as AER_DATASETS, operator_rows as aer_rows
 from .common import _counts, _top
 
 

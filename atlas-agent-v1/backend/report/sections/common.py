@@ -1,11 +1,11 @@
 # Helpers shared by the report's evidence sections: citations, counts, number formatting, month windows and the
-# load records the sections check before reading a table. The metric definitions come from backend/metrics.py.
+# load records the sections check before reading a table. The metric definitions come from backend/core/metrics.py.
 from collections import Counter
 from sqlalchemy import select
 from ...db import companies, company_identifiers, company_links, get_engine, loads
-from ...pipeline.sources.petrinex_reference import report_url
-from ...provinces import PROVINCES
-from ...metrics import (VOLUMES, EMISSIONS, BBL_PER_M3, MCF_PER_10E3M3, BOE_PER_10E3M3_GAS,  # noqa: F401
+from ...pipeline.step1_sources.petrinex_reference import report_url
+from ...core.provinces import PROVINCES
+from ...core.metrics import (VOLUMES, EMISSIONS, BBL_PER_M3, MCF_PER_10E3M3, BOE_PER_10E3M3_GAS,  # noqa: F401
                         MIN_VOLUME_FOR_CHANGE, WATER_TYPES, by_label)
 
 # The metrics as the evidence names them ('Oil m³', ...): the same definitions as the summaries

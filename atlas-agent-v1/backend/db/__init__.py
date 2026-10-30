@@ -1,0 +1,50 @@
+from functools import lru_cache
+from sqlalchemy import inspect
+from .connection import make_engine
+
+# The structured data store: every table, one file per layer (tables_*.py), re-exported here so code imports
+# them from backend.db. Only portable SQL is used, so the same code runs on SQLite locally or on SQL Server /
+# Azure SQL (connection.py). get_engine() creates missing tables and brings old ones up to date (migrate.py).
+from .metadata import metadata
+from .tables_downloaded import (volumes, petrinex_ba, petrinex_facilities, well_licences, incidents, inactive_wells,
+                                insitu_presentations, well_production, facility_volumes, volume_facilities)
+from .tables_sources import (ghgrp_emissions, ghgrp_sources, well_infrastructure, bc_well_production, bc_well_injection,
+                             bc_completions, bc_codes, bc_well_locations, bc_facilities, bc_incidents, bc_pipelines,
+                             bc_titles, bc_title_owners, bc_title_tracts, bc_title_rights, bc_title_wells,
+                             bc_title_shapes, bc_dormant_wells, ab_well_locations, ab_facility_locations,
+                             ab_release_locations, ab_pipelines, sk_well_locations, sk_incidents, sk_pipelines,
+                             facility_operator_history, business_associates, federal_grants)
+from .tables_companies import (company_links, companies, company_identifiers)
+from .tables_conformed import (incident_events, well_locations, facility_locations, pipeline_segments,
+                               inactive_well_events)
+from .tables_summaries import (facility_transfers, operator_summary, operator_numbers, company_summary, target_monthly)
+from .tables_housekeeping import (bronze_files, loads, quality_checks, update_runs, update_log)
+from .rows import data_columns, unique_rows
+from .migrate import ADDED_COLUMNS, _add_missing_columns, _add_missing_keys
+
+
+def optimize(engine=None):
+    """Refresh SQLite's query-planner statistics (sampled: ~7 s for the whole 2 GB database, measured on a copy), so
+    queries choose the right index. The update's last step. Other databases keep their own statistics: nothing to do.
+    Returns the seconds it took."""
+    import time
+    engine = engine or get_engine()
+    if engine.dialect.name != "sqlite":
+        return 0.0
+    started = time.monotonic()
+    with engine.connect() as conn:
+        conn.exec_driver_sql("PRAGMA analysis_limit = 1000")
+        conn.exec_driver_sql("ANALYZE")
+        conn.commit()
+    return time.monotonic() - started
+
+
+@lru_cache(maxsize=None)
+def get_engine(url=None):
+    """The database connection, with any missing tables created on first use: the database chosen in .env
+    (backend/db/connection.py: local SQLite by default, or SQL Server / Azure SQL), or `url` if given."""
+    engine = make_engine(url)
+    metadata.create_all(engine)
+    _add_missing_columns(engine)
+    _add_missing_keys(engine)
+    return engine

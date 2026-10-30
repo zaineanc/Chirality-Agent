@@ -1,6 +1,6 @@
 import os
 import pandas as pd
-from ..config import BUSINESS_CONTEXT_DIR
+from ..core.config import BUSINESS_CONTEXT_DIR
 
 SUPPORTED_EXTENSIONS = (".md", ".txt", ".csv", ".xlsx")
 MAX_CHARS = 40_000  # keeps the system prompt a reasonable size

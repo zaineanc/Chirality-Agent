@@ -4,8 +4,8 @@
 import pandas as pd
 from sqlalchemy import func, select
 from ...db import bc_codes, bc_completions, bc_facilities, bc_well_injection, bc_well_production, get_engine
-from ...metrics import BC_NOT_BUILT, BC_WATER_TYPES
-from ...provinces import code_province
+from ...core.metrics import BC_NOT_BUILT, BC_WATER_TYPES
+from ...core.provinces import code_province
 from .common import BBL_PER_M3, BOE_PER_10E3M3_GAS, _fmt, _month_offset_str, _silver_loaded, _span
 from .petrinex import BCER_PRODUCTION_SOURCE, BCER_SITE
 

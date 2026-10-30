@@ -1,20 +1,20 @@
 import os
 from datetime import date, datetime
 from sqlalchemy import select
-from ..alerts import AtlasError
-from ..progress import progress
-from ..config import DATA_DIR, EMAIL_RECIPIENTS
+from ..core.alerts import AtlasError
+from ..core.progress import progress
+from ..core.config import DATA_DIR, EMAIL_RECIPIENTS
 from ..db import get_engine, volumes
-from ..pipeline.update import update_all_sources
-from ..pipeline.sources.petrinex_volumes import load_manifest
-from ..pipeline.sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record
+from ..pipeline.run_update import update_all_sources
+from ..pipeline.step1_sources.petrinex_volumes import load_manifest
+from ..pipeline.step1_sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record
 from ..documents.registry import SOURCES
-from ..pipeline.sources import SOURCES as PIPELINE_SOURCES
-from ..pipeline.bronze import records as bronze_records
-from ..pipeline.silver import loaded as silver_loaded
+from ..pipeline.step1_sources import SOURCES as PIPELINE_SOURCES
+from ..pipeline.common.bronze import records as bronze_records
+from ..pipeline.common.silver import loaded as silver_loaded
 from .output import split_answer
 from .business_context import load_business_context
-from ..provinces import PROVINCES
+from ..core.provinces import PROVINCES
 from .evidence import (operator_provinces, load_report_operators, pick_operators, build_report_evidence, petrinex_retrieved,
                        TARGET_LIST_FILES)
 

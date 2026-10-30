@@ -1,7 +1,7 @@
 import os
 import json
 import faiss
-from ..config import VECTOR_DB_DIR
+from ..core.config import VECTOR_DB_DIR
 
 # One FAISS index + one chunks file per source. Row i of the index is chunk i.
 # The chunks file also records which embedding model built the index.

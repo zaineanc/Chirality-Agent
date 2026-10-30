@@ -57,9 +57,9 @@ def test_operator_summary_export_builds_it_when_missing(temp_summary, tmp_path):
 
 
 def test_operator_summary_uses_the_report_definitions():
-    """Both read backend/metrics.py: same activities and products, named by summary column or report label."""
-    from backend import metrics
-    from backend.pipeline.gold import operator_summary as S
+    """Both read backend/core/metrics.py: same activities and products, named by summary column or report label."""
+    from backend.core import metrics
+    from backend.pipeline.step4_summaries import operator_summary as S
     from backend.report.sections import common as E
     for defined, summary, report in ((metrics.VOLUMES, S.VOLUME_METRICS, E.VOLUME_METRICS),
                                      (metrics.EMISSIONS, S.EMISSION_METRICS, E.EMISSION_METRICS)):
@@ -131,9 +131,9 @@ TARGETS = [
 
 def test_target_summaries_cut_both_tables_to_the_list(temp_companies, monkeypatch):
     from fastapi.testclient import TestClient
-    from backend import targets
-    from backend.pipeline import company_ids
-    from backend.pipeline.gold import operator_summary as S
+    from backend.core import targets
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step4_summaries import operator_summary as S
     from backend.web import server
     company_ids.build_companies(_review(temp_companies / "targets.csv", [
         {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"}]))
@@ -167,8 +167,8 @@ def test_target_summaries_cut_both_tables_to_the_list(temp_companies, monkeypatc
 
 
 def test_real_target_summaries_match_report_codes():
-    from backend.targets import load_target_operators
-    from backend.pipeline.gold.operator_summary import target_summaries, summary_record
+    from backend.core.targets import load_target_operators
+    from backend.pipeline.step4_summaries.operator_summary import target_summaries, summary_record
     targets = load_target_operators()
     if not targets or not summary_record():
         pytest.skip("no target list or summary")
@@ -183,8 +183,8 @@ def test_company_summary_splits_production_by_province(temp_companies):
     from datetime import date
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline import company_ids
-    from backend.pipeline.gold import operator_summary as S
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step4_summaries import operator_summary as S
     from backend.report import evidence
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.volumes), [
@@ -211,10 +211,12 @@ def test_monthly_series_per_target(temp_companies, monkeypatch):
     import zipfile
     from sqlalchemy import insert
     from fastapi.testclient import TestClient
-    from backend import db, targets
-    from backend.pipeline import company_ids, conformed
-    from backend.pipeline.gold import monthly as M
-    from backend.pipeline.gold import operator_summary as S
+    from backend import db
+    from backend.core import targets
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step3_conformed import conformed
+    from backend.pipeline.step5_monthly import monthly as M
+    from backend.pipeline.step4_summaries import operator_summary as S
     from backend.web import server
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.volumes), [
@@ -288,9 +290,10 @@ def test_monthly_series_for_every_operator(temp_companies, monkeypatch):
     from sqlalchemy import insert
     from fastapi.testclient import TestClient
     from backend import db
-    from backend.pipeline import company_ids, conformed
-    from backend.pipeline.gold import monthly as M
-    from backend.pipeline.gold import operator_summary as S
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step3_conformed import conformed
+    from backend.pipeline.step5_monthly import monthly as M
+    from backend.pipeline.step4_summaries import operator_summary as S
     from backend.web import server
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.volumes), [
@@ -360,9 +363,9 @@ def test_monthly_series_stored_and_copied_to_an_export_database(temp_companies, 
     import sqlite3
     import pytest as _pytest
     from backend import db
-    from backend.alerts import AtlasError
-    from backend.db_connection import DatabaseSettings, LOCAL_SQLITE_URL
-    from backend.pipeline.gold import monthly as M
+    from backend.core.alerts import AtlasError
+    from backend.db.connection import DatabaseSettings, LOCAL_SQLITE_URL
+    from backend.pipeline.step5_monthly import monthly as M
     assert M.build_target_monthly(TARGETS) == len(M.compute_monthly(TARGETS))
     stored = M.stored_monthly()
     assert set(stored.target_name) == {"Northwind Resources Ltd.", "Northwind", "Bluefield"}
@@ -406,8 +409,8 @@ def test_monthly_breakdowns_by_facility_type_and_area(temp_companies, monkeypatc
     import zipfile
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline import company_ids
-    from backend.pipeline.gold import monthly as M
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step5_monthly import monthly as M
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.facility_volumes), [
             {"production_month": "2026-08", "facility_id": fac, "operator_ba_id": op, "activity_id": act,
@@ -452,15 +455,16 @@ def test_monthly_breakdowns_by_facility_type_and_area(temp_companies, monkeypatc
 def test_data_page_production_series(temp_companies, monkeypatch):
     from sqlalchemy import insert
     from fastapi.testclient import TestClient
-    from backend import db, targets
-    from backend.pipeline import company_ids
+    from backend import db
+    from backend.core import targets
+    from backend.pipeline.step2_companies import company_ids
     from backend.web import server
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.volumes), [
             {"production_month": "2026-08", "operator_ba_id": "10001", "operator_name": "Northwind Resources Ltd",
              "activity_id": "PROD", "product_id": "OIL", "volume": 310.0, "province": "SK"}])
     company_ids.build_companies(_review(temp_companies / "data_page.csv", []))
-    from backend.pipeline.gold import operator_summary as S
+    from backend.pipeline.step4_summaries import operator_summary as S
     S.build_operator_summary()  # target groups come from the summaries
     monkeypatch.setattr(targets, "load_target_operators", lambda: TARGETS)
     client = TestClient(server.app)
@@ -484,9 +488,11 @@ def test_data_page_production_series(temp_companies, monkeypatch):
 def test_incident_log_for_all_operators_and_one_target(temp_companies, monkeypatch):
     from sqlalchemy import insert
     from fastapi.testclient import TestClient
-    from backend import db, targets, incident_log
-    from backend.pipeline import company_ids, conformed
-    from backend.pipeline.gold import operator_summary as S
+    from backend import db, incident_log
+    from backend.core import targets
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step3_conformed import conformed
+    from backend.pipeline.step4_summaries import operator_summary as S
     from backend.web import server
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.incidents).values(
@@ -524,7 +530,8 @@ def test_acquisitions_compare_moved_facilities_with_typical(tmp_path, monkeypatc
     above its 6 months before; the others fall 10%: typical -10%, vs typical = 1.2 / 0.9 - 1 = +33.3%."""
     from sqlalchemy import insert
     from fastapi.testclient import TestClient
-    from backend import db, acquisitions as A, targets
+    from backend import db, acquisitions as A
+    from backend.core import targets
     from backend.web import server
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'acq.db').as_posix()}")
     monkeypatch.setattr(A, "get_engine", lambda: engine)
@@ -581,8 +588,8 @@ def test_readers_use_conformed_incidents(temp_companies, monkeypatch):
     from datetime import date
     from sqlalchemy import insert
     from backend import db, incident_log
-    from backend.pipeline import company_ids
-    from backend.pipeline.gold import operator_summary as S
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step4_summaries import operator_summary as S
     from backend.report import evidence
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.incident_events), [{
@@ -607,8 +614,8 @@ def test_bc_facilities_in_summary(temp_companies):
     from datetime import date
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline import company_ids
-    from backend.pipeline.gold import operator_summary as S
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step4_summaries import operator_summary as S
     fac = lambda code, kind, status: dict(facility_id=code, facility_type=kind, status=status, operator_ba="BC00010")
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": "BC00010", "operator_name": "NORTHWIND",

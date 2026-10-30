@@ -66,7 +66,7 @@ def map_db(temp_pipeline, monkeypatch):
         conn.execute(insert(db.company_links), [dict(source="bcer_registers", published_name="Northwind BC", ba_code="BC00010",
                                                      method="name")])
         conn.execute(insert(db.loads), [dict(source="bcer", unit="silver", rows=1, loaded_at="2026-10-20T00:00:00")])
-    from backend.pipeline import conformed
+    from backend.pipeline.step3_conformed import conformed
     conformed.build_conformed(temp_pipeline)  # the map reads the conformed tables, as after an update
     return map_data
 
@@ -270,7 +270,7 @@ def test_well_detail_names_its_formations(map_db):
     with map_db.get_engine().begin() as conn:
         conn.execute(update(db.bc_well_production).where(db.bc_well_production.c.wa_num == "00001").values(formation_code="5000"))
         conn.execute(insert(db.bc_codes), [dict(table_id="FORT", code="5000", description="MONTNEY")])
-    from backend.pipeline import conformed
+    from backend.pipeline.step3_conformed import conformed
     conformed.build_conformed(map_db.get_engine())  # BC's production is copied into well_production by this step
     map_db._cache.clear()
     assert map_db.detail("well", "00001")["formations"] == ["Montney"]
@@ -357,7 +357,7 @@ def test_pipelines_thinned_by_zoom(map_db):
     """Zoomed out, points closer than a pixel are dropped; each route keeps its first and last point."""
     from sqlalchemy import update
     from backend import db
-    from backend.pipeline import conformed
+    from backend.pipeline.step3_conformed import conformed
     path = "[[" + ",".join(f"[{-121 - i * 0.0001:.4f},56.0]" for i in range(50)) + ",[-121.05,56.02]]]"
     with map_db.get_engine().begin() as conn:
         conn.execute(update(db.bc_pipelines).where(db.bc_pipelines.c.segment_id == "000000027-1").values(paths=path))
@@ -551,7 +551,7 @@ def test_map_cache_kept_beside_its_database(tmp_path):
     checks) keeps one beside itself, so a second backend on a copy never replaces the real database's saved cache."""
     import os
     from backend import map_data
-    from backend.config import DATA_DIR
+    from backend.core.config import DATA_DIR
     copy = tmp_path / "copy" / "metafor.db"
     assert map_data._cache_file({}) == os.path.join(DATA_DIR, "cache", "map.pkl")
     assert map_data._cache_file({"DATABASE_URL": f"sqlite:///{copy.as_posix()}"}) \

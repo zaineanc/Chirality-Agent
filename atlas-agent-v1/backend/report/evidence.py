@@ -3,12 +3,12 @@
 from datetime import date
 import pandas as pd
 from sqlalchemy import select
-from ..targets import TARGET_LIST_FILES, load_target_operators, search_term  # noqa: F401 (used by run.py, web)
+from ..core.targets import TARGET_LIST_FILES, load_target_operators, search_term  # noqa: F401 (used by run.py, web)
 from ..db import get_engine, loads, companies, volumes
-from ..provinces import PROVINCES, code_province, province_name
-from ..pipeline.sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record
-from ..pipeline.sources.petrinex_reference import REPORTS_BY_TITLE, BA_TITLE, FACILITY_TITLE, TABLES_SOURCE, normalize
-from ..pipeline.sources.petrinex_volumes import load_manifest, operator_names as load_operator_names
+from ..core.provinces import PROVINCES, code_province, province_name
+from ..pipeline.step1_sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record
+from ..pipeline.step1_sources.petrinex_reference import REPORTS_BY_TITLE, BA_TITLE, FACILITY_TITLE, TABLES_SOURCE, normalize
+from ..pipeline.step1_sources.petrinex_volumes import load_manifest, operator_names as load_operator_names
 from .sections.common import _loads_record, _silver_loaded
 from .sections.petrinex import (_ba_evidence, _facility_evidence, _volume_evidence, _emissions_evidence,
                                 _transfer_evidence, _well_evidence)

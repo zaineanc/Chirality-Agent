@@ -22,13 +22,13 @@ def _count(engine, month=None):
 
 
 def test_months_across_years():
-    from backend.pipeline.sources.petrinex_volumes import _months
+    from backend.pipeline.step1_sources.petrinex_volumes import _months
     assert _months("2025-11", "2026-02") == ["2025-11", "2025-12", "2026-01", "2026-02"]
 
 
 @pytest.mark.skipif(not os.path.exists(REAL_ZIP_JULY), reason="set PETRINEX_SAMPLE_ZIP to a Petrinex monthly zip")
 def test_summarize_real_file_and_reject_wrong_month():
-    from backend.pipeline.sources.petrinex_volumes import _summarize
+    from backend.pipeline.step1_sources.petrinex_volumes import _summarize
     data = open(REAL_ZIP_JULY, "rb").read()
     summary = _summarize(data, "2026-07")
     assert len(summary) > 10000 and set(summary.ProductionMonth) == {"2026-07"}
@@ -96,7 +96,7 @@ def test_failed_save_leaves_nothing(temp_volumetric):
 def test_real_stored_data_is_consistent():
     from sqlalchemy import select, func
     from backend.db import get_engine, volumes
-    from backend.pipeline.sources.petrinex_volumes import load_manifest, _months
+    from backend.pipeline.step1_sources.petrinex_volumes import load_manifest, _months
     for province in ("AB", "SK"):
         manifest = load_manifest(province)
         assert list(manifest) == _months("2022-01", max(manifest)), f"{province}: gap or duplicate in stored months"
@@ -125,7 +125,7 @@ LICENCES_CSV = (b"01.Licence Number,02.Company Name,03.Latitude,04.Longitude,05.
 
 
 def test_parse_well_licences():
-    from backend.pipeline.sources.aer import parse_well_licences
+    from backend.pipeline.step1_sources.aer import parse_well_licences
     rows = parse_well_licences(LICENCES_CSV)
     assert rows["ba_code"].tolist() == ["T001", "T001", "T002"]
     assert rows["licence_status_date"].tolist() == ["2026-09-01", "2015-01-30", "2020-01-01"]
@@ -198,7 +198,7 @@ RELEASES_CSV = _release_csv([
 
 
 def test_parse_incidents_keeps_the_log_columns():
-    from backend.pipeline.sources.aer import parse_incidents
+    from backend.pipeline.step1_sources.aer import parse_incidents
     rows = parse_incidents(RELEASES_CSV).set_index("incident_number")
     first = rows.loc["20262640"]
     assert (first.substance, first.volume_released, first.volume_recovered, first.volume_unit) == ("Produced Water", 7, 5, "m3")
@@ -217,7 +217,7 @@ def pd_isna(value):
 
 
 def test_aer_table_with_new_columns_is_rebuilt_on_the_next_update(temp_aer, monkeypatch):
-    """A table whose columns changed in db.py keeps working (old columns), then the next update loads the file again
+    """A table whose columns changed in backend/db keeps working (old columns), then the next update loads the file again
     even though AER says it didn't change, and recreates the table with the new columns."""
     import hashlib
     from sqlalchemy import Column, Float, MetaData, String, Table, insert
@@ -265,7 +265,7 @@ def test_aer_evidence_section(temp_aer):
 
 
 def test_real_aer_data_loaded():
-    from backend.pipeline.sources.aer import DATASETS, load_record, operator_rows
+    from backend.pipeline.step1_sources.aer import DATASETS, load_record, operator_rows
     for key in DATASETS:
         assert load_record(key).get("rows", 0) >= DATASETS[key][5], f"{key} not loaded"
     assert len(operator_rows("aer_incidents", {"A5D4"})) > 500
@@ -288,7 +288,7 @@ FACILITY_CHUNKS = [
 
 
 def test_reference_rows_parsing():
-    from backend.pipeline.sources.petrinex_reference import reference_rows
+    from backend.pipeline.step1_sources.petrinex_reference import reference_rows
     ba, facilities = reference_rows([BA_CHUNK] + FACILITY_CHUNKS)
     assert [r["ba_code"] for r in ba] == ["A5D4", "A629"] and ba[0]["page"] == 3
     by_code = {f["facility_code"]: f for f in facilities}
@@ -302,7 +302,7 @@ def test_reference_rows_parsing():
 def test_facility_operator_code_in_every_layout():
     """The PDF text doesn't keep the Operator ID at the end of every row (layouts seen in the real list;
     the companies here are made up). Only real BA codes count."""
-    from backend.pipeline.sources.petrinex_reference import reference_rows
+    from backend.pipeline.step1_sources.petrinex_reference import reference_rows
     ba = {"title": "Petrinex — Business Associate (BA) Identifiers", "page": 1, "retrieved_at": "2026-09-30",
           "text": "0T01 NORTHWIND RESOURCES LIMITED ACTIVE 1990-01-01 (403) 555-0101\n"
                   "A7X2 BLUEFIELD ENERGY INC. ACTIVE 2005-01-01 (403) 555-0102\n"
@@ -336,7 +336,7 @@ def test_facility_operator_code_in_every_layout():
 
 def test_reference_tables_save_and_evidence(tmp_path, monkeypatch):
     from backend import db
-    from backend.pipeline.sources import petrinex_reference as petrinex
+    from backend.pipeline.step1_sources import petrinex_reference as petrinex
     from backend.report import evidence, sections
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'ref.db').as_posix()}")
     monkeypatch.setattr(petrinex, "get_engine", lambda: engine)
@@ -409,7 +409,7 @@ def _approvals_xlsx():
 
 
 def test_insitu_names_links_and_approvals():
-    from backend.pipeline.sources import aer_insitu as A
+    from backend.pipeline.step1_sources import aer_insitu as A
     urls = A.list_presentations(INSITU_PAGE)
     assert len(urls) == 3 and all(u.startswith("https://www.aer.ca/") for u in urls), "only presentation PDFs"
     assert A.parse_name(urls[0]) == ("2025", "9001", "northwind")
@@ -422,7 +422,7 @@ def test_insitu_names_links_and_approvals():
 def test_insitu_source_downloads_each_deck_once(temp_pipeline, tmp_path, monkeypatch):
     from sqlalchemy import select
     from backend import db
-    from backend.pipeline.sources import aer_insitu as A
+    from backend.pipeline.step1_sources import aer_insitu as A
     downloads = []
 
     def fake_fetch(url, since=None, timeout=600):
@@ -457,7 +457,7 @@ def test_structured_sources_are_not_embedded(tmp_path, monkeypatch):
     from backend.documents import vector_store
     from backend.documents.base import Source
     from backend.documents.registry import EMBEDDED, SOURCES
-    from backend.pipeline import update
+    from backend.pipeline import run_update as update
     assert "petrinex" in SOURCES and "petrinex" not in EMBEDDED and "aer_insitu" in EMBEDDED
     monkeypatch.setattr(vector_store, "VECTOR_DB_DIR", str(tmp_path))
     for path in vector_store.db_paths("rows"):

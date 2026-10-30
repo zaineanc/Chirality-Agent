@@ -1,4 +1,4 @@
-"""The Exports page: files built ready to download at the end of an update (backend/pipeline/gold/exports.py), their
+"""The Exports page: files built ready to download at the end of an update (backend/pipeline/step6_exports/exports.py), their
 index (rows, size, columns with what each holds) and the endpoints that list and stream them."""
 import gzip
 import io
@@ -29,9 +29,10 @@ def _data(engine):
 
 def test_exports_built_listed_and_streamed(temp_companies, tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from backend.pipeline import company_ids, conformed
-    from backend.pipeline.gold import exports as X
-    from backend.pipeline.gold import operator_summary as S
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step3_conformed import conformed
+    from backend.pipeline.step6_exports import exports as X
+    from backend.pipeline.step4_summaries import operator_summary as S
     from backend.web import server
     _data(company_ids.get_engine())
     company_ids.build_companies(str(tmp_path / "no_review.csv"))

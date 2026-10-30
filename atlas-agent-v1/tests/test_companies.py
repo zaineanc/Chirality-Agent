@@ -6,7 +6,7 @@ from helpers import pd_isna, _review
 # ---------- company IDs and the review file (temp database, made-up companies) ----------
 
 def test_companies_apply_only_confirmed_links(temp_companies):
-    from backend.pipeline.company_ids import compute_companies
+    from backend.pipeline.step2_companies.company_ids import compute_companies
     review = _review(temp_companies / "review.csv", [
         {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"},
         {"kind": "successor", "child_ba_code": "T006", "parent_ba_code": "T002", "since": "2026-02-01", "status": "Confirmed"},
@@ -33,8 +33,8 @@ def test_companies_apply_only_confirmed_links(temp_companies):
 
 def test_companies_refuse_a_parent_cycle(temp_companies):
     import pytest as _pytest
-    from backend.pipeline import quality
-    from backend.pipeline.company_ids import compute_companies, build_companies
+    from backend.pipeline.common import quality
+    from backend.pipeline.step2_companies.company_ids import compute_companies, build_companies
     review = _review(temp_companies / "cycle.csv", [
         {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"},
         {"kind": "subsidiary", "child_ba_code": "T001", "parent_ba_code": "T004", "status": "confirmed"}])
@@ -46,7 +46,7 @@ def test_companies_refuse_a_parent_cycle(temp_companies):
 
 def test_companies_skip_a_child_confirmed_under_two_parents(temp_companies):
     import pandas as pd
-    from backend.pipeline.company_ids import compute_companies
+    from backend.pipeline.step2_companies.company_ids import compute_companies
     review = _review(temp_companies / "conflict.csv", [
         {"kind": "successor", "child_ba_code": "T006", "parent_ba_code": "T002", "status": "confirmed"},
         {"kind": "subsidiary", "child_ba_code": "T006", "parent_ba_code": "T001", "status": "confirmed"},
@@ -61,8 +61,8 @@ def test_companies_skip_a_child_confirmed_under_two_parents(temp_companies):
 
 def test_company_candidates_and_review_file(temp_companies):
     import pandas as pd
-    from backend.pipeline import company_ids
-    from backend.pipeline.company_candidates import suggest, write_candidates
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step2_companies.company_candidates import suggest, write_candidates
     company_ids.build_companies(_review(temp_companies / "empty.csv", []))
     found = suggest().set_index("child_ba_code")
     family = found.loc["T004"]
@@ -87,8 +87,8 @@ def test_group_members_without_volumes_count_in_the_company_summary(temp_compani
     # counts it (as the report's evidence does), while the operator summary stays one row per code with volumes
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline import company_ids
-    from backend.pipeline.gold import operator_summary as S
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step4_summaries import operator_summary as S
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.company_links).values(source="ghgrp", published_name="Greystone Midstream LP",
                                                      ba_code="T003", method="name"))
@@ -106,8 +106,8 @@ def test_group_members_without_volumes_count_in_the_company_summary(temp_compani
 def test_company_groups_in_the_summaries(temp_companies):
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline import company_ids
-    from backend.pipeline.gold import operator_summary as S
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step4_summaries import operator_summary as S
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.ghgrp_emissions), [  # a GHGRP reporter only a confirmed alias links to T001
             {"ghgrp_id": "G9", "year": y, "province": "AB", "company_legal_name": "Northwind Oil Sands LP", "total_co2e_t": t,
@@ -156,7 +156,7 @@ def test_report_evidence_covers_the_company_group(temp_companies):
     from datetime import date
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline import company_ids
+    from backend.pipeline.step2_companies import company_ids
     from backend.report import evidence
     company_ids.build_companies(_review(temp_companies / "report.csv", [
         {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"},
@@ -199,7 +199,7 @@ def test_real_companies_built():
 # ---------- Saskatchewan codes in Alberta company groups ----------
 
 def test_saskatchewan_codes_join_the_alberta_company_with_the_same_name():
-    from backend.pipeline.company_ids import same_company_links
+    from backend.pipeline.step2_companies.company_ids import same_company_links
     reported = {"T001": "NORTHWIND RESOURCES LTD.", "10001": "Northwind Resources Ltd", "T002": "BLUEFIELD ENERGY INC.",
                 "T003": "BLUEFIELD ENERGY CORP.", "10002": "BLUEFIELD ENERGY", "10003": "PRAIRIE OIL LTD.", "10004": ""}
     provinces = {"T001": "AB", "T002": "AB", "T003": "AB", "10001": "SK", "10002": "SK", "10003": "SK", "10004": "SK"}
@@ -216,7 +216,7 @@ def test_saskatchewan_amalgamations_become_successor_links(temp_companies):
     links are stored but not applied."""
     from sqlalchemy import insert
     from backend import db
-    from backend.pipeline import company_ids
+    from backend.pipeline.step2_companies import company_ids
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": code, "operator_name": name,
                                            "activity_id": "PROD", "product_id": "OIL", "volume": 1.0, "province": "SK"}

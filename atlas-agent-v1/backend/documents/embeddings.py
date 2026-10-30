@@ -1,5 +1,5 @@
 from functools import lru_cache
-from ..config import EMBEDDING_MODEL
+from ..core.config import EMBEDDING_MODEL
 
 # The embedding model is loaded on first use, not on import: importing sentence-transformers and loading the model
 # takes ~8 s and a few hundred MB, and only embedding new documents (an update) or searching them (a report on an

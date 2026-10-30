@@ -11,8 +11,8 @@ import json
 import os
 import threading
 import requests
-from .config import DATA_DIR
-from .pipeline.bronze import USER_AGENT
+from .core.config import DATA_DIR
+from .pipeline.common.bronze import USER_AGENT
 
 GRID_FILE = os.path.join(DATA_DIR, "cache", "survey_grid.json.gz")
 ALBERTA = "https://geospatial.alberta.ca/titan/rest/services/base/alberta_township_system/MapServer/7"

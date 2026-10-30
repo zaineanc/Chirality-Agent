@@ -1,5 +1,5 @@
 import requests
-from ..config import OPENROUTER_KEY, OPENROUTER_BASE_URL
+from ..core.config import OPENROUTER_KEY, OPENROUTER_BASE_URL
 
 
 def free_requests_left():

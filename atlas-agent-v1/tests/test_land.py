@@ -3,7 +3,7 @@ and the map's land layer, title details and land in a selection (land_data.py)."
 import io
 import zipfile
 import pytest
-from backend import geo
+from backend.core import geo
 
 
 def test_nts_unit_box_holds_its_quarter_units():
@@ -102,8 +102,8 @@ def _extract():
 @pytest.fixture
 def land_db(temp_pipeline, monkeypatch):
     """temp_pipeline with the tiny extract loaded by the bc_tenure source (minimum row counts lowered)."""
-    from backend.pipeline import runner
-    from backend.pipeline.sources import bc_tenure
+    from backend.pipeline.common import runner
+    from backend.pipeline.step1_sources import bc_tenure
     from backend import land_data
     monkeypatch.setattr(bc_tenure, "fetch", lambda *a, **k: _extract())
     monkeypatch.setattr(bc_tenure, "get_engine", lambda: temp_pipeline)
