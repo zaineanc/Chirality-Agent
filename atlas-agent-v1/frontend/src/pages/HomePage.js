@@ -46,6 +46,9 @@ function pipeView(bbox, zoom) {
 }
 const aborted = e => e?.name === "AbortError";
 const ALL_STATUSES = new Set(STATUS.map(([k]) => k));
+// the statuses the map opens with (and Clear filters goes back to): suspended and abandoned wells left out
+const FIRST_STATUSES = new Set(STATUS.map(([k]) => k).filter(k => k !== "suspended" && k !== "abandoned"));
+const sameStatuses = (a, b) => a.size === b.size && [...a].every(k => b.has(k));
 const NO_SELECTION = { wells: [], facilities: [] };
 // The type filter: which of the point layers Wells and Facilities are on (the same switches as in Layers)
 const POINT_TYPES = [["wells", "Wells"], ["facilities", "Facilities"], ["all", "Wells and facilities"]];
@@ -104,7 +107,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [land, setLand] = useState({ key: null, data: null });       // the same for the Land layer
   const [grid, setGrid] = useState(null);                            // the township grid, asked for once when switched on
   const [colourBy, setColourBy] = useState("status");
-  const [statuses, setStatuses] = useState(ALL_STATUSES);
+  const [statuses, setStatuses] = useState(FIRST_STATUSES);
   const [picked, setPicked] = useState(null);           // {kind, id}
   const [detail, setDetail] = useState({ data: null, loading: false, error: null });
   const [drawing, setDrawing] = useState(false);
@@ -224,7 +227,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // producers first, flying to each and opening its details
   const pointType = show.wells && show.facilities ? "all" : show.wells ? "wells" : show.facilities ? "facilities" : "none";
   const setPointType = t => setShow(v => ({ ...v, wells: t !== "facilities", facilities: t !== "wells" }));
-  const filtered = pickedTargets.length > 0 || !!formation || !!field || statuses.size !== ALL_STATUSES.size || pointType !== FIRST_TYPE;
+  const filtered = pickedTargets.length > 0 || !!formation || !!field || !sameStatuses(statuses, FIRST_STATUSES)
+    || pointType !== FIRST_TYPE;
   // two operators picked: wells take each operator's colour (the colours of their pills), until the user picks
   // another colouring; back to status when fewer are picked again, if Atlas had switched it
   const autoColour = useRef(false);
@@ -242,7 +246,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     pickOperators([]);
     setFormation(null);
     setField(null);
-    setStatuses(ALL_STATUSES);
+    setStatuses(FIRST_STATUSES);
     setPointType(FIRST_TYPE);
   };
   const stepLayers = ["wells", "facilities"].filter(k => show[k]).join(",") || "none";
@@ -498,7 +502,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // The side navbar's panels (one open at a time): Filters, Layers, Report and status; on a phone also the picked point's
   // details and the table, as sheets over the bottom tab bar
   const activeFilters = pickedTargets.length + (formation ? 1 : 0) + (field ? 1 : 0)
-    + (statuses.size !== ALL_STATUSES.size ? 1 : 0) + (pointType !== FIRST_TYPE ? 1 : 0);
+    + (sameStatuses(statuses, FIRST_STATUSES) ? 0 : 1) + (pointType !== FIRST_TYPE ? 1 : 0);
   const selectedPoints = selection.wells.length + selection.facilities.length;
   const items = [
     { key: "filters", label: "Filters", icon: SlidersHorizontal, badge: activeFilters },

@@ -2,6 +2,8 @@ import React, { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { namedRows } from "../../utils/rows";
+import { facilityKind } from "../../constants/facilityKinds";
+import { addFacilityIcons } from "../../utils/facilityIcons";
 import {
   BASEMAP_STYLE, WESTERN_CANADA, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
   SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION, SATELLITE_TILES,
@@ -89,9 +91,16 @@ export function wellColour(colourBy, operatorColours) {
   return ["match", ["get", "status"], ...STATUS.slice(0, -1).flatMap(([k, , c]) => [k, c]), STATUS[STATUS.length - 1][2]];
 }
 
-// A facility's symbol: a hollow square (a gold ring with a dark edge, see-through inside), so the well most BC facilities
-// sit on (their location is taken from it) shows in its middle
-const WELL_CORE_PX = 4;  // a click this close to a well's point picks the well, even inside a facility's square
+// A facility's symbol: a gold marker with its kind's icon (constants/facilityKinds.js, utils/facilityIcons.js); until
+// those images have loaded, a hollow gold square
+const WELL_CORE_PX = 4;  // a click this close to a well's point picks the well, even under a facility's marker
+const FACILITY_ICON = ["concat", "fac-", ["get", "kind"]];
+
+// each facility's kind, for its icon
+function withKinds(fc) {
+  fc.features.forEach(f => { f.properties.kind = facilityKind(f.properties.type); });
+  return fc;
+}
 
 function hollowSquare(size, ring, edge, thickness = 2) {
   const data = new Uint8Array(size * size * 4);
@@ -236,9 +245,11 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                    paint: { "circle-radius": r(3.5, 10), "circle-opacity": 0, "circle-stroke-color": MOVE_COLOUR,
                             "circle-stroke-width": 1.5 } });
       m.addLayer({ id: "facilities", type: "symbol", source: "facilities",
-                   // ignore-placement: the squares never push the township labels off the map
+                   // ignore-placement: the markers never push the township labels off the map
                    layout: { "icon-image": "facility", "icon-allow-overlap": true, "icon-ignore-placement": true,
-                             "icon-size": r(0.35, 1.2) } });
+                             "icon-size": ["interpolate", ["linear"], ["zoom"], 4, 0.5, 10, 0.9, 14, 1.3] } });
+      addFacilityIcons(m).then(() => m.getLayer("facilities") && m.setLayoutProperty("facilities", "icon-image", FACILITY_ICON))
+        .catch(() => {});  // the hollow squares stay
       m.addImage("incident", incidentMarker(), { pixelRatio: 2 });
       m.addLayer({ id: "incidents", type: "symbol", source: "incidents",
                    layout: { "icon-image": "incident", "icon-size": r(0.55, 0.95), "icon-allow-overlap": true,
@@ -435,7 +446,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
   useEffect(() => whenReady(m => {
     m.getSource("grid").setData(gridCells(data?.grids));
     m.getSource("wells").setData(data ? stacks(features(data.wells)) : empty);
-    m.getSource("facilities").setData(data ? features(data.facilities) : empty);
+    m.getSource("facilities").setData(data ? withKinds(features(data.facilities)) : empty);
     m.getSource("incidents").setData(data ? features(data.incidents) : empty);
     m.getSource("dormant").setData(data ? features(data.dormant) : empty);
     m.getSource("moves").setData(data ? features(data.moves, "facility_id") : empty);

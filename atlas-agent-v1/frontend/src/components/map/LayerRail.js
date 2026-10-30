@@ -3,6 +3,7 @@ import { Check } from "lucide-react";
 import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR, PIPELINE_COLOUR, GRID_COLOUR } from "../../constants/map";
 import { C, R, ui } from "../../styles/theme";
 import Icon from "../common/Icon";
+import { FACILITY_KINDS } from "../../constants/facilityKinds";
 
 // The map's layers panel: layers in two groups (points; lines and areas), each a row with its swatch, name, count and
 // a switch; a layer's own options and key sit under it while it is on (wells: colour by status / production /
@@ -81,6 +82,16 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
           </div>
         ))}
         {colourBy === "production" && <span style={s.unit}>Average boe/day, last 12 months</span>}
+      </div>
+    );
+    if (key === "facilities") return (  // the facility kinds' markers
+      <div style={s.kinds}>
+        {FACILITY_KINDS.map(k => (
+          <span key={k.key} style={s.kind} title={k.label}>
+            <span style={s.kindIcon} aria-hidden="true"><Icon as={k.icon} size={11} /></span>
+            <span style={s.name}>{k.label}</span>
+          </span>
+        ))}
       </div>
     );
     if (key === "pipelines") return (
@@ -181,5 +192,9 @@ const s = {
   keyRow: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, padding: "2px 0", minWidth: 0 },
   dot: { width: 10, height: 10, borderRadius: "50%", flex: "none" },
   unit: { fontSize: 12, color: C.muted, marginTop: 2 },
-  line: { width: 18, height: 0, display: "inline-block" }
+  line: { width: 18, height: 0, display: "inline-block" },
+  kinds: { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 4, margin: "2px 0 8px 30px" },
+  kind: { display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft, minWidth: 0 },
+  kindIcon: { width: 16, height: 16, flex: "none", borderRadius: 4, background: FACILITY_COLOUR, color: "#121821",
+              display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid #0b0f14" }
 };

@@ -1008,6 +1008,15 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       selection exists the icon is lit gold (`lit`) and its badge counts the drawn areas (a dot for picked points only);
       drawing an area or picking the first point opens it; with none it says how to make one, with Select area. The
       right side now holds only a picked point's details. Checked: badge 1 then 2, auto-open, Clear, phone tab.
+    - **Facility markers by kind (2026-10-30, user asked: icons instead of the hollow gold square):**
+      `constants/facilityKinds.js` groups the ~80 facility type names (Petrinex AB/SK, BCER BC) into 13 kinds by ordered
+      keyword rules: waste, water sources (incl. brine), injection and disposal, compressors and pumps, gas plants and
+      processing (incl. dehydrators, refineries, LNG), meter stations, gathering and pipeline points, tanks and terminals,
+      oil and bitumen batteries, gas batteries, BC batteries (oil or gas not stated), well sites, other. On the copy's
+      150k placed facilities only 91 fall to "other" (registry summaries, cycling schemes, blanks). `utils/facilityIcons.js`
+      draws each kind as a gold rounded square with its Lucide icon in dark ink (SVG -> image, `fac-<kind>`, pixelRatio
+      2); MapView sets each facility's `kind` and the layer's icon-image once the images load (the hollow square until
+      then); size grows with zoom (0.5 at z4 -> 1.3 at z14). Layers shows the 13 kinds as a key under Facilities.
     - Open: SK incident volume units aren't stated; SK facilities have no published points under Petrinex IDs (the SK
       facility layer uses its own `INFRAID`); AB/SK land rights not on the map (SK PNG dispositions exist in the
       Petroleum service, layer 13); the first Update data after this takes ~20 extra minutes (backfill + ~400 MB of
