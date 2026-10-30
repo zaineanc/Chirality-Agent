@@ -544,3 +544,23 @@ def test_map_cache_prepared_once_then_ready(map_db, tmp_path, monkeypatch):
     real = map_db._build
     monkeypatch.setattr(map_db, "_build", lambda conn: builds.append(1) or real(conn))
     assert map_db.prepare()[0] is False and builds == [], "loaded from the saved file, not built"
+
+
+def test_formation_and_field_filters_keep_only_those_inactive_wells(map_db):
+    """The inactive / dormant wells layer follows the formation and field filters like the wells do (counts and the
+    view), so picking a field never leaves other fields' dormant wells on the map."""
+    import os
+    from sqlalchemy import update
+    from backend import db
+    with map_db.get_engine().begin() as conn:   # the dormant well 00002 in its own field
+        conn.execute(update(db.well_infrastructure).where(db.well_infrastructure.c.licence_number == "00002")
+                     .values(field_name="KOBES"))
+    map_db._cache.clear()
+    if os.path.exists(map_db.CACHE_FILE):
+        os.remove(map_db.CACHE_FILE)
+    assert map_db.layers()["counts"]["dormant"] == 1
+    assert map_db.layers(field="ADSETT")["counts"]["dormant"] == 0, "another field: its dormant well left out"
+    assert map_db.layers(field="KOBES")["counts"]["dormant"] == 1
+    box = [-123, 55, -120, 58]
+    assert map_db.view(box, field="ADSETT")["dormant"]["rows"] == []
+    assert [r[0] for r in map_db.view(box, field="KOBES")["dormant"]["rows"]] == ["00002"]

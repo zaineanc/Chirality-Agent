@@ -165,6 +165,8 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     if (process.env.NODE_ENV === "development") window.__atlasMap = m;  // for browser checks in development only
     const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10, className: "map-tip" });
     m.on("load", () => {
+      // the data credits start folded behind their "i" (MapLibre opens them until the first drag); a click shows them
+      box.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
       baseLayers.current = m.getStyle().layers.map(l => ({ id: l.id, type: l.type }));
       SOURCES.forEach(id => m.addSource(id, { type: "geojson", data: empty }));
       m.addSource("shapes", { type: "geojson", data: empty });

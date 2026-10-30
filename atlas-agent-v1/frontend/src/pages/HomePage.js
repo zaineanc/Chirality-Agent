@@ -301,14 +301,17 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const { counts, operators } = useMemo(() => {
     const c = summary?.counts || {};
     const picked = (summary?.targets || []).map((t, i) => ({ name: t.name, codes: t.codes, colour: OPERATOR_COLOURS[i] }));
+    // the Wells count follows the status ticks too (the statuses shown), as the stepper and the table do
+    const shownWells = statuses.size === ALL_STATUSES.size || !c.statuses ? c.wells
+      : [...statuses].reduce((n, k) => n + (c.statuses[k] || 0), 0);
     return {
-      counts: { wells: c.wells, facilities: c.facilities, incidents: c.incidents, dormant: c.dormant, moves: c.moves,
+      counts: { wells: shownWells, facilities: c.facilities, incidents: c.incidents, dormant: c.dormant, moves: c.moves,
                 status: c.statuses || {}, pipelines: c.pipelines,
                 land: land.key === targetKey ? land.data?.features.filter(f => !f.properties.line).length : undefined },
       operators: picked.length ? picked : (summary?.top_operators || []).slice(0, OPERATOR_COLOURS.length)
         .map((ba, i) => ({ name: summary.operators[ba]?.[0] || ba, codes: [ba], colour: OPERATOR_COLOURS[i] }))
     };
-  }, [summary, land, targetKey]);
+  }, [summary, land, targetKey, statuses]);
   const operatorColours = useMemo(() => Object.fromEntries(operators.flatMap(o => o.codes.map(c => [c, o.colour]))), [operators]);
   const noData = pickedTargets.length > 0 && summary && !summary.counts.wells && !summary.counts.facilities;
 
@@ -453,7 +456,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
         onDrawCancel={() => setDrawing(false)} visible={visible} basemap={basemap} related={related}
         pickedPipe={picked?.kind === "pipeline" ? picked.id : null} links={links}
-        fitPadding={phone ? 24 : { top: 120, bottom: tableOpen ? tableHeight + 40 : 40, left: 400, right: 360 }} />
+        fitPadding={phone ? 24 : { top: 120, bottom: tableOpen ? tableHeight + 24 : 40, left: 400, right: 360 }} />
       {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{mapProvince ? ` in ${MAP_PROVINCES.find(([c]) => c === mapProvince)[1]}` : ""}</div>}
       {show.pipelines && pipes.data?.partial && (
         <div className="home-note">The {pipes.data.features.length.toLocaleString()} longest of {pipes.data.total.toLocaleString()} pipelines in view: zoom in for every one</div>

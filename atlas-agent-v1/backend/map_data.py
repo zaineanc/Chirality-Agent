@@ -478,6 +478,20 @@ def _wells_mask(d, formation=None, field=None):
     return masks[0] & masks[1] if len(masks) == 2 else (masks[0] if masks else None)
 
 
+def _layer_mask(d, layer, formation=None, field=None):
+    """The formation and field filters for one layer's points: the wells themselves, and the inactive / dormant wells
+    (the same wells, by id); None = no filter, or a layer they don't apply to."""
+    fm = _wells_mask(d, formation, field)
+    if fm is None or layer not in ("wells", "dormant"):
+        return None
+    if layer == "wells":
+        return fm
+    masks = d.setdefault("dormant_masks", {})
+    if (formation, field) not in masks:
+        masks[(formation, field)] = d["dormant"].id.isin(d["wells"].id.values[fm]).values
+    return masks[(formation, field)]
+
+
 def _fields(d, codes, province, formation=None, field=None):
     """The fields of the placed wells kept by `codes`, `province` and `formation`, A–Z: [[name, wells], ...]."""
     wells = d["wells"]
@@ -530,8 +544,9 @@ def _layers(codes, province=None, formation=None, field=None):
     counts, provinces, placed_points = {}, {}, {}
     for layer, df in frames.items():
         keep = _keep(df, layer, codes)
-        if layer == "wells" and fm is not None:
-            keep = keep & fm
+        lm = _layer_mask(d, layer, formation, field)
+        if lm is not None:
+            keep = keep & lm
         everywhere = _placed(df[keep])
         placed = everywhere if province is None else everywhere[everywhere.province == province]
         counts[layer] = int(len(placed))
@@ -591,7 +606,6 @@ def view(bbox, codes=None, statuses=None, layers=None, province=None, formation=
     points. `totals` = each layer's points in the view."""
     w, s, e, n = bbox
     d = _data()
-    fm = _wells_mask(d, formation, field)  # wells with that formation and field only
     out, grids, totals = {}, {}, {}
     for layer, df in _layer_frames(d).items():
         if layers is not None and layer not in layers:
@@ -601,8 +615,9 @@ def view(bbox, codes=None, statuses=None, layers=None, province=None, formation=
         mask = _keep(df, layer, codes, province) & (lon >= w) & (lon <= e) & (lat >= s) & (lat <= n)
         if layer == "wells" and statuses is not None:
             mask &= df.status.isin(statuses).values
-        if layer == "wells" and fm is not None:
-            mask &= fm
+        lm = _layer_mask(d, layer, formation, field)  # wells (and inactive wells) with that formation and field only
+        if lm is not None:
+            mask &= lm
         chosen = df[mask]
         totals[layer] = int(mask.sum())
         if totals[layer] > VIEW_LIMITS[layer]:
