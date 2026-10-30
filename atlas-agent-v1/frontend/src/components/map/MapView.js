@@ -158,9 +158,11 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     // no box zoom: it takes Shift+drag and Shift+click, which add points to the selection here
     const m = new maplibregl.Map({ container: box.current, style: BASEMAP_STYLE, bounds: WESTERN_CANADA, attributionControl: false,
                                    fadeDuration: 0, boxZoom: false, maxPitch: 0 });  // a flat map: never tilted
+    // the map's controls together in the bottom-right corner (each added one sits above the last): the scale at the
+    // bottom, the zoom and compass buttons above it, the data credits' "i" on top
+    m.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
     m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: false }), "bottom-right");
     m.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
-    m.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     map.current = m;
     if (process.env.NODE_ENV === "development") window.__atlasMap = m;  // for browser checks in development only
     const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10, className: "map-tip" });

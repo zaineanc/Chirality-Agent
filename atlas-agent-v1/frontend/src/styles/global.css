@@ -87,6 +87,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .stage-controls .filter-chips { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; min-width: 0; max-width: 100%; }
 }
 .section-nav { position: sticky; top: 60px; }
+/* The top bar stays one row at every width: its page links scroll sideways when they don't fit, so it never grows
+   taller and covers what sits under it (Home's side navbar is placed from its real height, --nav-h) */
+.topnav { flex-wrap: nowrap !important; }
+.topnav-links { overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.topnav-links::-webkit-scrollbar { display: none; }
 @media (max-width: 640px) {
   .topnav { position: static; }
   .section-nav { top: 0; }
@@ -138,7 +143,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   display: flex; flex-direction: column; gap: 12px; }
 .home-right > aside { overflow-y: auto; min-height: 0; }
 .home-side { flex: 0 1 auto; max-height: 60vh; }
-.home-note { position: absolute; top: 140px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 8px 14px;
+.home-note { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 8px 14px;
   background: rgba(23, 31, 43, 0.92); border: 1px solid #263345; border-radius: 999px; color: #d3dbe4; font-size: 13px; }
 .home-note-error { color: #ff9a8f; }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -148,7 +153,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .panel-hidden .home-toolbar { left: 170px; }
 }
 /* Phone: the map first, then the panels as tabs under it */
-.home-phone { position: relative; inset: auto; }
+.home-phone { position: fixed; inset: var(--nav-h, 60px) 0 0 0; }
 .home-phone .home-map { position: relative; height: 58vh; }
 .home-phone .home-note { top: 12px; }
 /* The table drawer along the bottom (Home): full width, resized from its top edge; the side panels and the map's own
@@ -165,8 +170,33 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-bottom-width: 0 !important; border-radius: 14px 14px 0 0 !important;
   align-items: center; gap: 8px; padding: 9px 16px; color: #e8edf3; font: inherit; font-size: 14px; font-weight: 500;
   cursor: pointer; }
-.table-open .home-left { max-height: calc(100% - 92px - var(--table-h)); }
-.table-open .home-right { max-height: calc(100% - 76px - var(--table-h) - 120px); }  /* room for the map's corner controls */
+.table-open .home-right { max-height: calc(100% - 72px - var(--table-h) - 120px); }  /* room for the map's corner controls */
+/* The side navbar (Home): a slim icon rail along the left under the top bar, and the one open panel beside it; both stop
+   above the table drawer. On a phone the rail is a tab bar along the bottom and the panel a sheet above it. */
+.side-rail { position: absolute; top: var(--nav-h, 60px); left: 0; bottom: 0; width: 52px; z-index: 5; display: flex; flex-direction: column;
+  align-items: center; gap: 6px; padding: 12px 0; background: rgba(18, 24, 33, 0.86); backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px); border-right: 1px solid #243041; }
+.side-rail-button { position: relative; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px;
+  border: none; border-radius: 10px; background: none; color: #8a98aa; cursor: pointer; }
+.side-rail-button:hover { background: #1d2838; color: #e8edf3; }
+.side-rail-button[aria-pressed="true"] { background: rgba(72, 184, 200, 0.16); color: #7fd3de; }
+.side-rail-button:focus-visible { outline: 2px solid #48b8c8; outline-offset: 1px; }
+.side-badge { position: absolute; top: 3px; right: 3px; border-radius: 999px; display: flex; align-items: center;
+  justify-content: center; }
+.side-panel { position: absolute; top: calc(var(--nav-h, 60px) + 12px); left: 60px; width: min(320px, calc(100vw - 76px)); z-index: 5;
+  max-height: calc(100% - var(--nav-h, 60px) - 24px);  /* as tall as its content, at most down to the bottom */
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.table-open .side-rail { bottom: var(--table-h); }
+.table-open .side-panel { max-height: calc(100% - var(--nav-h, 60px) - 24px - var(--table-h)); }
+.home-right { top: calc(var(--nav-h, 60px) + 12px); }
+.side-tabs { position: fixed; left: 0; right: 0; bottom: 0; height: 58px; z-index: 6; display: flex; justify-content: space-around;
+  align-items: stretch; background: rgba(18, 24, 33, 0.96); border-top: 1px solid #243041;
+  padding-bottom: env(safe-area-inset-bottom); }
+.side-tabs .side-rail-button { flex: 1; width: auto; height: auto; flex-direction: column; gap: 2px; border-radius: 0; }
+.side-tab-label { font-size: 11px; font-weight: 500; }
+.side-sheet { position: fixed; left: 0; right: 0; bottom: 58px; max-height: 62vh; z-index: 6; display: flex; flex-direction: column;
+  min-height: 0; overflow: hidden; border-radius: 14px 14px 0 0 !important; border-bottom: none !important; }
+.home-phone .home-map { position: absolute; inset: 0 0 58px 0; height: auto; }
 .table-open .maplibregl-ctrl-bottom-right, .table-open .maplibregl-ctrl-bottom-left { bottom: var(--table-h); }
 .map-table-row:hover td { background: #1d2838; }
 .home-tabs { display: flex; gap: 6px; padding: 12px; overflow-x: auto; scrollbar-width: none; }

@@ -14,15 +14,17 @@ import useMediaQuery from "../hooks/useMediaQuery";
 import { namedRows } from "../utils/rows";
 import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapLand, getMapGrid, getMapStep, postMapSelection, downloadMapSelection } from "../api/client";
 import { STATUS, OPERATOR_COLOURS } from "../constants/map";
-import { C, ui } from "../styles/theme";
-import { ChevronDown, FilterX, ChevronUp, Lasso, Layers, MousePointer2, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { ui } from "../styles/theme";
+import { FileText, FilterX, Info, Lasso, Layers, MousePointer2, SlidersHorizontal, Table2, X } from "lucide-react";
+import SideNav from "../components/home/SideNav";
 import Icon from "../components/common/Icon";
 
-// Home: the map of British Columbia, Alberta and Saskatchewan filling the window, with Atlas's controls floating over it. Left: the status, the next
-// report, the running or last action and exports (the former control panel). Top centre: the map's operator filter,
-// search and the selection tools. Right: a picked point's details or a selection's combined numbers, and the layers.
-// On a phone the map comes first and the panels sit under it as tabs. Kept mounted by App while another page shows, so
-// the job, the report choices, the map view and the selection survive a page switch.
+// Home: the map of British Columbia, Alberta and Saskatchewan filling the window. Left: the side navbar, an icon rail with
+// one panel open at a time (Filters: operators, province, type, formation, field, search, selection tools, the stepper;
+// Layers; Report and status: the next report, the running or last action, exports). Right: a picked point's details or
+// a selection's combined numbers. Bottom: the table drawer. On a phone the rail is a tab bar along the bottom and each
+// panel (plus Details and the table) a sheet above it. Kept mounted by App while another page shows, so the job, the
+// report choices, the map view and the selection survive a page switch.
 const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "land", "grid"];
 const POINT_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];  // asked for per view
 const VIEW_WAIT = 200;  // ms after the map stops before asking for the points in its view
@@ -48,7 +50,6 @@ const NO_SELECTION = { wells: [], facilities: [] };
 // The type filter: which of the point layers Wells and Facilities are on (the same switches as in Layers)
 const POINT_TYPES = [["wells", "Wells"], ["facilities", "Facilities"], ["all", "Wells and facilities"]];
 const FIRST_TYPE = "wells";  // the map opens on wells (and Clear filters goes back to them)
-const TABS = [["status", "Status and report"], ["layers", "Layers"], ["details", "Details"], ["table", "Table"]];
 const TABLE_HEIGHT = 300;  // px: the table drawer when first opened (dragged taller or shorter, remembered)
 
 const LINK_MIN_M = 25;  // a facility's wells closer than this get no link line (most sit at the facility's own point)
@@ -57,7 +58,7 @@ const metresApart = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lo
 export default function HomePage({ statusState, jobState, reportReady, visible, dataVersion }) {
   const { status, error: statusError } = statusState;
   const { job, setJob, running } = jobState;
-  const phone = useMediaQuery("(max-width: 1100px)");  // the floating panels need ~1,100 px: below, map then tabs
+  const phone = useMediaQuery("(max-width: 760px)");  // a phone: the side navbar becomes a bottom tab bar
 
   // ---- the next report (the former control panel)
   const [email, setEmail] = useState(true);
@@ -113,12 +114,12 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [more, setMore] = useState(null);                // "detail" | "selection": the More details window
   const [exporting, setExporting] = useState(false);
   const [flyTo, setFlyTo] = useState(null);
-  const [layersOpen, setLayersOpen] = useState(true);
   const [basemap, setBasemap] = useRemembered("atlas.map.base", "dark");
-  const [panelOpen, setPanelOpen] = useRemembered("atlas.home.panel", true);  // the left panel, hidden for a map view
+  // the side navbar's open panel (null = only the icons): Filters at first on a wide screen; on a phone none
+  const [panel, setPanel] = useRemembered("atlas.home.side", "filters");
+  const [sheet, setSheet] = useState(null);
   const [tableOpen, setTableOpen] = useRemembered("atlas.home.table", false);   // the table drawer at the bottom
   const [tableHeight, setTableHeight] = useRemembered("atlas.home.tableHeight", TABLE_HEIGHT);
-  const [tab, setTab] = useState("status");
   const asked = useRef(0);
 
   useEffect(() => {  // a name no longer on the target list drops out
@@ -210,7 +211,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     if (!picked) return setDetail({ data: null, loading: false, error: null });
     let current = true;
     setDetail(d => ({ ...d, loading: true, error: null }));
-    if (phone) setTab("details");
+    if (phone) setSheet("details");
     getMapDetail(picked.kind, picked.id)
       .then(d => { if (current) setDetail({ data: d, loading: false, error: null }); })
       .catch(e => { if (current) setDetail({ data: null, loading: false, error: e.message }); });
@@ -390,45 +391,47 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     <StatusPanel status={status} statusError={statusError} running={running} job={job} onUpdate={() => start("update")}
       composer={composer} reportReady={reportReady} />
   );
-  // Three rows: whose and where (operators, province, search), which wells (type, formation, field), then how to
-  // work with them (select, step through the filtered points, clear filters)
-  const toolbar = (
-    <div style={s.toolbar}>
-      <div className="toolbar-row" style={s.row}>
+  // The Filters panel: whose and where (operators, province, search), which points (type, formation, field), then how
+  // to work with them (select, step through the filtered points, clear filters); stacked for the side panel
+  const filtersPanel = (
+    <div style={s.stack}>
+      <label style={s.field}><span style={ui.label}>Operators</span>
         <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators} max={MAP_TARGETS}
-          colours={OPERATOR_COLOURS} />
-        <select className="province-select" style={s.province} value={mapProvince || ""} aria-label="Province"
-          onChange={e => setMapProvince(e.target.value || null)}>
+          colours={OPERATOR_COLOURS} /></label>
+      <label style={s.field}><span style={ui.label}>Province</span>
+        <select style={s.select} value={mapProvince || ""} aria-label="Province" onChange={e => setMapProvince(e.target.value || null)}>
           {MAP_PROVINCES.map(([code, label]) => {
             const empty = code && summary && !summary.provinces?.[code];  // the operator picked has nothing there
             return <option key={label} value={code || ""}>{empty ? `${label} (no data)` : label}</option>;
           })}
-        </select>
-        <SearchBox target={target} province={mapProvince} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} />
-      </div>
-      <div className="toolbar-row" style={s.row}>
-        <select className="province-select" style={s.province} value={pointType} aria-label="Type"
-          onChange={e => setPointType(e.target.value)}>
+        </select></label>
+      <label style={s.field}><span style={ui.label}>Type</span>
+        <select style={s.select} value={pointType} aria-label="Type" onChange={e => setPointType(e.target.value)}>
           {pointType === "none" && <option value="none" disabled>No wells or facilities</option>}
           {POINT_TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select>
-        <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} />
-        <FieldPicker fields={summary?.fields} value={field} onChange={setField} />
+        </select></label>
+      <div style={s.pair}>
+        <label style={s.field}><span style={ui.label}>Formation</span>
+          <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} /></label>
+        <label style={s.field}><span style={ui.label}>Field</span>
+          <FieldPicker fields={summary?.fields} value={field} onChange={setField} /></label>
       </div>
-      <div className="toolbar-row" style={s.row}>
-      <div style={s.tools} role="group" aria-label="Select">
-        <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
-          style={{ ...ui.chip, ...(!drawing ? ui.chipOn : {}) }}><Icon as={MousePointer2} />Click</button>
-        <button type="button" aria-pressed={drawing} onClick={() => setDrawing(true)}
-          style={{ ...ui.chip, ...(drawing ? ui.chipOn : {}) }}><Icon as={Lasso} />Select area</button>
-        {(selecting || drawing) && <button type="button" onClick={clear} style={ui.chip}><Icon as={X} />Clear</button>}
-      </div>
-      <div style={s.tools} role="group" aria-label="Filters">
-        <StepThrough total={stepping.key === stepKey ? stepping.total : 0} at={stepping.key === stepKey ? stepping.at : null}
-          noun={stepNoun} busy={stepping.busy} onStep={stepBy} />
-        {filtered && <button type="button" onClick={clearFilters} style={ui.chip}><Icon as={FilterX} />Clear filters</button>}
-      </div>
-      </div>
+      <div style={s.field}><span style={ui.label}>Find a well or facility</span>
+        <SearchBox target={target} province={mapProvince} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} /></div>
+      <div style={s.field}><span style={ui.label}>Select on the map</span>
+        <div style={s.tools} role="group" aria-label="Select">
+          <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
+            style={{ ...ui.chip, ...(!drawing ? ui.chipOn : {}) }}><Icon as={MousePointer2} />Click</button>
+          <button type="button" aria-pressed={drawing} onClick={() => setDrawing(true)}
+            style={{ ...ui.chip, ...(drawing ? ui.chipOn : {}) }}><Icon as={Lasso} />Select area</button>
+          {(selecting || drawing) && <button type="button" onClick={clear} style={ui.chip}><Icon as={X} />Clear</button>}
+        </div></div>
+      <div style={s.field}><span style={ui.label}>Step through the filtered points</span>
+        <div style={s.tools} role="group" aria-label="Filters">
+          <StepThrough total={stepping.key === stepKey ? stepping.total : 0} at={stepping.key === stepKey ? stepping.at : null}
+            noun={stepNoun} busy={stepping.busy} onStep={stepBy} />
+          {filtered && <button type="button" onClick={clearFilters} style={ui.chip}><Icon as={FilterX} />Clear filters</button>}
+        </div></div>
     </div>
   );
   const side = picked ? (
@@ -440,7 +443,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       counts={{ shapes: shapes.length, points: selection.wells.length + selection.facilities.length }}
       onExport={exportSelection} exporting={exporting} onClear={clear}
       onMore={combined.data ? () => setMore("selection") : null}
-      onTable={() => { setShowSelection(n => n + 1); if (phone) setTab("table"); else setTableOpen(true); }} />
+      onTable={() => { setShowSelection(n => n + 1); if (phone) setSheet("table"); else setTableOpen(true); }} />
   ) : null;
   const layers = (
     <LayerRail layers={SHOWN_LAYERS} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
@@ -456,7 +459,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
         onDrawCancel={() => setDrawing(false)} visible={visible} basemap={basemap} related={related}
         pickedPipe={picked?.kind === "pipeline" ? picked.id : null} links={links}
-        fitPadding={phone ? 24 : { top: 120, bottom: tableOpen ? tableHeight + 24 : 40, left: 400, right: 360 }} />
+        fitPadding={phone ? 24 : { top: 80, bottom: tableOpen ? tableHeight + 24 : 40, left: panel ? 400 : 72,
+                                   right: picked || selecting ? 360 : 24 }} />
       {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{mapProvince ? ` in ${MAP_PROVINCES.find(([c]) => c === mapProvince)[1]}` : ""}</div>}
       {show.pipelines && pipes.data?.partial && (
         <div className="home-note">The {pipes.data.features.length.toLocaleString()} longest of {pipes.data.total.toLocaleString()} pipelines in view: zoom in for every one</div>
@@ -475,52 +479,34 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       onOpen={openFromWindow} />
   ) : null;
 
+  // The side navbar's panels (one open at a time): Filters, Layers, Report and status; on a phone also the picked point's
+  // details and the table, as sheets over the bottom tab bar
+  const activeFilters = pickedTargets.length + (formation ? 1 : 0) + (field ? 1 : 0)
+    + (statuses.size !== ALL_STATUSES.size ? 1 : 0) + (pointType !== FIRST_TYPE ? 1 : 0);
+  const items = [
+    { key: "filters", label: "Filters", icon: SlidersHorizontal, badge: activeFilters },
+    { key: "layers", label: "Layers", icon: Layers },
+    { key: "report", label: "Report and status", icon: FileText, badge: running }
+  ];
+  const panels = { filters: filtersPanel, layers, report: statusPanel };
+
   if (phone) {
-    const sheet = { status: statusPanel, layers, details: side || <div style={{ ...ui.muted, padding: 18 }}>Pick a point on the map</div>,
-                    table: <MapTable {...tableProps} docked={false} /> };
+    const phoneItems = [...items, { key: "table", label: "Table", icon: Table2 },
+                        ...(side ? [{ key: "details", label: "Details", icon: Info, badge: true }] : [])];
     return (
       <div className="home-page home-phone">
-        <div style={{ padding: "10px 12px" }}>{toolbar}</div>
         <div className="home-map">{map}</div>
-        <div className="home-tabs" role="tablist">
-          {TABS.map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-              style={{ ...ui.chip, ...(tab === key ? ui.chipOn : {}) }}>{label}</button>
-          ))}
-        </div>
-        <div className="float-panel" style={{ margin: "0 12px 16px" }}>{sheet[tab]}</div>
+        <SideNav compact items={phoneItems} active={sheet} onActive={setSheet}
+          panels={{ ...panels, details: side, table: <MapTable {...tableProps} docked={false} /> }} />
         {moreWindow}
       </div>
     );
   }
   return (
-    <div className={`home-page${panelOpen ? "" : " panel-hidden"}${tableOpen ? " table-open" : ""}`}
-      style={{ "--table-h": `${tableHeight}px` }}>
+    <div className={`home-page${tableOpen ? " table-open" : ""}`} style={{ "--table-h": `${tableHeight}px` }}>
       <div className="home-map">{map}</div>
-      <div className="home-toolbar float-panel">{toolbar}</div>
-      {panelOpen ? (
-        <aside className="home-left float-panel" aria-label="Status and report">
-          <button type="button" style={s.hide} onClick={() => setPanelOpen(false)} aria-label="Hide panel" title="Hide panel"><Icon as={PanelLeftClose} size={16} /></button>
-          {statusPanel}
-        </aside>
-      ) : (
-        <button type="button" className="home-show float-panel" style={s.show} onClick={() => setPanelOpen(true)}>
-          <Icon as={PanelLeftOpen} size={16} />Show panel
-        </button>
-      )}
-      <div className="home-right">
-        {side && <aside className="float-panel home-side" aria-label="Details">{side}</aside>}
-        <aside className="float-panel" aria-label="Layers">
-          <button type="button" style={s.layersHead} aria-expanded={layersOpen} onClick={() => setLayersOpen(o => !o)}>
-            <span style={ui.iconRow}><Icon as={Layers} />Layers</span>
-            <span style={s.caret}>
-              <span style={s.layersOn}>{SHOWN_LAYERS.filter(k => show[k]).length} on</span>
-              <Icon as={layersOpen ? ChevronUp : ChevronDown} size={16} />
-            </span>
-          </button>
-          {layersOpen && layers}
-        </aside>
-      </div>
+      <SideNav items={items} active={panel} onActive={setPanel} panels={panels} />
+      {side && <aside className="home-right float-panel home-side" aria-label="Details">{side}</aside>}
       <MapTable {...tableProps} open={tableOpen} onOpen={setTableOpen} height={tableHeight} onHeight={setTableHeight} />
       {moreWindow}
     </div>
@@ -528,18 +514,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
 }
 
 const s = {
-  toolbar: { display: "flex", flexDirection: "column", gap: 8 },
-  row: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  tools: { display: "flex", gap: 6 },
-  province: { ...ui.input, padding: "6px 10px", flex: "0 0 auto", cursor: "pointer" },
-  layersHead: { display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", background: "none",
-                border: "none", color: C.text, fontFamily: "inherit", fontSize: 14, fontWeight: 600, padding: "12px 16px",
-                cursor: "pointer" },
-  caret: { color: C.muted, fontSize: 16, display: "flex", alignItems: "center", gap: 8 },
-  layersOn: { fontSize: 12, fontWeight: 400 },
-  hide: { position: "absolute", top: 10, right: 10, width: 28, height: 28, borderRadius: "50%", border: "none",
-          display: "flex", alignItems: "center", justifyContent: "center",
-          background: C.raised, color: C.textSoft, fontSize: 18, lineHeight: "26px", cursor: "pointer", zIndex: 1 },
-  show: { display: "inline-flex", alignItems: "center", gap: 8, color: C.text, fontFamily: "inherit", fontSize: 14,
-          fontWeight: 500, padding: "9px 14px", cursor: "pointer" }
+  stack: { display: "flex", flexDirection: "column", gap: 12, padding: "12px 14px 16px" },
+  field: { display: "flex", flexDirection: "column", gap: 5, minWidth: 0 },
+  pair: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 },
+  tools: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" },
+  select: { ...ui.input, width: "100%", padding: "6px 10px", cursor: "pointer" }
 };

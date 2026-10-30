@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { C, FONT_DISPLAY, R } from "../../styles/theme";
 import { PAGES } from "../../constants/pages";
 import { ArrowLeftRight, ChartLine, Database, FileDown, FileText, Map as MapIcon, TriangleAlert } from "lucide-react";
@@ -10,11 +10,22 @@ const NAV_ICONS = { home: MapIcon, report: FileText, data: ChartLine, incidents:
 
 // The top bar: brand, one link per page (constants/pages.js) with an optional badge (e.g. "New" on Report), logo
 export default function TopNav({ active, badges = {}, overMap = false, bell = null }) {
-  useEffect(() => {  // on a phone the tabs scroll sideways: keep the current one in view
+  useEffect(() => {  // when the tabs scroll sideways: keep the current one in view
     document.querySelector(".topnav-links [aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active]);
+  // the bar's real height as --nav-h, for what is placed under it (Home's side navbar and panels)
+  const bar = useRef(null);
+  useEffect(() => {
+    const el = bar.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const set = () => document.documentElement.style.setProperty("--nav-h", `${el.offsetHeight}px`);
+    set();
+    const watch = new ResizeObserver(set);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
   return (
-    <header className="topnav" style={{ ...s.bar, ...(overMap ? s.overMap : {}) }}>
+    <header ref={bar} className="topnav" style={{ ...s.bar, ...(overMap ? s.overMap : {}) }}>
       <div style={s.brand}>
         <span style={s.logo}>ATLAS</span>
         <span style={s.tagline}>by Chirality</span>

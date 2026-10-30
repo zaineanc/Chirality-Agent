@@ -985,6 +985,20 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       requests; every page opened in the built app with no errors. Tests: `test_build_is_stale_when_missing_or_older_than_
       the_code`, `test_menu2_builds_when_stale_then_serves_one_app_without_reload`, `test_menu2_stops_when_the_build_fails`,
       `test_backend_serves_the_built_app_next_to_its_endpoints`. `frontend/build` is git-ignored (`build/` in atlas-agent-v1/.gitignore).
+    - **Side navbar (2026-10-30, user asked: layers, map filter and report panel in a compact side navbar for every
+      device; the user picked "icon rail + one panel"):** `components/home/SideNav.js`: a 52 px icon rail on the left
+      (Filters with a count of active filters, Layers, Report and status with a dot while a job runs) and ONE panel
+      beside it (320 px, as tall as its content; the open icon again, its × or Esc closes it; remembered as
+      `atlas.home.side`, Filters at first). The old floating toolbar, left status panel and Layers box are gone: the
+      Filters panel stacks operators, province, type, formation + field, search, Click / Select area, the stepper and
+      Clear filters; details / selection still float on the right; the table drawer stays at the bottom (rail and panel
+      stop above it). Phone (<= 760 px, was 1100): the rail is a bottom tab bar (Filters, Layers, Report, Table, plus
+      Details when a point is picked) and the panel a sheet above it (max 62vh); picking a point opens Details. The top
+      bar is one row at every width now (its links scroll sideways) and writes its real height to `--nav-h`, which the
+      rail and panels sit under. **Filters kept in step with Layers:** the Wells count follows the status ticks (as the
+      stepper and the table do); the inactive / dormant wells layer follows formation and field (`map_data._layer_mask`,
+      test `test_formation_and_field_filters_keep_only_those_inactive_wells`). Checked in Edge at 1400×900, 1024×768 and
+      390×844: no overflow, no errors.
     - Open: SK incident volume units aren't stated; SK facilities have no published points under Petrinex IDs (the SK
       facility layer uses its own `INFRAID`); AB/SK land rights not on the map (SK PNG dispositions exist in the
       Petroleum service, layer 13); the first Update data after this takes ~20 extra minutes (backfill + ~400 MB of

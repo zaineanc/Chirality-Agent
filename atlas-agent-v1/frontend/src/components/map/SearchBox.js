@@ -61,7 +61,7 @@ export default function SearchBox({ target, province, onChoose }) {
 }
 
 const s = {
-  box: { position: "relative", minWidth: 0, flex: "0 1 300px" },
+  box: { position: "relative", minWidth: 0, width: "100%" },
   input: { ...ui.input, minWidth: 0, width: "100%", boxSizing: "border-box", padding: "6px 10px 6px 32px" },
   icon: { position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: C.muted, display: "flex",
           pointerEvents: "none" },

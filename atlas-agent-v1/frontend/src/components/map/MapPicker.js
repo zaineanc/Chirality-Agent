@@ -117,9 +117,9 @@ const s = {
   stepText: { minWidth: 72, padding: "0 4px", textAlign: "center", fontSize: 13, color: C.textSoft,
               fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
   // the box may shrink in its row and the button fills it, so a long choice is cut short instead of spilling over
-  box: { position: "relative", minWidth: 0, flex: "0 1 auto", maxWidth: 300 },
+  box: { position: "relative", minWidth: 0, width: "100%" },
   button: { ...ui.input, display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", cursor: "pointer", width: "100%",
-            minWidth: 150, boxSizing: "border-box", color: C.text, fontFamily: "inherit", textAlign: "left" },
+            minWidth: 0, boxSizing: "border-box", color: C.text, fontFamily: "inherit", textAlign: "left" },
   pills: { display: "flex", gap: 4, flex: 1, minWidth: 0 },
   pill: { display: "flex", alignItems: "center", gap: 5, minWidth: 0, maxWidth: 150, padding: "1px 8px 1px 6px",
           borderRadius: R.chip, borderWidth: 1, borderStyle: "solid", background: C.raised, fontSize: 13 },
@@ -128,6 +128,6 @@ const s = {
   text: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   panel: { position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 30, padding: 10, background: C.surface,
            border: `1px solid ${C.line}`, borderRadius: R.panel, boxShadow: "0 12px 32px rgba(0, 0, 0, 0.45)",
-           display: "flex", flexDirection: "column", gap: 8, maxWidth: "calc(100vw - 24px)" },
+           display: "flex", flexDirection: "column", gap: 8, maxWidth: "min(calc(100vw - 24px), 340px)" },
   head: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }
 };
