@@ -264,6 +264,20 @@ def test_selection_follows_shown_statuses_and_layers(map_db):
     assert every["totals"]["wells"] == 2 and every["totals"]["facilities"] == 1, "no filters = everything"
 
 
+def test_bc_well_events_found_by_key_not_by_scanning(map_db):
+    """A BC well's completion events come from well_production by a range on its key (a LIKE scanned all ~11.5M rows:
+    1.25 s of a 1.55 s click): exactly that licence's events, not a longer licence starting with the same digits."""
+    from sqlalchemy import insert, text
+    from backend import db
+    with map_db.get_engine().begin() as conn:
+        conn.execute(insert(db.well_production), [{"well_id": w, "month": "2026-08", "province": "BC", "gas_e3m3": 1.0}
+                                                  for w in ("7-00", "7-02", "70-00", "7000-00")])
+        assert map_db._bc_events(conn, "7") == ["00", "02"]
+        sql = str(map_db._bc_events_query("7").compile(conn.engine, compile_kwargs={"literal_binds": True}))
+        plan = " ".join(str(r[-1]) for r in conn.execute(text("EXPLAIN QUERY PLAN " + sql)))
+    assert "SEARCH" in plan and "SCAN well_production" not in plan, plan
+
+
 def test_well_detail_names_its_formations(map_db):
     from sqlalchemy import insert, update
     from backend import db

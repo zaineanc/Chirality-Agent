@@ -1196,11 +1196,17 @@ def _well_detail(conn, d, item_id):
             "incidents_nearby": nearby}
 
 
+def _bc_events_query(licence):
+    """The well_ids "<licence>-<event>" with BC production, as a range on well_production's key: "<licence>-" up to
+    "<licence>." ("." follows "-"), so SQLite searches the key instead of scanning every row (a LIKE can't use it)."""
+    p = well_production.c
+    return select(p.well_id).where((p.well_id >= f"{licence}-") & (p.well_id < f"{licence}.")
+                                   & (p.province == "BC")).distinct()
+
+
 def _bc_events(conn, licence):
     """A BC well's completion events with production ("00", ...)."""
-    p = well_production.c
-    ids = conn.execute(select(p.well_id).where((p.province == "BC") & p.well_id.like(f"{licence}-%")).distinct()).scalars()
-    return sorted(i.split("-", 1)[1] for i in ids)
+    return sorted(i.split("-", 1)[1] for i in conn.execute(_bc_events_query(licence)).scalars())
 
 
 def _facility_detail(conn, d, facility_id):

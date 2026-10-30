@@ -1051,6 +1051,14 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       real DB) and the data fingerprint skips `-wal` / `-shm` files. **The real `metafor.db` was NOT switched yet** (the
       user's Atlas was running): it switches the first time Atlas opens it with this code. Test
       `test_sqlite_opens_in_wal_mode_and_statistics_are_kept`; 92 tests pass against the copy.
+    - **BC well details fast again (2026-10-30, user: "takes so long to load when clicking"):** a BC well's details
+      took 1.5–1.7 s per click (Alberta 0.28 s): `map_data._bc_events` listed the well's completion events with
+      `well_id LIKE '<WA>-%'` on `well_production`, which can't use the key (LIKE is case-insensitive), so it scanned all
+      ~11.5M rows (slow since AB/SK per-well rows joined the table, 2026-10-26). Now a key range (`>= '<WA>-'` and
+      `< '<WA>.'`, `_bc_events_query`): 1.37 s → 0.0003 s, identical for 26 sampled BC wells; a BC well's details 0.3 s.
+      Test `test_bc_well_events_found_by_key_not_by_scanning` (also checks the query plan searches the key). Also put
+      back the same day: a map click opens Details (`pick`), after the user's revert; their tab had likely kept the old
+      code (a single-page app reloads its data after a restart, not its code).
     - **Primary keys on every table (2026-10-30, user asked after a database review):** 14 tables had none. Natural keys
       (checked unique and never blank on the real DB first): `volumes` (province, month, operator, activity, product),
       `incidents` (incident_number), `well_licences` and `inactive_wells` (licence_number), `petrinex_ba` (position: 9 BA
@@ -1080,10 +1088,10 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       incident / pipeline / title shows in Home's side navbar **Details** panel (desktop and phone); the floating details
       box on the right is gone (map fit padding right 24). Rail order: Filters, Layers, Details, Selection, Report and
       status (phone + Table). Details is always in the rail; with nothing picked it says to select something on the map.
-      **Nothing opens a panel by itself:** picking a point lights Details (gold + dot), drawing an area lights Selection
-      (badge = areas); the panel opens only when its icon is clicked (exception: picking a point inside the More details
-      window opens Details, since that window closes). (Opening Details on a map click was tried the same day and
-      reverted at the user's request.) Closing a panel keeps the point; clicking empty map lets go of
+      **Clicking a point on the map opens Details** (`pick` in HomePage.js); other ways of picking (the stepper, links in
+      panels) only light Details (gold + dot); drawing an area lights Selection (badge = areas) without opening it;
+      picking a point inside the More details window opens Details. (Briefly reverted the same day when the user's tab
+      still ran the old code; put back.) Closing a panel keeps the point; clicking empty map lets go of
       it. Checked in Edge at 1400 and 390 px (:8001, DB copy): stepping to a well keeps Filters open and lights Details;
       opening Details shows the well; no errors.
     - **Sources page as one screen (2026-10-30, user asked: compact, one page, dropdowns, sub side navigation,

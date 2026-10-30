@@ -371,6 +371,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       return;
     }
     setPicked(kind ? { kind, id } : null);
+    if (kind) openPanel("details");  // a point clicked on the map opens its details in the side navbar
   };
   const clear = () => {
     setSelection(NO_SELECTION);
