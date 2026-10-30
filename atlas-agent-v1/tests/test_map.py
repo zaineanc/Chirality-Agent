@@ -529,3 +529,18 @@ def test_map_table_lists_a_selection(map_client, map_db):
     exported = map_client.post("/map/table.csv", json=body)
     assert exported.status_code == 200 and len(list(csv.DictReader(io.StringIO(exported.text)))) == 2
     assert map_client.post("/map/table", json={**body, "shapes": [[[0, 0], [1, 1]]]}).status_code == 400
+
+
+def test_map_cache_prepared_once_then_ready(map_db, tmp_path, monkeypatch):
+    """An update's last step builds the map's cache and saves it; asked again with no new data it is ready at once,
+    and a fresh process (the web app after a terminal update) loads the saved one instead of building it."""
+    import os
+    monkeypatch.setattr(map_db, "CACHE_FILE", str(tmp_path / "map.pkl"))
+    built, seconds = map_db.prepare()
+    assert built is True and seconds >= 0 and os.path.exists(map_db.CACHE_FILE)
+    assert map_db.prepare()[0] is False, "nothing changed: ready"
+    map_db._cache.clear()   # another process
+    builds = []
+    real = map_db._build
+    monkeypatch.setattr(map_db, "_build", lambda conn: builds.append(1) or real(conn))
+    assert map_db.prepare()[0] is False and builds == [], "loaded from the saved file, not built"

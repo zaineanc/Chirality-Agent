@@ -36,7 +36,8 @@ SOURCES = [
 LABELS = {key: label for key, label, _ in SOURCES}
 # The update's later steps, as alerts name their failures
 STEPS = {"companies": "Company groups", "conformed": "Conformed tables", "operator_summary": "Operator and company summaries",
-         "target_monthly": "Monthly series", "exports": "Exports", "company_candidates": "Company link suggestions"}
+         "target_monthly": "Monthly series", "exports": "Exports", "map_cache": "Map",
+         "company_candidates": "Company link suggestions"}
 # Failure keys that name a source differently from its loads key
 ALIASES = {"volumetric": "petrinex_volumetric", "volumetric_sk": "petrinex_volumetric_sk", "petrinex": "petrinex_reference"}
 # An update can run some sources only: by these names, by a group ("volumetric", "aer", "pipeline"), or under the name

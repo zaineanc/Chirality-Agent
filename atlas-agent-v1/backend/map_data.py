@@ -5,6 +5,7 @@ import os
 import pickle
 import re
 import threading
+import time
 import zipfile
 from datetime import date, timedelta
 import numpy as np
@@ -385,7 +386,9 @@ def _save(cache):
         print(f"[map] cache not saved (built again next start): {e}")
 
 
-def _data():
+def _data(report=None):
+    """The map's cache for the stored data: kept in memory, else the saved copy, else built (and saved). `report`, a
+    list, gets True appended when it had to be built."""
     with get_engine().connect() as conn:
         key = (CACHE_VERSION,) + tuple(tuple(r) for r in conn.execute(select(loads.c.source, loads.c.loaded_at).where(
             loads.c.source.in_(KEY_SOURCES)).order_by(loads.c.source, loads.c.unit)))
@@ -398,7 +401,18 @@ def _data():
                 else:
                     _cache.update(_build(conn), key=key)
                     _save(_cache)
+                    if report is not None:
+                        report.append(True)
             return _cache
+
+
+def prepare():
+    """Get the map's cache ready for the stored data (an update's last step, so the map opens at once instead of
+    building it on the first visit, ~1 minute): built and saved when the data changed, else nothing to do.
+    (built?, seconds)."""
+    started, built = time.monotonic(), []
+    _data(built)
+    return bool(built), time.monotonic() - started
 
 
 def _rows_of(d, mask):

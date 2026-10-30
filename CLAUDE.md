@@ -966,6 +966,13 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       /map/table` and `POST /map/table.csv` (body `TableSelection` = MapSelection + kind, page, sort, desc; shapes are
       checked: 400). Test `test_map_table_lists_a_selection`; Edge: a drawn area of 229 wells = the selection panel's 229,
       CSV 229 rows.
+    - **Map cache built by the update (2026-10-30, user asked: faster loading):** `map_data.prepare()` (= `_data(report)`:
+      in memory, else the saved `data/cache/map.pkl`, else built and saved; returns (built?, seconds)) is the update's step
+      after the exports (`update.py` "Map", `prepare_map`; a failure is `map_cache`, the map then builds on the first
+      visit). Measured on the DB copy: the step built it in 108 s (735 MB file), again 0.00 s, and a fresh process's first
+      map summary took 1.2 s (it was the first visit's ~1–2 min before). Matrices on demand (mmap) not done: the production
+      matrices are ~275 MB of the 745 MB in memory and the file loads in 0.7 s. Tests patch `prepare_map` (never the real
+      DB's cache); `test_map_cache_prepared_once_then_ready`.
     - Open: SK incident volume units aren't stated; SK facilities have no published points under Petrinex IDs (the SK
       facility layer uses its own `INFRAID`); AB/SK land rights not on the map (SK PNG dispositions exist in the
       Petroleum service, layer 13); the first Update data after this takes ~20 extra minutes (backfill + ~400 MB of

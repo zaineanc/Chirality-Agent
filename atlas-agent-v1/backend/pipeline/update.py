@@ -10,6 +10,7 @@ from .gold.exports import build_exports
 from .company_ids import build_companies
 from .conformed import build_conformed_safely
 from .company_candidates import write_candidates
+from ..map_data import prepare as prepare_map
 from ..documents.embeddings import get_model
 from ..documents.registry import SOURCES
 from ..documents.vector_store import save_db, load_db, remove_db
@@ -133,7 +134,7 @@ def _picked(keys):
 def _step_count(keys):
     """How many steps update_all_sources will take (for the progress display)."""
     documents, provinces, aer, pipeline = _picked(keys)
-    return len(documents) + len(provinces) + (aer is None or bool(aer)) + (pipeline is None or bool(pipeline)) + 6  # company groups, conformed tables, gold tables, monthly series, exports, link suggestions
+    return len(documents) + len(provinces) + (aer is None or bool(aer)) + (pipeline is None or bool(pipeline)) + 7  # company groups, conformed tables, gold tables, monthly series, exports, map, link suggestions
 
 
 def _update_all(keys, steps):
@@ -209,6 +210,15 @@ def _update_all(keys, steps):
     except Exception as e:
         print(f"[exports] Build failed [{alerts.record('exports', e).code}], keeping the previous files: {e}")
         failed.append("exports")
+    steps.advance()
+    # The map's cache from the final data (it reads ~11 million production rows, ~1 minute): ready before the map opens
+    steps.item("Map")
+    try:
+        built, seconds = prepare_map()
+        print(f"[map] {'Built' if built else 'Already up to date'} ({seconds:.0f} s)")
+    except Exception as e:
+        print(f"[map] Not prepared [{alerts.record('map_cache', e).code}]: it is built on the first visit instead: {e}")
+        failed.append("map_cache")
     steps.advance()
 
     # Company links for a person to check (suggestions only; never applied without "confirmed")

@@ -139,11 +139,13 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
     monkeypatch.setattr(build_db, "build_target_monthly", lambda: calls.append("monthly"))
     monkeypatch.setattr(build_db, "build_exports", lambda: calls.append("exports"))
     monkeypatch.setattr(build_db, "build_conformed_safely", lambda: True)   # never the real database's conformed tables
+    monkeypatch.setattr(build_db, "prepare_map", lambda: calls.append("map") or (True, 1.0))   # nor its map cache
     from backend import update_log
     monkeypatch.setattr(update_log, "start", lambda engine, sources=None: None)   # no update log written to the real database
     monkeypatch.setattr(build_db, "write_candidates", lambda: (calls.append("candidates"), ("x", 0))[1])
     assert build_db.update_all_sources(keys=["nothing"]) == []
-    assert calls == ["companies", "summary", "monthly", "exports", "candidates"], "the exports last, from what's stored"
+    assert calls == ["companies", "summary", "monthly", "exports", "map", "candidates"], \
+        "the exports, then the map's cache, from what's stored"
 
     def fail():
         raise ValueError("boom")
@@ -153,6 +155,8 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
     assert build_db.update_all_sources(keys=["nothing"]) == ["companies", "operator_summary"]
     monkeypatch.setattr(build_db, "build_target_monthly", fail)
     assert build_db.update_all_sources(keys=["nothing"]) == ["companies", "operator_summary", "target_monthly"]
+    monkeypatch.setattr(build_db, "prepare_map", fail)   # a map that can't be built is a failure, the update goes on
+    assert build_db.update_all_sources(keys=["nothing"]) == ["companies", "operator_summary", "target_monthly", "map_cache"]
 
 
 
@@ -165,6 +169,7 @@ def test_update_runs_only_the_sources_named(monkeypatch):
     for name in ("build_companies", "build_gold", "build_target_monthly", "build_exports"):
         monkeypatch.setattr(build_db, name, lambda name=name: calls.append(name))
     monkeypatch.setattr(build_db, "build_conformed_safely", lambda: calls.append("conformed") or True)
+    monkeypatch.setattr(build_db, "prepare_map", lambda: (False, 0.1))   # never the real database's map cache
     monkeypatch.setattr(build_db, "write_candidates", lambda: ("x", 0))
     monkeypatch.setattr(build_db, "update_source", lambda source: calls.append(f"document {source.key}"))
     monkeypatch.setattr(build_db, "update_volumetric", lambda province: calls.append(f"volumes {province}") and [])
