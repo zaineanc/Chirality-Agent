@@ -1,6 +1,7 @@
 import calendar
 import gzip
 import json
+import os
 import re
 import threading
 import time
@@ -12,9 +13,11 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from . import jobs
 from .. import alerts
 from ..run_lock import holder as lock_holder
+from ..config import PROJECT_ROOT
 from ..config import EMAIL_RECIPIENTS, SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_ALLOWED_DOMAINS
 from ..report.mail import check_recipients
 from ..report.quota import free_requests_left
@@ -766,3 +769,17 @@ def map_export(body: MapSelection):
         raise HTTPException(status_code=400, detail=str(e))
     return Response(data, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="map_selection_{date.today().isoformat()}.zip"'})
+
+
+# ---------- the built app (menu 2) ----------
+
+def mount_frontend(app, build_dir):
+    """Serve the built frontend (npm run build) at / next to the endpoints above, which are matched first: one address
+    for the pages and the backend. False (nothing mounted) when there is no build."""
+    if not os.path.isfile(os.path.join(build_dir, "index.html")):
+        return False
+    app.mount("/", StaticFiles(directory=build_dir, html=True), name="app")
+    return True
+
+
+mount_frontend(app, os.path.join(PROJECT_ROOT, "frontend", "build"))

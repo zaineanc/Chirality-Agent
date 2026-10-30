@@ -261,6 +261,99 @@ def test_menu2_does_not_start_frontend_if_backend_fails(monkeypatch, capsys):
     assert "the frontend was not started" in capsys.readouterr().out
 
 
+def _frontend(tmp_path, built=True):
+    """A made-up frontend folder: src and package.json, and (built) a build whose index.html is newer."""
+    import os
+    import time
+    front = tmp_path / "frontend"
+    (front / "src").mkdir(parents=True)
+    (front / "node_modules").mkdir()
+    (front / "src" / "App.js").write_text("app")
+    (front / "package.json").write_text("{}")
+    if built:
+        (front / "build").mkdir()
+        (front / "build" / "index.html").write_text("<html>Atlas</html>")
+        later = time.time() + 5
+        os.utime(front / "build" / "index.html", (later, later))
+    return front
+
+
+def test_build_is_stale_when_missing_or_older_than_the_code(tmp_path):
+    import os
+    import time
+    from backend.web import launcher as R
+    assert R.build_is_stale(str(_frontend(tmp_path / "a", built=False))) is True, "no build yet"
+    front = _frontend(tmp_path / "b")
+    assert R.build_is_stale(str(front)) is False, "built after the last code change"
+    later = time.time() + 60
+    os.utime(front / "src" / "App.js", (later, later))
+    assert R.build_is_stale(str(front)) is True, "the code changed since the build"
+
+
+def test_menu2_builds_when_stale_then_serves_one_app_without_reload(tmp_path, monkeypatch, capsys):
+    """Menu 2: build the frontend only when it is out of date, then start one backend (no --reload) that serves it;
+    the browser opens on the backend's address."""
+    from backend.web import launcher as R
+    front = _frontend(tmp_path, built=False)
+    monkeypatch.setattr(R, "FRONTEND", str(front))
+    monkeypatch.setattr(R, "_port_in_use", lambda host, port: False)
+    monkeypatch.setattr(R, "wait_for_backend", lambda process: True)
+    opened, built, started = [], [], []
+    monkeypatch.setattr(R.webbrowser, "open", opened.append)
+
+    class Done:
+        returncode = 0
+    monkeypatch.setattr(R.subprocess, "run", lambda cmd, **kw: built.append(cmd) or Done())
+    monkeypatch.setattr(R.subprocess, "Popen", lambda cmd, **kw: started.append(cmd) or _FakeProcess(exit_code=0))
+    R.start_app()
+    assert built == ["npm run build"], "out of date: built first"
+    assert len(started) == 1 and "uvicorn" in started[0] and "--reload" not in started[0], "one backend, no reload"
+    assert opened == [f"http://localhost:{R.BACKEND_PORT}"]
+    assert f"http://localhost:{R.BACKEND_PORT}" in capsys.readouterr().out
+
+    built.clear()
+    (front / "build").mkdir()
+    (front / "build" / "index.html").write_text("<html></html>")
+    import os
+    import time
+    later = time.time() + 5
+    os.utime(front / "build" / "index.html", (later, later))
+    R.start_app()
+    assert built == [], "up to date: not built again"
+
+
+def test_menu2_stops_when_the_build_fails(tmp_path, monkeypatch, capsys):
+    from backend.web import launcher as R
+    monkeypatch.setattr(R, "FRONTEND", str(_frontend(tmp_path, built=False)))
+    monkeypatch.setattr(R, "_port_in_use", lambda host, port: False)
+
+    class Failed:
+        returncode = 1
+    monkeypatch.setattr(R.subprocess, "run", lambda cmd, **kw: Failed())
+    monkeypatch.setattr(R.subprocess, "Popen", lambda *a, **k: pytest.fail("must not start the backend"))
+    R.start_app()
+    assert "build failed" in capsys.readouterr().out.lower()
+
+
+def test_backend_serves_the_built_app_next_to_its_endpoints(tmp_path):
+    """The built frontend is served at / by the backend; the backend's own endpoints still answer."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from backend.web import server
+    build = tmp_path / "build"
+    (build / "static" / "js").mkdir(parents=True)
+    (build / "index.html").write_text("<html>Atlas</html>")
+    (build / "static" / "js" / "main.js").write_text("console.log(1)")
+    app = FastAPI()
+    app.get("/jobs/current")(lambda: {"job": None})
+    assert server.mount_frontend(app, str(build)) is True
+    client = TestClient(app)
+    assert "Atlas" in client.get("/").text
+    assert client.get("/static/js/main.js").text == "console.log(1)"
+    assert client.get("/jobs/current").json() == {"job": None}, "the endpoints come first"
+    assert server.mount_frontend(FastAPI(), str(tmp_path / "missing")) is False, "no build: nothing mounted"
+
+
 # ---------- database connection (no server, no network: connection strings, settings checks, schema) ----------
 
 def _db(**env):

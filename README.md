@@ -157,7 +157,7 @@ Every menu option says what it will do and asks `Continue? [y/n]` first.
      assume the real list's size (30+ operators).
 4. **A report** (uses 1 of the day's 50 LLM requests): `python main.py` → **4** for the first operator on the
    list, or use the web panel with email turned off.
-5. **Web panel**: `python main.py` → **2**, then open `http://localhost:3000`. The backend starts on port 8000
+5. **Web panel**: `python main.py` → **2** opens Atlas at `http://localhost:8000` (the first time, and after code changes, it builds the app first: about a minute). Option **11** is developer mode (live reload while editing, at `http://localhost:3000`). The backend starts on port 8000
    first; stop it with Ctrl+C. Pages:
    - **Control panel:** run updates and reports, and download exports.
    - **Report:** the latest report, with print or save as PDF.

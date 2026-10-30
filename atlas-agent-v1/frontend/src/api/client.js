@@ -1,8 +1,9 @@
 import { saveBlob } from "../utils/saveFile";
 import { track } from "../utils/loading";
 
-// Calls to the backend (backend/server.py), which menu option 2 starts on port 8000
-export const API = "http://localhost:8000";
+// Calls to the backend (backend/web/server.py). The built app (menu 2) is served by the backend itself, so it calls the
+// address it was loaded from; the development server (menu 11, port 3000) calls the backend on port 8000.
+export const API = process.env.NODE_ENV === "production" ? "" : "http://localhost:8000";
 
 // What each call loads, as the progress bar names it; calls not listed (polls: status, warm-up, jobs) aren't shown
 const LABELS = [

@@ -45,7 +45,7 @@ line what each step does as you go; these tasks only make setup easier.
      skip; with only the example list a few fail by design.
    - Menu 7 lists the tables.
 9. **Show them around:**
-   - `python main.py` → 2 starts the web panel at http://localhost:3000;
+   - `python main.py` → 2 builds the app (first time ~1 min) and opens it at http://localhost:8000 (11 = developer mode on :3000);
    - menu 4 (or the panel) writes a report and uses 1 of the day's 50 free requests;
    - menu 5 exports the dataset.
 
@@ -973,6 +973,18 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       map summary took 1.2 s (it was the first visit's ~1–2 min before). Matrices on demand (mmap) not done: the production
       matrices are ~275 MB of the 745 MB in memory and the file loads in 0.7 s. Tests patch `prepare_map` (never the real
       DB's cache); `test_map_cache_prepared_once_then_ready`.
+    - **Menu 2 serves the built app (2026-10-30, user asked: faster loading):** `launcher.start_app` builds the frontend
+      (`npm run build`) only when `build_is_stale` (no `build/index.html`, or a file in src/, public/, package.json or
+      package-lock.json is newer), then starts ONE uvicorn without `--reload` and opens http://localhost:8000; the backend
+      serves `frontend/build` at `/` (`server.mount_frontend`, mounted after every endpoint, so they match first). The
+      client calls `API = ""` (same address) in production, `http://localhost:8000` in development. Menu **11** = the old
+      menu 2 (developer mode: reload + React dev server on :3000). **Build targets changed to the last 2 Chrome / Edge /
+      Firefox / Safari versions** (package.json browserslist production): with `>0.2%` Babel rewrote MapLibre's worker
+      and the built map failed with empty "Error"s (no points). Measured on the DB copy (median of 3 cold loads, built vs
+      dev): page shown 0.27 vs 0.62 s, first map points 2.14 vs 2.67 s, Sources 0.37 vs 0.43 s, /map/layers 2 vs 3
+      requests; every page opened in the built app with no errors. Tests: `test_build_is_stale_when_missing_or_older_than_
+      the_code`, `test_menu2_builds_when_stale_then_serves_one_app_without_reload`, `test_menu2_stops_when_the_build_fails`,
+      `test_backend_serves_the_built_app_next_to_its_endpoints`. `frontend/build` is git-ignored (`build/` in atlas-agent-v1/.gitignore).
     - Open: SK incident volume units aren't stated; SK facilities have no published points under Petrinex IDs (the SK
       facility layer uses its own `INFRAID`); AB/SK land rights not on the map (SK PNG dispositions exist in the
       Petroleum service, layer 13); the first Update data after this takes ~20 extra minutes (backfill + ~400 MB of

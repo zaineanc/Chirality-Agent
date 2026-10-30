@@ -10,8 +10,9 @@ OPTIONS = {
     "1": ("Update data sources, then email the operator report",
           "Downloads the latest data (about 5 minutes, ~45 on a first run), then uses 1 of today's free LLM requests "
           "and emails the report to the recipients in .env."),
-    "2": ("Start the web control panel (backend :8000, frontend :3000)",
-          "Starts the backend and the frontend; stop them with Ctrl+C."),
+    "2": ("Start Atlas in the browser (http://localhost:8000)",
+          "Builds the app if its code changed (about a minute), starts it and opens it in the browser; stop it with "
+          "Ctrl+C."),
     "3": ("Update data sources only",
           "Downloads the latest data from every source and rebuilds the summaries (about 5 minutes, ~45 on a first "
           "run). No LLM request, no email."),
@@ -32,6 +33,8 @@ OPTIONS = {
     "10": ("Update only the sources that failed or were never checked",
            "Updates the sources whose last update failed and those no update has checked yet, then rebuilds the "
            "summaries. No LLM request, no email."),
+    "11": ("Start Atlas in developer mode (live reload while editing the code: backend :8000, frontend :3000)",
+           "Starts the backend with auto-reload and React's development server; slower pages. Stop them with Ctrl+C."),
 }
 MENU = "\nAtlas by Chirality — Oil & Gas E&P Tool\n" + "".join(f"  {k}  {label}\n" for k, (label, _) in OPTIONS.items())
 
@@ -104,6 +107,9 @@ def run(choice):
             from backend.report import run_email_report
             run_email_report()
         case "2":
+            from backend.web.launcher import start_app
+            start_app()
+        case "11":
             from backend.web.launcher import startup_frontend_and_backend
             startup_frontend_and_backend()
         case "3":
