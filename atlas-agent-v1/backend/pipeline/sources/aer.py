@@ -3,7 +3,7 @@ import hashlib
 from datetime import datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert, inspect
-from ...db import get_engine, loads, well_licences, incidents, inactive_wells
+from ...db import get_engine, loads, well_licences, incidents, inactive_wells, unique_rows
 from ... import alerts
 from ..bronze import fetch
 
@@ -151,6 +151,7 @@ def columns_changed(table):
 def save_snapshot(key, table, rows, fingerprint):
     """Replace the table's rows and the dataset's `loads` record in one transaction: all of it, or none. A table whose
     columns changed in db.py is recreated inside the transaction."""
+    rows = unique_rows(table, rows)
     records = rows.astype(object).where(rows.notna(), None).to_dict("records")
     with get_engine().begin() as conn:
         # The DELETE comes first: SQLite's driver only opens the transaction at a data change, so a DROP issued first

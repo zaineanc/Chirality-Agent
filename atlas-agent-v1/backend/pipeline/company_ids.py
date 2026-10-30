@@ -3,7 +3,7 @@ from datetime import datetime
 import pandas as pd
 from sqlalchemy import select, func, delete, insert
 from ..config import PROJECT_ROOT
-from ..db import (get_engine, loads, volumes, petrinex_ba, company_links, companies, company_identifiers,
+from ..db import (get_engine, loads, volumes, petrinex_ba, company_links, companies, company_identifiers, unique_rows,
                   business_associates, facility_operator_history)
 from . import quality
 from .companies import _ba_row
@@ -261,7 +261,7 @@ def build_companies(review_path=REVIEW_FILE):
         conn.execute(delete(companies))
         conn.execute(insert(companies), records(df[[c.name for c in companies.columns]]))
         conn.execute(delete(company_identifiers))
-        conn.execute(insert(company_identifiers), records(identifiers))
+        conn.execute(insert(company_identifiers), records(unique_rows(company_identifiers, identifiers)))
         conn.execute(delete(loads).where(loads.c.source == SOURCE))
         conn.execute(insert(loads).values(source=SOURCE, unit="table", rows=len(df), fingerprint=None,
                                           loaded_at=datetime.now().isoformat(timespec="seconds")))

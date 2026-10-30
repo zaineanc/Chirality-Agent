@@ -1030,6 +1030,23 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       real DB) and the data fingerprint skips `-wal` / `-shm` files. **The real `metafor.db` was NOT switched yet** (the
       user's Atlas was running): it switches the first time Atlas opens it with this code. Test
       `test_sqlite_opens_in_wal_mode_and_statistics_are_kept`; 92 tests pass against the copy.
+    - **Primary keys on every table (2026-10-30, user asked after a database review):** 14 tables had none. Natural keys
+      (checked unique and never blank on the real DB first): `volumes` (province, month, operator, activity, product),
+      `incidents` (incident_number), `well_licences` and `inactive_wells` (licence_number), `petrinex_ba` (position: 9 BA
+      codes appear twice in the list), `petrinex_facilities` (facility_code), `facility_transfers` (month, from, to),
+      `ghgrp_emissions` (id, year), `ghgrp_sources` (id, year, source), `federal_grants` (agreement_key),
+      `company_identifiers` (company, type, value, source). A generated `id` for `facility_operator_history` (BCER gives
+      409 facilities two periods starting the same month), `company_links` (blank BN / BA code columns) and
+      `quality_checks`. `db._add_missing_keys` (run by `get_engine`, SQLite only) rebuilds an existing table with its key
+      in place, rows and indexes kept, in an explicit BEGIN/COMMIT (the driver would otherwise commit the RENAME at once:
+      happened once on the copy and was repaired); a repeated key is left out and counted. Measured on the 2 GB copy:
+      17 s once, every row kept, then 0.01 s. **No update needed**: the real DB is migrated the first time Atlas opens it
+      with this code. Writers: `db.data_columns(table)` (skips the generated id) in silver; `db.unique_rows(table, df)`
+      drops rows repeating a key (last kept, counted) in silver, AER snapshots and company identifiers, so one repeated
+      row in a published file can't fail a load. Also fixed: commit 1d5cab5 had moved `@lru_cache` from `get_engine` onto
+      `optimize`, so every request built a new engine and re-checked every table, and a second update in one process
+      skipped ANALYZE (test `test_engine_is_made_once_and_statistics_refresh_every_time`). Tests: 264 pass on the copy;
+      2 data-dependent fails (staleness: the copy gained 2026-09; the export-database test).
     - **Map cache beside its database (2026-10-30, after "map is taking a long time to load"):** the saved map cache was
       one file (`data/cache/map.pkl`) for every backend, so a check server on a DB copy (DATABASE_URL) replaced the real
       database's cache and the user's app rebuilt it on its next start (~80 s measured, 13:37:21 → 13:38:43). Now

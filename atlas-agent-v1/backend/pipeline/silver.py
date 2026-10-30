@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert, inspect
-from ..db import get_engine, loads, company_links
+from ..db import get_engine, loads, company_links, data_columns, unique_rows
 
 # Silver: one cleaned table per source, replaced whole in one transaction together with the source's company
 # links and its `loads` record (fingerprint = the bronze files + rules it was built from). Shared cleaning
@@ -55,11 +55,11 @@ def replace(source, tables, links, fingerprint, provinces=None):
                 table.drop(conn)
                 table.create(conn)
             if len(df):
-                conn.execute(insert(table), records(df[[c.name for c in table.columns]]))
+                conn.execute(insert(table), records(unique_rows(table, df)[data_columns(table)]))
             rows += len(df)
         conn.execute(delete(company_links).where(company_links.c.source == source))
         if len(links):
-            conn.execute(insert(company_links), records(links.assign(source=source)[[c.name for c in company_links.columns]]))
+            conn.execute(insert(company_links), records(links.assign(source=source)[data_columns(company_links)]))
         conn.execute(delete(loads).where((loads.c.source == source) & (loads.c.unit == "silver")))
         conn.execute(insert(loads).values(source=source, unit="silver", rows=rows, fingerprint=fingerprint,
                                           loaded_at=datetime.now().isoformat(timespec="seconds")))

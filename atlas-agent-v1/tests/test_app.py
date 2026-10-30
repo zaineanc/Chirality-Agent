@@ -356,6 +356,53 @@ def test_backend_serves_the_built_app_next_to_its_endpoints(tmp_path):
     assert server.mount_frontend(FastAPI(), str(tmp_path / "missing")) is False, "no build: nothing mounted"
 
 
+def test_engine_is_made_once_and_statistics_refresh_every_time(tmp_path):
+    """get_engine() keeps one engine per address (each web request asks for it: a new engine each time re-checked every
+    table and opened a new connection), while optimize() runs ANALYZE whenever it is called (every update)."""
+    from backend import db
+    url = f"sqlite:///{(tmp_path / 'atlas.db').as_posix()}"
+    assert db.get_engine(url) is db.get_engine(url)
+    assert not hasattr(db.optimize, "cache_clear"), "optimize() must not be cached: a second update would skip it"
+
+
+def test_tables_made_without_keys_get_them_in_place(tmp_path, monkeypatch):
+    """A table stored before its primary key was declared is rebuilt with the key, its rows and indexes kept (a row
+    repeating a key left out); run again it does nothing; and a failure part-way leaves the table exactly as it was."""
+    import sqlite3
+    from sqlalchemy import text
+    from backend import db
+    from backend.db_connection import make_engine
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)   # the old layout: no key
+    con.execute("CREATE TABLE well_licences (licence_number VARCHAR(20) NOT NULL, ba_code VARCHAR(10) NOT NULL, "
+                "licence_status VARCHAR(40), licence_status_date VARCHAR(10))")
+    con.execute("CREATE INDEX ix_well_licences_ba ON well_licences (ba_code)")
+    con.executemany("INSERT INTO well_licences VALUES (?, ?, ?, ?)",
+                    [("0001", "A1", "Issued", None), ("0002", "A2", None, None), ("0002", "A3", None, None)])
+    con.commit()
+    con.close()
+    engine = make_engine(f"sqlite:///{path.as_posix()}")
+    real_create = db.Table.create
+    monkeypatch.setattr(db.Table, "create", lambda self, *a, **k: (_ for _ in ()).throw(RuntimeError("disk full")))
+    try:
+        db._add_missing_keys(engine)
+    except RuntimeError:
+        pass
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM well_licences")).scalar() == 3, "a failure changes nothing"
+        assert not conn.execute(text("SELECT name FROM sqlite_master WHERE name LIKE '%without_key%'")).all()
+    monkeypatch.setattr(db.Table, "create", real_create)
+    db._add_missing_keys(engine)
+    with engine.connect() as conn:
+        pk = [r[1] for r in sorted(conn.execute(text("PRAGMA table_info(well_licences)")).all(), key=lambda r: r[5]) if r[5]]
+        assert pk == ["licence_number"]
+        assert conn.execute(text("SELECT COUNT(*) FROM well_licences")).scalar() == 2, "the repeated licence left out"
+        assert "ix_well_licences_ba" in [r[1] for r in conn.execute(text("PRAGMA index_list(well_licences)")).all()]
+    db._add_missing_keys(engine)   # nothing left to do
+    assert db.unique_rows(db.incidents, __import__("pandas").DataFrame(
+        {"incident_number": ["1", "1", "2"], "ba_code": ["A", "B", "C"]})).ba_code.tolist() == ["B", "C"]
+
+
 def test_sqlite_opens_in_wal_mode_and_statistics_are_kept(tmp_path):
     """Atlas's SQLite engines use WAL (readers aren't blocked while an update writes), wait for a lock instead of failing
     at once, and optimize() leaves the planner statistics for every table."""

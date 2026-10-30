@@ -1,5 +1,5 @@
 from functools import lru_cache
-from sqlalchemy import MetaData, Table, Column, String, Float, Integer, Index, Text, inspect, text
+from sqlalchemy import MetaData, Table, Column, String, Float, Integer, Index, Text, PrimaryKeyConstraint, inspect, text
 from .db_connection import make_engine
 
 # The structured data store. Tables are defined here once; new sources (e.g. AER wells, incidents) add theirs.
@@ -17,6 +17,7 @@ volumes = Table(
     Column("product_id", String(20), nullable=False),       # OIL, GAS, WATER, STEAM...
     Column("volume", Float),
     Column("province", String(2), nullable=False, server_default="AB"),  # AB, SK or BC (SK added 2026-10-02)
+    PrimaryKeyConstraint("province", "production_month", "operator_ba_id", "activity_id", "product_id"),
     Index("ix_volumes_operator", "operator_ba_id"),
     Index("ix_volumes_month", "production_month"),
 )
@@ -29,6 +30,7 @@ petrinex_ba = Table(
     Column("ba_code", String(10), nullable=False),
     Column("row_text", String(400), nullable=False),  # code, name, status, dates, phone
     Column("page", Integer),
+    PrimaryKeyConstraint("position"),  # a few BA codes appear twice in the list, so the row's place is the key
     Index("ix_petrinex_ba_code", "ba_code"),
 )
 
@@ -41,6 +43,7 @@ petrinex_facilities = Table(
     Column("operator_ba", String(10)),                    # the row's trailing Operator ID
     Column("row_text", String(400), nullable=False),
     Column("page", Integer),
+    PrimaryKeyConstraint("facility_code"),
     Index("ix_petrinex_facilities_code", "facility_code"),
 )
 
@@ -52,6 +55,7 @@ well_licences = Table(
     Column("ba_code", String(10), nullable=False),
     Column("licence_status", String(40)),        # Issued, Amended, Suspension, Abandoned, RecCertified...
     Column("licence_status_date", String(10)),   # "2015-01-30"
+    PrimaryKeyConstraint("licence_number"),
     Index("ix_well_licences_ba", "ba_code"),
 )
 
@@ -88,6 +92,7 @@ incidents = Table(
     Column("environment_affected", String(60)),
     Column("wildlife_affected", String(80)),
     Column("area_affected", String(80)),
+    PrimaryKeyConstraint("incident_number"),
     Index("ix_incidents_ba", "ba_code"),
 )
 
@@ -100,6 +105,7 @@ inactive_wells = Table(
     Column("inactive_date", String(10)),         # Directive 13 inactive status date
     Column("aer_risk_class", String(20)),
     Column("compliance_status", String(30)),     # Compliant, Non Compliant
+    PrimaryKeyConstraint("licence_number"),
     Index("ix_inactive_wells_ba", "ba_code"),
 )
 
@@ -295,6 +301,7 @@ bronze_files = Table(
 # The result of every quality check on every silver build, so each update's data quality can be looked up
 quality_checks = Table(
     "quality_checks", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),  # a generated key (a check can repeat within a second)
     Column("run_at", String(19), nullable=False),
     Column("source", String(50), nullable=False),
     Column("check_name", String(100), nullable=False),
@@ -308,6 +315,8 @@ quality_checks = Table(
 # seed of the companies table (roadmap step 2); only exact rules, never guesses.
 company_links = Table(
     "company_links", metadata,
+    # a generated key: one published name can have several rows (with and without a business number)
+    Column("id", Integer, primary_key=True, autoincrement=True),
     Column("source", String(50), nullable=False),
     Column("published_name", String(300), nullable=False),
     Column("business_number", String(9)),            # CRA BN, 9 digits, where the source has one
@@ -337,6 +346,7 @@ company_identifiers = Table(
     Column("value", String(300), nullable=False),
     Column("source", String(50), nullable=False),         # petrinex, ghgrp, federal_grants, review
     Column("method", String(30)),                         # self, name, business number, confirmed
+    PrimaryKeyConstraint("company_id", "id_type", "value", "source"),
     Index("ix_company_identifiers_value", "id_type", "value"),
     Index("ix_company_identifiers_company", "company_id"),
 )
@@ -362,6 +372,7 @@ ghgrp_emissions = Table(
     Column("ch4_co2e_t", Float),
     Column("n2o_co2e_t", Float),
     Column("total_co2e_t", Float),                   # excluding CO2 from biomass, as ECCC reports it
+    PrimaryKeyConstraint("ghgrp_id", "year"),
     Index("ix_ghgrp_emissions_company", "company_legal_name"),
 )
 
@@ -372,6 +383,7 @@ ghgrp_sources = Table(
     Column("source", String(40), nullable=False),    # Flaring, Venting, Fugitive, Stationary combustion...
     Column("ch4_co2e_t", Float),
     Column("total_co2e_t", Float),
+    PrimaryKeyConstraint("ghgrp_id", "year", "source"),
     Index("ix_ghgrp_sources_facility", "ghgrp_id", "year"),
 )
 
@@ -825,6 +837,8 @@ inactive_well_events = Table(
 # Saskatchewan facility's operator periods, as published nightly (SK facility IDs start SK, SK BA codes have 5 digits)
 facility_operator_history = Table(
     "facility_operator_history", metadata,
+    # a generated key: BCER can give one facility two operator periods starting in the same month (409 facilities)
+    Column("id", Integer, primary_key=True, autoincrement=True),
     Column("facility_id", String(20), nullable=False),     # "ABBT0030001"
     Column("province", String(2), nullable=False),         # AB, SK or BC
     Column("facility_type", String(2)),
@@ -900,6 +914,7 @@ facility_transfers = Table(
     Column("facilities", Integer, nullable=False),
     Column("facility_types", String(100)),                 # "BT 2,900; GS 150; IF 12"
     Column("kind", String(20), nullable=False),            # merger, asset transfer, internal (same company group)
+    PrimaryKeyConstraint("month", "from_ba", "to_ba"),
     Index("ix_facility_transfers_from", "from_ba"),
     Index("ix_facility_transfers_to", "to_ba"),
 )
@@ -921,6 +936,7 @@ federal_grants = Table(
     Column("amendment_number", Integer),
     Column("ref_number", String(50)),                # the published record, for citing
     Column("relevant", Integer, nullable=False),     # 0 for employment programs (e.g. Canada Summer Jobs)
+    PrimaryKeyConstraint("agreement_key"),
     Index("ix_federal_grants_recipient", "recipient_legal_name"),
 )
 
@@ -969,7 +985,63 @@ def _add_missing_columns(engine):
                 conn.execute(text(f"ALTER TABLE {table} {add} {column} {sql_type} NOT NULL DEFAULT {default}"))
 
 
-@lru_cache(maxsize=None)
+def data_columns(table):
+    """A table's columns that loads write: all but a generated `id` key, which the database fills in."""
+    return [c.name for c in table.columns if not (c.name == "id" and c.autoincrement is True)]
+
+
+def unique_rows(table, df):
+    """`df` without rows that repeat an earlier row's primary key (the last copy kept), so one repeated row in a
+    published file can't fail a whole load; prints how many were left out. Tables with a generated key: unchanged."""
+    key = [c.name for c in table.primary_key.columns if c.name in data_columns(table)]
+    if not key or not len(df) or not set(key) <= set(df.columns):
+        return df
+    unique = df.drop_duplicates(key, keep="last")
+    if len(unique) < len(df):
+        print(f"[db] {table.name}: {len(df) - len(unique):,} rows repeat a key ({', '.join(key)}), the last copy kept")
+    return unique
+
+
+def _add_missing_keys(engine):
+    """Give tables made before their primary key was declared (2026-10-30: 14 tables had none) that key: each is
+    rebuilt in place with its rows, in one transaction, so no update is needed. SQLite only: it can't add a key to an
+    existing table, and other databases are created with their keys. A row whose key repeats an earlier one is left
+    out and counted (none in the data when the keys were chosen)."""
+    if engine.dialect.name != "sqlite":
+        return
+    inspector = inspect(engine)
+    for table in metadata.sorted_tables:
+        if not inspector.has_table(table.name):
+            continue
+        stored = inspector.get_pk_constraint(table.name).get("constrained_columns") or []
+        wanted = [c.name for c in table.primary_key.columns]
+        if not wanted or stored == wanted:
+            continue
+        kept = [c["name"] for c in inspector.get_columns(table.name)]
+        columns = ", ".join(c for c in data_columns(table) if c in kept)
+        indexes = [i["name"] for i in inspector.get_indexes(table.name)]  # they move with the rename; names needed again
+        old = f"{table.name}__without_key"
+        with engine.connect() as conn:
+            # An explicit transaction: SQLite's driver would otherwise commit the RENAME at once (it only opens one at a
+            # data change), and a failure part-way would leave the table under its temporary name
+            conn.exec_driver_sql("BEGIN")
+            try:
+                conn.exec_driver_sql(f'ALTER TABLE "{table.name}" RENAME TO "{old}"')
+                for name in indexes:
+                    conn.exec_driver_sql(f'DROP INDEX IF EXISTS "{name}"')
+                table.create(conn)
+                before = conn.exec_driver_sql(f'SELECT COUNT(*) FROM "{old}"').scalar()
+                conn.exec_driver_sql(f'INSERT OR IGNORE INTO "{table.name}" ({columns}) SELECT {columns} FROM "{old}"')
+                after = conn.exec_driver_sql(f'SELECT COUNT(*) FROM "{table.name}"').scalar()
+                conn.exec_driver_sql(f'DROP TABLE "{old}"')
+                conn.exec_driver_sql("COMMIT")
+            except BaseException:
+                conn.exec_driver_sql("ROLLBACK")
+                raise
+        print(f"[db] {table.name}: primary key ({', '.join(wanted)}) added, {after:,} rows"
+              + (f", {before - after:,} repeated keys left out" if before != after else ""))
+
+
 def optimize(engine=None):
     """Refresh SQLite's query-planner statistics (sampled: ~7 s for the whole 2 GB database, measured on a copy), so
     queries choose the right index. The update's last step. Other databases keep their own statistics: nothing to do.
@@ -986,10 +1058,12 @@ def optimize(engine=None):
     return time.monotonic() - started
 
 
+@lru_cache(maxsize=None)
 def get_engine(url=None):
     """The database connection, with any missing tables created on first use: the database chosen in .env
     (backend/db_connection.py: local SQLite by default, or SQL Server / Azure SQL), or `url` if given."""
     engine = make_engine(url)
     metadata.create_all(engine)
     _add_missing_columns(engine)
+    _add_missing_keys(engine)
     return engine

@@ -547,8 +547,7 @@ def test_group_with_three_provinces(temp_companies):
     from test_gold import TARGETS
     base = {"activity_id": "PROD", "operator_name": "Northwind Resources Ltd", "production_month": "2026-08"}
     with company_ids.get_engine().begin() as conn:
-        conn.execute(insert(db.volumes), [
-            dict(base, operator_ba_id="T001", product_id="GAS", volume=3100.0, province="AB"),
+        conn.execute(insert(db.volumes), [   # (T001's Alberta gas for 2026-08 is in the fixture already)
             dict(base, operator_ba_id="10001", product_id="GAS", volume=500.0, province="SK"),
             dict(base, operator_ba_id="BCT01", product_id="GAS", volume=1700.0, province="BC")])
         conn.execute(insert(db.well_infrastructure), [
