@@ -21,10 +21,11 @@ import Icon from "../components/common/Icon";
 
 // Home: the map of British Columbia, Alberta and Saskatchewan filling the window. Left: the side navbar, an icon rail with
 // one panel open at a time (Filters: operators, province, type, formation, field, search, selection tools, the stepper;
-// Layers; Selection: a selection's combined numbers; Details: a picked point's, opened when one is picked; Report and
-// status: the next report, the running or last action, exports). Bottom: the table drawer. On a phone the rail is a tab
-// bar along the bottom and each panel (plus the table) a sheet above it. Kept mounted by App while another page shows, so the job, the
-// report choices, the map view and the selection survive a page switch.
+// Layers; Details: a picked point's; Selection: a selection's combined numbers; Report and status: the next report, the
+// running or last action, exports). Picking a point or drawing an area lights its icon; panels open only when clicked.
+// Bottom: the table drawer. On a phone the rail is a tab bar along the bottom and each panel (plus the table) a sheet
+// above it. Kept mounted by App while another page shows, so the job, the report choices, the map view and the
+// selection survive a page switch.
 const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "land", "grid"];
 const POINT_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];  // asked for per view
 const VIEW_WAIT = 200;  // ms after the map stops before asking for the points in its view
@@ -215,7 +216,6 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     if (!picked) return setDetail({ data: null, loading: false, error: null });
     let current = true;
     setDetail(d => ({ ...d, loading: true, error: null }));
-    openPanel("details");  // a picked point opens its details in the side navbar
     getMapDetail(picked.kind, picked.id)
       .then(d => { if (current) setDetail({ data: d, loading: false, error: null }); })
       .catch(e => { if (current) setDetail({ data: null, loading: false, error: e.message }); });
@@ -290,14 +290,6 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const body = { ...selection, shapes, target, statuses: [...statuses], province: mapProvince, formation, field,
                  layers: Object.keys(show).filter(k => show[k]) };
   const selecting = selection.wells.length + selection.facilities.length + shapes.length > 0;
-  // a new area drawn, or the first point picked: the side navbar shows the Selection panel
-  const selectionSize = useRef({ shapes: 0, points: 0 });
-  useEffect(() => {
-    const points = selection.wells.length + selection.facilities.length;
-    const was = selectionSize.current;
-    if (shapes.length > was.shapes || (points > 0 && was.points === 0)) openPanel("selection");
-    selectionSize.current = { shapes: shapes.length, points };
-  }, [shapes.length, selection]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!selecting) return setCombined({ data: null, loading: false, error: null });
     const n = ++asked.current;
@@ -367,6 +359,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const openFromWindow = (kind, id) => {
     setMore(null);
     setPicked({ kind, id });
+    openPanel("details");
     const place = places.get(`${kind}:${id}`);
     if (place) setFlyTo({ ...place, zoomIn: true });
   };
@@ -445,12 +438,17 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         </div></div>
     </div>
   );
-  // a picked point's details: the side navbar's Details panel (a sheet on a phone); closing it lets go of the point
+  // a picked point's details: the side navbar's Details panel (a sheet on a phone), never opened by itself; with
+  // nothing picked it asks for a point
   const side = picked ? (
     <DetailPanel detail={detail.data} loading={detail.loading} error={detail.error} siblings={siblings}
       onOpen={(kind, id) => setPicked({ kind, id })}
       onMore={["well", "facility"].includes(detail.data?.kind) ? () => setMore("detail") : null} />
-  ) : null;
+  ) : (
+    <div style={s.stack}>
+      <span style={ui.muted}>Select a well, facility, incident, pipeline or land title on the map to see its details.</span>
+    </div>
+  );
   // the selection's combined numbers: the side navbar's Selection panel (how to make one while there is none)
   const selectionPanel = selecting ? (
     <SelectionPanel inNav result={combined.data} loading={combined.loading} error={combined.error}
@@ -479,7 +477,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
         onDrawCancel={() => setDrawing(false)} visible={visible} basemap={basemap} related={related}
         pickedPipe={picked?.kind === "pipeline" ? picked.id : null} links={links}
-        fitPadding={phone ? 24 : { top: 80, bottom: tableOpen ? tableHeight + 24 : 40, left: panel && (panel !== "details" || picked) ? 400 : 72,
+        fitPadding={phone ? 24 : { top: 80, bottom: tableOpen ? tableHeight + 24 : 40, left: panel ? 400 : 72,
                                    right: 24 }} />
       {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{mapProvince ? ` in ${MAP_PROVINCES.find(([c]) => c === mapProvince)[1]}` : ""}</div>}
       {show.pipelines && pipes.data?.partial && (
@@ -507,28 +505,21 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const items = [
     { key: "filters", label: "Filters", icon: SlidersHorizontal, badge: activeFilters },
     { key: "layers", label: "Layers", icon: Layers },
+    // a picked point's details: lit, with a dot, while a point is picked
+    { key: "details", label: "Details", icon: Info, lit: !!picked, badge: !!picked },
     // lit while a selection exists; the badge counts its drawn areas (a dot for points picked only)
     { key: "selection", label: "Selection", icon: SquareDashedMousePointer, lit: selecting,
       badge: shapes.length || (selectedPoints ? true : 0) },
-    // shown while a point is picked
-    ...(side ? [{ key: "details", label: "Details", icon: Info, badge: true }] : []),
     { key: "report", label: "Report and status", icon: FileText, badge: running }
   ];
-  const panels = { filters: filtersPanel, layers, selection: selectionPanel, details: side, report: statusPanel };
-  // closing the Details panel (its ×, its icon again or Esc) lets go of the point; a remembered Details panel with no
-  // point picked shows nothing
-  const choose = (open, setOpen) => key => {
-    if (key === null && open === "details") setPicked(null);
-    setOpen(key);
-  };
-  const shownPanel = panel === "details" && !side ? null : panel;
+  const panels = { filters: filtersPanel, layers, details: side, selection: selectionPanel, report: statusPanel };
 
   if (phone) {
     const phoneItems = [...items, { key: "table", label: "Table", icon: Table2 }];
     return (
       <div className="home-page home-phone">
         <div className="home-map">{map}</div>
-        <SideNav compact items={phoneItems} active={sheet === "details" && !side ? null : sheet} onActive={choose(sheet, setSheet)}
+        <SideNav compact items={phoneItems} active={sheet} onActive={setSheet}
           panels={{ ...panels, table: <MapTable {...tableProps} docked={false} /> }} />
         {moreWindow}
       </div>
@@ -537,7 +528,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   return (
     <div className={`home-page${tableOpen ? " table-open" : ""}`} style={{ "--table-h": `${tableHeight}px` }}>
       <div className="home-map">{map}</div>
-      <SideNav items={items} active={shownPanel} onActive={choose(panel, setPanel)} panels={panels} />
+      <SideNav items={items} active={panel} onActive={setPanel} panels={panels} />
       <MapTable {...tableProps} open={tableOpen} onOpen={setTableOpen} height={tableHeight} onHeight={setTableHeight} />
       {moreWindow}
     </div>

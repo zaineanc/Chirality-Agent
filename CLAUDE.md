@@ -1038,12 +1038,15 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       updates on 2026-10-30 (12:49, 13:09; web jobs) logged Petrinex volumes AB and SK as failed [E900] although the
       refreshed months were saved; the same AB step on the DB copy in a plain process finished with 0 failed. The
       update log keeps only the code, not the message, so the cause is unknown.
-    - **Point details in the side navbar (2026-10-30, user asked):** a picked well / facility / incident / pipeline /
-      title opens a **Details** panel in Home's side navbar (Info icon with a dot, between Selection and Report; shown only
-      while a point is picked), on desktop as on the phone; the floating details box on the right is gone (map fit padding
-      right 24). Switching to another panel keeps the point and its icon; closing Details (its ×, the icon again or Esc)
-      lets go of the point (`choose` in HomePage.js); DetailPanel has no × of its own there. Checked in Edge at 1400 and
-      390 px on the built app (:8001, DB copy): stepping to a well opens Details, no errors.
+    - **Point details in the side navbar (2026-10-30, user asked; revised the same day):** a picked well / facility /
+      incident / pipeline / title shows in Home's side navbar **Details** panel (desktop and phone); the floating details
+      box on the right is gone (map fit padding right 24). Rail order: Filters, Layers, Details, Selection, Report and
+      status (phone + Table). Details is always in the rail; with nothing picked it says to select something on the map.
+      **Nothing opens a panel by itself:** picking a point lights Details (gold + dot), drawing an area lights Selection
+      (badge = areas); the panel opens only when its icon is clicked (exception: picking a point inside the More details
+      window opens Details, since that window closes). Closing a panel keeps the point; clicking empty map lets go of
+      it. Checked in Edge at 1400 and 390 px (:8001, DB copy): stepping to a well keeps Filters open and lights Details;
+      opening Details shows the well; no errors.
     - **Sources page as one screen (2026-10-30, user asked: compact, one page, dropdowns, sub side navigation,
       scrolling):** `pages/SourceInfo.js` = the Data overview's layout (App's `fixed` covers `source-info` too): a left
       list of sections (`ViewList`, now with `controls` / `label` props; each section's headline figure) and the picked
