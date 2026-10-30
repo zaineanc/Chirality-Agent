@@ -820,6 +820,9 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     titles without wells, hectares by holder). Data sources: "BC petroleum and natural gas tenure". Tests
     `tests/test_land.py` (6); suite 222 pass, 2 skip (+ the known export-database test). Checked in Edge on :3001/:8001.
     Alberta (PNG agreements) not done.
+  - **3D REMOVED 2026-10-30 (user: "it is useless"):** the 2D / 3D and Terrain buttons, the well columns and facility
+    blocks, raised terrain, sky and tilt are gone; the map is flat (`maxPitch: 0`, compass without pitch); the 2D hill
+    shading and the satellite base map stay. The note below is history.
   - **2D / 3D map (2026-10-21, user asked: wells and facilities as small 3D shapes; branch `map-3d`):** Home's toolbar
     2D / 3D (remembered, `atlas.map.3d`). 3D = pitch 60° over raised terrain (`terrain-3d`, its own raster-dem source on
     the same Terrain Tiles; exaggeration 1.4; sky/fog in the page colours), wells as fill-extrusion columns (80 m square,
@@ -924,7 +927,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       `step`, selections and exports (`map_data._field_mask`, `_wells_mask` = both; `_fields` / `_formations` narrow to
       the other's choice: e.g. Hardy for CNRL + Cenovus lists 3 formations); every map endpoint and `MapSelection` take
       `field`. Fields: AB (Petrinex field names) and BC (BCER field names); SK wells have none. Toolbar rows: operators,
-      province, search / type, formation, field / select, stepper, Clear filters (also clears the field), 2D / 3D.
+      province, search / type, formation, field / select, stepper, Clear filters (also clears the field).
       Test `test_field_filter_with_formation_and_stepping`. Checked in Edge: no overlap, Hardy 3,338 wells, stepper and
       Clear filters, no errors, no overflow at 420 px.
     - **Update only failed / unchecked / picked sources (2026-10-28, user asked):** `update_all_sources(keys)` takes the

@@ -15,7 +15,7 @@ import { namedRows } from "../utils/rows";
 import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapLand, getMapGrid, getMapStep, postMapSelection, downloadMapSelection } from "../api/client";
 import { STATUS, OPERATOR_COLOURS } from "../constants/map";
 import { C, ui } from "../styles/theme";
-import { Box, ChevronDown, FilterX, Mountain, ChevronUp, Lasso, Layers, Map as MapIcon, MousePointer2, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { ChevronDown, FilterX, ChevronUp, Lasso, Layers, MousePointer2, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import Icon from "../components/common/Icon";
 
 // Home: the map of British Columbia, Alberta and Saskatchewan filling the window, with Atlas's controls floating over it. Left: the status, the next
@@ -114,9 +114,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [exporting, setExporting] = useState(false);
   const [flyTo, setFlyTo] = useState(null);
   const [layersOpen, setLayersOpen] = useState(true);
-  const [view3d, setView3d] = useRemembered("atlas.map.3d", false);
-  const [terrain, setTerrain] = useRemembered("atlas.map.terrain", false);
-  const [basemap, setBasemap] = useRemembered("atlas.map.base", "dark");  // raised terrain in 3D: slow on most laptops
+  const [basemap, setBasemap] = useRemembered("atlas.map.base", "dark");
   const [panelOpen, setPanelOpen] = useRemembered("atlas.home.panel", true);  // the left panel, hidden for a map view
   const [tableOpen, setTableOpen] = useRemembered("atlas.home.table", false);   // the table drawer at the bottom
   const [tableHeight, setTableHeight] = useRemembered("atlas.home.tableHeight", TABLE_HEIGHT);
@@ -390,7 +388,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       composer={composer} reportReady={reportReady} />
   );
   // Three rows: whose and where (operators, province, search), which wells (type, formation, field), then how to
-  // work with them (select, step through the filtered points, clear filters, 2D / 3D)
+  // work with them (select, step through the filtered points, clear filters)
   const toolbar = (
     <div style={s.toolbar}>
       <div className="toolbar-row" style={s.row}>
@@ -427,14 +425,6 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
           noun={stepNoun} busy={stepping.busy} onStep={stepBy} />
         {filtered && <button type="button" onClick={clearFilters} style={ui.chip}><Icon as={FilterX} />Clear filters</button>}
       </div>
-      <div style={{ ...s.tools, marginLeft: "auto" }} role="group" aria-label="View">
-        <button type="button" aria-pressed={!view3d} onClick={() => setView3d(false)}
-          style={{ ...ui.chip, ...(!view3d ? ui.chipOn : {}) }}><Icon as={MapIcon} />2D</button>
-        <button type="button" aria-pressed={view3d} onClick={() => setView3d(true)}
-          style={{ ...ui.chip, ...(view3d ? ui.chipOn : {}) }}><Icon as={Box} />3D</button>
-        {view3d && <button type="button" aria-pressed={terrain} onClick={() => setTerrain(t => !t)}
-          style={{ ...ui.chip, ...(terrain ? ui.chipOn : {}) }}><Icon as={Mountain} />Terrain</button>}
-      </div>
       </div>
     </div>
   );
@@ -461,7 +451,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         show={show} colourBy={colourBy}
         operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
-        onDrawCancel={() => setDrawing(false)} visible={visible} view3d={view3d} terrain={terrain} basemap={basemap} related={related}
+        onDrawCancel={() => setDrawing(false)} visible={visible} basemap={basemap} related={related}
         pickedPipe={picked?.kind === "pipeline" ? picked.id : null} links={links}
         fitPadding={phone ? 24 : { top: 120, bottom: tableOpen ? tableHeight + 40 : 40, left: 400, right: 360 }} />
       {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{mapProvince ? ` in ${MAP_PROVINCES.find(([c]) => c === mapProvince)[1]}` : ""}</div>}

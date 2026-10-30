@@ -16,8 +16,8 @@ import {
 // each move reports the view (onView) and Home asks for its points; a layer with too many points in the view comes as a
 // grid of counts (data.grids), drawn as circles, and a click on one zooms in.
 const SOURCES = ["wells", "facilities", "incidents", "dormant", "moves"];
-const CLICKABLE = [["incidents", "incident"], ["facilities", "facility"], ["facilities-3d", "facility"], ["moves", "facility"],
-                   ["wells", "well"], ["wells-3d", "well"], ["dormant", "well"], ["pipelines", "pipeline"], ["pipelines-old", "pipeline"], ["land-fill", "title"]];
+const CLICKABLE = [["incidents", "incident"], ["facilities", "facility"], ["moves", "facility"],
+                   ["wells", "well"], ["dormant", "well"], ["pipelines", "pipeline"], ["pipelines-old", "pipeline"], ["land-fill", "title"]];
 
 function features(table, idField = "id") {
   return {
@@ -59,38 +59,6 @@ function addTerrain(m, shaded = true) {
                layout: { visibility: shaded ? "visible" : "none" } }, under);
 }
 export const FIT_PADDING = 24;
-
-// The 3D view: the map tilted (over raised terrain only when asked: it costs the most, measured 2026-10-21 on Intel Iris
-// Xe: 6-17 fps with terrain, 50-77 without, whatever the tilt or elevation detail), wells as columns (taller = more production) and facilities as gold
-// blocks, both in metres on the ground, so they grow in from zoom THREE_D_FROM while the flat dots fade out
-const THREE_D_FROM = 9;
-const PITCH_3D = 50;
-const WELL_SIDE_M = 80, FACILITY_SIDE_M = 220, FACILITY_HEIGHT_M = 120, FACILITY_WALL_M = 30;
-const EXAGGERATION = 1.4;
-const fadeIn = ["interpolate", ["linear"], ["zoom"], THREE_D_FROM, 0, THREE_D_FROM + 1.5, 0.95];
-const fadeOut = full => ["interpolate", ["linear"], ["zoom"], THREE_D_FROM, full, THREE_D_FROM + 1.5, 0];
-// a column's height: 150 m for a well with no production, + 45 m × √(boe/day), capped at 2,500 boe/day (~2,400 m)
-const WELL_HEIGHT = ["+", 150, ["*", 45, ["sqrt", ["min", ["coalesce", ["get", "boe_day"], 0], 2500]]]];
-
-// A square of `side` metres around each point, keeping its properties (fill-extrusion draws polygons only)
-// With `wall`, a hollow square: a wall `wall` metres thick around an open middle (a polygon with a hole)
-function squares(fc, side, wall = null) {
-  const ring = (lon, lat, half, clockwise) => {
-    const dy = half / 111320, dx = half / (111320 * Math.cos((lat * Math.PI) / 180));
-    const corners = [[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy]];
-    const ordered = clockwise ? corners.reverse() : corners;
-    return [...ordered, ordered[0]];
-  };
-  return {
-    type: "FeatureCollection",
-    features: fc.features.map(f => {
-      const [lon, lat] = f.geometry.coordinates;
-      const rings = [ring(lon, lat, side / 2, false)];
-      if (wall) rings.push(ring(lon, lat, side / 2 - wall, true));
-      return { ...f, geometry: { type: "Polygon", coordinates: rings } };
-    })
-  };
-}
 
 // The "!" marker of a pipeline incident: a red disc with a white ring and a white exclamation mark, drawn once at twice
 // the pixel size for sharp edges
@@ -170,7 +138,7 @@ const landColour = colours => {
 
 export default function MapView({ data, extent = null, fitKey = null, onView, pipelines, land, grid = null, landColours, show, colourBy, operatorColours,
                                   statuses, selected, shapes, drawing, flyTo, focus, onPick, onShape, onDrawCancel,
-                                  visible = true, fitPadding = FIT_PADDING, view3d = false, terrain = false, basemap = "dark",
+                                  visible = true, fitPadding = FIT_PADDING, basemap = "dark",
                                   related = [], pickedPipe = null, links = null }) {
   const box = useRef(null);
   const map = useRef(null);
@@ -189,8 +157,8 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
   useEffect(() => {
     // no box zoom: it takes Shift+drag and Shift+click, which add points to the selection here
     const m = new maplibregl.Map({ container: box.current, style: BASEMAP_STYLE, bounds: WESTERN_CANADA, attributionControl: false,
-                                   fadeDuration: 0, boxZoom: false });
-    m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "bottom-right");
+                                   fadeDuration: 0, boxZoom: false, maxPitch: 0 });  // a flat map: never tilted
+    m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: false }), "bottom-right");
     m.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
     m.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     map.current = m;
@@ -255,16 +223,6 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                    layout: { "text-field": ["get", "end"], "text-font": ["Noto Sans Regular"], "text-size": 12,
                              "text-offset": [0, -1.4], "text-allow-overlap": true, "text-ignore-placement": true },
                    paint: { "text-color": "#ffffff", "text-halo-color": "#0b0f14", "text-halo-width": 1.6 } });
-      // the 3D view's columns and blocks (hidden in 2D)
-      m.addSource("wells-3d", { type: "geojson", data: empty });
-      m.addSource("facilities-3d", { type: "geojson", data: empty });
-      m.addLayer({ id: "wells-3d", type: "fill-extrusion", source: "wells-3d", minzoom: THREE_D_FROM - 0.5, layout: { visibility: "none" },
-                   paint: { "fill-extrusion-color": STATUS[0][2], "fill-extrusion-height": WELL_HEIGHT,
-                            "fill-extrusion-opacity": fadeIn } });
-      m.addLayer({ id: "facilities-3d", type: "fill-extrusion", source: "facilities-3d", minzoom: THREE_D_FROM - 0.5,
-                   layout: { visibility: "none" },
-                   paint: { "fill-extrusion-color": FACILITY_COLOUR, "fill-extrusion-height": FACILITY_HEIGHT_M,
-                            "fill-extrusion-opacity": fadeIn } });
       m.addLayer({ id: "wells", type: "circle", source: "wells",
                    paint: { "circle-radius": r(1.6, 6), "circle-color": STATUS[0][2], "circle-opacity": 0.9 } });
       m.addLayer({ id: "dormant", type: "circle", source: "dormant",
@@ -477,8 +435,6 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     m.getSource("incidents").setData(data ? features(data.incidents) : empty);
     m.getSource("dormant").setData(data ? features(data.dormant) : empty);
     m.getSource("moves").setData(data ? features(data.moves, "facility_id") : empty);
-    m.getSource("wells-3d").setData(data ? squares(features(data.wells), WELL_SIDE_M) : empty);
-    m.getSource("facilities-3d").setData(data ? squares(features(data.facilities), FACILITY_SIDE_M, FACILITY_WALL_M) : empty);
     if (data) m.once("idle", () => addTerrain(m, !satelliteNow.current));
   }), [data]);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -500,8 +456,6 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
 
   useEffect(() => whenReady(m => {
     SOURCES.forEach(id => m.setLayoutProperty(id, "visibility", show[id] ? "visible" : "none"));
-    m.setLayoutProperty("wells-3d", "visibility", show.wells && view3d ? "visible" : "none");
-    m.setLayoutProperty("facilities-3d", "visibility", show.facilities && view3d ? "visible" : "none");
     ["pipelines", "pipelines-old", "pipe-casing", "pipe-line", "pipe-ends", "pipe-end-labels"]
       .forEach(id => m.setLayoutProperty(id, "visibility", show.pipelines ? "visible" : "none"));
     ["land-fill", "land-line"].forEach(id => m.setLayoutProperty(id, "visibility", show.land ? "visible" : "none"));
@@ -509,7 +463,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     m.setLayoutProperty("selected", "visibility", show.wells ? "visible" : "none");
     ["well-stack", "related"].forEach(id => m.setLayoutProperty(id, "visibility", show.wells ? "visible" : "none"));
     m.setLayoutProperty("selected-facilities", "visibility", show.facilities ? "visible" : "none");
-  }), [show, view3d]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }), [show]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
     m.setPaintProperty("wells", "circle-color", wellColour(colourBy, operatorColours));
@@ -517,9 +471,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     const cells = ["case", ["==", ["get", "layer"], "wells"], wellColour(colourBy, operatorColours), GRID_COLOURS()];
     m.setPaintProperty("grid", "circle-color", cells);
     m.setPaintProperty("grid", "circle-stroke-color", cells);
-    m.setPaintProperty("wells-3d", "fill-extrusion-color", wellColour(colourBy, operatorColours));
     m.setFilter("wells", ["in", ["get", "status"], ["literal", [...statuses]]]);
-    m.setFilter("wells-3d", ["in", ["get", "status"], ["literal", [...statuses]]]);
   }), [colourBy, operatorColours, statuses]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Satellite: the imagery under the base map's roads and labels, its flat colour fills hidden; no hill shading (the
@@ -538,29 +490,6 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     m.setPaintProperty("wells", "circle-stroke-color", "#0b0f14");
     m.setPaintProperty("wells", "circle-stroke-width", satellite ? 0.8 : 0);
   }), [satellite]);  // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Raised terrain (3D only, on request): its own elevation source, so the shading keeps the one it has
-  useEffect(() => whenReady(m => {
-    const raise = view3d && terrain;
-    if (raise && !m.getSource("terrain-3d")) {
-      m.addSource("terrain-3d", { type: "raster-dem", tiles: [TERRAIN_TILES], tileSize: 256, maxzoom: 15, encoding: "terrarium" });
-    }
-    m.setTerrain(raise ? { source: "terrain-3d", exaggeration: EXAGGERATION } : null);
-  }), [view3d, terrain]);  // eslint-disable-line react-hooks/exhaustive-deps
-
-  // 2D / 3D: tilt, fade the flat dots out where the columns grow in; the dots stay queryable, so clicks and hovers work
-  // the same
-  const first3d = useRef(true);
-  useEffect(() => whenReady(m => {
-    m.setSky(view3d ? { "sky-color": "#121821", "horizon-color": "#1d2838", "fog-color": "#121821", "sky-horizon-blend": 0.6,
-                        "horizon-fog-blend": 0.6, "fog-ground-blend": 0.4 } : {});
-    m.setPaintProperty("wells", "circle-opacity", view3d ? fadeOut(0.9) : 0.9);
-    m.setPaintProperty("facilities", "icon-opacity", view3d ? fadeOut(1) : 1);
-    const instant = first3d.current;
-    first3d.current = false;
-    if (instant && !view3d) return;  // the page opens flat: nothing to move
-    m.easeTo({ pitch: view3d ? PITCH_3D : 0, bearing: view3d ? m.getBearing() : 0, duration: instant ? 0 : 900 });
-  }), [view3d]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
     m.setFilter("selected", ["in", ["get", "_id"], ["literal", selected.wells]]);
