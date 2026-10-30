@@ -1003,6 +1003,11 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       panel (the panel scrolls); Formation and Field have a row each; their wrappers are divs, not labels (a label would
       turn a click in the list into a click on the button); Esc closes just the list (`preventDefault`, which SideNav's
       Esc respects). Checked: each list inside the panel (290 of 320 px; phone 360 of 390), no sideways scroll, picks work.
+      **Selection in the navbar (same day, user asked):** a Selection icon (between Layers and Report) holds the
+      selection's combined numbers (`SelectionPanel inNav`: no own title or ×, a Clear selection button); while a
+      selection exists the icon is lit gold (`lit`) and its badge counts the drawn areas (a dot for picked points only);
+      drawing an area or picking the first point opens it; with none it says how to make one, with Select area. The
+      right side now holds only a picked point's details. Checked: badge 1 then 2, auto-open, Clear, phone tab.
     - Open: SK incident volume units aren't stated; SK facilities have no published points under Petrinex IDs (the SK
       facility layer uses its own `INFRAID`); AB/SK land rights not on the map (SK PNG dispositions exist in the
       Petroleum service, layer 13); the first Update data after this takes ~20 extra minutes (backfill + ~400 MB of

@@ -15,7 +15,7 @@ import { namedRows } from "../utils/rows";
 import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapLand, getMapGrid, getMapStep, postMapSelection, downloadMapSelection } from "../api/client";
 import { STATUS, OPERATOR_COLOURS } from "../constants/map";
 import { ui } from "../styles/theme";
-import { FileText, FilterX, Info, Lasso, Layers, MousePointer2, SlidersHorizontal, Table2, X } from "lucide-react";
+import { FileText, FilterX, Info, Lasso, Layers, MousePointer2, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
 import SideNav from "../components/home/SideNav";
 import Icon from "../components/common/Icon";
 
@@ -118,6 +118,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // the side navbar's open panel (null = only the icons): Filters at first on a wide screen; on a phone none
   const [panel, setPanel] = useRemembered("atlas.home.side", "filters");
   const [sheet, setSheet] = useState(null);
+  const openPanel = key => (phone ? setSheet(key) : setPanel(key));
   const [tableOpen, setTableOpen] = useRemembered("atlas.home.table", false);   // the table drawer at the bottom
   const [tableHeight, setTableHeight] = useRemembered("atlas.home.tableHeight", TABLE_HEIGHT);
   const asked = useRef(0);
@@ -285,6 +286,14 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const body = { ...selection, shapes, target, statuses: [...statuses], province: mapProvince, formation, field,
                  layers: Object.keys(show).filter(k => show[k]) };
   const selecting = selection.wells.length + selection.facilities.length + shapes.length > 0;
+  // a new area drawn, or the first point picked: the side navbar shows the Selection panel
+  const selectionSize = useRef({ shapes: 0, points: 0 });
+  useEffect(() => {
+    const points = selection.wells.length + selection.facilities.length;
+    const was = selectionSize.current;
+    if (shapes.length > was.shapes || (points > 0 && was.points === 0)) openPanel("selection");
+    selectionSize.current = { shapes: shapes.length, points };
+  }, [shapes.length, selection]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!selecting) return setCombined({ data: null, loading: false, error: null });
     const n = ++asked.current;
@@ -432,17 +441,26 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         </div></div>
     </div>
   );
+  // a picked point's details: on the right (a sheet on a phone)
   const side = picked ? (
     <DetailPanel detail={detail.data} loading={detail.loading} error={detail.error} siblings={siblings}
       onOpen={(kind, id) => setPicked({ kind, id })} onClose={() => setPicked(null)}
       onMore={["well", "facility"].includes(detail.data?.kind) ? () => setMore("detail") : null} />
-  ) : selecting ? (
-    <SelectionPanel result={combined.data} loading={combined.loading} error={combined.error}
+  ) : null;
+  // the selection's combined numbers: the side navbar's Selection panel (how to make one while there is none)
+  const selectionPanel = selecting ? (
+    <SelectionPanel inNav result={combined.data} loading={combined.loading} error={combined.error}
       counts={{ shapes: shapes.length, points: selection.wells.length + selection.facilities.length }}
       onExport={exportSelection} exporting={exporting} onClear={clear}
       onMore={combined.data ? () => setMore("selection") : null}
       onTable={() => { setShowSelection(n => n + 1); if (phone) setSheet("table"); else setTableOpen(true); }} />
-  ) : null;
+  ) : (
+    <div style={s.stack}>
+      <span style={ui.muted}>Draw an area around wells and facilities, or Shift+click points, to see their combined numbers.</span>
+      <button type="button" style={{ ...ui.chip, alignSelf: "flex-start" }} onClick={() => setDrawing(true)} aria-pressed={drawing}>
+        <Icon as={Lasso} />Select area</button>
+    </div>
+  );
   const layers = (
     <LayerRail layers={SHOWN_LAYERS} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
       onColourBy={c => { autoColour.current = false; setColourBy(c); }} statuses={statuses} onStatuses={setStatuses} operators={operators} landHolders={landHolders}
@@ -458,7 +476,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         onDrawCancel={() => setDrawing(false)} visible={visible} basemap={basemap} related={related}
         pickedPipe={picked?.kind === "pipeline" ? picked.id : null} links={links}
         fitPadding={phone ? 24 : { top: 80, bottom: tableOpen ? tableHeight + 24 : 40, left: panel ? 400 : 72,
-                                   right: picked || selecting ? 360 : 24 }} />
+                                   right: picked ? 360 : 24 }} />
       {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{mapProvince ? ` in ${MAP_PROVINCES.find(([c]) => c === mapProvince)[1]}` : ""}</div>}
       {show.pipelines && pipes.data?.partial && (
         <div className="home-note">The {pipes.data.features.length.toLocaleString()} longest of {pipes.data.total.toLocaleString()} pipelines in view: zoom in for every one</div>
@@ -481,12 +499,16 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // details and the table, as sheets over the bottom tab bar
   const activeFilters = pickedTargets.length + (formation ? 1 : 0) + (field ? 1 : 0)
     + (statuses.size !== ALL_STATUSES.size ? 1 : 0) + (pointType !== FIRST_TYPE ? 1 : 0);
+  const selectedPoints = selection.wells.length + selection.facilities.length;
   const items = [
     { key: "filters", label: "Filters", icon: SlidersHorizontal, badge: activeFilters },
     { key: "layers", label: "Layers", icon: Layers },
+    // lit while a selection exists; the badge counts its drawn areas (a dot for points picked only)
+    { key: "selection", label: "Selection", icon: SquareDashedMousePointer, lit: selecting,
+      badge: shapes.length || (selectedPoints ? true : 0) },
     { key: "report", label: "Report and status", icon: FileText, badge: running }
   ];
-  const panels = { filters: filtersPanel, layers, report: statusPanel };
+  const panels = { filters: filtersPanel, layers, selection: selectionPanel, report: statusPanel };
 
   if (phone) {
     const phoneItems = [...items, { key: "table", label: "Table", icon: Table2 },

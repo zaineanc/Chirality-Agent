@@ -181,6 +181,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .side-rail-button:hover { background: #1d2838; color: #e8edf3; }
 .side-rail-button[aria-pressed="true"] { background: rgba(72, 184, 200, 0.16); color: #7fd3de; }
 .side-rail-button:focus-visible { outline: 2px solid #48b8c8; outline-offset: 1px; }
+/* lit: something to look at there (a selection on the map): the icon in gold on a gold tint */
+.side-rail-button.lit { color: #FFD757; background: rgba(255, 215, 87, 0.14); }
+.side-rail-button.lit[aria-pressed="true"] { background: rgba(255, 215, 87, 0.22); }
 .side-badge { position: absolute; top: 3px; right: 3px; border-radius: 999px; display: flex; align-items: center;
   justify-content: center; }
 .side-panel { position: absolute; top: calc(var(--nav-h, 60px) + 12px); left: 60px; width: min(320px, calc(100vw - 76px)); z-index: 5;

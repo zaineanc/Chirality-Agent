@@ -3,22 +3,31 @@ import Sparkline from "../data/Sparkline";
 import { Panel } from "./DetailPanel";
 import { STATUS } from "../../constants/map";
 import { C, ui } from "../../styles/theme";
-import { Download, Table2 } from "lucide-react";
+import { Download, Table2, X } from "lucide-react";
 import Icon from "../common/Icon";
 
 // The right-hand panel for a selection (several clicked points and/or drawn areas): their combined numbers from
 // POST /map/selection, each point counted once, and the export of its wells and monthly totals.
 const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits }));
 
-export default function SelectionPanel({ result, loading, error, counts, onExport, exporting, onClear, onMore, onTable }) {
+// `inNav`: inside the side navbar's Selection panel, which has its own title and close button: no title or × here (×
+// cleared the selection), a Clear selection button instead
+export default function SelectionPanel({ result, loading, error, counts, onExport, exporting, onClear, onMore, onTable,
+                                         inNav = false }) {
   const sub = [counts.shapes && `${counts.shapes} area${counts.shapes > 1 ? "s" : ""}`,
                counts.points && `${counts.points} point${counts.points > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
-  if (error) return <Panel title="Selection" sub={sub} onClose={onClear}><div style={ui.alert}>{error}</div></Panel>;
-  if (!result) return <Panel title="Selection" sub={sub} onClose={onClear}><div style={ui.muted}>Loading…</div></Panel>;
+  const title = inNav ? null : "Selection";
+  const close = inNav ? null : onClear;
+  const clearButton = inNav && (
+    <button type="button" style={{ ...ui.button, ...ui.buttonSecondary, marginTop: 8 }} onClick={onClear}>
+      <Icon as={X} />Clear selection</button>
+  );
+  if (error) return <Panel title={title} sub={sub} onClose={close}><div style={ui.alert}>{error}</div>{clearButton}</Panel>;
+  if (!result) return <Panel title={title} sub={sub} onClose={close}><div style={ui.muted}>Loading…</div>{clearButton}</Panel>;
   const t = result.totals;
   const m = result.monthly;
   return (
-    <Panel title="Selection" sub={sub} onClose={onClear} onMore={onMore}>
+    <Panel title={title} sub={sub} onClose={close} onMore={onMore}>
       <div style={{ ...s.figures, opacity: loading ? 0.5 : 1 }}>
         <Figure label="Wells" value={num(t.wells)} />
         <Figure label="Facilities" value={num(t.facilities)} />
@@ -81,6 +90,7 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
         disabled={exporting} onClick={onExport}><Icon as={Download} />{exporting ? "Exporting…" : "Export selection (CSV)"}</button>
       {onTable && <button type="button" style={{ ...ui.button, ...ui.buttonSecondary, marginTop: 8 }} onClick={onTable}>
         <Icon as={Table2} />Show in table</button>}
+      {clearButton}
     </Panel>
   );
 }
