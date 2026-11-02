@@ -23,6 +23,12 @@ import LoadingScreen from "./components/layout/LoadingScreen";
 import LoadProgress from "./components/common/LoadProgress";
 import useLoading from "./hooks/useLoading";
 import { C, FONT } from "./styles/theme";
+import DemoTour from "./demo/DemoTour";
+import { STEPS, DEMO_LICENCE } from "./demo/steps";
+import { PAGES } from "./constants/pages";
+import { prepareDemo } from "./api/client";
+import { setDemo } from "./demo/anonymize";
+const DEMO_WELL = `AB-${DEMO_LICENCE}`;  // the demo well's map id
 
 const REPORT_KINDS = ["report", "update_report"];
 const UPDATE_KINDS = ["update", "update_report"];
@@ -38,7 +44,40 @@ export default function App() {
   const loading = useLoading();  // the backend calls in progress, for the progress pill
   // The data's version (the last warm-up's): after an update the backend prepares the pages again, then every page,
   // the status and the update history reload, so nobody has to refresh the browser
-  const dataVersion = warmup.version;
+  // The guided demo (Demo at the bottom of Home's side navbar): { run, step }, null outside it. While it runs every
+  // company has a made-up name and code (demo/anonymize.js) and the data's version gains "demo", so every page loads
+  // again with the made-up names; its end loads them again with the real ones
+  const [demo, setDemoState] = useState(null);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const startDemo = async () => {
+    if (demoBusy) return;
+    setDemoBusy(true);
+    try {
+      setDemo(false);
+      await prepareDemo(DEMO_WELL);
+      setDemo(true);
+      await statusState.reload();
+      setDemoState(d => ({ run: (d?.run || 0) + 1, step: 0 }));
+    } catch (e) {
+      setDemo(false);
+      toast(`The demo couldn't start: ${e.message}`);
+    } finally {
+      setDemoBusy(false);
+    }
+  };
+  const exitDemo = () => {
+    setDemo(false);
+    setDemoState(null);
+    statusState.reload();
+    window.location.hash = "#/";
+  };
+  const demoStep = demo ? STEPS[demo.step] : null;
+  useEffect(() => {  // each step shows its page
+    if (!demoStep) return;
+    const path = PAGES.find(p => p.key === demoStep.page)?.path ?? "";
+    if (window.location.hash.replace(/^#\/?/, "") !== path) window.location.hash = `#/${path}`;
+  }, [demoStep]);
+  const dataVersion = demo ? `${warmup.version}|demo${demo.run}` : warmup.version;
   // The Data overview and Sources fill the window and never scroll on a wide screen (their panels scroll inside); on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
   const fixed = (page === "data" || page === "source-info") && !phone;
@@ -101,11 +140,12 @@ export default function App() {
       <main style={fixed ? { ...s.main, ...s.mainFixed } : s.main}>
         {/* Kept mounted while hidden, so a running job's log and the chosen operators survive a visit to another page */}
         <div hidden={page !== "home"}>
-          <ErrorBoundary><HomePage statusState={statusState} jobState={jobState} reportReady={!!lastReport} visible={page === "home"} dataVersion={dataVersion} /></ErrorBoundary>
+          <ErrorBoundary><HomePage statusState={statusState} jobState={jobState} reportReady={!!lastReport} visible={page === "home"} dataVersion={dataVersion}
+            demo={demo ? { run: demo.run, step: demoStep } : null} onDemo={startDemo} /></ErrorBoundary>
         </div>
         {page !== "home" && (
           <ErrorBoundary key={page}>
-            {page === "report" && <ReportPage report={lastReport} job={job} reportRunning={reportRunning} />}
+            {page === "report" && <ReportPage report={demo ? null : lastReport} job={demo ? null : job} reportRunning={!demo && reportRunning} />}
             {page === "data" && <DataPage status={statusState.status} dataVersion={dataVersion} />}
             {page === "incidents" && <IncidentsPage status={statusState.status} dataVersion={dataVersion} />}
             {page === "acquisitions" && <AcquisitionsPage status={statusState.status} dataVersion={dataVersion} />}
@@ -115,6 +155,8 @@ export default function App() {
         )}
       </main>
       {page !== "home" && !fixed && <Footer />}
+      {demo && <DemoTour step={demo.step} busy={demoBusy} onExit={exitDemo}
+        onStep={n => setDemoState(d => (d ? { ...d, step: n } : d))} />}
       <LoadingScreen {...warmup} />
       {progress}
     </div>

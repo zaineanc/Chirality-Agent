@@ -1,5 +1,6 @@
 import { saveBlob } from "../utils/saveFile";
 import { track } from "../utils/loading";
+import { anonymize, demoOn, learn, real } from "../demo/anonymize";
 
 // Calls to the backend (backend/web/server.py). The built app (menu 2) is served by the backend itself, so it calls the
 // address it was loaded from; the development server (menu 11, port 3000) calls the backend on port 8000.
@@ -14,11 +15,27 @@ const LABELS = [
 ];
 const labelFor = path => LABELS.find(([prefix]) => path.startsWith(prefix))?.[1];
 
+// While the guided demo runs, every answer has its company names and BA codes made up (demo/anonymize.js)
 async function call(path, options) {
   const res = await fetch(`${API}${path}`, options);
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || `backend returned ${res.status}`);
-  return data;
+  return anonymize(data);
+}
+// a POST body: the map's operators go back as their real names
+const json = body => JSON.stringify(body && body.target ? { ...body, target: real(body.target) } : body);
+const NOT_IN_DEMO = "Not available in the demo";
+const notInDemo = () => { if (demoOn()) throw new Error(NOT_IN_DEMO); };
+
+// The demo's start: the map's operators, the target list and the demo well's operator, read as they are, so every later
+// answer can be anonymized (the target list's and the demo well's companies are blacked out in free text too)
+export async function prepareDemo(wellId) {
+  const read = path => fetch(`${API}${path}`).then(r => (r.ok ? r.json() : {}));
+  const [layers, status, well] = await Promise.all([read("/map/layers"), read("/status"),
+                                                    read(`/map/detail?kind=well&id=${encodeURIComponent(wellId)}`)]);
+  if (!layers.operators) throw new Error("the map's operators couldn't load");
+  learn({ operators: layers.operators, targets: (status.target_operators || []).map(t => t.name),
+          protectedNames: [well.operator_name, well.group] });
 }
 
 const request = (path, options) => track(labelFor(path), call(path, options));
@@ -29,7 +46,7 @@ export const getStatus = () => request("/status");
 export const getWarmup = () => request("/warmup");
 
 // Emails the last job's error report (codes and messages only) to ALERT_EMAIL from .env
-export const sendErrorReport = () => request("/jobs/alert", { method: "POST" });
+export const sendErrorReport = () => (demoOn() ? Promise.reject(new Error(NOT_IN_DEMO)) : request("/jobs/alert", { method: "POST" }));
 
 // The Map page: its layers (every operator, or a target's company group), one point's details, and a selection's
 // combined numbers (`body` = {wells, facilities, shapes, target}) or its CSV zip
@@ -43,7 +60,7 @@ export const getMapGrid = () => request("/map/grid");
 // are joined with commas
 function query(params) {
   return Object.entries(params).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length))
-    .flatMap(([k, v]) => (k === "target" ? [].concat(v).map(t => `target=${encodeURIComponent(t)}`)
+    .flatMap(([k, v]) => (k === "target" ? [].concat(real(v)).map(t => `target=${encodeURIComponent(t)}`)
       : [`${k}=${encodeURIComponent(Array.isArray(v) ? v.join(",") : v)}`])).join("&");
 }
 export const getMapLayers = (target, province, formation, field) =>
@@ -58,17 +75,23 @@ export const getMapSearch = (q, target, province) => track(null, call(`/map/sear
 export const getMapPipelines = ({ target, bbox, limit, province, zoom, signal }) =>
   request(`/map/pipelines?${query({ target, bbox, limit, province, zoom })}`, { signal });
 export const getMapDetail = (kind, id) => request(`/map/detail?kind=${kind}&id=${encodeURIComponent(id)}`);
+// PROTOTYPE: wells with client data (data/well_data/): which have a 3D view, and one well's view data
+export const getWells3d = () => call("/wells/3d");
+export const getWell3d = id => track("3D well view", call(`/wells/3d/${encodeURIComponent(id)}`));
+export const getWellLogs = id => track("well log", call(`/wells/3d/${encodeURIComponent(id)}/logs`));
+export const getWellSheet = (id, name) => track("well data", call(`/wells/3d/${encodeURIComponent(id)}/sheet/${encodeURIComponent(name)}`));
 export const postMapSelection = body => request("/map/selection", {
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+  method: "POST", headers: { "Content-Type": "application/json" }, body: json(body)
 });
 // A selection's "More details": volumes per product by month, operators, formations, wells, facilities, incidents, moves
 export const postMapSelectionDetails = body => request("/map/selection/details", {
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+  method: "POST", headers: { "Content-Type": "application/json" }, body: json(body)
 });
 export const downloadMapSelection = body => track(labelFor("/map/export"), saveSelection(body));
 async function saveSelection(body) {
+  notInDemo();
   const res = await fetch(`${API}/map/export`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+    method: "POST", headers: { "Content-Type": "application/json" }, body: json(body)
   });
   if (!res.ok) throw new Error(`backend returned ${res.status}`);
   const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "map_selection.zip";
@@ -76,33 +99,35 @@ async function saveSelection(body) {
 }
 
 // A target operator's monthly production for the Data page (its company group, per month and province)
-export const getProduction = target => request(`/data/production?target=${encodeURIComponent(target)}`);
+export const getProduction = target => request(`/data/production?target=${encodeURIComponent(real(target))}`);
 
 // The same target's production by area (field, pool or township-range) per month, compact: { areas, rows }
-export const getAreas = target => request(`/data/areas?target=${encodeURIComponent(target)}`);
+export const getAreas = target => request(`/data/areas?target=${encodeURIComponent(real(target))}`);
 
 // AER releases for the Incidents page: every operator, or one target's company group (target = its name).
 // { fields, rows (arrays in the order of fields, oldest first), retrieved_at, detailed, group_name }
-export const getIncidents = target => request(`/data/incidents${target ? `?target=${encodeURIComponent(target)}` : ""}`);
+export const getIncidents = target => request(`/data/incidents${target ? `?target=${encodeURIComponent(real(target))}` : ""}`);
 
 // Acquisitions page: every operator move (or one target's company group's), with production before / after vs typical.
 // { moves, buyers (each { fields, rows }), summary, range, group_name }
-export const getAcquisitions = target => request(`/data/acquisitions${target ? `?target=${encodeURIComponent(target)}` : ""}`);
+export const getAcquisitions = target => request(`/data/acquisitions${target ? `?target=${encodeURIComponent(real(target))}` : ""}`);
 
 // The running or last job (null if none since the backend started)
 export const getCurrentJob = () => request("/jobs/current");
 
 // Starts a menu action; the backend refuses a second one while one runs (409)
 // `sources` (an update only): the update log's names of the sources to update; none = every source
-export const startJob = ({ kind, email, operators, recipients, province, sources }) => request("/jobs", {
+export const startJob = ({ kind, email, operators, recipients, province, sources }) => (demoOn()
+  ? Promise.reject(new Error(NOT_IN_DEMO)) : request("/jobs", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ kind, email, operators, recipients, province: province || null, sources: sources || null })
-});
+}));
 
 // A file from the backend, handed to the viewer to save; `name(response)` picks its file name
 const download = (path, name) => track(labelFor(path), save(path, name));
 async function save(path, name) {
+  notInDemo();
   const res = await fetch(`${API}${path}`);
   if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
   saveBlob(name(res), await res.blob());
@@ -113,12 +138,13 @@ export const getMapTable = ({ kind, page, sort, desc, target, statuses, province
   request(`/map/table?${query({ kind, page, sort, desc, target, statuses, province, formation, field, bbox })}`, { signal });
 // The same for a selection (the points picked and those inside the drawn areas): POST, since shapes don't fit a URL
 export const postMapTable = (body, signal) => request("/map/table", {
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal
+  method: "POST", headers: { "Content-Type": "application/json" }, body: json(body), signal
 });
 export const downloadMapTableSelection = body => track(labelFor("/map/table.csv"), saveTableSelection(body));
 async function saveTableSelection(body) {
+  notInDemo();
   const res = await fetch(`${API}/map/table.csv`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+    method: "POST", headers: { "Content-Type": "application/json" }, body: json(body)
   });
   if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
   const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "map_selection.csv";
@@ -139,7 +165,7 @@ export const getUpdates = () => request("/updates");
 // The Exports page: the exports built at the last update (rows, size, columns), and each one's download address (the
 // stored file, streamed: a link, so the browser saves it as it arrives)
 export const getExports = () => request("/exports");
-export const exportUrl = key => `${API}/exports/${encodeURIComponent(key)}`;
+export const exportUrl = key => (demoOn() ? undefined : `${API}/exports/${encodeURIComponent(key)}`);
 
 // Downloads every operator's monthly series as one CSV (one row per BA code × month)
 export const downloadOperatorMonthly = () => download("/export/operator_monthly",

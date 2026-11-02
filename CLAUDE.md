@@ -1097,6 +1097,44 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       updates on 2026-10-30 (12:49, 13:09; web jobs) logged Petrinex volumes AB and SK as failed [E900] although the
       refreshed months were saved; the same AB step on the DB copy in a plain process finished with 0 failed. The
       update log keeps only the code, not the message, so the cause is unknown.
+    - **3D well view PROTOTYPE (2026-11-02, user asked; client data, local only):** a client workbook (sheets
+      WellSurvey, Formations, FluidLosses, StripLog, WellLog, HVFR_Gummy_per_Stage, TreatmentSummary; first one = licence
+      0523679, UWI 100/12-18-034-05W5/00, a ~2.05 km Ostracod lateral) is read straight from `data/well_data/` (git-ignored)
+      with `index.json` = {map well id: {file, uwi}}; nothing goes into the database yet. Backend `app/pages/well_3d.py`
+      (openpyxl, cached on the file's mtime; survey X/Y taken as east/north of the surface location — an assumption to
+      confirm; formation depths are MD (Ostracod C top 3,108.5 m is below the deepest TVD 2,841 m), each drawn top to the
+      next top; -999.25 = blank; log kept every 1 m; porosity = mean of the strip log's cells) and `app/routes/wells.py`
+      (`GET /wells/3d`, `GET /wells/3d/{id}`, 141 KB gzipped, 1.4 s first read). Frontend: a **3D well view** button next
+      to More details in a well's Details (only for wells listed by /wells/3d) opens `components/map/Well3DView.js`
+      (three.js **0.169.0**, MIT, loaded on demand: a 130 kB chunk, the main bundle unchanged): path tube, lateral
+      coloured by Gamma / Total gas / ROP / Porosity (one blue ramp, 2nd–98th percentile), gold rings at formation tops
+      (labels only 80 m+ apart), 39 frac stages as spheres coloured by proppant with hover details, a surface grid with N /
+      E, orbit / pan / zoom, Reset view; **formation layers** (same day, user asked; a **Layers** chip, on by default):
+      a flat translucent slab per formation from the TVD where this well enters it to where it enters the next (MD → TVD
+      along the survey; at least 3 m thick), coloured sand → brown shallow to deep (`EARTH`, matching swatches in the
+      formation list), with its top outline; flat because one well gives no dip. The well's meshes are put in
+      three.js's translucent pass after the layers (renderOrder 2), otherwise every layer blended over the path;
+      **tabs 3D / Log / Section / Data** (same day, user asked: "view the data and graph it using the standard industry
+      geologists practices"; the window is titled "Well view"): **Log** = `WellLogView.js`, a composite (mud) log in SVG,
+      MD down the page, tracks Formation · MD (frac stage tops) · Lithology (each 0.5 m strip-log interval as
+      percentages of its described cells: SS / SLTST / SHALE / SHGY colours) · Gamma ray 0–250 API with sand / shale
+      shading at a 75 API cutoff · ROP 0–100 m/h · Total gas 0–5,000 units · C1–C5 log scale 1–10⁶ ppm · visual porosity
+      0–15% + show evaluation strip; scales in the header, formation tops across every track, curves averaged per
+      pixel row (intervals merged per pixel on long windows), windows Whole log / 500 / 200 / 100 / 50 m, wheel and ▲▼
+      to move, a hover readout (MD, TVD, curves, lithology %, porosity, show, formation) **on its own line with
+      fixed-width slots** (user asked 2026-11-02: it jittered; the fields always show, "—" off the log; the depth range
+      moved into the controls row; checked: one layout over 25 pointer positions); data from
+      `GET /wells/3d/{id}/logs` (every 0.2 m sample + lithology intervals, 798 KB gzipped, fetched only for this tab, so
+      the 3D data stays 141 KB). **Section** = `WellSectionView.js`: vertical section (TVD against distance along the
+      closure bearing, 16° here, with the formation layers and stages; hover a stage) and plan view (north against east
+      at one scale, surface and TD marked). **Data** = each workbook sheet as a DataTable (search, filters, sorting,
+      columns, CSV) from `GET /wells/3d/{id}/sheet/{name}` (StripLog 21,231 rows 1.6 MB gzipped); Excel time-of-day
+      fractions shown as hh:mm. Checked in Edge at 1400 / 390 px: every tab, the 100 m window and readout, sheet
+      switching, back to 3D, no errors. Side facts (TD, deepest TVD, reach, stages, proppant, losses) and the formation
+      list; phones stack the side under the view. Checked in Edge (:8001, DB copy) at 1400 and 390 px: buttons, render,
+      curve switch, hover (stage 45 at 3,217.2 m), Esc, no errors. No tests yet (a spike; the real workbook can't be a
+      fixture). Not in Atlas yet: the standard template, the importer, database tables, sign-in. The original workbook
+      also sits untracked in `atlas-agent-v1/` (move or delete it; never commit it).
     - **Point details in the side navbar (2026-10-30, user asked; revised the same day):** a picked well / facility /
       incident / pipeline / title shows in Home's side navbar **Details** panel (desktop and phone); the floating details
       box on the right is gone (map fit padding right 24). Rail order: Filters, Layers, Details, Selection, Report and

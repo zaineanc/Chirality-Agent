@@ -1,0 +1,294 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { getWellLogs } from "../../api/client";
+import { C, ui } from "../../styles/theme";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import Icon from "../common/Icon";
+
+// PROTOTYPE: a composite (mud) log in the usual geological layout: depth (MD, metres) increasing downward, tracks side
+// by side with their scales in a header, formation tops as lines across every track. Tracks: formation names, depth
+// with frac stage tops, lithology from the cuttings (each 0.5 m interval as percentages of its described cells),
+// gamma ray with sand / shale shading at a cutoff, rate of penetration, total gas, C1–C5 on a log scale, and visual
+// porosity with show evaluation. Scroll the wheel to move down the hole; the window buttons set the depth shown.
+const GR_MAX = 250, GR_CUTOFF = 75;           // API; the sand (left of the cutoff) / shale (right) shading
+const ROP_MAX = 100, GAS_MAX = 5000;          // m/h; total gas units
+const C_MIN = 1, C_MAX = 1e6;                 // ppm, log scale
+const PORO_MAX = 15;                          // %
+const LITH = { SS: ["Sandstone", "#e8c547"], SLTST: ["Siltstone", "#b9a173"], SHALE: ["Shale", "#7f9a83"],
+               SHGY: ["Shale, grey", "#9aa3ab"], LS: ["Limestone", "#6f9fd8"], DOL: ["Dolomite", "#b48ad6"],
+               COAL: ["Coal", "#2b2b2b"] };
+const GAS = [["C1", "#ff8a7a"], ["C2", "#f2b14c"], ["C3", "#e8e36b"], ["C4", "#7fd99b"], ["C5", "#7ab8f5"]];
+const SHOW = { Good: "#7fd99b", Fair: "#ffd757", Poor: "#8a98aa" };
+const TRACKS = [["Formation", 132], ["MD (m)", 64], ["Lithology", 96], ["Gamma ray", 170], ["ROP", 100],
+                ["Total gas", 120], ["C1–C5", 170], ["Porosity · show", 92]];
+const WINDOWS = [["all", "Whole log"], [500, "500 m"], [200, "200 m"], [100, "100 m"], [50, "50 m"]];
+const HEAD = 46;
+const num = (v, d = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: d }));
+
+export default function WellLogView({ id, path }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [span, setSpan] = useState("all");
+  const [top, setTop] = useState(null);
+  const [hover, setHover] = useState(null);
+  const box = useRef(null);
+  const [height, setHeight] = useState(500);
+
+  useEffect(() => {
+    let current = true;
+    getWellLogs(id).then(d => current && setData(d)).catch(e => current && setError(e.message));
+    return () => { current = false; };
+  }, [id]);
+  useEffect(() => {
+    if (!box.current) return undefined;
+    const ro = new ResizeObserver(([e]) => setHeight(Math.max(240, e.contentRect.height)));
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, [data]);
+
+  const extent = useMemo(() => {
+    const md = data?.track.md || [];
+    const lith = data?.lithology.rows || [];
+    if (!md.length && !lith.length) return [0, 1];
+    return [Math.min(md[0] ?? Infinity, lith[0]?.[0] ?? Infinity), Math.max(md[md.length - 1] ?? 0, lith[lith.length - 1]?.[1] ?? 0)];
+  }, [data]);
+  const size = span === "all" ? extent[1] - extent[0] : Math.min(span, extent[1] - extent[0]);
+  const from = Math.max(extent[0], Math.min(top ?? extent[0], extent[1] - size));
+  const plot = height - HEAD;
+  const y = md => ((md - from) / size) * plot;
+  const mdAt = py => from + (py / plot) * size;
+
+  // the curves sampled once per pixel row (mean of the samples in it), so a long log stays light to draw
+  const rows = useMemo(() => {
+    if (!data) return [];
+    const { md, curves } = data.track;
+    const out = [];
+    let i = md.findIndex(m => m >= from);
+    if (i < 0) return out;
+    for (let py = 0; py < plot; py += 1) {
+      const lo = mdAt(py), hi = mdAt(py + 1);
+      const acc = {};
+      while (i < md.length && md[i] < hi) {
+        if (md[i] >= lo) {
+          for (const k in curves) {
+            const v = curves[k][i];
+            if (v != null) (acc[k] = acc[k] || []).push(v);
+          }
+        }
+        i += 1;
+      }
+      const mean = Object.fromEntries(Object.entries(acc).map(([k, v]) => [k, v.reduce((a, b) => a + b, 0) / v.length]));
+      out.push(mean);
+    }
+    return out;
+  }, [data, from, size, plot]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  const tvdAt = md => {
+    const i = path.findIndex(r => r[0] >= md);
+    if (i <= 0) return i === 0 ? path[0][3] : path[path.length - 1][3];
+    const t = (md - path[i - 1][0]) / (path[i][0] - path[i - 1][0] || 1);
+    return path[i - 1][3] + t * (path[i][3] - path[i - 1][3]);
+  };
+
+  if (error) return <div style={ui.alert}>{error}</div>;
+  if (!data) return <div style={ui.muted}>Loading the log…</div>;
+  const codes = data.lithology.codes;
+  const inView = data.lithology.rows.filter(r => r[1] > from && r[0] < from + size);
+  // more intervals than pixel rows (a long window): intervals sharing a pixel row are merged (counts summed, the mean
+  // porosity, the best show), so the drawing stays light
+  const visible = inView.length <= plot ? inView : Object.values(inView.reduce((acc, r) => {
+    const py = Math.floor(y(r[0]));
+    const b = acc[py] || (acc[py] = [mdAt(py), mdAt(py + 1), r[2].map(() => 0), [], null]);
+    r[2].forEach((n, k) => { b[2][k] += n; });
+    if (r[3] != null) b[3].push(r[3]);
+    const rank = { Good: 3, Fair: 2, Poor: 1 };
+    if (r[4] && (rank[r[4]] || 0) > (rank[b[4]] || 0)) b[4] = r[4];
+    return acc;
+  }, {})).map(b => [b[0], b[1], b[2], b[3].length ? b[3].reduce((a, v) => a + v, 0) / b[3].length : null, b[4]]);
+  const formations = data.formations.filter(f => f.top_md >= from && f.top_md <= from + size);
+  const stages = data.stages.filter(s => s.md >= from && s.md <= from + size);
+  let x = 0;
+  const left = TRACKS.map(([, w]) => { const at = x; x += w; return at; });
+  const width = x;
+  const X = name => left[TRACKS.findIndex(t => t[0] === name)];
+  const W = name => TRACKS.find(t => t[0] === name)[1];
+  const lin = (name, v, max) => X(name) + Math.max(0, Math.min(1, v / max)) * W(name);
+  const logx = (v) => X("C1–C5") + Math.max(0, Math.min(1, (Math.log10(Math.max(v, C_MIN)) - Math.log10(C_MIN)) / (Math.log10(C_MAX) - Math.log10(C_MIN)))) * W("C1–C5");
+  const line = (key, fx) => rows.map((r, py) => (r[key] == null ? null : `${fx(r[key])},${HEAD + py + 0.5}`))
+    .reduce((d, p, k, all) => (p == null ? d : `${d}${k === 0 || all[k - 1] == null ? "M" : "L"}${p}`), "");
+  const step = niceStep(size / Math.max(3, plot / 70));
+  const ticks = [];
+  for (let m = Math.ceil(from / step) * step; m <= from + size; m += step) ticks.push(m);
+  const scroll = dir => setTop(Math.max(extent[0], Math.min(extent[1] - size, from + dir * size * 0.5)));
+  const at = hover != null ? mdAt(hover) : null;
+  const atRow = hover != null ? rows[Math.max(0, Math.min(rows.length - 1, Math.round(hover)))] : null;
+  const atLith = at != null ? data.lithology.rows.find(r => r[0] <= at && at < r[1]) : null;
+  const atFormation = at != null ? [...data.formations].reverse().find(f => f.top_md <= at) : null;
+
+  const lithText = atLith ? codes.map((c, k) => atLith[2][k]
+    ? `${(LITH[c] || [c])[0]} ${Math.round(100 * atLith[2][k] / atLith[2].reduce((a2, b2) => a2 + b2, 0))}%` : null)
+    .filter(Boolean).join(", ") : "—";
+  // the readout's fields: always the same ones in fixed-width slots, so values change in place without moving the rest
+  const readout = [
+    ["MD", at == null ? "—" : `${num(at, 1)} m`, 108], ["TVD", at == null ? "—" : `${num(tvdAt(at), 1)} m`, 112],
+    ["GR", at == null ? "—" : `${num(atRow?.Gamma, 1)} API`, 100], ["ROP", at == null ? "—" : `${num(atRow?.ROP, 1)} m/h`, 104],
+    ["Total gas", at == null ? "—" : num(atRow?.TotalGas), 108], ["C1", at == null ? "—" : `${num(atRow?.C1)} ppm`, 118],
+    ["Lithology", lithText, 300], ["Porosity", atLith?.[3] != null ? `${num(atLith[3], 1)}%` : "—", 96],
+    ["Show", atLith?.[4] || "—", 84], ["Formation", atFormation?.name || "—", 210]
+  ];
+
+  return (
+    <div style={s.wrap}>
+      <div style={s.tools}>
+        <div style={s.chips} role="group" aria-label="Depth window">
+          <span style={s.chipsLabel}>Depth</span>
+          {WINDOWS.map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={span === k} onClick={() => setSpan(k)}
+              style={{ ...ui.chip, ...(span === k ? ui.chipOn : {}) }}>{label}</button>
+          ))}
+          <button type="button" style={ui.chip} aria-label="Up the hole" onClick={() => scroll(-1)} disabled={from <= extent[0]}><Icon as={ChevronUp} /></button>
+          <button type="button" style={ui.chip} aria-label="Down the hole" onClick={() => scroll(1)} disabled={from + size >= extent[1]}><Icon as={ChevronDown} /></button>
+        </div>
+        <span style={s.range}>{num(from, 1)}–{num(from + size, 1)} m MD</span>
+      </div>
+      <div style={s.readout} aria-live="polite" aria-label="Values at the pointer's depth">
+        {readout.map(([label, value, width]) => (
+          <span key={label} style={{ ...s.field, width }}>
+            <span style={s.fieldLabel}>{label}</span> <span style={s.fieldValue}>{value}</span>
+          </span>
+        ))}
+      </div>
+      <div ref={box} style={s.box} onWheel={e => { setTop(Math.max(extent[0], Math.min(extent[1] - size, from + (e.deltaY / plot) * size))); }}>
+        <svg width={width} height={height} style={s.svg} role="img" aria-label="Composite well log"
+          onPointerMove={e => { const py = e.clientY - e.currentTarget.getBoundingClientRect().top - HEAD; setHover(py >= 0 && py < plot ? py : null); }}
+          onPointerLeave={() => setHover(null)}>
+          {TRACKS.map(([name, w], k) => (
+            <g key={name}>
+              <rect x={left[k]} y={0} width={w} height={height} fill={k % 2 ? C.surface : C.bg} />
+              <text x={left[k] + 6} y={15} fill={C.text} fontSize={12} fontWeight={600}>{name}</text>
+              <line x1={left[k]} x2={left[k]} y1={0} y2={height} stroke={C.line} />
+            </g>
+          ))}
+          <line x1={0} x2={width} y1={HEAD} y2={HEAD} stroke={C.line} />
+          {/* scales in the header, as on a printed log */}
+          <Scale x={X("Gamma ray")} w={W("Gamma ray")} lo="0" hi={`${GR_MAX} API`} />
+          <Scale x={X("ROP")} w={W("ROP")} lo="0" hi={`${ROP_MAX} m/h`} />
+          <Scale x={X("Total gas")} w={W("Total gas")} lo="0" hi={`${num(GAS_MAX)} u`} />
+          <Scale x={X("C1–C5")} w={W("C1–C5")} lo="1" hi="10⁶ ppm" />
+          <Scale x={X("Porosity · show")} w={W("Porosity · show")} lo="0" hi={`${PORO_MAX}%`} />
+          {/* grid: depth lines */}
+          {ticks.map(m => (
+            <g key={m}>
+              <line x1={X("Lithology")} x2={width} y1={HEAD + y(m)} y2={HEAD + y(m)} stroke={C.line} strokeOpacity={0.7} />
+              <text x={X("MD (m)") + W("MD (m)") - 6} y={HEAD + y(m) + 4} fill={C.muted} fontSize={11} textAnchor="end">{num(m)}</text>
+            </g>
+          ))}
+          {/* lithology: each interval's cells as a row of percentages */}
+          {visible.map(r => {
+            const total = r[2].reduce((a, b) => a + b, 0) || 1;
+            let cx = X("Lithology");
+            return r[2].map((n, k) => {
+              if (!n) return null;
+              const w = (n / total) * W("Lithology");
+              const el = <rect key={`${r[0]}-${k}`} x={cx} y={HEAD + y(Math.max(r[0], from))} width={w}
+                               height={Math.max(0.6, y(Math.min(r[1], from + size)) - y(Math.max(r[0], from)))}
+                               fill={(LITH[codes[k]] || [null, "transparent"])[1]} />;
+              cx += w;
+              return el;
+            });
+          })}
+          {/* gamma ray: shading from the cutoff to the curve (sand = yellow left of it, shale = grey right of it) */}
+          {rows.map((r, py) => r.Gamma == null ? null : (
+            <rect key={py} x={Math.min(lin("Gamma ray", r.Gamma, GR_MAX), lin("Gamma ray", GR_CUTOFF, GR_MAX))} y={HEAD + py}
+              width={Math.abs(lin("Gamma ray", r.Gamma, GR_MAX) - lin("Gamma ray", GR_CUTOFF, GR_MAX))} height={1}
+              fill={r.Gamma < GR_CUTOFF ? "#e8c547" : "#7f9a83"} fillOpacity={0.45} />
+          ))}
+          <line x1={lin("Gamma ray", GR_CUTOFF, GR_MAX)} x2={lin("Gamma ray", GR_CUTOFF, GR_MAX)} y1={HEAD} y2={height}
+            stroke={C.muted} strokeDasharray="3 3" />
+          <path d={line("Gamma", v => lin("Gamma ray", v, GR_MAX))} stroke="#7fd99b" strokeWidth={1.2} fill="none" />
+          <path d={line("ROP", v => lin("ROP", v, ROP_MAX))} stroke="#e8edf3" strokeWidth={1} fill="none" />
+          <path d={line("TotalGas", v => lin("Total gas", v, GAS_MAX))} stroke="#ff8a7a" strokeWidth={1.2} fill="none" />
+          {GAS.map(([k, colour]) => <path key={k} d={line(k, logx)} stroke={colour} strokeWidth={1} fill="none" />)}
+          {/* porosity bars and the show evaluation as a strip at the track's right edge */}
+          {visible.map(r => (
+            <g key={`p${r[0]}`}>
+              {r[3] > 0 && <rect x={X("Porosity · show")} y={HEAD + y(Math.max(r[0], from))}
+                width={Math.min(1, r[3] / PORO_MAX) * (W("Porosity · show") - 14)}
+                height={Math.max(0.6, y(Math.min(r[1], from + size)) - y(Math.max(r[0], from)))} fill="#48b8c8" fillOpacity={0.8} />}
+              {r[4] && SHOW[r[4]] && <rect x={X("Porosity · show") + W("Porosity · show") - 10} y={HEAD + y(Math.max(r[0], from))} width={8}
+                height={Math.max(0.6, y(Math.min(r[1], from + size)) - y(Math.max(r[0], from)))} fill={SHOW[r[4]]} />}
+            </g>
+          ))}
+          {/* frac stage tops in the depth track */}
+          {stages.map(st => (
+            <g key={`s${st.zone}`}>
+              <line x1={X("MD (m)")} x2={X("MD (m)") + 10} y1={HEAD + y(st.md)} y2={HEAD + y(st.md)} stroke="#48b8c8" strokeWidth={2} />
+              {size <= 600 && <text x={X("MD (m)") + 12} y={HEAD + y(st.md) + 4} fill="#7fd3de" fontSize={10}>{st.zone}</text>}
+            </g>
+          ))}
+          {/* formation tops across every track */}
+          {formations.map(f => (
+            <g key={f.name}>
+              <line x1={0} x2={width} y1={HEAD + y(f.top_md)} y2={HEAD + y(f.top_md)} stroke={C.gold} strokeWidth={1.2} />
+              <text x={6} y={HEAD + y(f.top_md) - 4} fill={C.gold} fontSize={11}>{f.name}</text>
+            </g>
+          ))}
+          {hover != null && <line x1={0} x2={width} y1={HEAD + hover} y2={HEAD + hover} stroke={C.text} strokeOpacity={0.6} />}
+        </svg>
+      </div>
+      <div style={s.legend}>
+        {codes.filter(c => LITH[c]).map(c => <Key key={c} colour={LITH[c][1]} label={LITH[c][0]} box />)}
+        <Key colour="#7fd99b" label="Gamma ray" />
+        <Key colour="#e8c547" label={`Sand shading (GR < ${GR_CUTOFF} API)`} box />
+        <Key colour="#e8edf3" label="ROP" />
+        <Key colour="#ff8a7a" label="Total gas" />
+        {GAS.map(([k, colour]) => <Key key={k} colour={colour} label={k} />)}
+        <Key colour="#48b8c8" label="Visual porosity" box />
+        {Object.entries(SHOW).map(([k, colour]) => <Key key={k} colour={colour} label={`${k} show`} box />)}
+        <Key colour={C.gold} label="Formation top" />
+        <Key colour="#48b8c8" label="Frac stage top" />
+      </div>
+    </div>
+  );
+}
+
+function niceStep(raw) {
+  const p = 10 ** Math.floor(Math.log10(raw || 1));
+  return [1, 2, 5, 10].map(k => k * p).find(v => v >= raw) || 10 * p;
+}
+
+function Scale({ x, w, lo, hi }) {
+  return (
+    <g>
+      <text x={x + 6} y={36} fill={C.muted} fontSize={10}>{lo}</text>
+      <text x={x + w - 6} y={36} fill={C.muted} fontSize={10} textAnchor="end">{hi}</text>
+    </g>
+  );
+}
+
+function Key({ colour, label, box }) {
+  return (
+    <span style={s.key}>
+      <span style={box ? { ...s.swatch, background: colour } : { ...s.lineKey, background: colour }} />{label}
+    </span>
+  );
+}
+
+const s = {
+  wrap: { display: "flex", flexDirection: "column", gap: 8, minHeight: 0, flex: 1 },
+  tools: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 14px" },
+  chips: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 },
+  chipsLabel: { fontSize: 12, color: C.muted, marginRight: 2 },
+  range: { fontSize: 12, color: C.textSoft, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
+  // one line, never wrapping: wider than the window scrolls sideways instead of pushing the log down
+  readout: { display: "flex", gap: 0, overflowX: "auto", whiteSpace: "nowrap", fontSize: 12, height: 20, alignItems: "center",
+             fontVariantNumeric: "tabular-nums", scrollbarWidth: "none" },
+  field: { flex: "none", overflow: "hidden", textOverflow: "ellipsis", paddingRight: 10 },
+  fieldLabel: { color: C.muted },
+  fieldValue: { color: C.text },
+  box: { flex: 1, minHeight: 240, overflow: "auto", borderRadius: 10, background: C.bg },
+  svg: { display: "block" },
+  legend: { display: "flex", flexWrap: "wrap", gap: "4px 14px" },
+  key: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, color: C.textSoft },
+  swatch: { width: 10, height: 10, borderRadius: 2, flex: "none" },
+  lineKey: { width: 14, height: 3, borderRadius: 8, flex: "none" }
+};

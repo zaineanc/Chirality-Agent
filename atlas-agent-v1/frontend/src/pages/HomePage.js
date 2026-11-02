@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import MapView from "../components/map/MapView";
 import LayerRail from "../components/map/LayerRail";
 import DetailPanel from "../components/map/DetailPanel";
@@ -12,10 +12,11 @@ import ReportComposer from "../components/run/ReportComposer";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { namedRows } from "../utils/rows";
-import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapLand, getMapGrid, getMapStep, postMapSelection, downloadMapSelection } from "../api/client";
+import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapLand, getMapGrid, getMapStep, postMapSelection, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
 import { STATUS, OPERATOR_COLOURS } from "../constants/map";
 import { ui } from "../styles/theme";
-import { FileText, FilterX, Info, Lasso, Layers, MousePointer2, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
+import { FileText, FilterX, Info, Lasso, Layers, MousePointer2, PlayCircle, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
+import { DEMO_LICENCE } from "../demo/steps";
 import SideNav from "../components/home/SideNav";
 import Icon from "../components/common/Icon";
 
@@ -26,6 +27,8 @@ import Icon from "../components/common/Icon";
 // Bottom: the table drawer. On a phone the rail is a tab bar along the bottom and each panel (plus the table) a sheet
 // above it. Kept mounted by App while another page shows, so the job, the report choices, the map view and the
 // selection survive a page switch.
+// PROTOTYPE: the 3D well view (three.js) loads only when opened, so the map page doesn't carry it
+const Well3DView = React.lazy(() => import("../components/map/Well3DView"));
 const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "land", "grid"];
 const POINT_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];  // asked for per view
 const VIEW_WAIT = 200;  // ms after the map stops before asking for the points in its view
@@ -59,7 +62,14 @@ const TABLE_HEIGHT = 300;  // px: the table drawer when first opened (dragged ta
 const LINK_MIN_M = 25;  // a facility's wells closer than this get no link line (most sit at the facility's own point)
 const metresApart = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180));
 
-export default function HomePage({ statusState, jobState, reportReady, visible, dataVersion }) {
+const DEMO_BOX = { lat: 0.018, lon: 0.029 };  // the demo's selected area: about 4 km square around the demo well
+const demoBox = ({ lat, lon }) => [[lon - DEMO_BOX.lon, lat - DEMO_BOX.lat], [lon + DEMO_BOX.lon, lat - DEMO_BOX.lat],
+                                   [lon + DEMO_BOX.lon, lat + DEMO_BOX.lat], [lon - DEMO_BOX.lon, lat + DEMO_BOX.lat]];
+const FIRST_SHOW = { wells: true, facilities: FIRST_TYPE !== "wells", incidents: false, dormant: false, moves: false,
+                     pipelines: false, land: false, grid: false };
+
+// demo: the guided demo's run and current step ({ run, step }: steps.js), null outside it; onDemo starts it
+export default function HomePage({ statusState, jobState, reportReady, visible, dataVersion, demo, onDemo }) {
   const { status, error: statusError } = statusState;
   const { job, setJob, running } = jobState;
   const phone = useMediaQuery("(max-width: 760px)");  // a phone: the side navbar becomes a bottom tab bar
@@ -101,8 +111,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [view, setView] = useState(null);             // {bbox, zoom}: what the map shows (MapView reports it)
   const [points, setPoints] = useState(null);         // the points in the view (/map/view)
   const [error, setError] = useState(null);
-  const [show, setShow] = useState({ wells: true, facilities: FIRST_TYPE !== "wells", incidents: false, dormant: false, moves: false,
-                                     pipelines: false, land: false, grid: false });
+  const [show, setShow] = useState(FIRST_SHOW);
   const [pipes, setPipes] = useState({ key: null, data: null });    // the view's pipelines, asked for when the layer is on
   const [pipeError, setPipeError] = useState(null);
   const [land, setLand] = useState({ key: null, data: null });       // the same for the Land layer
@@ -115,7 +124,11 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [selection, setSelection] = useState(NO_SELECTION);
   const [shapes, setShapes] = useState([]);
   const [combined, setCombined] = useState({ data: null, loading: false, error: null });
-  const [more, setMore] = useState(null);                // "detail" | "selection": the More details window
+  const [more, setMore] = useState(null);                // "detail" | "selection" | "well3d": the window open
+  const [wells3d, setWells3d] = useState(() => new Set()); // PROTOTYPE: the wells with a 3D well view (client data)
+  useEffect(() => {
+    getWells3d().then(d => setWells3d(new Set(d.wells || []))).catch(() => {});
+  }, [dataVersion]);
   const [exporting, setExporting] = useState(false);
   const [flyTo, setFlyTo] = useState(null);
   const [basemap, setBasemap] = useRemembered("atlas.map.base", "dark");
@@ -383,6 +396,62 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     downloadMapSelection(body).catch(e => setCombined(c => ({ ...c, error: e.message }))).finally(() => setExporting(false));
   };
 
+  // ---- the guided demo: its start resets the map to Alberta with no filters, then each step sets Home's whole state
+  // (panel, the demo well picked, a window, the selected area, the table, layers), so Back and Next work from any step;
+  // its end puts the map back as it opens
+  const [demoWell, setDemoWell] = useState(null);  // { kind, id, lat, lon } of licence DEMO_LICENCE
+  const [demoSearch, setDemoSearch] = useState(null);
+  const [demoTab, setDemoTab] = useState(null);
+  const demoRun = demo?.run;
+  const resetHome = province => {
+    clearFilters();
+    setMapProvince(province);
+    setShow(FIRST_SHOW);
+    setColourBy("status");
+    setPicked(null);
+    setMore(null);
+    clear();
+    setTableOpen(false);
+  };
+  useEffect(() => {
+    if (!demoRun) return undefined;
+    resetHome("AB");
+    let current = true;
+    getMapSearch(DEMO_LICENCE, null, "AB").then(found => { if (current) setDemoWell(found.find(f => f.kind === "well") || null); })
+      .catch(e => setError(e.message));
+    return () => { current = false; };
+  }, [demoRun]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const wasDemo = useRef(false);
+  useEffect(() => {
+    if (demo) wasDemo.current = true;
+    else if (wasDemo.current) {
+      wasDemo.current = false;
+      resetHome(FIRST_PROVINCE);
+      setDemoSearch(null);
+      setPanel("filters");
+    }
+  }, [!!demo]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const step = demo?.step;
+  useEffect(() => {
+    if (!step?.home) return;
+    const h = step.home;
+    openPanel(h.panel);
+    setDemoSearch(h.search && demoWell ? { text: DEMO_LICENCE, at: Date.now() } : null);
+    if (h.pick && demoWell) {
+      if (picked?.id !== demoWell.id) {
+        setFlyTo({ lat: demoWell.lat, lon: demoWell.lon });
+        setPicked({ kind: demoWell.kind, id: demoWell.id });
+      }
+    } else if (!h.pick) setPicked(null);
+    setShapes(h.select && demoWell ? [demoBox(demoWell)] : []);
+    setSelection(NO_SELECTION);
+    setDrawing(false);
+    setMore(h.more || null);
+    setDemoTab(h.tab || null);
+    if (h.table) { setShowSelection(n => n + 1); setTableOpen(true); } else setTableOpen(false);
+    setShow(v => ({ ...v, pipelines: !!h.layers, incidents: !!h.layers }));
+  }, [step, demoWell]);  // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---- the pieces, placed below for a wide screen or a phone
   const composer = targets.length > 0 && chosen ? (
     <ReportComposer operators={targets} defaults={status.report_operators} selected={chosen} onChange={setChosen}
@@ -422,7 +491,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       <div style={s.field}><span style={ui.label}>Field</span>
         <FieldPicker fields={summary?.fields} value={field} onChange={setField} /></div>
       <div style={s.field}><span style={ui.label}>Find a well or facility</span>
-        <SearchBox target={target} province={mapProvince} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} /></div>
+        <SearchBox target={target} province={mapProvince} preset={demoSearch} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} /></div>
       <div style={s.field}><span style={ui.label}>Select on the map</span>
         <div style={s.tools} role="group" aria-label="Select">
           <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
@@ -444,7 +513,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const side = picked ? (
     <DetailPanel detail={detail.data} loading={detail.loading} error={detail.error} siblings={siblings}
       onOpen={(kind, id) => setPicked({ kind, id })}
-      onMore={["well", "facility"].includes(detail.data?.kind) ? () => setMore("detail") : null} />
+      onMore={["well", "facility"].includes(detail.data?.kind) ? () => setMore("detail") : null}
+      on3d={detail.data?.kind === "well" && wells3d.has(picked.id) ? () => setMore("well3d") : null} />
   ) : (
     <div style={s.stack}>
       <span style={ui.muted}>Select a well, facility, incident, pipeline or land title on the map to see its details.</span>
@@ -471,7 +541,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   );
   const map = (
     <>
-      <MapView data={data} extent={summary?.extent} fitKey={`${mapProvince || "all"}|${targetKey}|${formation || ""}|${field || ""}`} onView={setView} pipelines={show.pipelines ? pipes.data : null}
+      <MapView data={data} extent={summary?.extent} fitKey={`${mapProvince || "all"}|${targetKey}|${formation || ""}|${field || ""}|${demoRun || ""}`} onView={setView} pipelines={show.pipelines ? pipes.data : null}
         land={landData} grid={grid} landColours={landColours}
         show={show} colourBy={colourBy}
         operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
@@ -496,6 +566,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   ) : more === "selection" && selecting && combined.data ? (  // whether or not a point is picked too (Details)
     <MoreDetails kind="selection" body={body} result={combined.data} onClose={() => setMore(null)}
       onOpen={openFromWindow} />
+  ) : more === "well3d" && picked && wells3d.has(picked.id) ? (
+    <Suspense fallback={null}>
+      <Well3DView id={picked.id} name={detail.data?.name || detail.data?.label} onClose={() => setMore(null)} tabRequest={demoTab} />
+    </Suspense>
   ) : null;
 
   // The side navbar's panels (one open at a time): Filters, Layers, Selection, a picked point's Details, Report and
@@ -514,13 +588,14 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     { key: "report", label: "Report and status", icon: FileText, badge: running }
   ];
   const panels = { filters: filtersPanel, layers, details: side, selection: selectionPanel, report: statusPanel };
+  const demoButton = { key: "demo", label: "Demo", icon: PlayCircle, lit: !!demo, onClick: onDemo };
 
   if (phone) {
     const phoneItems = [...items, { key: "table", label: "Table", icon: Table2 }];
     return (
       <div className="home-page home-phone">
         <div className="home-map">{map}</div>
-        <SideNav compact items={phoneItems} active={sheet} onActive={setSheet}
+        <SideNav compact items={phoneItems} footer={demoButton} active={sheet} onActive={setSheet}
           panels={{ ...panels, table: <MapTable {...tableProps} docked={false} /> }} />
         {moreWindow}
       </div>
@@ -529,7 +604,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   return (
     <div className={`home-page${tableOpen ? " table-open" : ""}`} style={{ "--table-h": `${tableHeight}px` }}>
       <div className="home-map">{map}</div>
-      <SideNav items={items} active={panel} onActive={setPanel} panels={panels} />
+      <SideNav items={items} footer={demoButton} active={panel} onActive={setPanel} panels={panels} />
       <MapTable {...tableProps} open={tableOpen} onOpen={setTableOpen} height={tableHeight} onHeight={setTableHeight} />
       {moreWindow}
     </div>

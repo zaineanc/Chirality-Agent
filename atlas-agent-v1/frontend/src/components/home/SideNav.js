@@ -7,8 +7,9 @@ import { C, R } from "../../styles/theme";
 // panel open beside it; clicking the open panel's icon again, its ×, or Esc closes it, leaving only the rail and the
 // map. On a phone (`compact`) the rail is a tab bar along the bottom and the panel slides up above it as a sheet.
 // items: [{ key, label, icon, badge, lit }] (badge: a number or true for a dot; lit: the icon in gold, e.g. while a
-// selection exists); `panels` = { key: content }.
-export default function SideNav({ items, active, onActive, panels, compact = false }) {
+// selection exists); `panels` = { key: content }. `footer` = one more button at the bottom of the rail (the end of the tab
+// bar on a phone) that runs its own `onClick` instead of opening a panel (the guided demo).
+export default function SideNav({ items, active, onActive, panels, footer, compact = false }) {
   useEffect(() => {
     if (!active) return;
     const key = e => { if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[role=dialog]")) onActive(null); };
@@ -28,6 +29,13 @@ export default function SideNav({ items, active, onActive, panels, compact = fal
               {typeof badge === "number" ? badge : ""}</span> : null}
           </button>
         ))}
+        {footer && (
+          <button type="button" className={`side-rail-button side-rail-footer${footer.lit ? " lit" : ""}`} title={footer.label}
+            aria-label={footer.label} onClick={footer.onClick}>
+            <Icon as={footer.icon} size={compact ? 19 : 20} />
+            {compact && <span className="side-tab-label">{footer.label}</span>}
+          </button>
+        )}
       </nav>
       {current && (
         <section className={compact ? "side-sheet float-panel" : "side-panel float-panel"} aria-label={current.label}>

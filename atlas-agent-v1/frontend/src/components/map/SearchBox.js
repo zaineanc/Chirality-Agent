@@ -9,9 +9,14 @@ import { C, ui } from "../../styles/theme";
 // matches, picking one flies there and opens it.
 const WAIT = 220;  // ms after the last key before asking
 
-export default function SearchBox({ target, province, onChoose }) {
+// preset: { text, at } typed into the box with its matches open (the guided demo); null clears what it typed
+export default function SearchBox({ target, province, onChoose, preset }) {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    setText(preset ? preset.text : "");
+    setOpen(!!preset);
+  }, [preset]);
   const [matches, setMatches] = useState([]);
   const [busy, setBusy] = useState(false);
   const asked = useRef(0);

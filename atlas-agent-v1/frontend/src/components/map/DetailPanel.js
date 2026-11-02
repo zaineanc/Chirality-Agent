@@ -2,7 +2,7 @@ import React from "react";
 import Sparkline from "../data/Sparkline";
 import { STATUS } from "../../constants/map";
 import { C, ui } from "../../styles/theme";
-import { Maximize2, X } from "lucide-react";
+import { Box, Maximize2, X } from "lucide-react";
 import Icon from "../common/Icon";
 
 // The right-hand panel for one clicked point: a well, a facility or a pipeline incident (GET /map/detail). Related points
@@ -11,19 +11,20 @@ const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(und
 const statusLabel = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
 const PRECISION = { "NTS unit": "approximate (NTS unit)", section: "approximate (section)", township: "approximate (township)" };
 
-export default function DetailPanel({ detail, loading, error, onOpen, onClose, onMore, siblings = [] }) {
+export default function DetailPanel({ detail, loading, error, onOpen, onClose, onMore, on3d, siblings = [] }) {
   if (loading && !detail) return <Panel onClose={onClose}><div style={ui.muted}>Loading…</div></Panel>;
   if (error) return <Panel onClose={onClose}><div style={ui.alert}>{error}</div></Panel>;
   if (!detail) return null;
-  if (detail.kind === "well") return <Well d={detail} siblings={siblings} onOpen={onOpen} onClose={onClose} onMore={onMore} />;
+  if (detail.kind === "well") return <Well d={detail} siblings={siblings} onOpen={onOpen} onClose={onClose} onMore={onMore} on3d={on3d} />;
   if (detail.kind === "facility") return <Facility d={detail} onOpen={onOpen} onClose={onClose} onMore={onMore} />;
   if (detail.kind === "pipeline") return <Pipeline d={detail} onClose={onClose} />;
   if (detail.kind === "title") return <Title d={detail} onOpen={onOpen} onClose={onClose} />;
   return <Incident d={detail} onClose={onClose} />;
 }
 
-// onMore: a "More details" button under the title (opens the large details window)
-export function Panel({ title, sub, onClose, onMore, children }) {
+// onMore: a "More details" button under the title (opens the large details window); on3d: a "3D well view" button
+// beside it (a well with client data: the prototype 3D view)
+export function Panel({ title, sub, onClose, onMore, on3d, children }) {
   return (
     <section style={s.panel} aria-label={title || "Details"}>
       <div style={s.head}>
@@ -33,7 +34,12 @@ export function Panel({ title, sub, onClose, onMore, children }) {
         </div>
         {onClose && <button type="button" style={s.close} onClick={onClose} aria-label="Close"><Icon as={X} size={18} /></button>}
       </div>
-      {onMore && <button type="button" style={s.more} onClick={onMore}><Icon as={Maximize2} />More details</button>}
+      {(onMore || on3d) && (
+        <div style={s.actions}>
+          {onMore && <button type="button" style={s.more} onClick={onMore}><Icon as={Maximize2} />More details</button>}
+          {on3d && <button type="button" style={s.more} onClick={on3d}><Icon as={Box} />3D well view</button>}
+        </div>
+      )}
       {children}
     </section>
   );
@@ -79,10 +85,10 @@ export const wellLabel = w => w.label || `WA ${w.id}`;
 const REGULATOR = { BC: "BC Energy Regulator", AB: "Alberta Energy Regulator", SK: "Saskatchewan Ministry of Energy and Resources" };
 const INCIDENT_TITLE = { bcer: "Pipeline incident", aer: "Release", sk: "Incident" };
 
-function Well({ d, siblings, onOpen, onClose, onMore }) {
+function Well({ d, siblings, onOpen, onClose, onMore, on3d }) {
   const p = d.production || {};
   return (
-    <Panel title={d.name || `Well ${d.licence || d.id}`} sub={`${wellLabel(d)} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore}>
+    <Panel title={d.name || `Well ${d.licence || d.id}`} sub={`${wellLabel(d)} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore} on3d={on3d}>
       <Rows rows={[["Status", `${statusLabel[d.status] || d.status}${d.fluid ? ` (${d.fluid})` : ""}`], ["Field", d.field], ["Formation", d.formations?.join(", ")],
                    ["Location", d.location], ["Company group", d.group], ["Spud", d.spud_dates?.join(", ")],
                    [d.dormant?.kind === "AB inactive" ? "Inactive since" : "Dormant since", d.dormant?.dormancy_date],
@@ -221,6 +227,7 @@ const s = {
   link: { background: "none", border: "none", color: C.gold, fontFamily: "inherit", fontSize: 13, textAlign: "left",
           padding: "2px 0", cursor: "pointer" },
   more: { ...ui.button, ...ui.buttonSecondary, padding: "6px 12px", alignSelf: "flex-start" },
+  actions: { display: "flex", flexWrap: "wrap", gap: 8 },
   history: { display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, color: C.textSoft },
   right: { fontSize: 13, color: C.textSoft, overflowWrap: "anywhere" },
   holder: { display: "flex", flexDirection: "column", gap: 3 },

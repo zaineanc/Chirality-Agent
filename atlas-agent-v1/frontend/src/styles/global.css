@@ -184,6 +184,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* lit: something to look at there (a selection on the map): the icon in gold on a gold tint */
 .side-rail-button.lit { color: #FFD757; background: rgba(255, 215, 87, 0.14); }
 .side-rail-button.lit[aria-pressed="true"] { background: rgba(255, 215, 87, 0.22); }
+/* the rail's last button (the guided demo) sits at its bottom, apart from the panels */
+.side-rail .side-rail-footer { margin-top: auto; }
+/* on a phone the demo card sits above the bottom tab bar */
+@media (max-width: 760px) { .demo-card { bottom: 70px !important; right: 16px !important; max-height: 45vh; overflow-y: auto; } }
 .side-badge { position: absolute; top: 3px; right: 3px; border-radius: 999px; display: flex; align-items: center;
   justify-content: center; }
 .side-panel { position: absolute; top: calc(var(--nav-h, 60px) + 12px); left: 60px; width: min(320px, calc(100vw - 76px)); z-index: 5;
