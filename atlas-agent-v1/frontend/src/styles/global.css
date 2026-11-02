@@ -63,6 +63,22 @@ code {
 .loading-screen { transition: opacity 300ms ease; }
 .loading-done { opacity: 0; pointer-events: none; }
 
+/* Buttons answer the pointer: every enabled button brightens on hover; standalone ones (actions, chips, icon buttons)
+   also lift a pixel with a soft shadow and press in when clicked. Rows of lists, tabs, table headers, calendar days and
+   the map's own controls only brighten (a lifting row reads as a glitch). Reduced motion: brightness only. */
+button { transition: filter 140ms ease, transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease,
+  color 140ms ease; }
+button:not(:disabled):hover { filter: brightness(1.15); }
+button:not(:disabled):is(:hover, :focus-visible):not(li button, th button, td button, [role=tab], [role=tablist] button,
+  [role=listbox] button, [role=grid] button, .maplibregl-ctrl button, .side-tabs button, .search-box button) {
+  transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28); }
+/* (!important: the lift rule above is the more specific selector; nothing inline sets these) */
+button:not(:disabled):active { transform: translateY(0) scale(0.97) !important; box-shadow: none !important;
+  filter: brightness(0.95) !important; }
+@media (prefers-reduced-motion: reduce) {
+  button, button:not(:disabled):hover, button:not(:disabled):active, button:not(:disabled):focus-visible {
+    transform: none !important; transition: filter 140ms ease, background-color 140ms ease; }
+}
 /* A visible focus ring for keyboard users (buttons, links, inputs) */
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
   outline: 2px solid #48b8c8; outline-offset: 2px;
@@ -79,6 +95,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* The top bar and the control panel's section bar stay in view; on narrow screens only the section bar does,
    and the company logo is hidden so the brand and page tabs fit */
 .topnav { position: sticky; top: 0; }
+/* The top bar's page links answer the pointer like the buttons: the text brightens and a soft tint fades in, the icon
+   lifts a pixel, a click presses in; the current page only brightens. (!important: their colours are set inline.) */
+.topnav-links a { transition: color 140ms ease, background-color 140ms ease, transform 140ms ease, filter 140ms ease; }
+.topnav-links a svg { transition: transform 140ms ease; }
+.topnav-links a:not([aria-current]):hover { color: #e8edf3 !important; background-color: rgba(29, 40, 56, 0.7) !important; }
+.topnav-links a:hover svg { transform: translateY(-1px); }
+.topnav-links a[aria-current]:hover { filter: brightness(1.15); }
+.topnav-links a:active { transform: scale(0.97); }
+@media (prefers-reduced-motion: reduce) {
+  .topnav-links a, .topnav-links a svg { transform: none !important; transition: color 140ms ease, background-color 140ms ease; }
+}
 /* The Data overview's phone layout (DataPage PHONE): the view header is the title and Chart / Table, then the view's
    picks on their own full rows, each row of chips scrolling sideways */
 @media (max-width: 860px) {
