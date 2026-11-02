@@ -1104,7 +1104,10 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       **Clicking a point on the map opens Details** (`pick` in HomePage.js); other ways of picking (the stepper, links in
       panels) only light Details (gold + dot); drawing an area lights Selection (badge = areas) without opening it;
       picking a point inside the More details window opens Details. (Briefly reverted the same day when the user's tab
-      still ran the old code; put back.) Closing a panel keeps the point; clicking empty map lets go of
+      still ran the old code; put back.) **Fixed 2026-11-02:** the selection's More details window required no point to
+      be picked (`!picked`, left from when a picked point replaced the selection panel), so after clicking any well the
+      Selection panel's More details did nothing; now it opens either way (checked in Edge: an area with and without a
+      picked well, and a Shift+click selection). Closing a panel keeps the point; clicking empty map lets go of
       it. Checked in Edge at 1400 and 390 px (:8001, DB copy): stepping to a well keeps Filters open and lights Details;
       opening Details shows the well; no errors.
     - **Sources page as one screen (2026-10-30, user asked: compact, one page, dropdowns, sub side navigation,

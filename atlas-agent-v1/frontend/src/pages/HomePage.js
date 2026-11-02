@@ -493,7 +493,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const moreWindow = more === "detail" && picked && ["well", "facility"].includes(detail.data?.kind) ? (
     <MoreDetails kind={detail.data.kind} detail={detail.data} onClose={() => setMore(null)}
       onOpen={openFromWindow} />
-  ) : more === "selection" && !picked && selecting && combined.data ? (
+  ) : more === "selection" && selecting && combined.data ? (  // whether or not a point is picked too (Details)
     <MoreDetails kind="selection" body={body} result={combined.data} onClose={() => setMore(null)}
       onOpen={openFromWindow} />
   ) : null;
