@@ -107,10 +107,10 @@ def run(choice):
             from backend.report import run_email_report
             run_email_report()
         case "2":
-            from backend.web.launcher import start_app
+            from backend.app.launcher import start_app
             start_app()
         case "11":
-            from backend.web.launcher import startup_frontend_and_backend
+            from backend.app.launcher import startup_frontend_and_backend
             startup_frontend_and_backend()
         case "3":
             from backend.pipeline.run_update import update_all_sources

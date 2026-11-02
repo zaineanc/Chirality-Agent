@@ -83,7 +83,7 @@ commingled); priorities and unfunded initiatives are not in the
 data yet (listed in `NOT_IN_DATA` in `backend/report/prompt.py`). A first version of the **dataset** exists: `operator_summary` (roadmap step 5, below),
 exported to CSV with menu 5; the report doesn't read from it yet.
 
-## Backend layout, phase 1 of 2 (reorganised again 2026-10-30, user asked: "easy to follow", pipeline numbered; files
+## Backend layout (reorganised again 2026-10-30 and 2026-11-02, user asked: "easy to follow", pipeline numbered; files
 moved with git mv, no logic changed)
 - `backend/core/`: config, provinces, metrics, geo, alerts, progress, run_lock, targets (shared, no heavy imports;
   `config.PROJECT_ROOT` now goes up three folders).
@@ -101,8 +101,21 @@ moved with git mv, no logic changed)
 - Proof: a baseline on the DB copy (the update's build steps run, then 49 tables' content hashes, every target's
   evidence and sources, both summaries, the monthly series, the map summary) identical before and after; the CREATE
   SQL of all 56 tables and their indexes identical for SQLite and SQL Server; tests 264 pass (+2 known data-dependent);
-  menu 7 runs. Phase 2 (not done): `app/` (server.py split into routes; map_data / land_data / survey_grid /
-  incident_log / acquisitions into `app/pages/`). Older notes below name the old paths in places.
+  menu 7 runs.
+- **Phase 2 DONE 2026-11-02 (user asked "continue with the code organization"; no logic changed):** `backend/web/` →
+  `backend/app/` (uvicorn `backend.app.server:app`; the launcher's two commands updated). `app/server.py` (87 lines, was
+  785) makes the app (lifespan → `routes.status._warm_pages`, `ErrorsAsJson`, CORS), includes the routers in the
+  original order and serves the build (`mount_frontend`). `app/routes/` (each endpoint moved unchanged, `@app.` →
+  `@router.`): `status.py` (warm-up, /warmup, /status, /updates, `_target_provinces`), `actions.py` (`ACTIONS`,
+  `JobRequest`, /jobs, /jobs/current, /jobs/alert), `exports.py`, `data_pages.py` (/data/...), `map.py` (/map/...,
+  the pipeline-answer cache), `common.py` (`_json`, `_target_codes`). `app/pages/` = map_data, land_data, survey_grid,
+  incident_log, acquisitions (moved unchanged from backend/; map_data kept whole: tests and the cache patch its
+  module globals). Tests patch where a name is used: `routes.status` (free_requests_left, warm-up functions,
+  lock_holder), `routes.actions` (ACTIONS, _update_data), `routes.map` (_target_codes, _pipelines_answers). Proof on
+  the DB copy: the pipeline baseline (100 entries) identical; an API baseline of 44 answers (every route, JSON as
+  data, zips by entry, error statuses) identical except the summaries' build time (the pipeline baseline had rebuilt
+  them in between); every original server line present in the new files (one section comment restored); pyflakes clean;
+  265 tests pass (+2 known data-dependent); a real uvicorn start answers. Older notes below name the old paths in places.
 
 ## Backend layout (reorganised 2026-09-30: files moved, no logic changed)
 `backend/` has one folder per job: `pipeline/` = data in (menu 3: `update.py`, the medallion modules, `sources/`
@@ -112,7 +125,7 @@ with every source incl. `petrinex_reference.py`, `petrinex_volumes.py`, `aer.py`
 `BC`; `backend/core/provinces.py` (no heavy imports) = the one province registry `PROVINCES`, `code_province`); `documents/` = the vector DB kept for company documents (`base.py`, `registry.py`,
 `loaders.py`, `chunking.py`, `embeddings.py`, `vector_store.py`, `retrieval.py`); `report/` = data out (menus 4/1:
 `run.py`, `evidence.py`, `sections/`, `prompt.py`, `llm.py`, `output.py`, `mail.py`, `business_context.py`, `quota.py`); `web/` =
-the control panel (`server.py` = uvicorn `backend.web.server:app`, `jobs.py`, `launcher.py`). `config.py` and
+the control panel (`server.py` = uvicorn `backend.app.server:app`, `jobs.py`, `launcher.py`). `config.py` and
 `db.py` stay at the top. The email writer is `mail.py`, not `email.py` (that would shadow Python's `email`).
 **Code-health split (2026-10-07, user asked; no logic changed):** `backend/core/metrics.py` (no heavy imports) is the one
 home of the volume and emissions metrics (`VOLUMES`, `EMISSIONS`: summary column, report label, activity, products),
@@ -128,7 +141,7 @@ Proven with a baseline: evidence for all 38 target operators, the system prompt,
 summary identical before and after. **Since 2026-10-02 no import loads the embedding model**: `documents/embeddings.
 get_model()` loads it on first use (embedding new chunks; `retrieval._encode` for in-situ passages), and the slow
 `langchain_text_splitters` / `langchain_community` imports sit inside `split_documents` and `load_pdf` (their package
-imports pull in sentence-transformers + transformers). Importing `report.evidence`, `web.server` or `pipeline.update`
+imports pull in sentence-transformers + transformers). Importing `report.evidence`, `app.server` or `pipeline.update`
 went from ~9 s to ~1 s; a report loads the model only for an operator with in-situ decks. Keep these imports lazy.
 
 ## How a report works (keep it this way)
@@ -207,11 +220,11 @@ went from ~9 s to ~1 s; a report loads the model only for an operator with in-si
    bullets on 2026-09-30 for more detail; costs output tokens, not requests). Models sometimes use `##` for the
    sections (and `###` per operator): `split_summary` and `format_report_to_html` handle either level.
 
-The web app (menu 2) is a **control panel, not a chat** (since 2026-09-28): `backend/web/server.py` exposes
+The web app (menu 2) is a **control panel, not a chat** (since 2026-09-28): `backend/app/server.py` exposes
 `/status` (data age, free requests left, target list, next report's operators, `summary` built_at/rows), `/jobs`
 (run "update", "report" or "update_report" = menu 3, 4, 1) and `/export/operator_summary` (the panel's
 **Export CSV** button: the stored table as the last update built it, never rebuilt there, so it can't clash
-with a running update; 404 until built); `backend/web/jobs.py` runs **one action at a time** in a background
+with a running update; 404 until built); `backend/app/jobs.py` runs **one action at a time** in a background
 thread (a second start returns 409, so the database never has two writers) and captures printed output as a
 live log. **Shared run lock (2026-10-02):** `backend/core/run_lock.py` `RunLock(action, where)` = an OS lock on
 `data/atlas.lock` (msvcrt / fcntl, freed when the process ends, even on a crash; holder info in `atlas.lock.json`),
@@ -219,10 +232,10 @@ held by every web job and by menu options 1, 3, 4, 8, 9 (`main.LOCKED`), so the 
 of them at once (the panel answers 409 with who holds it; the menu prints it). Keep a reference to the acquired lock
 (a dropped object closes the file and frees it). Tests point `LOCK_PATH` at tmp (autouse fixture). The panel lets the user **pick up to 2 target-list operators** (default: the first 2 rows) and **edit
 the recipients for that run** (prefilled from `.env`, which is never changed); the server validates both
-before starting (`pick_operators` in `evidence.py`, email regex in `web/server.py`). Optional
+before starting (`pick_operators` in `evidence.py`, email regex in `app/server.py`). Optional
 `EMAIL_ALLOWED_DOMAINS` in `.env` (set to `chiralityresearch.com`) limits recipients; `check_recipients` in
 `report/mail.py` enforces it in `send_email` (menu and web) and the server checks it before a job starts. The chat,
-its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). Menu 2 (`backend/web/launcher.py`) starts
+its agent loop (`ask_llm`) and its search tools were removed (2026-09-28). Menu 2 (`backend/app/launcher.py`) starts
 the backend, waits until `/jobs/current` answers (60 s limit), then starts `npm start`; it refuses to start if
 port 8000 is already in use (another copy would answer the readiness check). React's dev server prints
 "Local" / "On Your Network" URLs on start — that is Create React App output, not a menu option.
@@ -691,7 +704,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     paged) → `bc_incidents`; the Dormant Well Population CSV (10,523; BC's dormancy rule, NOT Alberta's inactive) →
     `bc_dormant_wells`; names linked by exact name (`company_links` source bcer_registers: 81.6% of incidents, 98.9% of
     dormant wells; unlinked are mostly pipeline companies and merged predecessors: candidates for the company review).
-  - **`backend/map_data.py`** (no heavy imports): layers (compact tables), `detail(kind, id)`, `selection(wells,
+  - **`backend/app/pages/map_data.py`** (no heavy imports): layers (compact tables), `detail(kind, id)`, `selection(wells,
     facilities, shapes, codes)` (listed IDs ∪ points inside any shape, each once; production = wells only; incidents =
     inside shapes, 5 years) and `export_zip`; cached on the `loads` times of bcer, bcer_registers, companies and
     conformed; each well's monthly boe is a numpy matrix row; BC facility volumes held in the cache (facility_volumes'
@@ -832,7 +845,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
     merged per row and the outline kept (`geo.land_shape`); drawn area ÷ registry hectares median 0.996 (p10 0.993, p90
     1.011); 100% of 70,435 cells placed. **Expiry:** the registry's `expiry_date` is filled only for ended titles; active
     titles' first term ends on `initial_expiry_date` (10,865 of 11,043 are past it and continue), so "expiring" = first term
-    ends within 365 days (44 on 2026-10-21). `backend/land_data.py` (cached on bc_tenure + companies loads; each layer cached
+    ends within 365 days (44 on 2026-10-21). `backend/app/pages/land_data.py` (cached on bc_tenure + companies loads; each layer cached
     too): `land(codes)` GeoJSON (fill per title + outline features with `line`), `title_detail`, `land_selection`;
     `GET /map/land[?target=]` (0.88 MB gzipped; cold 1.7 s, warm 0.36 s), `/map/detail?kind=title`, `selection()["land"]`.
     Home: **Land (PNG titles)** layer (off by default, loaded on first switch-on, under the points), coloured by main holder
@@ -886,7 +899,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       their wells by LSD → section → township; all SK ones: 12,408 by section), `pipeline_segments`, `inactive_well_events`
       (BC dormant + AB inactive), AER release points and SK incidents (source `sk`) in `incident_events`, BC per-well rows
       copied into `well_production` (well_id = WA-event). The report and summaries still count `source = "aer"` only.
-    - `backend/map_data.py` reads only conformed tables, every province: well ids BC = WA, AB/SK = "AB-<licence>",
+    - `backend/app/pages/map_data.py` reads only conformed tables, every province: well ids BC = WA, AB/SK = "AB-<licence>",
       "SK-<licence>" (`map_id`, `well_key`, `label` "WA n" / "Licence n"); a licence's status = the most active of its
       events (`_status` covers AB modes, SK ACTIVE, BC ACT); production matrices only for wells with production
       (`prow`), filled with bincount from chunked raw-SQLite reads. Points per view: `view(bbox)` / `GET /map/view` (≤
@@ -915,7 +928,7 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       names). `CACHE_VERSION` (3) is part of the map cache key. Checked in Edge: two operators (a third refused),
       Clearwater in Alberta for them 267 wells framed, SK 59 formations; tests 33 map tests pass.
     - **Township grid layer (2026-10-28, user asked: an official township grid, Canada-wide):** Home's layers panel
-      "Township grid" (Lines and areas, off by default). `backend/survey_grid.py` (no heavy imports) fetches every
+      "Township grid" (Lines and areas, off by default). `backend/app/pages/survey_grid.py` (no heavy imports) fetches every
       Dominion Land Survey township once from two official map services and keeps it gzipped in
       `data/cache/survey_grid.json.gz` (delete it to fetch again; tests point `GRID_FILE` at tmp in conftest):
       Alberta's ATS v4.1 (layer 7, 7,237 townships, Open Government Licence – Alberta) and Indigenous Services Canada's
@@ -1609,7 +1622,7 @@ says. Suggested order, cheapest first: F2 → F1 → F4 → F3.
   wildlife/area affected; labels as AER gives them, incl. the legacy "Conversion from ENV system"). **New AER rule**
   (`aer.columns_changed`): a table whose columns differ from db.py is re-downloaded (no If-Modified-Since, fingerprint
   ignored) and recreated inside `save_snapshot`'s transaction (DELETE first, as silver); `operator_rows` reads only the
-  stored columns, so reports work before the reload. `backend/incident_log.py` (no heavy imports): the whole log read
+  stored columns, so reports work before the reload. `backend/app/pages/incident_log.py` (no heavy imports): the whole log read
   once and cached (key = `loads` times of aer_incidents and companies), gzipped JSON built once
   (`full_log_json`); `GET /data/incidents[?target=]` sends it with Content-Encoding gzip (~3.6 MB, ~33 MB unzipped;
   first request after an update ~5 s, then ~0.3 s; one target filtered from the cache). Proof: old vs new parser on the
@@ -1674,7 +1687,7 @@ says. Suggested order, cheapest first: F2 → F1 → F4 → F3.
   asked):** a per-move card (click a row: its facilities, their combined monthly production with the move marked) was
   built and removed together with its code (`move_detail`, `/data/acquisitions/move`, `TimeSeriesChart` marks/bands,
   `DataTable` onRowClick; never committed, so rebuild it if wanted back). `common/Figures.js` (shared with
-  Incidents). Backend `backend/acquisitions.py` (no heavy
+  Incidents). Backend `backend/app/pages/acquisitions.py` (no heavy
   imports; `_compute` ~16–20 s, cached on the facility_transfers `loads` time behind a lock; the backend warms it and the
   incident log in a thread at startup via a FastAPI lifespan handler, so visits answer in ~0.5–1 s): facility moves from
   `facility_operator_history` (consecutive periods, as `step4_summaries/transfers.py`), production = `facility_volumes` PROD oil +
@@ -1738,7 +1751,7 @@ says. Suggested order, cheapest first: F2 → F1 → F4 → F3.
   stopping; history before 2022 has no production. BC only on the map (AB/SK wells have no coordinates yet).
 - **F7. Faster pipeline loading on the map. PARTLY DONE 2026-10-28 (user asked: "it fails to fetch").** Not reproduced on
   the user's data (every direct and browser request answered 200), but found: (a) a backend error reaches the browser
-  without CORS headers, which it reports only as "Failed to fetch" → `ErrorsAsJson` ASGI middleware in `web/server.py`
+  without CORS headers, which it reports only as "Failed to fetch" → `ErrorsAsJson` ASGI middleware in `app/server.py`
   (added before CORS, so CORS wraps it) answers 500 `{"detail": "<Type>: <message>"}` and prints the traceback; (b)
   pipeline requests piled up (up to 8 open, slowest 9.2 s) → Home cancels superseded view and pipeline requests
   (AbortController), retries a pipelines request once on a dropped connection, shows pipeline failures in their own note

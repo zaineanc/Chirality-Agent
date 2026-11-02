@@ -230,7 +230,7 @@ then shows their combined wells, facilities, production, incidents and operators
 **Export selection** saves the selected wells and their monthly totals as CSV. Search finds a well or facility by name,
 WA number, facility code or survey location. The **Pipelines** layer draws BCER's permitted pipeline routes (routes
 recorded since July 2016, which include many older pipelines; Open Government Licence – British Columbia), solid when
-active or new; selections then add pipeline kilometres by type. The data comes from `backend/map_data.py`
+active or new; selections then add pipeline kilometres by type. The data comes from `backend/app/pages/map_data.py`
 (`/map/layers`, `/map/pipelines`, `/map/detail`, `/map/selection`, `/map/export`), prepared once after each update. Alberta and Saskatchewan wells have no coordinates
 in Atlas yet.
 
@@ -500,10 +500,23 @@ atlas-agent-v1/
 │   │   ├── output.py              # Splits JSON/report, links citations
 │   │   ├── mail.py                # Builds and sends the email
 │   │   └── business_context.py, quota.py  # Reads business_context/; free-request check (costs no request)
-│   └── web/                       # The control panel (menu 2)
-│       ├── server.py              # FastAPI API (/status, /jobs, /export/operator_summary)
+│   └── app/                       # The web app (menu 2)
+│       ├── server.py              # Makes the app (startup, errors, CORS), includes the routes, serves the built pages
+│       ├── routes/                # The endpoints, one file per group
+│       │   ├── status.py          # Warm-up (loading screen), /status, /updates
+│       │   ├── actions.py         # /jobs: update, report, update + report, one at a time; the error report
+│       │   ├── exports.py         # /export/..., /exports: downloads
+│       │   ├── data_pages.py      # /data/...: Operator Data, Incidents, Acquisitions
+│       │   ├── map.py             # /map/...: Home's map
+│       │   └── common.py          # Shared: gzipped JSON, a target's company group
+│       ├── pages/                 # The computations behind the pages (no web code)
+│       │   ├── map_data.py        # The map: points per view, details, selections, the table, the map cache
+│       │   ├── land_data.py       # BC land titles
+│       │   ├── survey_grid.py     # The township grid
+│       │   ├── incident_log.py    # The Incidents page's log
+│       │   └── acquisitions.py    # The Acquisitions page
 │       ├── jobs.py                # Runs one menu action at a time in the background
-│       └── launcher.py            # Starts the backend, waits until it answers, then the frontend
+│       └── launcher.py            # Menu 2 (builds and serves the app) and 11 (developer mode)
 ├── frontend/                      # React control panel (Atlas by Chirality)
 │   └── src/
 │       ├── App.js                 # Top navigation bar over the current page
