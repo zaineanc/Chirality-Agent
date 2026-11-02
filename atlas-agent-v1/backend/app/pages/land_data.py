@@ -4,7 +4,7 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 from sqlalchemy import select
-from .db import (get_engine, loads, bc_titles, bc_title_owners, bc_title_tracts, bc_title_rights, bc_title_wells,
+from ...db import (get_engine, loads, bc_titles, bc_title_owners, bc_title_tracts, bc_title_rights, bc_title_wells,
                  bc_title_shapes, bc_well_locations, company_links)
 from .incident_log import _group_names
 from .map_data import _plain

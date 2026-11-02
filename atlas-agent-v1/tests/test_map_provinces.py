@@ -93,7 +93,8 @@ def province_map(temp_pipeline, monkeypatch):
     completion at 06-01-050-05W2; facility SKBT0000001 in section 01-050-05W2 (no point: placed at its wells);
     incident 51832 (00181); flowline SK PS 1 (00181)."""
     from sqlalchemy import insert
-    from backend import db, map_data
+    from backend import db
+    from backend.app.pages import map_data
     from backend.pipeline.step3_conformed import conformed
     monkeypatch.setattr(map_data, "get_engine", lambda: temp_pipeline)
     map_data._cache.clear()
@@ -216,7 +217,7 @@ def test_saskatchewan_detail_search_and_pipelines(province_map):
 
 def test_formation_names():
     """Alberta pool names that name no formation are left out; Saskatchewan's completion lists are cleaned to names."""
-    from backend.map_data import _formation_label, sk_formation_names
+    from backend.app.pages.map_data import _formation_label, sk_formation_names
     assert _formation_label("CARDIUM A") == "Cardium" and _formation_label("COMMINGLED POOL 001") is None
     assert [_formation_label(p) for p in ("A CARDIUM A", "CLEARWATER C2C", "MFP8528 BLUESKY", "BASAL BELLY RIVER BBB",
                                           "D-3 A", "UPPER MANNVILLE")] == [

@@ -33,7 +33,7 @@ def test_exports_built_listed_and_streamed(temp_companies, tmp_path, monkeypatch
     from backend.pipeline.step3_conformed import conformed
     from backend.pipeline.step6_exports import exports as X
     from backend.pipeline.step4_summaries import operator_summary as S
-    from backend.web import server
+    from backend.app import server
     _data(company_ids.get_engine())
     company_ids.build_companies(str(tmp_path / "no_review.csv"))
     conformed.build_conformed()

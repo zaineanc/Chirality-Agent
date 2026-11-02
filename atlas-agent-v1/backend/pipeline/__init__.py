@@ -10,7 +10,7 @@ two writers at once). Each step reads what the steps before it wrote.
     4  step4_summaries/   facility transfers (acquisitions), then the operator and company summaries (the dataset)
     5  step5_monthly/     each target's monthly series
     6  step6_exports/     the CSV exports in data/exports/
-    7  map cache          backend/map_data.py prepare(): data/cache/map.pkl, so the map opens at once
+    7  map cache          backend/app/pages/map_data.py prepare(): data/cache/map.pkl, so the map opens at once
     8  link suggestions   step2_companies/company_candidates.py: new candidate company links for review
     9  statistics         backend/db optimize(): SQLite's query-planner statistics
 

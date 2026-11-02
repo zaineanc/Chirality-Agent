@@ -1,0 +1,154 @@
+# The app's status: the warm-up (the loading screen; the pages' data read at start and after each update),
+# /status (data age, free requests, the target list, the latest job) and /updates (the update log).
+import threading
+import time
+from fastapi import APIRouter
+from .. import jobs
+from ...core import alerts
+from ...core.run_lock import holder as lock_holder
+from ...core.config import EMAIL_RECIPIENTS, SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_ALLOWED_DOMAINS
+from ...report.quota import free_requests_left
+
+router = APIRouter()
+
+
+# The pages' data read when the backend starts, in this order (Home's map first: it is the page the app opens on), so
+# a first visit doesn't wait; a request meanwhile waits for the same computation. The frontend's loading screen shows
+# their progress (GET /warmup) and opens the app once every step has finished (or failed: e.g. no data yet).
+# After an update (here or in the terminal) the data version (the latest `loads` time) changes: the next /warmup
+# prepares the pages again, once the update has released the run lock, and the frontend reloads its pages when done.
+WARMUP_STEPS = [("layers", "Map"), ("incidents", "Incident log"), ("acquisitions", "Acquisitions")]
+
+
+_warmup = {}
+
+
+_rewarm_lock = threading.Lock()
+
+
+_version_engine = {}
+
+
+def _data_version():
+    """The data's version: the latest time any source or table was loaded (None before the first update)."""
+    from sqlalchemy import func, select
+    from ...db import loads, make_engine
+    try:
+        if "engine" not in _version_engine:  # polled: one engine, and no table creation (get_engine's)
+            _version_engine["engine"] = make_engine()
+        with _version_engine["engine"].connect() as conn:
+            return conn.execute(select(func.max(loads.c.loaded_at))).scalar()
+    except Exception:  # no database yet, or busy: try again on the next poll
+        return None
+
+
+def reset_warmup(version=None):
+    _warmup.clear()
+    _warmup.update(started=time.monotonic(), finished=None, version=version,
+                   steps={k: {"key": k, "label": label, "state": "waiting", "seconds": None} for k, label in WARMUP_STEPS})
+
+
+def run_warmup(readers):
+    """Reads each step's data ({key: function}), recording its state (running, done, error) and time; prints each."""
+    for key, label in WARMUP_STEPS:
+        step = _warmup["steps"][key]
+        step["state"], started = "running", time.monotonic()
+        try:
+            readers[key]()
+            step["state"] = "done"
+            print(f"[web] {label} ready in {time.monotonic() - started:.1f} s")
+        except Exception as e:  # no data yet (a fresh clone): the page says so when visited
+            step["state"] = "error"
+            print(f"[web] {label} not prepared: {e}")
+        step["seconds"] = round(time.monotonic() - started, 1)
+    _warmup["finished"] = time.monotonic()
+
+
+def _warm_pages(version=None):
+    reset_warmup(version if version is not None else _data_version())
+
+    def warm():
+        from ..pages.incident_log import incident_log
+        from ..pages.acquisitions import acquisitions
+        from ..pages.map_data import layers
+        run_warmup({"layers": layers, "incidents": incident_log, "acquisitions": acquisitions})
+    threading.Thread(target=warm, daemon=True).start()
+
+
+@router.get("/warmup")
+def warmup():
+    """The warm-up's progress (the loading screen; after an update the frontend's refresh): done, seconds since the
+    start, each step's state, and the data version it prepares. Starts a new warm-up when the data changed."""
+    if not _warmup:
+        reset_warmup()
+    with _rewarm_lock:
+        if _warmup["finished"] is not None:
+            version = _data_version()
+            if version and version != _warmup["version"] and lock_holder() is None:
+                _warm_pages(version)
+    end = _warmup["finished"] or time.monotonic()
+    return {"done": _warmup["finished"] is not None, "elapsed": round(end - _warmup["started"], 1),
+            "version": _warmup["version"], "steps": [dict(_warmup["steps"][k]) for k, _ in WARMUP_STEPS]}
+
+
+_provinces_cache = {}
+
+
+def _target_provinces(targets):
+    """The target list for the panel, each with the provinces its group has data in (a province report can be written
+    for those only); kept until the company groups or the volumes load again."""
+    from sqlalchemy import select
+    from ...db import get_engine, loads
+    from ...report.evidence import operator_provinces
+    with get_engine().connect() as conn:
+        key = tuple(conn.execute(select(loads.c.source, loads.c.loaded_at).where(
+            loads.c.source.in_(["companies", "petrinex_volumetric", "petrinex_volumetric_sk", "bcer"]))
+            .order_by(loads.c.source, loads.c.unit)).all())
+    names = tuple(t["name"] for t in targets)
+    if _provinces_cache.get("key") != (key, names):
+        found = {}
+        for t in targets:
+            try:
+                found[t["name"]] = operator_provinces(t)
+            except Exception:  # no data yet (a fresh clone): no province choice, every report covers all
+                found[t["name"]] = []
+        _provinces_cache.clear()
+        _provinces_cache.update(key=(key, names), found=found)
+    return [{"name": t["name"], "provinces": _provinces_cache["found"].get(t["name"], [])} for t in targets]
+
+
+@router.get("/status")
+def status():
+    from ...report import run
+    from ...report.evidence import load_report_operators, load_target_operators
+    from ...pipeline.step4_summaries.operator_summary import summary_record
+    data_note, found = run.data_status()
+    warnings = [w for w in found if not run.is_lag(w)]   # what an update can fix: "Needs an update"
+    notes = [w for w in found if run.is_lag(w)]          # a regulator publishing later: no update changes it
+    return {
+        "summary": summary_record(),  # {"built_at", "rows"} of the operator summary; None until an update builds it
+        "company_summary": summary_record("company"),  # the same for the one-row-per-company-group table
+        "data_note": data_note,
+        "warnings": warnings,
+        "notes": notes,
+        "requests": free_requests_left(),
+        "target_operators": _target_provinces(load_target_operators()),
+        "report_operators": [op["name"] for op in load_report_operators(run.REPORT_OPERATORS)],  # the default choice
+        "max_operators": run.REPORT_OPERATORS,
+        "email_configured": bool(SENDER_EMAIL and GMAIL_APP_PASSWORD),
+        "recipients": EMAIL_RECIPIENTS,
+        "allowed_domains": EMAIL_ALLOWED_DOMAINS,
+        "alert_configured": alerts.alert_configured(),  # an error report can be emailed (ALERT_EMAIL in .env)
+        "job": jobs.current(),
+    }
+
+
+@router.get("/updates")
+def updates(limit: int = 20):
+    """The update log: the latest Update data runs (newest first, with their "what's new" lines and each source's
+    result) and each source's freshness (last change, last check, usual rhythm, overdue)."""
+    from ...pipeline import update_log
+    engine = update_log.get_engine()
+    fresh = update_log.freshness(engine)
+    return {"runs": update_log.history(engine, limit), "sources": fresh,
+            "retry": update_log.retry_sources(engine, fresh)}  # the failed and the unchecked, for "Update failed and unchecked"

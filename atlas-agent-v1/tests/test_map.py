@@ -1,4 +1,4 @@
-"""The map: layers, views, point details, selections and their export (backend/map_data.py), and the map's API.
+"""The map: layers, views, point details, selections and their export (backend/app/pages/map_data.py), and the map's API.
 BC here; Alberta and Saskatchewan in test_map_provinces.py."""
 import pytest
 
@@ -15,7 +15,8 @@ def map_db(temp_pipeline, monkeypatch):
     BC00000002 cancelled, BC00000003 active but unplaced. Incidents: one 0.45 km north of well 00001 (2025), one 3.3 km
     north (2019)."""
     from sqlalchemy import insert
-    from backend import db, map_data
+    from backend import db
+    from backend.app.pages import map_data
     monkeypatch.setattr(map_data, "get_engine", lambda: temp_pipeline)
     map_data._cache.clear()
     well = lambda wa, mode, kind, ba: dict(well_id=f"BCWI{wa}000", province="BC", licence_number=wa, licensee_ba=ba,
@@ -139,7 +140,7 @@ def test_selection_production_is_wells_only(map_db):
 
 def test_inside_polygon():
     import numpy as np
-    from backend.map_data import inside
+    from backend.app.pages.map_data import inside
     lon, lat = np.array([0.5, 1.5, 0.5, 1.5, 5.0]), np.array([0.5, 0.5, 1.5, 1.5, 5.0])
     assert inside(lon, lat, [(0, 0), (2, 0), (2, 2), (0, 2)]).tolist() == [True, True, True, True, False]
     ell = [(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)]  # the notch is the top-right square
@@ -172,7 +173,7 @@ def test_export_zip_files(map_db):
 def test_status_categories():
     """Well statuses as the map colours them, every province; storage, source and disposal count as injection, as in
     Alberta's counts; Alberta's active thermal wells (a type, no mode) as producing."""
-    from backend.map_data import _status
+    from backend.app.pages.map_data import _status
     assert [_status(m, k) for m, k in (("ACT", "PROD"), ("ACT", "INJ"), ("ACT", "DISP"), ("ACT", "SRC"), ("ACT", "STOR"),
                                        ("ACT", "OBS"), ("SUSP", "PROD"), ("ABAN", "UND"), ("ABNZ", "PROD"), ("CANC", "UND"),
                                        (None, None))] == [
@@ -190,15 +191,16 @@ def map_client(map_db, monkeypatch):
     """The web app over map_db; target "BC Target" = BC00010's group, "AB Only" = an Alberta-only group."""
     from fastapi import HTTPException
     from fastapi.testclient import TestClient
-    from backend.web import server
+    from backend.app import server
+    from backend.app.routes import map as map_routes
 
     def codes(target):
         groups = {"BC Target": ("Northwind", ["BC00010"]), "AB Only": ("Alberta Co", ["T001"])}
         if target not in groups:
             raise HTTPException(status_code=404, detail="not on the list")
         return groups[target]
-    monkeypatch.setattr(server, "_target_codes", codes)
-    server._pipelines_answers.clear()
+    monkeypatch.setattr(map_routes, "_target_codes", codes)
+    map_routes._pipelines_answers.clear()
     return TestClient(server.app)
 
 
@@ -343,7 +345,7 @@ ORIGIN = {"Origin": "http://localhost:3000", "Accept-Encoding": "gzip"}
 def test_server_errors_reach_the_page_as_json(map_client, monkeypatch):
     """An error inside a request comes back as JSON with the CORS header, so the page can show it (without the header
     the browser only says "Failed to fetch")."""
-    from backend import map_data
+    from backend.app.pages import map_data
 
     def broken(*a, **k):
         raise RuntimeError("database is locked")
@@ -398,7 +400,7 @@ def test_township_grid_alberta_first_kept_and_served(map_client, tmp_path, monke
     label point; the grid is fetched once and kept; /map/grid sends it gzipped."""
     import gzip
     import json
-    from backend import survey_grid
+    from backend.app.pages import survey_grid
     box = lambda x, y: [[[x, y], [x + 0.1, y], [x + 0.1, y + 0.1], [x, y + 0.1], [x, y]]]
     alberta = [{"attributes": {"TWP": 24, "RGE": 1, "M": 5}, "geometry": {"rings": box(-114.1, 51.0)}}]
     canada = [{"attributes": {"TWP": 24, "RGE": 1, "MERIDIAN": "W5"}, "geometry": {"rings": box(-114.2, 50.9)}},
@@ -564,7 +566,7 @@ def test_map_cache_kept_beside_its_database(tmp_path):
     """Atlas's own database keeps its map cache in data/cache; another SQLite file (DATABASE_URL, e.g. a copy used for
     checks) keeps one beside itself, so a second backend on a copy never replaces the real database's saved cache."""
     import os
-    from backend import map_data
+    from backend.app.pages import map_data
     from backend.core.config import DATA_DIR
     copy = tmp_path / "copy" / "metafor.db"
     assert map_data._cache_file({}) == os.path.join(DATA_DIR, "cache", "map.pkl")

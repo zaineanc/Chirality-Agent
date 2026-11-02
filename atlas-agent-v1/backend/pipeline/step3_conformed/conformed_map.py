@@ -8,7 +8,7 @@ from ...db import (bc_well_locations, bc_facilities, bc_pipelines, bc_dormant_we
 from ...core.metrics import BC_NOT_BUILT
 
 # The map's conformed tables (pipeline/step3_conformed/conformed.py builds them): each province's own tables, as published, turned into
-# one shape, so backend/map_data.py reads one table per kind and never branches by province. A map well is a licence
+# one shape, so backend/app/pages/map_data.py reads one table per kind and never branches by province. A map well is a licence
 # (BC: the WA number) placed at its surface location; facilities without published coordinates are placed at the
 # wells of their land location (the same way BC's are). No heavy imports.
 

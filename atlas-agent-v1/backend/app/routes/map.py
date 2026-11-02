@@ -1,0 +1,276 @@
+# Home's map: the summary, the points per view, search, the table, the stepper, pipelines, land, the township
+# grid, a point's details and selections.
+import gzip
+import threading
+import requests
+from collections import OrderedDict
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from pydantic import BaseModel
+from .common import _json, _target_codes
+
+router = APIRouter()
+
+
+class MapSelection(BaseModel):
+    wells: list[str] = []
+    facilities: list[str] = []
+    shapes: list[list[list[float]]] = []   # each [[lon, lat], ...]
+    target: str | list[str] | None = None  # one target-list operator or up to MAP_TARGETS (their company groups)
+    statuses: list[str] | None = None     # the well statuses the map shows (None = all)
+    layers: list[str] | None = None       # the layers switched on (None = all)
+    province: str | None = None           # BC, AB or SK (None = every province)
+    formation: str | None = None          # wells with this formation only (None = every well)
+    field: str | None = None              # wells in this field only (None = every well)
+
+
+MAP_TARGETS = 2  # operators the map shows at once
+
+
+def _targets(target):
+    """The target names asked for (one name, a list of them, or none), at most MAP_TARGETS; 400 beyond."""
+    names = [t for t in ([target] if isinstance(target, str) else (target or [])) if t]
+    if len(names) > MAP_TARGETS:
+        raise HTTPException(status_code=400, detail=f"at most {MAP_TARGETS} operators at once")
+    return names
+
+
+def _map_codes(target):
+    """The BA codes of the company groups of the targets asked for (None = every operator)."""
+    names = _targets(target)
+    return set().union(*(_target_codes(t)[1] for t in names)) if names else None
+
+
+def _bbox(text):
+    """"west,south,east,north" as four floats; 400 when it isn't one."""
+    try:
+        w, s, e, n = (float(v) for v in str(text).split(","))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="bbox = west,south,east,north in degrees")
+    if not (-180 <= w <= e <= 180 and -90 <= s <= n <= 90):
+        raise HTTPException(status_code=400, detail="bbox = west,south,east,north in degrees")
+    return [w, s, e, n]
+
+
+def _list(text):
+    return [v for v in str(text).split(",") if v] if text is not None else None
+
+
+def _province(province):
+    """BC, AB or SK (None = every province); 400 for anything else."""
+    if province in (None, ""):
+        return None
+    if province not in ("BC", "AB", "SK"):
+        raise HTTPException(status_code=400, detail="province = BC, AB or SK")
+    return province
+
+
+@router.get("/map/layers")
+def map_layers(request: Request, target: list[str] | None = Query(None), province: str | None = None,
+               formation: str | None = None, field: str | None = None):
+    """The Map page's summary (BC, Alberta and Saskatchewan): operator names, the latest month, where the data is and
+    each layer's counts, for every operator or a target's company group; gzipped, built once until the next update.
+    The points come per view (/map/view)."""
+    from ..pages.map_data import layers
+    names = _targets(target)
+    groups = [{"name": t, "codes": sorted(_target_codes(t)[1])} for t in names]  # "colour by operator": a colour each
+    return _json(request, {**layers(_map_codes(names), _province(province), formation or None, field or None), "target": names,
+                           "targets": groups, "province": province})
+
+
+@router.get("/map/view")
+def map_view(request: Request, bbox: str, target: list[str] | None = Query(None), statuses: str | None = None,
+             layers: str | None = None, province: str | None = None, formation: str | None = None,
+             field: str | None = None):
+    """The points in a view (bbox = west,south,east,north): wells, facilities, incidents, inactive / dormant wells and
+    operator changes, each as compact rows, or a grid of counts when too many are in the view; gzipped."""
+    from ..pages.map_data import view
+    return _json(request, view(_bbox(bbox), _map_codes(target), _list(statuses), _list(layers), _province(province),
+                               formation or None, field or None))
+
+
+@router.get("/map/search")
+def map_search(q: str, target: list[str] | None = Query(None), province: str | None = None):
+    """Wells and facilities matching a name, id, licence or location (at most 20)."""
+    from ..pages.map_data import search
+    return search(q, _map_codes(target), province=_province(province))
+
+
+def _table_args(target, statuses, province, formation, field, bbox):
+    return dict(codes=_map_codes(target), statuses=_list(statuses), province=_province(province),
+                formation=formation or None, field=field or None, bbox=_bbox(bbox) if bbox else None)
+
+
+@router.get("/map/table")
+def map_table(request: Request, kind: str = "wells", page: int = 0, sort: str | None = None, desc: bool = False,
+              target: list[str] | None = Query(None), statuses: str | None = None, province: str | None = None,
+              formation: str | None = None, field: str | None = None, bbox: str | None = None):
+    """Home's table: one page (100 rows) of the wells or facilities the map's filters keep, in the stepper's order or
+    sorted by a column; `bbox` keeps only the view."""
+    from ..pages.map_data import table
+    try:
+        return _json(request, table(kind, page, sort=sort, desc=desc,
+                                    **_table_args(target, statuses, province, formation, field, bbox)))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/map/table.csv")
+def map_table_csv(kind: str = "wells", sort: str | None = None, desc: bool = False, target: list[str] | None = Query(None),
+                  statuses: str | None = None, province: str | None = None, formation: str | None = None,
+                  field: str | None = None, bbox: str | None = None):
+    """Every row of Home's table (the filters' wells or facilities, in the table's order) as a CSV file."""
+    from datetime import date
+    from ..pages.map_data import table_csv
+    try:
+        text = table_csv(kind, sort=sort, desc=desc, **_table_args(target, statuses, province, formation, field, bbox))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return Response(text, media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="map_{kind}_{date.today().isoformat()}.csv"'})
+
+
+class TableSelection(MapSelection):
+    """Home's table of a selection: the selection and the map's filters (MapSelection), plus the table's own picks."""
+    kind: str = "wells"
+    page: int = 0
+    sort: str | None = None
+    desc: bool = False
+
+
+def _table_selection_args(body):
+    return dict(sort=body.sort, desc=body.desc, codes=_map_codes(body.target), statuses=body.statuses,
+                province=_province(body.province), formation=body.formation or None, field=body.field or None,
+                selection={"wells": body.wells, "facilities": body.facilities, "shapes": body.shapes})
+
+
+@router.post("/map/table")
+def map_table_selection(request: Request, body: TableSelection):
+    """Home's table of a selection (the points picked and those inside the drawn areas), one page at a time."""
+    from ..pages.map_data import table
+    try:
+        return _json(request, table(body.kind, body.page, **_table_selection_args(body)))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/map/table.csv")
+def map_table_selection_csv(body: TableSelection):
+    """Every row of Home's table of a selection as a CSV file."""
+    from datetime import date
+    from ..pages.map_data import table_csv
+    try:
+        text = table_csv(body.kind, **_table_selection_args(body))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return Response(text, media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="map_selection_{body.kind}_{date.today().isoformat()}.csv"'})
+
+
+@router.get("/map/step")
+def map_step(index: int | None = None, target: list[str] | None = Query(None), statuses: str | None = None,
+             layers: str | None = None, province: str | None = None, formation: str | None = None,
+             field: str | None = None):
+    """The wells (best producers first) and facilities the map's filters keep, one at a time: the `index`-th (wrapping;
+    none = the counts only), for the map's ‹ › buttons."""
+    from ..pages.map_data import step
+    return step(index, _map_codes(target), _list(statuses), _list(layers), _province(province), formation or None,
+                field or None)
+
+
+@router.get("/map/pipelines")
+def map_pipelines(request: Request, target: list[str] | None = Query(None), bbox: str | None = None, limit: int = 10_000,
+                  province: str | None = None, zoom: int | None = None):
+    """The Map page's pipeline routes as GeoJSON (asked for when the layer is switched on): in a view (bbox) or
+    everywhere, at most `limit`, the longest first when there are too many, thinned for `zoom`; gzipped. The last
+    answers are kept (panning back to a view costs nothing) until the map's data changes."""
+    from ..pages import map_data
+    zoom = None if zoom is None else max(0, min(22, zoom))
+    key = (map_data._data().get("key"), tuple(_targets(target)), bbox, limit, province, zoom,
+           "gzip" in request.headers.get("accept-encoding", ""))
+    with _pipelines_lock:
+        body = _pipelines_answers.get(key)
+        if body is not None:
+            _pipelines_answers.move_to_end(key)
+    if body is None:
+        body = _json(request, map_data.pipelines(_map_codes(target), _bbox(bbox) if bbox else None, max(1, limit),
+                                                 _province(province), zoom)).body
+        with _pipelines_lock:
+            _pipelines_answers[key] = body
+            while len(_pipelines_answers) > PIPELINE_ANSWERS:
+                _pipelines_answers.popitem(last=False)
+    return Response(body, media_type="application/json", headers={"Content-Encoding": "gzip"} if key[-1] else None)
+
+
+PIPELINE_ANSWERS = 40  # pipeline answers kept (their bytes, gzipped: ~1 MB each at most)
+
+
+_pipelines_answers, _pipelines_lock = OrderedDict(), threading.Lock()
+
+
+@router.get("/map/land")
+def map_land(request: Request, target: list[str] | None = Query(None)):
+    """The Map page's BC land (active petroleum and natural gas titles: filled boxes and outlines) as GeoJSON, asked for
+    when the layer is switched on, gzipped; every holder or the targets' company groups."""
+    from ..pages.land_data import land
+    return _json(request, land(_map_codes(target)))
+
+
+@router.get("/map/grid")
+def map_grid(request: Request):
+    """The township grid (every Dominion Land Survey township's outline and label, from Alberta's and Canada's grids) as
+    GeoJSON, asked for when the layer is switched on; fetched from the governments' map services the first time."""
+    from ..pages.survey_grid import grid_gzip
+    try:
+        body = grid_gzip()
+    except (requests.RequestException, RuntimeError) as e:
+        raise HTTPException(status_code=502, detail=f"Couldn't download the township grid: {e}")
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        return Response(body, media_type="application/json", headers={"Content-Encoding": "gzip"})
+    return Response(gzip.decompress(body), media_type="application/json")
+
+
+@router.get("/map/detail")
+def map_detail(kind: str, id: str):
+    """One map point's details and history (kind: well, facility, incident or pipeline)."""
+    from ..pages.map_data import detail
+    found = detail(kind, id)
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"No {kind} {id!r} on the map.")
+    return found
+
+
+@router.post("/map/selection")
+def map_selection(body: MapSelection):
+    """Combined numbers for selected points and drawn shapes (400 for a shape that isn't one)."""
+    from ..pages.map_data import selection
+    try:
+        return selection(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses, body.layers,
+                         _province(body.province), body.formation or None, body.field or None)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/map/selection/details")
+def map_selection_details(body: MapSelection):
+    """The selection's "More details": volumes per product by month, operators, formations, wells, facilities,
+    incidents and operator changes (400 for a shape that isn't one)."""
+    from ..pages.map_data import selection_details
+    try:
+        return selection_details(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses,
+                                 body.layers, _province(body.province), body.formation or None, body.field or None)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/map/export")
+def map_export(body: MapSelection):
+    """The selection as a zip of two CSVs (its wells, and its monthly totals)."""
+    from datetime import date
+    from ..pages.map_data import export_zip
+    try:
+        data = export_zip(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses, body.layers,
+                          _province(body.province), body.formation or None, body.field or None)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="map_selection_{date.today().isoformat()}.zip"'})

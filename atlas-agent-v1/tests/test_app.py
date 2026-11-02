@@ -35,8 +35,9 @@ def test_list_tables_reads_only_and_flags_leftover_and_missing_tables(tmp_path):
 
 def test_api_status(monkeypatch):
     from fastapi.testclient import TestClient
-    from backend.web import server
-    monkeypatch.setattr(server, "free_requests_left", lambda: {"used": 3, "limit": 50, "remaining": 47})
+    from backend.app import server
+    from backend.app.routes import status as status_routes
+    monkeypatch.setattr(status_routes, "free_requests_left", lambda: {"used": 3, "limit": 50, "remaining": 47})
     data = TestClient(server.app).get("/status").json()
     assert data["data_note"].startswith("Data: ") and data["requests"]["remaining"] == 47
     from backend.report.run import REPORT_OPERATORS
@@ -47,8 +48,9 @@ def test_api_status(monkeypatch):
 def test_api_status_keeps_publishing_lag_out_of_the_update_warnings(monkeypatch):
     from fastapi.testclient import TestClient
     from backend.report import run
-    from backend.web import server
-    monkeypatch.setattr(server, "free_requests_left", lambda: {"used": 0, "limit": 50, "remaining": 50})
+    from backend.app import server
+    from backend.app.routes import status as status_routes
+    monkeypatch.setattr(status_routes, "free_requests_left", lambda: {"used": 0, "limit": 50, "remaining": 50})
     lag = run.lag_note("2026-08", "2026-09")
     assert lag.startswith("BC Energy Regulator hasn't released September 2026 yet: BC volumes end August 2026")
     assert "Nothing is wrong with Atlas" in lag and run.lag_note("2026-09", "2026-08").startswith("Petrinex hasn't released")
@@ -64,7 +66,8 @@ def test_api_status_keeps_publishing_lag_out_of_the_update_warnings(monkeypatch)
 def test_api_jobs_run_one_at_a_time(monkeypatch):
     import threading, time
     from fastapi.testclient import TestClient
-    from backend.web import server
+    from backend.app import server
+    from backend.app.routes import actions as actions_routes
     release = threading.Event()
 
     def slow_action(email):
@@ -72,7 +75,7 @@ def test_api_jobs_run_one_at_a_time(monkeypatch):
         release.wait(5)
         return {"failed": []}
 
-    monkeypatch.setitem(server.ACTIONS, "update", slow_action)
+    monkeypatch.setitem(actions_routes.ACTIONS, "update", slow_action)
     client = TestClient(server.app)
     assert client.post("/jobs", json={"kind": "nope"}).status_code == 400
     first = client.post("/jobs", json={"kind": "update"})
@@ -90,12 +93,13 @@ def test_api_jobs_run_one_at_a_time(monkeypatch):
 def test_api_failed_job_reports_error(monkeypatch):
     import time
     from fastapi.testclient import TestClient
-    from backend.web import server
+    from backend.app import server
+    from backend.app.routes import actions as actions_routes
 
     def broken(email):
         raise RuntimeError("no data")
 
-    monkeypatch.setitem(server.ACTIONS, "report", broken)
+    monkeypatch.setitem(actions_routes.ACTIONS, "report", broken)
     client = TestClient(server.app)
     client.post("/jobs", json={"kind": "report", "email": False})
     for _ in range(50):
@@ -111,13 +115,14 @@ def test_job_log_answers_like_a_console(monkeypatch):
     # with E900 "'_Tee' object has no attribute 'isatty'"
     import time, sys
     from fastapi.testclient import TestClient
-    from backend.web import server
+    from backend.app import server
+    from backend.app.routes import actions as actions_routes
 
     def asks_stdout(email):
         print("loading model")
         return {"tty": sys.stdout.isatty(), "encoding": sys.stdout.encoding}
 
-    monkeypatch.setitem(server.ACTIONS, "report", asks_stdout)
+    monkeypatch.setitem(actions_routes.ACTIONS, "report", asks_stdout)
     client = TestClient(server.app)
     client.post("/jobs", json={"kind": "report", "email": False})
     for _ in range(50):
@@ -193,9 +198,10 @@ def test_update_runs_only_the_sources_named(monkeypatch):
 def test_update_job_takes_sources(monkeypatch):
     """The web panel's update can name sources; unknown names are refused before anything starts."""
     from fastapi.testclient import TestClient
-    from backend.web import server
+    from backend.app import server
+    from backend.app.routes import actions as actions_routes
     asked = []
-    monkeypatch.setattr(server, "_update_data", lambda sources=None: asked.append(sources) or {"failed": []})
+    monkeypatch.setattr(actions_routes, "_update_data", lambda sources=None: asked.append(sources) or {"failed": []})
     client = TestClient(server.app)
     assert client.post("/jobs", json={"kind": "update", "email": False, "sources": ["nope"]}).status_code == 400
     assert client.post("/jobs", json={"kind": "update", "email": False, "sources": ["bcer", "sk_energy"]}).status_code == 202
@@ -221,7 +227,7 @@ class _FakeProcess:
 
 def test_wait_for_backend(monkeypatch):
     import requests
-    from backend.web import launcher as R
+    from backend.app import launcher as R
     answers = iter([requests.ConnectionError("not yet"), requests.ConnectionError("not yet")])
 
     class Ok:
@@ -241,7 +247,7 @@ def test_wait_for_backend(monkeypatch):
 
 
 def test_menu2_refuses_when_port_is_taken(monkeypatch, capsys):
-    from backend.web import launcher as R
+    from backend.app import launcher as R
     monkeypatch.setattr(R, "_port_in_use", lambda host, port: True)
     monkeypatch.setattr(R.subprocess, "Popen", lambda *a, **k: pytest.fail("must not start anything"))
     R.startup_frontend_and_backend()
@@ -249,7 +255,7 @@ def test_menu2_refuses_when_port_is_taken(monkeypatch, capsys):
 
 
 def test_menu2_does_not_start_frontend_if_backend_fails(monkeypatch, capsys):
-    from backend.web import launcher as R
+    from backend.app import launcher as R
     started = []
 
     def fake_popen(cmd, **kwargs):
@@ -283,7 +289,7 @@ def _frontend(tmp_path, built=True):
 def test_build_is_stale_when_missing_or_older_than_the_code(tmp_path):
     import os
     import time
-    from backend.web import launcher as R
+    from backend.app import launcher as R
     assert R.build_is_stale(str(_frontend(tmp_path / "a", built=False))) is True, "no build yet"
     front = _frontend(tmp_path / "b")
     assert R.build_is_stale(str(front)) is False, "built after the last code change"
@@ -295,7 +301,7 @@ def test_build_is_stale_when_missing_or_older_than_the_code(tmp_path):
 def test_menu2_builds_when_stale_then_serves_one_app_without_reload(tmp_path, monkeypatch, capsys):
     """Menu 2: build the frontend only when it is out of date, then start one backend (no --reload) that serves it;
     the browser opens on the backend's address."""
-    from backend.web import launcher as R
+    from backend.app import launcher as R
     front = _frontend(tmp_path, built=False)
     monkeypatch.setattr(R, "FRONTEND", str(front))
     monkeypatch.setattr(R, "_port_in_use", lambda host, port: False)
@@ -325,7 +331,7 @@ def test_menu2_builds_when_stale_then_serves_one_app_without_reload(tmp_path, mo
 
 
 def test_menu2_stops_when_the_build_fails(tmp_path, monkeypatch, capsys):
-    from backend.web import launcher as R
+    from backend.app import launcher as R
     monkeypatch.setattr(R, "FRONTEND", str(_frontend(tmp_path, built=False)))
     monkeypatch.setattr(R, "_port_in_use", lambda host, port: False)
 
@@ -341,7 +347,7 @@ def test_backend_serves_the_built_app_next_to_its_endpoints(tmp_path):
     """The built frontend is served at / by the backend; the backend's own endpoints still answer."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from backend.web import server
+    from backend.app import server
     build = tmp_path / "build"
     (build / "static" / "js").mkdir(parents=True)
     (build / "index.html").write_text("<html>Atlas</html>")
@@ -536,7 +542,7 @@ def test_check_connection_on_a_local_file(tmp_path, capsys):
 
 def _wait_for_job():
     import time
-    from backend.web import jobs
+    from backend.app import jobs
     for _ in range(200):
         if jobs.current()["status"] != "running":
             return jobs.current()
@@ -671,7 +677,7 @@ def test_menu_records_a_stopped_report(monkeypatch, capsys):
 def test_web_job_failures_and_error_report(monkeypatch):
     from fastapi.testclient import TestClient
     from backend.core import alerts
-    from backend.web import jobs, server
+    from backend.app import jobs, server
     sent = []
     monkeypatch.setattr(alerts, "send_alert", lambda items, label: sent.append(([f.code for f in items], label)))
     monkeypatch.setattr(alerts, "alert_configured", lambda: True)
@@ -761,7 +767,7 @@ def test_run_lock_is_shared_between_processes_and_freed_when_one_ends(tmp_path):
 def test_menu_and_web_jobs_wait_for_the_run_lock(monkeypatch, capsys):
     import main
     from backend.core.run_lock import RunLock
-    from backend.web import jobs
+    from backend.app import jobs
     monkeypatch.setattr(jobs, "_job", None)
     ran = []
     monkeypatch.setattr(main, "run", lambda choice: ran.append(choice))
@@ -856,19 +862,20 @@ def test_warmup_reports_each_step_map_first(monkeypatch):
     """The backend's start-up warm-up (shown by the frontend's loading screen): the map first, each step's state and
     time, a failed step recorded without stopping the rest; /warmup reports it."""
     from fastapi.testclient import TestClient
-    from backend.web import server
+    from backend.app import server
+    from backend.app.routes import status as status_routes
     ran = []
     def broken():
         ran.append("incidents")
         raise RuntimeError("no data yet")
     readers = {"layers": lambda: ran.append("layers"), "incidents": broken,
                "acquisitions": lambda: ran.append("acquisitions")}
-    monkeypatch.setattr(server, "_data_version", lambda: "2026-10-26T11:44:42")
-    server.reset_warmup("2026-10-26T11:44:42")
+    monkeypatch.setattr(status_routes, "_data_version", lambda: "2026-10-26T11:44:42")
+    status_routes.reset_warmup("2026-10-26T11:44:42")
     client = TestClient(server.app)
     before = client.get("/warmup").json()
     assert before["done"] is False and [s["state"] for s in before["steps"]] == ["waiting"] * 3
-    server.run_warmup(readers)
+    status_routes.run_warmup(readers)
     after = client.get("/warmup").json()
     assert ran == ["layers", "incidents", "acquisitions"], "the map (Home) first"
     assert [s["key"] for s in after["steps"]] == ["layers", "incidents", "acquisitions"]
@@ -881,15 +888,16 @@ def test_warmup_runs_again_once_an_update_changed_the_data(monkeypatch):
     """After an update the pages' data is prepared again (the frontend then reloads them): /warmup starts a new
     warm-up for the newer data, but not while an update still holds the run lock."""
     from fastapi.testclient import TestClient
-    from backend.web import server
+    from backend.app import server
+    from backend.app.routes import status as status_routes
     started = []
-    monkeypatch.setattr(server, "_warm_pages", lambda version=None: (started.append(version), server.reset_warmup(version)))
+    monkeypatch.setattr(status_routes, "_warm_pages", lambda version=None: (started.append(version), status_routes.reset_warmup(version)))
     version = {"v": "2026-10-26T09:00:00"}
-    monkeypatch.setattr(server, "_data_version", lambda: version["v"])
+    monkeypatch.setattr(status_routes, "_data_version", lambda: version["v"])
     held = {"h": None}
-    monkeypatch.setattr(server, "lock_holder", lambda: held["h"])
-    server.reset_warmup("2026-10-26T09:00:00")
-    server.run_warmup({"layers": lambda: None, "incidents": lambda: None, "acquisitions": lambda: None})
+    monkeypatch.setattr(status_routes, "lock_holder", lambda: held["h"])
+    status_routes.reset_warmup("2026-10-26T09:00:00")
+    status_routes.run_warmup({"layers": lambda: None, "incidents": lambda: None, "acquisitions": lambda: None})
     client = TestClient(server.app)
 
     assert client.get("/warmup").json()["done"] is True and started == [], "same data: nothing to do"

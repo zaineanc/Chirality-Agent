@@ -37,9 +37,9 @@ def exports_in_tmp(monkeypatch, tmp_path):
     """The Exports page's files and the saved map cache go to a temp folder, so no test writes data/."""
     from backend.pipeline.step6_exports import exports
     monkeypatch.setattr(exports, "LATEST_DIR", str(tmp_path / "exports_latest"))
-    from backend import map_data
+    from backend.app.pages import map_data
     monkeypatch.setattr(map_data, "CACHE_FILE", str(tmp_path / "map_cache.pkl"))  # never data/cache in tests
-    from backend import survey_grid
+    from backend.app.pages import survey_grid
     monkeypatch.setattr(survey_grid, "GRID_FILE", str(tmp_path / "survey_grid.json.gz"))
 
 

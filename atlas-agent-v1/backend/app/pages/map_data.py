@@ -11,14 +11,14 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 from sqlalchemy import select
-from .db import (get_engine, loads, well_locations, well_infrastructure, well_production, bc_completions, bc_well_injection,
+from ...db import (get_engine, loads, well_locations, well_infrastructure, well_production, bc_completions, bc_well_injection,
                  facility_locations, facility_volumes, facility_operator_history, incident_events, bc_incidents,
                  inactive_well_events, business_associates, bc_codes, pipeline_segments, ab_pipelines, sk_pipelines,
                  sk_well_locations, sk_incidents, bc_pipelines)
-from .core.config import DATA_DIR
-from .db.connection import LOCAL_SQLITE_URL, DatabaseSettings
+from ...core.config import DATA_DIR
+from ...db.connection import LOCAL_SQLITE_URL, DatabaseSettings
 from .incident_log import _group_names
-from .core.metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS
+from ...core.metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS
 
 # The Map page's data, every province (BC, Alberta, Saskatchewan), from the conformed tables (pipeline/step3_conformed/conformed.py):
 # wells, facilities, incidents, inactive (AB) / dormant (BC) wells, operator changes and pipelines, plus point details and

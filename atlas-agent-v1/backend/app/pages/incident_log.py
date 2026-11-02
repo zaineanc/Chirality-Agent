@@ -2,7 +2,7 @@ import gzip
 import json
 import pandas as pd
 from sqlalchemy import inspect, select
-from .db import get_engine, incidents, incident_events, companies, company_identifiers, loads
+from ...db import get_engine, incidents, incident_events, companies, company_identifiers, loads
 
 # The Incidents page's log: every release in the conformed incident_events (AER's with its own extra columns) with
 # its licensee's company group (our confirmed company links; blank for codes outside them). Read-only. No heavy imports.
@@ -60,7 +60,7 @@ def _read(conn):
 
 
 def _full_log():
-    from .pipeline.step3_conformed.conformed import ensure_built
+    from ...pipeline.step3_conformed.conformed import ensure_built
     ensure_built(get_engine())  # a database no update has built the conformed table in yet
     with get_engine().connect() as conn:
         key = tuple(conn.execute(select(loads.c.source, loads.c.loaded_at)

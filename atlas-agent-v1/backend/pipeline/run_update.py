@@ -12,7 +12,7 @@ from .step6_exports.exports import build_exports
 from .step2_companies.company_ids import build_companies
 from .step3_conformed.conformed import build_conformed_safely
 from .step2_companies.company_candidates import write_candidates
-from ..map_data import prepare as prepare_map
+from ..app.pages.map_data import prepare as prepare_map
 from ..db import optimize as optimize_database
 from ..documents.embeddings import get_model
 from ..documents.registry import SOURCES

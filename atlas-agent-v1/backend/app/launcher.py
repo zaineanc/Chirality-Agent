@@ -73,7 +73,7 @@ def start_app():
             return
     processes = []
     try:
-        processes.append(subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.web.server:app",
+        processes.append(subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.app.server:app",
                                            "--host", BACKEND_HOST, "--port", str(BACKEND_PORT)], cwd=PROJECT_ROOT))
         print("Starting Atlas...")
         started = time.monotonic()
@@ -118,7 +118,7 @@ def startup_frontend_and_backend():
     try:
         backend_cmd = [
             sys.executable, "-m", "uvicorn",
-            "backend.web.server:app",
+            "backend.app.server:app",
             "--host", BACKEND_HOST,
             "--port", str(BACKEND_PORT),
             "--reload",

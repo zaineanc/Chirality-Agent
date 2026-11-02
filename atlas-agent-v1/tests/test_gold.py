@@ -71,7 +71,7 @@ def test_operator_summary_uses_the_report_definitions():
 
 def test_api_exports_the_stored_summary(temp_summary):
     from fastapi.testclient import TestClient
-    from backend.web import server
+    from backend.app import server
     S, _ = temp_summary
     client = TestClient(server.app)
     missing = client.get("/export/operator_summary")
@@ -94,7 +94,7 @@ def test_api_exports_the_stored_summary(temp_summary):
 
 def test_api_export_does_not_rebuild(temp_summary, monkeypatch):
     from fastapi.testclient import TestClient
-    from backend.web import server
+    from backend.app import server
     S, _ = temp_summary
     S.build_operator_summary()
     monkeypatch.setattr(S, "build_operator_summary", lambda *a: pytest.fail("the export must not rebuild the table"))
@@ -134,7 +134,7 @@ def test_target_summaries_cut_both_tables_to_the_list(temp_companies, monkeypatc
     from backend.core import targets
     from backend.pipeline.step2_companies import company_ids
     from backend.pipeline.step4_summaries import operator_summary as S
-    from backend.web import server
+    from backend.app import server
     company_ids.build_companies(_review(temp_companies / "targets.csv", [
         {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"}]))
     S.build_operator_summary()
@@ -217,7 +217,7 @@ def test_monthly_series_per_target(temp_companies, monkeypatch):
     from backend.pipeline.step3_conformed import conformed
     from backend.pipeline.step5_monthly import monthly as M
     from backend.pipeline.step4_summaries import operator_summary as S
-    from backend.web import server
+    from backend.app import server
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.volumes), [
             {"production_month": "2026-07", "operator_ba_id": "T001", "operator_name": "NORTHWIND RESOURCES LTD.",
@@ -294,7 +294,7 @@ def test_monthly_series_for_every_operator(temp_companies, monkeypatch):
     from backend.pipeline.step3_conformed import conformed
     from backend.pipeline.step5_monthly import monthly as M
     from backend.pipeline.step4_summaries import operator_summary as S
-    from backend.web import server
+    from backend.app import server
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.volumes), [
             {"production_month": "2026-07", "operator_ba_id": "T001", "operator_name": "NORTHWIND RESOURCES LTD.",
@@ -458,7 +458,7 @@ def test_data_page_production_series(temp_companies, monkeypatch):
     from backend import db
     from backend.core import targets
     from backend.pipeline.step2_companies import company_ids
-    from backend.web import server
+    from backend.app import server
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.volumes), [
             {"production_month": "2026-08", "operator_ba_id": "10001", "operator_name": "Northwind Resources Ltd",
@@ -488,12 +488,13 @@ def test_data_page_production_series(temp_companies, monkeypatch):
 def test_incident_log_for_all_operators_and_one_target(temp_companies, monkeypatch):
     from sqlalchemy import insert
     from fastapi.testclient import TestClient
-    from backend import db, incident_log
+    from backend import db
+    from backend.app.pages import incident_log
     from backend.core import targets
     from backend.pipeline.step2_companies import company_ids
     from backend.pipeline.step3_conformed import conformed
     from backend.pipeline.step4_summaries import operator_summary as S
-    from backend.web import server
+    from backend.app import server
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.incidents).values(
             incident_number="X2", incident_date="2026-08-20", ba_code="T001", licensee_name="Northwind",
@@ -530,9 +531,10 @@ def test_acquisitions_compare_moved_facilities_with_typical(tmp_path, monkeypatc
     above its 6 months before; the others fall 10%: typical -10%, vs typical = 1.2 / 0.9 - 1 = +33.3%."""
     from sqlalchemy import insert
     from fastapi.testclient import TestClient
-    from backend import db, acquisitions as A
+    from backend import db
+    from backend.app.pages import acquisitions as A
     from backend.core import targets
-    from backend.web import server
+    from backend.app import server
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'acq.db').as_posix()}")
     monkeypatch.setattr(A, "get_engine", lambda: engine)
     A._cache.clear()
@@ -587,7 +589,8 @@ def test_readers_use_conformed_incidents(temp_companies, monkeypatch):
     Incidents page's log: they all read the conformed table."""
     from datetime import date
     from sqlalchemy import insert
-    from backend import db, incident_log
+    from backend import db
+    from backend.app.pages import incident_log
     from backend.pipeline.step2_companies import company_ids
     from backend.pipeline.step4_summaries import operator_summary as S
     from backend.report import evidence

@@ -1,0 +1,80 @@
+import os
+import traceback
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from ..core.config import PROJECT_ROOT
+from .routes import actions, data_pages, exports, map, status
+
+# The web app's control panel: the same actions as the menu in main.py (update data, email the report, or
+# both), run one at a time in the background, plus the data's status and the operator summary's CSV (menu 5). There is no chat endpoint, so the
+# web app only uses LLM requests when someone generates a report.
+# This file makes the app (startup, error answers, CORS) and serves the built pages; the endpoints are in routes/:
+# status.py (warm-up, /status, /updates), actions.py (/jobs), exports.py (downloads), data_pages.py (/data/...) and
+# map.py (/map/...). The computations behind the pages are in pages/.
+
+
+@asynccontextmanager
+async def _lifespan(app):
+    status._warm_pages()
+    yield
+
+
+app = FastAPI(lifespan=_lifespan)
+
+
+class ErrorsAsJson:
+    """An error inside a request answered as JSON (500, {"detail": ...}) inside the CORS middleware, so the browser
+    can read it and the page shows what went wrong (an error that escapes reaches the browser without CORS headers,
+    which it reports only as "Failed to fetch"). The traceback is printed in the backend's console."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        started = False
+
+        async def sending(message):
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+        try:
+            await self.app(scope, receive, sending)
+        except Exception as e:
+            if started:  # the answer had begun: nothing more can be sent
+                raise
+            traceback.print_exc()
+            await JSONResponse({"detail": f"{type(e).__name__}: {e}"}, status_code=500)(scope, receive, send)
+
+
+app.add_middleware(ErrorsAsJson)  # added before CORS, so CORS wraps it and adds its headers to the error too
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["Content-Disposition"],  # the monthly export's file name
+)
+
+for routes in (status, actions, exports, data_pages, map):  # the endpoints, in the order they were written
+    app.include_router(routes.router)
+
+
+# ---------- the built app (menu 2) ----------
+
+def mount_frontend(app, build_dir):
+    """Serve the built frontend (npm run build) at / next to the endpoints above, which are matched first: one address
+    for the pages and the backend. False (nothing mounted) when there is no build."""
+    if not os.path.isfile(os.path.join(build_dir, "index.html")):
+        return False
+    app.mount("/", StaticFiles(directory=build_dir, html=True), name="app")
+    return True
+
+
+mount_frontend(app, os.path.join(PROJECT_ROOT, "frontend", "build"))

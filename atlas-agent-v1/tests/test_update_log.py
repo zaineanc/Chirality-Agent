@@ -75,7 +75,7 @@ def test_update_log_never_breaks_the_update(temp_pipeline, monkeypatch):
 def test_updates_endpoint(temp_pipeline, monkeypatch):
     from fastapi.testclient import TestClient
     from backend.pipeline import update_log as U
-    from backend.web import server
+    from backend.app import server
     run = U.start(temp_pipeline, now=datetime(2026, 10, 26, 9, 0, 0))
     U.finish(temp_pipeline, run, [], now=datetime(2026, 10, 26, 9, 5, 0))
     monkeypatch.setattr(U, "get_engine", lambda: temp_pipeline)

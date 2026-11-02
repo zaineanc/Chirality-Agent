@@ -104,7 +104,7 @@ def land_db(temp_pipeline, monkeypatch):
     """temp_pipeline with the tiny extract loaded by the bc_tenure source (minimum row counts lowered)."""
     from backend.pipeline.common import runner
     from backend.pipeline.step1_sources import bc_tenure
-    from backend import land_data
+    from backend.app.pages import land_data
     monkeypatch.setattr(bc_tenure, "fetch", lambda *a, **k: _extract())
     monkeypatch.setattr(bc_tenure, "get_engine", lambda: temp_pipeline)
     monkeypatch.setattr(bc_tenure, "MIN_TITLES", 1)

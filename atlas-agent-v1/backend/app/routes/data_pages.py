@@ -1,0 +1,83 @@
+# The data pages: Operator Data (production, areas), Incidents and Acquisitions.
+import calendar
+from fastapi import APIRouter, HTTPException, Request, Response
+from .common import _json, _target_codes
+
+router = APIRouter()
+
+
+@router.get("/data/production")
+def production_series(target: str):
+    """One target's monthly production for the Data page's chart: its company group's volumes per month and province
+    (the same series as the monthly export, computed from the stored data, read-only)."""
+    from ...pipeline.step5_monthly.monthly import compute_monthly
+    from ...core.targets import load_target_operators
+    chosen = [t for t in load_target_operators() if t["name"] == target]
+    if not chosen:
+        raise HTTPException(status_code=404, detail=f"{target!r} isn't on the target list.")
+    df = compute_monthly(chosen)
+    if df.empty:
+        return {"target": target, "group_name": None, "ba_codes": [], "provinces": [], "rows": []}
+    columns = ["month", "province", "days", "oil_m3", "condensate_m3", "gas_e3m3", "water_produced_m3", "boe_per_day",
+               "liquids_share", "water_injected_m3", "steam_injected_m3", "source_water_m3", "flared_e3m3", "vented_e3m3",
+               "fuel_e3m3", "wells_spudded", "facilities_acquired", "facilities_divested", "releases"]
+    rows = df[columns].astype(object).where(df[columns].notna(), None).to_dict("records")
+    return {"target": target, "group_name": df.group_name.iloc[0], "ba_codes": df.ba_codes.iloc[0].split("; "),
+            "provinces": sorted(p for p in df.province.unique() if p != "All"), "rows": rows}
+
+
+@router.get("/data/incidents")
+def incident_log_rows(request: Request, target: str | None = None):
+    """The Incidents page's log: every AER release, or (target = a target-list name) those of its company group's
+    codes, with each licensee's company group. Compact: field names once, then one list per release, oldest first.
+    The whole log (~33 MB of JSON) is sent gzipped (~3.5 MB), built once until the next update."""
+    from ..pages.incident_log import incident_log, full_log_json
+    if not target:
+        extra = {"target": None, "group_name": None, "ba_codes": None}
+        if "gzip" in request.headers.get("accept-encoding", ""):
+            return Response(full_log_json(extra), media_type="application/json", headers={"Content-Encoding": "gzip"})
+        return {**incident_log(), **extra}
+    group_name, codes = _target_codes(target)
+    return {**incident_log(codes), "target": target, "group_name": group_name, "ba_codes": codes}
+
+
+@router.get("/data/acquisitions")
+def acquisition_moves(request: Request, target: str | None = None):
+    """The Acquisitions page: every operator move (month × seller × buyer, Petrinex Facility Operator History) with,
+    inside the volume data, the moved facilities' production before and after against typical, plus a table per buyer;
+    or (target = a target-list name) the moves its company group bought or sold."""
+    from ..pages.acquisitions import acquisitions
+    if not target:
+        return _json(request, {**acquisitions(), "target": None, "group_name": None, "ba_codes": None})
+    group_name, codes = _target_codes(target)
+    return _json(request, {**acquisitions(codes), "target": target, "group_name": group_name, "ba_codes": codes})
+
+
+_area_cache = {}
+
+
+@router.get("/data/areas")
+def production_areas(target: str):
+    """One target's production by area for the Data overview (Alberta: Petrinex field; Saskatchewan: pool; else
+    township-range), per month and province, from the stored facility volumes. Compact: area names once, then rows
+    [month, province, area index, boe in the month, facilities]. ~5 s for the largest target, so kept until the next
+    data build (keyed on the operator summary's build time)."""
+    from ...pipeline.step5_monthly.monthly import compute_breakdowns
+    from ...pipeline.step4_summaries.operator_summary import summary_record
+    from ...core.targets import load_target_operators
+    chosen = [t for t in load_target_operators() if t["name"] == target]
+    if not chosen:
+        raise HTTPException(status_code=404, detail=f"{target!r} isn't on the target list.")
+    built = (summary_record() or {}).get("built_at")
+    key = (target, built)
+    if key not in _area_cache:
+        by_area = compute_breakdowns(chosen)[1]
+        areas = sorted(by_area.area.unique()) if len(by_area) else []
+        index = {a: i for i, a in enumerate(areas)}
+        days = [calendar.monthrange(int(m[:4]), int(m[5:7]))[1] for m in by_area.month]
+        rows = [[m, p, index[a], round(float(b) * d, 1), int(f)]
+                for m, p, a, b, d, f in zip(by_area.month, by_area.province, by_area.area, by_area.boe_per_day, days,
+                                            by_area.facilities)] if len(by_area) else []
+        _area_cache.clear()  # one target at a time is enough; a new build changes the key anyway
+        _area_cache[key] = {"target": target, "areas": areas, "rows": rows}
+    return _area_cache[key]

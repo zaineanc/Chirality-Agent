@@ -327,9 +327,10 @@ def test_pick_operators():
 
 def test_api_rejects_bad_choices(monkeypatch):
     from fastapi.testclient import TestClient
-    from backend.web import server
+    from backend.app import server
+    from backend.app.routes import actions as actions_routes
     from backend.report.evidence import load_target_operators
-    monkeypatch.setitem(server.ACTIONS, "report", lambda req: pytest.fail("must not start"))
+    monkeypatch.setitem(actions_routes.ACTIONS, "report", lambda req: pytest.fail("must not start"))
     client = TestClient(server.app)
     names = [op["name"] for op in load_target_operators()]
     cases = [({"operators": ["No Such Energy Ltd."], "email": False}, "Not on the target list"),
@@ -384,10 +385,11 @@ def test_send_email_blocks_outside_domain_before_connecting(monkeypatch):
 
 def test_api_rejects_outside_domain(monkeypatch):
     from fastapi.testclient import TestClient
-    from backend.web import server
+    from backend.app import server
+    from backend.app.routes import actions as actions_routes
     from backend.report import mail as writer
     monkeypatch.setattr(writer, "EMAIL_ALLOWED_DOMAINS", ["chiralityresearch.com"])
-    monkeypatch.setitem(server.ACTIONS, "report", lambda req: pytest.fail("must not start"))
+    monkeypatch.setitem(actions_routes.ACTIONS, "report", lambda req: pytest.fail("must not start"))
     response = TestClient(server.app).post("/jobs", json={"kind": "report", "email": True,
                                                           "recipients": ["someone@gmail.com"]})
     assert response.status_code == 400 and "@chiralityresearch.com" in response.json()["detail"]
@@ -706,10 +708,11 @@ def test_province_report_is_checked_before_it_starts(monkeypatch):
     """A report on one province: an unknown province, or an operator with no data there, is refused before anything
     runs; the panel's target list says which provinces each operator has data in."""
     from fastapi.testclient import TestClient
-    from backend.web import server
+    from backend.app import server
+    from backend.app.routes import actions as actions_routes, status as status_routes
     from backend.report.evidence import load_target_operators, operator_provinces
-    monkeypatch.setitem(server.ACTIONS, "report", lambda req: pytest.fail("must not start"))
-    monkeypatch.setattr(server, "free_requests_left", lambda: {"used": 0, "limit": 50, "remaining": 50})
+    monkeypatch.setitem(actions_routes.ACTIONS, "report", lambda req: pytest.fail("must not start"))
+    monkeypatch.setattr(status_routes, "free_requests_left", lambda: {"used": 0, "limit": 50, "remaining": 50})
     client = TestClient(server.app)
     targets = load_target_operators()
     listed = {t["name"]: t["provinces"] for t in client.get("/status").json()["target_operators"]}
