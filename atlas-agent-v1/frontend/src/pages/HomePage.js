@@ -416,6 +416,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   useEffect(() => {
     if (!demoRun) return undefined;
     resetHome("AB");
+    setChosen(status?.report_operators ?? null);  // the report's operators, under their made-up names
     let current = true;
     getMapSearch(DEMO_LICENCE, null, "AB").then(found => { if (current) setDemoWell(found.find(f => f.kind === "well") || null); })
       .catch(e => setError(e.message));
@@ -427,6 +428,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     else if (wasDemo.current) {
       wasDemo.current = false;
       resetHome(FIRST_PROVINCE);
+      setChosen(null);  // the real names again, once the status reloads
       setDemoSearch(null);
       setPanel("filters");
     }

@@ -28,6 +28,8 @@ let fakes = new Map();   // exact real string → its fake
 let reals = new Map();   // fake → exact real string
 let codes = new Map();   // real code → fake code
 let words = new Map();   // distinctive word (upper case) → the fake's first word
+let whole = null;        // the protected companies' full names in free text: [pattern, { NAME (upper case): fake }]
+let guarded = new Map();  // a protected company's full name (upper case) → fake
 let next = 0;
 
 export const demoOn = () => on;
@@ -35,6 +37,7 @@ export function setDemo(value) {
   on = value;
   if (!value) {
     names = new Map(); fakes = new Map(); reals = new Map(); codes = new Map(); words = new Map(); next = 0;
+    whole = null; guarded = new Map();
   }
 }
 
@@ -61,9 +64,11 @@ function fakeCode(real) {
   if (!codes.has(real)) codes.set(real, `Z${(codes.size + 1).toString(36).toUpperCase().padStart(3, "0")}`);
   return codes.get(real);
 }
-// a protected company (the target list's, the demo well's): its distinctive first word is blacked out in free text
+// a protected company (the target list's, the demo well's): its full name, and its distinctive first word, are blacked
+// out in free text
 function protect(real) {
   const fake = fakeName(real);
+  [real, real.replace(LEGAL, "").replace(/[\s,]+$/, "")].filter(n => n.length >= 4).forEach(n => guarded.set(n.toUpperCase(), fake));
   const word = normal(real).split(" ").find(w => w.length >= 3 && !GENERIC.has(w));
   if (word) words.set(word, fake.split(" ")[0]);
 }
@@ -72,6 +77,9 @@ function protect(real) {
 export function learn({ operators = {}, targets = [], protectedNames = [] }) {
   targets.forEach(t => protect(t));
   protectedNames.filter(Boolean).forEach(protect);
+  const escape = t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const list = [...guarded.keys()].sort((a, b) => b.length - a.length);
+  whole = list.length ? new RegExp(list.map(escape).join("|"), "gi") : null;
   Object.entries(operators).forEach(([code, [name, group] = []]) => {
     fakeCode(code);
     if (name) fakeName(name);
@@ -84,8 +92,9 @@ export const real = value => (on && typeof value === "string" ? reals.get(value)
   : on && Array.isArray(value) ? value.map(v => reals.get(v) || v) : value);
 
 function scrub(text) {
-  if (!words.size || text.length < 3) return text;
-  return text.replace(/[A-Za-z][A-Za-z&'-]*/g, w => (words.has(w.toUpperCase()) ? words.get(w.toUpperCase()) : w));
+  if (text.length < 3) return text;
+  if (whole) text = text.replace(whole, m => guarded.get(m.toUpperCase()) || m);
+  return !words.size ? text : text.replace(/[A-Za-z][A-Za-z&'-]*/g, w => (words.has(w.toUpperCase()) ? words.get(w.toUpperCase()) : w));
 }
 function str(value, key) {
   if (fakes.has(value)) return fakes.get(value);

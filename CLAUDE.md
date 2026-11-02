@@ -1135,6 +1135,24 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       curve switch, hover (stage 45 at 3,217.2 m), Esc, no errors. No tests yet (a spike; the real workbook can't be a
       fixture). Not in Atlas yet: the standard template, the importer, database tables, sign-in. The original workbook
       also sits untracked in `atlas-agent-v1/` (move or delete it; never commit it).
+    - **Guided demo (2026-11-02, user asked: a demo using licence 0523679, companies anonymized, started from the bottom
+      of the side navbar):** a **Demo** button at the bottom of Home's rail (SideNav `footer`; last tab on a phone) starts
+      `demo/DemoTour.js` over every page: 23 steps (`demo/steps.js`: welcome, map, rail, Filters, Search typing 0523679,
+      Details, More details, Well view 3D / Log / Section / Data, Select area (a ~4 km box around the well), its More
+      details, the table, Layers with pipelines + incidents on, Report and status, then Operator Data, Acquisitions,
+      Incidents, Report, Exports, Sources, end); Back / Next (← →), Play (9 s a step), Exit (Esc); a gold ring around the
+      part described. Each step sets Home's whole state (HomePage's demo effects; SearchBox `preset`, Well3DView
+      `tabRequest`), so any step works from any other; start resets the map to Alberta with no filters, Finish resets it
+      to how it opens. **Anonymized at the API client** (`demo/anonymize.js`, `call()`): at start `prepareDemo` reads the
+      map's operator list, the target list and the demo well's operator as they are; while on, every answer's company
+      names and BA codes become made-up ones (same company = same fake; name fields learned as met; compact tables read
+      by column name), the target list's and the demo well's companies are blacked out in free text by full name and
+      distinctive first word (the workbook's treatment comments name the client), file names → client_workbook.xlsx;
+      requests send the real target names back (`real`). The dataVersion gains `|demo<run>`, so every page reloads under
+      the fake names, and again with the real ones after. Blocked in the demo: reports and updates (`startJob`), error
+      emails, every download, Exports page links; the Report page shows no report. Numbers stay real (a large operator's
+      production could still be recognised). Checked in Edge (built app :8001, DB copy): all 23 steps, page text scanned
+      for the well's operator, its code and every target-list name: none; Finish brings the real names back; no errors.
     - **Point details in the side navbar (2026-10-30, user asked; revised the same day):** a picked well / facility /
       incident / pipeline / title shows in Home's side navbar **Details** panel (desktop and phone); the floating details
       box on the right is gone (map fit padding right 24). Rail order: Filters, Layers, Details, Selection, Report and

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
 import Icon from "../components/common/Icon";
@@ -14,6 +14,9 @@ export default function DemoTour({ step, onStep, onExit, busy }) {
   const [ring, setRing] = useState(null);
   const current = STEPS[step];
   const last = step === STEPS.length - 1;
+  // the latest onStep, so the Play timer isn't restarted each time the app re-renders (it passes a new function each time)
+  const stepTo = useRef(onStep);
+  stepTo.current = onStep;
 
   useEffect(() => {
     const key = e => {
@@ -29,9 +32,9 @@ export default function DemoTour({ step, onStep, onExit, busy }) {
   useEffect(() => {
     if (!playing || busy) return undefined;
     if (last) { setPlaying(false); return undefined; }
-    const timer = setTimeout(() => onStep(step + 1), AUTO_MS);
+    const timer = setTimeout(() => stepTo.current(step + 1), AUTO_MS);
     return () => clearTimeout(timer);
-  }, [playing, busy, step, last, onStep]);
+  }, [playing, busy, step, last]);
 
   // the ring follows its element (panels open and the map moves after the step starts)
   useLayoutEffect(() => {
@@ -67,6 +70,12 @@ export default function DemoTour({ step, onStep, onExit, busy }) {
           <button type="button" style={ui.button} onClick={() => (last ? onExit() : onStep(step + 1))}>
             {last ? "Finish" : <>Next<Icon as={ChevronRight} /></>}</button>
         </div>
+        {/* while playing: the time until the next step, filling over AUTO_MS (keyed on the step, so it starts over) */}
+        {playing && !last && (
+          <div style={s.timer} role="progressbar" aria-label="Time until the next step">
+            <div key={step} className="demo-timer-fill" style={{ ...s.timerFill, animationDuration: `${AUTO_MS}ms` }} />
+          </div>
+        )}
       </section>
     </>,
     document.body
@@ -86,6 +95,8 @@ const s = {
   title: { margin: "0 0 6px", fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 600, color: C.text },
   text: { margin: "0 0 8px", fontSize: 13.5, lineHeight: 1.5 },
   actions: { display: "flex", alignItems: "center", gap: 8, marginTop: 10 },
+  timer: { height: 3, background: C.raised, borderRadius: 2, marginTop: 10, overflow: "hidden" },
+  timerFill: { height: "100%", width: "100%", background: C.cyan, transformOrigin: "left" },
   ring: { position: "fixed", zIndex: 999, border: `2px solid ${C.gold}`, borderRadius: R.panel, pointerEvents: "none",
           boxShadow: "0 0 0 4px rgba(255, 215, 87, 0.18)", transition: "all 180ms" }
 };

@@ -4,7 +4,7 @@
 // gas well in Alberta's Caroline field with client data (its 3D well view).
 export const DEMO_LICENCE = "0523679";
 
-const PANEL = key => `.side-rail [aria-label="${key}"], .side-tabs [aria-label="${key}"]`;
+const OPEN_PANEL = ".side-panel, .side-sheet";  // the side navbar's open panel
 const TAB = path => `.topnav-links a[href="#/${path}"]`;
 
 export const STEPS = [
@@ -22,7 +22,7 @@ export const STEPS = [
   { title: "Filters",
     text: ["Filters decide what the map shows: up to two operators (each with its whole company group), the province, wells or facilities, a formation and a field.",
            "The counts, the stepper, the table and selections all follow the same filters. Clear filters goes back to the start."],
-    page: "home", home: { panel: "filters" }, ring: PANEL("Filters") },
+    page: "home", home: { panel: "filters" }, ring: OPEN_PANEL },
   { title: "Search",
     text: ["Search finds any well or facility in the three provinces by licence or WA number, facility code, name or survey location.",
            "Here: licence 0523679."],
@@ -51,7 +51,7 @@ export const STEPS = [
   { title: "Select an area",
     text: ["Select area draws a shape on the map (Shift+click adds single points). The Selection panel adds up everything inside: wells by status, production, facilities, incidents, pipelines and land.",
            "Here: about 4 km around the demo well."],
-    page: "home", home: { panel: "selection", pick: true, select: true }, ring: PANEL("Selection") },
+    page: "home", home: { panel: "selection", pick: true, select: true }, ring: OPEN_PANEL },
   { title: "The selection's More details",
     text: ["The selection's More details gives production per product over time, the largest operators, formations and wells, facilities by type, incidents and operator changes in the area."],
     page: "home", home: { panel: "selection", pick: true, select: true, more: "selection" } },
@@ -61,11 +61,11 @@ export const STEPS = [
   { title: "Layers",
     text: ["Layers switches data on and off: pipelines, incidents, inactive and dormant wells, operator changes since 2022, BC land titles and the township grid; wells can be coloured by status, production or operator, over a dark or satellite base map.",
            "Here pipelines and incidents are switched on."],
-    page: "home", home: { panel: "layers", pick: true, layers: true }, ring: PANEL("Layers") },
+    page: "home", home: { panel: "layers", pick: true, layers: true }, ring: OPEN_PANEL },
   { title: "Report and status",
     text: ["How recent the data is, the free LLM requests left today, the running or last action, and the next report: pick an operator and a province, and Atlas writes a source-cited prospect report with one request.",
            "The demo never runs a report or an update."],
-    page: "home", home: { panel: "report" }, ring: PANEL("Report and status") },
+    page: "home", home: { panel: "report" }, ring: OPEN_PANEL },
   { title: "Operator Data",
     text: ["One target operator's company group over time: production by product and province, where it produces, water, flaring and venting, drilling, deals and AER releases. Each view has its key figures, a chart or a table, and a range to zoom."],
     page: "data", ring: TAB("data") },
