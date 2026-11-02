@@ -8,6 +8,7 @@ losses) is placed on the path by interpolating the survey."""
 import bisect
 import json
 import os
+import re
 import threading
 from ...core.config import DATA_DIR
 
@@ -20,6 +21,11 @@ TRACK_CURVES = ["Gamma", "ROP", "TotalGas", "C1", "C2", "C3", "C4", "C5"]
 # the sheets the Data tab can show, as they are in the workbook
 SHEETS = ["WellSurvey", "Formations", "FluidLosses", "TreatmentSummary", "HVFR_Gummy_per_Stage", "StripLog", "WellLog"]
 _cache, _lock = {}, threading.Lock()
+# rock types (the strip log's codes) and, for formations the strip log doesn't describe, the words in a formation's name
+ROCK_CODES = ("SS", "SLTST", "SHALE", "SHGY")
+MIN_ROCK_CELLS = 20  # strip-log cells a formation needs before its rock type is taken from them
+ROCK_NAMES = [("COAL", re.compile(r"\bcoal", re.I)), ("SHALE", re.compile(r"\bshale", re.I)),
+              ("SS", re.compile(r"\b(ss|sd|sand|sandstone)\b", re.I))]
 
 
 def _index():
@@ -94,8 +100,10 @@ def _build(path_file):
             continue
         md = _num(pick(r, "Interval Top, m"))
         date = pick(r, "Zone Date")
+        start = _num(pick(r, "Start Time:, hh:mm"))  # Excel's time of day: a fraction of the day
         stages.append({"zone": pick(r, "Zone"), "md": md, "xyz": _at(path, mds, md),
                        "date": date.date().isoformat() if hasattr(date, "date") else (str(date) if date else None),
+                       "start": f"{int(start * 24):02d}:{round(start * 1440) % 60:02d}" if start is not None and 0 <= start < 1 else None,
                        "formation": pick(r, "Formation"),
                        "proppant_t": _num(pick(r, "Pumped Proppant Total, T")),
                        "clean_m3": _num(pick(r, "Clean Total, m³")),
@@ -167,6 +175,23 @@ def _build(path_file):
          round(sum(v["poro"]) / len(v["poro"]), 2) if v["poro"] else None,
          max(v["eval"], key=lambda e: rank.get(e, 0)) if v["eval"] else None]
         for (top, base), v in sorted(lith.items())]}
+    # each formation's rock type: from the strip log's cuttings where it describes the formation (the most common rock
+    # type of its cells, with each type's share), else from the formation's name (Shale, Sand / Sd / Ss, Coal), else none
+    for f in formations:
+        counts = {}
+        for (top, base), v in lith.items():
+            if f["top_md"] <= top < f["base_md"]:
+                for code, n in v["counts"].items():
+                    if code in ROCK_CODES:
+                        counts[code] = counts.get(code, 0) + n
+        total = sum(counts.values())
+        if total >= MIN_ROCK_CELLS:
+            code = max(counts, key=counts.get)
+            f["rock"] = {"code": code, "source": "strip log",
+                         "shares": {k: round(v / total, 3) for k, v in sorted(counts.items(), key=lambda kv: -kv[1])}}
+        else:
+            code = next((c for c, pattern in ROCK_NAMES if pattern.search(f["name"])), None)
+            f["rock"] = {"code": code, "source": "name"} if code else None
     # drilling fluid losses as measured-depth intervals
     head, frows = _rows(wb, "FluidLosses")
     c = {h: i for i, h in enumerate(head)}

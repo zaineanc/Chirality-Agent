@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { getWellLogs } from "../../api/client";
 import { C, ui } from "../../styles/theme";
+import { LITH } from "./wellColours";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import Icon from "../common/Icon";
 
@@ -13,9 +14,6 @@ const GR_MAX = 250, GR_CUTOFF = 75;           // API; the sand (left of the cuto
 const ROP_MAX = 100, GAS_MAX = 5000;          // m/h; total gas units
 const C_MIN = 1, C_MAX = 1e6;                 // ppm, log scale
 const PORO_MAX = 15;                          // %
-const LITH = { SS: ["Sandstone", "#e8c547"], SLTST: ["Siltstone", "#b9a173"], SHALE: ["Shale", "#7f9a83"],
-               SHGY: ["Shale, grey", "#9aa3ab"], LS: ["Limestone", "#6f9fd8"], DOL: ["Dolomite", "#b48ad6"],
-               COAL: ["Coal", "#2b2b2b"] };
 const GAS = [["C1", "#ff8a7a"], ["C2", "#f2b14c"], ["C3", "#e8e36b"], ["C4", "#7fd99b"], ["C5", "#7ab8f5"]];
 const SHOW = { Good: "#7fd99b", Fair: "#ffd757", Poor: "#8a98aa" };
 const TRACKS = [["Formation", 132], ["MD (m)", 64], ["Lithology", 96], ["Gamma ray", 170], ["ROP", 100],

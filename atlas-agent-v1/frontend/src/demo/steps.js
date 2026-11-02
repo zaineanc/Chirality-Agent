@@ -36,7 +36,7 @@ export const STEPS = [
     page: "home", home: { panel: "details", pick: true, more: "detail" } },
   { title: "Well view: 3D",
     text: ["Wells with client data have a 3D well view. The survey path is drawn to scale, the lateral coloured by gamma ray, total gas, rate of penetration or porosity, with the formation tops, the formation layers and every frac stage (hover a stage for its proppant and pressures).",
-           "Drag to turn, right-drag to pan, scroll to zoom."],
+           "Operation replays the drilling day by day and the frac stages in the order they were pumped; stages can be picked and filtered, formations coloured one by one or by rock type, and switched off."],
     page: "home", home: { panel: "details", pick: true, more: "well3d", tab: "3d" } },
   { title: "Well view: Log",
     text: ["Log is the composite mud log by measured depth, laid out the way geologists read it: formations, lithology, gamma ray with sand and shale shading, ROP, total gas, C1 to C5, and porosity with shows.",

@@ -1135,6 +1135,20 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       curve switch, hover (stage 45 at 3,217.2 m), Esc, no errors. No tests yet (a spike; the real workbook can't be a
       fixture). Not in Atlas yet: the standard template, the importer, database tables, sign-in. The original workbook
       also sits untracked in `atlas-agent-v1/` (move or delete it; never commit it).
+    - **Well view: operation, stages, formations (2026-11-02, user asked):** the 3D tab gains **Operation** = Whole well /
+      Drilling / Completion with a slider and ‹ ›. Drilling = the workbook's FluidLosses rows, which are a daily drilling
+      record (date, start → end depth, 28 days 2026-05-23 → 06-20, 625 → 5,468 m): the path drawn to that day's depth,
+      the day's interval in gold, the rest faint, no stages; a card names the day, metres drilled, fluid lost and the
+      formation at the bit. Completion = the stages kept, in pumping order (date + start time, now in the stage data:
+      zones 7–45, 2026-07-23 08:11 → 07-25): earlier ones as usual, the current one gold and larger with its numbers, later
+      ones faint. **Stages** row: pick one (gold, details card; a click in the scene picks too), filter by pumping day and
+      From / To stage number (Clear). **Formations**: Colour = Formation (one of 8 hues each, neighbours differ, none gold
+      or the stage blue; layer, top ring, label edge and list swatch share it) or Rock type (mud-log colours,
+      `components/map/wellColours.js`, shared with the Log tab: from the strip log's cells where it describes the
+      formation, `MIN_ROCK_CELLS` 20, else words in the name: Shale / Sd / Ss / Sand / Coal, else "not described"; the
+      strip log covers 3,140–5,530 m only, so Ostracod C Sand = shale 90% by its cuttings and 4 formations come from their
+      names, 11 not described); a tick box per formation + All / None hides layers, rings and labels; the Section tab
+      follows both. Backend `well_3d._build`: formations' `rock`, stages' `start`. Checked in Edge on :8001.
     - **Guided demo (2026-11-02, user asked: a demo using licence 0523679, companies anonymized, started from the bottom
       of the side navbar):** a **Demo** button at the bottom of Home's rail (SideNav `footer`; last tab on a phone) starts
       `demo/DemoTour.js` over every page: 23 steps (`demo/steps.js`: welcome, map, rail, Filters, Search typing 0523679,

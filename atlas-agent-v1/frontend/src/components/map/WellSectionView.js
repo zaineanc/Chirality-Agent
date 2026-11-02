@@ -4,15 +4,8 @@ import { C } from "../../styles/theme";
 // PROTOTYPE: the two standard directional plots of a well. Vertical section: true vertical depth (down) against the
 // distance along the well's closure direction (the bearing from the surface location to total depth), with the
 // formation layers (TVD where this well enters each) and the frac stages. Plan view: north against east from the
-// surface location, at the same scale on both axes. Hover a stage for its depth.
-const EARTH = ["#e3cf9a", "#c9a96a", "#a8824a", "#86603a", "#5e3f27"];
-const earth = t => {
-  const x = Math.max(0, Math.min(1, t)) * (EARTH.length - 1);
-  const i = Math.min(EARTH.length - 2, Math.floor(x));
-  const mix = (a, b, f) => Math.round(a + (b - a) * f);
-  const [p, q] = [EARTH[i], EARTH[i + 1]].map(h => [1, 3, 5].map(j => parseInt(h.slice(j, j + 2), 16)));
-  return `rgb(${p.map((v, k) => mix(v, q[k], x - i)).join(",")})`;
-};
+// surface location, at the same scale on both axes. Hover a stage for its depth. `colours` = each formation's colour (the
+// 3D tab's), `hidden` = the formations filtered out there.
 const num = (v, d = 0) => (v == null ? "—" : (Math.abs(v) < 1e-9 ? 0 : Number(v)).toLocaleString(undefined, { maximumFractionDigits: d }));
 const PAD = { l: 58, r: 16, t: 42, b: 34 };  // the top leaves room for the title, then the axis unit
 
@@ -26,7 +19,7 @@ const ticks = (lo, hi, n) => {
   return out;
 };
 
-export default function WellSectionView({ data }) {
+export default function WellSectionView({ data, colours = {}, hidden = new Set() }) {
   const box = useRef(null);
   const [size, setSize] = useState({ w: 900, h: 500 });
   const [hover, setHover] = useState(null);
@@ -57,7 +50,6 @@ export default function WellSectionView({ data }) {
   const sx = v => PAD.l + ((v - vsLo) / (vsHi - vsLo || 1)) * (secW - PAD.l - PAD.r);
   const sy = t => PAD.t + (t / tvdHi) * (secH - PAD.t - PAD.b);
   const secLine = path.map(([, e, n, t], k) => `${k ? "L" : "M"}${sx(vs(e, n))},${sy(t)}`).join("");
-  const n = data.formations.length;
 
   // plan view: one scale for east and north
   const es = path.map(r => r[1]), ns = path.map(r => r[2]);
@@ -74,13 +66,13 @@ export default function WellSectionView({ data }) {
     <div ref={box} style={{ ...s.box, flexDirection: wide ? "row" : "column" }}>
       <svg width={secW} height={secH} style={s.svg} role="img" aria-label="Vertical section">
         <text x={PAD.l} y={16} fill={C.text} fontSize={13} fontWeight={600}>Vertical section · along {num(bearing)}°</text>
-        {data.formations.map((f, k) => {
-          const top = tvdAt(f.top_md), base = Math.max(tvdAt(f.base_md), top + 2);
+        {data.formations.filter(f => !hidden.has(f.name)).map(f => {
+          const top = tvdAt(f.top_md), base = Math.max(tvdAt(f.base_md), top + 2), colour = colours[f.name] || C.muted;
           return (
             <g key={f.name}>
               <rect x={PAD.l} y={sy(top)} width={secW - PAD.l - PAD.r} height={sy(base) - sy(top)}
-                fill={earth(n > 1 ? k / (n - 1) : 0)} fillOpacity={0.16} />
-              <line x1={PAD.l} x2={secW - PAD.r} y1={sy(top)} y2={sy(top)} stroke={earth(n > 1 ? k / (n - 1) : 0)} strokeOpacity={0.7} />
+                fill={colour} fillOpacity={0.16} />
+              <line x1={PAD.l} x2={secW - PAD.r} y1={sy(top)} y2={sy(top)} stroke={colour} strokeOpacity={0.8} />
               {sy(base) - sy(top) > 11 && <text x={secW - PAD.r - 4} y={sy(top) + 11} fill={C.textSoft} fontSize={10} textAnchor="end">{f.name}</text>}
             </g>
           );
