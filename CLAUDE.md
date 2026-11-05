@@ -1125,7 +1125,18 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       fixed-width slots** (user asked 2026-11-02: it jittered; the fields always show, "—" off the log; the depth range
       moved into the controls row; checked: one layout over 25 pointer positions); data from
       `GET /wells/3d/{id}/logs` (every 0.2 m sample + lithology intervals, 798 KB gzipped, fetched only for this tab, so
-      the 3D data stays 141 KB). **Section** = `WellSectionView.js`: vertical section (TVD against distance along the
+      the 3D data stays 141 KB). **Log along the lateral (2026-11-05, user asked: "horizontal and lateral"; now the
+      default, Layout = Along the lateral / Vertical, remembered `atlas.well.logLayout`):** `WellLogLateral.js`: MD left
+      to right (heel to toe), every track a band across the page (weights fill the height, least heights then scroll):
+      well path in TVD coloured by the formation the bit is in, with a dashed line at the TVD where the well entered each
+      formation (no flat layer bands: this lateral climbs ~20 m inside the Ostracod C Sand it entered lower, which flat
+      bands drew as a 2 m sliver above the path), stage dots on the path; formations along MD (the 3D tab's colours and
+      filter); MD axis with stage ticks; lithology stacked up its band; GR with sand / shale shading about a horizontal
+      75 API cutoff; ROP; total gas; C1–C5 log scale; porosity bars and the show strip. Wheel (either direction) or drag
+      moves the window, ‹ › step half a window toward heel / toe; the readout (`readoutAt`, `Readout`, now shared with
+      the vertical layout, nearest sample) keeps one layout; phones get an 84 px name column with short names. Checked
+      in Edge at 1400 / 390 px (:8001): whole log 3,140–5,531 m, 200 m window, drag / wheel / buttons, Vertical and back,
+      no overflow, no errors. **Section** = `WellSectionView.js`: vertical section (TVD against distance along the
       closure bearing, 16° here, with the formation layers and stages; hover a stage) and plan view (north against east
       at one scale, surface and TD marked). **Data** = each workbook sheet as a DataTable (search, filters, sorting,
       columns, CSV) from `GET /wells/3d/{id}/sheet/{name}` (StripLog 21,231 rows 1.6 MB gzipped); Excel time-of-day

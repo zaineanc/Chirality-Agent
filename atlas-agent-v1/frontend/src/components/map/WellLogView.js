@@ -4,38 +4,100 @@ import { C, ui } from "../../styles/theme";
 import { LITH } from "./wellColours";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import Icon from "../common/Icon";
+import useRemembered from "../../hooks/useRemembered";
+import WellLogLateral from "./WellLogLateral";
 
 // PROTOTYPE: a composite (mud) log in the usual geological layout: depth (MD, metres) increasing downward, tracks side
 // by side with their scales in a header, formation tops as lines across every track. Tracks: formation names, depth
 // with frac stage tops, lithology from the cuttings (each 0.5 m interval as percentages of its described cells),
 // gamma ray with sand / shale shading at a cutoff, rate of penetration, total gas, C1–C5 on a log scale, and visual
 // porosity with show evaluation. Scroll the wheel to move down the hole; the window buttons set the depth shown.
-const GR_MAX = 250, GR_CUTOFF = 75;           // API; the sand (left of the cutoff) / shale (right) shading
-const ROP_MAX = 100, GAS_MAX = 5000;          // m/h; total gas units
-const C_MIN = 1, C_MAX = 1e6;                 // ppm, log scale
-const PORO_MAX = 15;                          // %
-const GAS = [["C1", "#ff8a7a"], ["C2", "#f2b14c"], ["C3", "#e8e36b"], ["C4", "#7fd99b"], ["C5", "#7ab8f5"]];
-const SHOW = { Good: "#7fd99b", Fair: "#ffd757", Poor: "#8a98aa" };
+// Layout: "Along the lateral" (WellLogLateral.js: MD left to right, the tracks as bands, the well path in TVD on top;
+// the default) or "Vertical" (this layout); remembered.
+export const GR_MAX = 250, GR_CUTOFF = 75;    // API; the sand (left of the cutoff) / shale (right) shading
+export const ROP_MAX = 100, GAS_MAX = 5000;   // m/h; total gas units
+export const C_MIN = 1, C_MAX = 1e6;          // ppm, log scale
+export const PORO_MAX = 15;                   // %
+export const GAS = [["C1", "#ff8a7a"], ["C2", "#f2b14c"], ["C3", "#e8e36b"], ["C4", "#7fd99b"], ["C5", "#7ab8f5"]];
+export const SHOW = { Good: "#7fd99b", Fair: "#ffd757", Poor: "#8a98aa" };
 const TRACKS = [["Formation", 132], ["MD (m)", 64], ["Lithology", 96], ["Gamma ray", 170], ["ROP", 100],
                 ["Total gas", 120], ["C1–C5", 170], ["Porosity · show", 92]];
-const WINDOWS = [["all", "Whole log"], [500, "500 m"], [200, "200 m"], [100, "100 m"], [50, "50 m"]];
+export const WINDOWS = [["all", "Whole log"], [500, "500 m"], [200, "200 m"], [100, "100 m"], [50, "50 m"]];
 const HEAD = 46;
-const num = (v, d = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: d }));
+export const num = (v, d = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: d }));
+const LAYOUTS = [["lateral", "Along the lateral"], ["vertical", "Vertical"]];
 
-export default function WellLogView({ id, path }) {
+// The readout's fields at measured depth `at` (null = off the log): always the same ones in fixed-width slots, so the
+// values change in place without moving the rest. Curves from the nearest sample.
+export function readoutAt(data, at, tvdAt) {
+  const md = data.track.md;
+  let row = null;
+  if (at != null && md.length) {
+    let lo = 0, hi = md.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (md[mid] < at) lo = mid + 1; else hi = mid; }
+    const i = lo > 0 && Math.abs(md[lo - 1] - at) < Math.abs(md[lo] - at) ? lo - 1 : lo;
+    row = Object.fromEntries(Object.entries(data.track.curves).map(([k, v]) => [k, v[i]]));
+  }
+  const codes = data.lithology.codes;
+  const lith = at != null ? data.lithology.rows.find(r => r[0] <= at && at < r[1]) : null;
+  const formation = at != null ? [...data.formations].reverse().find(f => f.top_md <= at) : null;
+  const lithText = lith ? codes.map((c, k) => lith[2][k]
+    ? `${(LITH[c] || [c])[0]} ${Math.round(100 * lith[2][k] / lith[2].reduce((a, b) => a + b, 0))}%` : null)
+    .filter(Boolean).join(", ") : "—";
+  const off = at == null;
+  return [
+    ["MD", off ? "—" : `${num(at, 1)} m`, 108], ["TVD", off ? "—" : `${num(tvdAt(at), 1)} m`, 112],
+    ["GR", off ? "—" : `${num(row?.Gamma, 1)} API`, 100], ["ROP", off ? "—" : `${num(row?.ROP, 1)} m/h`, 104],
+    ["Total gas", off ? "—" : num(row?.TotalGas), 108], ["C1", off ? "—" : `${num(row?.C1)} ppm`, 118],
+    ["Lithology", lithText, 300], ["Porosity", lith?.[3] != null ? `${num(lith[3], 1)}%` : "—", 96],
+    ["Show", lith?.[4] || "—", 84], ["Formation", formation?.name || "—", 210]
+  ];
+}
+
+export function Readout({ fields }) {
+  return (
+    <div style={s.readout} aria-live="polite" aria-label="Values at the pointer's depth">
+      {fields.map(([label, value, width]) => (
+        <span key={label} style={{ ...s.field, width }}>
+          <span style={s.fieldLabel}>{label}</span> <span style={s.fieldValue}>{value}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// formations / colours / hidden: the 3D tab's (top and base MD, each formation's colour, those filtered out)
+export default function WellLogView({ id, path, formations, colours, hidden }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [layout, setLayout] = useRemembered("atlas.well.logLayout", "lateral");
+  useEffect(() => {
+    let current = true;
+    getWellLogs(id).then(d => current && setData(d)).catch(e => current && setError(e.message));
+    return () => { current = false; };
+  }, [id]);
+  if (error) return <div style={ui.alert}>{error}</div>;
+  if (!data) return <div style={ui.muted}>Loading the log…</div>;
+  const switcher = (
+    <div style={s.chips} role="group" aria-label="Layout">
+      {LAYOUTS.map(([k, label]) => (
+        <button key={k} type="button" aria-pressed={layout === k} onClick={() => setLayout(k)}
+          style={{ ...ui.chip, ...(layout === k ? ui.chipOn : {}) }}>{label}</button>
+      ))}
+    </div>
+  );
+  return layout === "vertical"
+    ? <VerticalLog data={data} path={path} switcher={switcher} />
+    : <WellLogLateral data={data} path={path} formations={formations} colours={colours} hidden={hidden} switcher={switcher} />;
+}
+
+function VerticalLog({ data, path, switcher }) {
   const [span, setSpan] = useState("all");
   const [top, setTop] = useState(null);
   const [hover, setHover] = useState(null);
   const box = useRef(null);
   const [height, setHeight] = useState(500);
 
-  useEffect(() => {
-    let current = true;
-    getWellLogs(id).then(d => current && setData(d)).catch(e => current && setError(e.message));
-    return () => { current = false; };
-  }, [id]);
   useEffect(() => {
     if (!box.current) return undefined;
     const ro = new ResizeObserver(([e]) => setHeight(Math.max(240, e.contentRect.height)));
@@ -44,8 +106,8 @@ export default function WellLogView({ id, path }) {
   }, [data]);
 
   const extent = useMemo(() => {
-    const md = data?.track.md || [];
-    const lith = data?.lithology.rows || [];
+    const md = data.track.md;
+    const lith = data.lithology.rows;
     if (!md.length && !lith.length) return [0, 1];
     return [Math.min(md[0] ?? Infinity, lith[0]?.[0] ?? Infinity), Math.max(md[md.length - 1] ?? 0, lith[lith.length - 1]?.[1] ?? 0)];
   }, [data]);
@@ -57,7 +119,6 @@ export default function WellLogView({ id, path }) {
 
   // the curves sampled once per pixel row (mean of the samples in it), so a long log stays light to draw
   const rows = useMemo(() => {
-    if (!data) return [];
     const { md, curves } = data.track;
     const out = [];
     let i = md.findIndex(m => m >= from);
@@ -87,8 +148,6 @@ export default function WellLogView({ id, path }) {
     return path[i - 1][3] + t * (path[i][3] - path[i - 1][3]);
   };
 
-  if (error) return <div style={ui.alert}>{error}</div>;
-  if (!data) return <div style={ui.muted}>Loading the log…</div>;
   const codes = data.lithology.codes;
   const inView = data.lithology.rows.filter(r => r[1] > from && r[0] < from + size);
   // more intervals than pixel rows (a long window): intervals sharing a pixel row are merged (counts summed, the mean
@@ -118,25 +177,12 @@ export default function WellLogView({ id, path }) {
   for (let m = Math.ceil(from / step) * step; m <= from + size; m += step) ticks.push(m);
   const scroll = dir => setTop(Math.max(extent[0], Math.min(extent[1] - size, from + dir * size * 0.5)));
   const at = hover != null ? mdAt(hover) : null;
-  const atRow = hover != null ? rows[Math.max(0, Math.min(rows.length - 1, Math.round(hover)))] : null;
-  const atLith = at != null ? data.lithology.rows.find(r => r[0] <= at && at < r[1]) : null;
-  const atFormation = at != null ? [...data.formations].reverse().find(f => f.top_md <= at) : null;
-
-  const lithText = atLith ? codes.map((c, k) => atLith[2][k]
-    ? `${(LITH[c] || [c])[0]} ${Math.round(100 * atLith[2][k] / atLith[2].reduce((a2, b2) => a2 + b2, 0))}%` : null)
-    .filter(Boolean).join(", ") : "—";
-  // the readout's fields: always the same ones in fixed-width slots, so values change in place without moving the rest
-  const readout = [
-    ["MD", at == null ? "—" : `${num(at, 1)} m`, 108], ["TVD", at == null ? "—" : `${num(tvdAt(at), 1)} m`, 112],
-    ["GR", at == null ? "—" : `${num(atRow?.Gamma, 1)} API`, 100], ["ROP", at == null ? "—" : `${num(atRow?.ROP, 1)} m/h`, 104],
-    ["Total gas", at == null ? "—" : num(atRow?.TotalGas), 108], ["C1", at == null ? "—" : `${num(atRow?.C1)} ppm`, 118],
-    ["Lithology", lithText, 300], ["Porosity", atLith?.[3] != null ? `${num(atLith[3], 1)}%` : "—", 96],
-    ["Show", atLith?.[4] || "—", 84], ["Formation", atFormation?.name || "—", 210]
-  ];
+  const readout = readoutAt(data, at, tvdAt);
 
   return (
     <div style={s.wrap}>
       <div style={s.tools}>
+        {switcher}
         <div style={s.chips} role="group" aria-label="Depth window">
           <span style={s.chipsLabel}>Depth</span>
           {WINDOWS.map(([k, label]) => (
@@ -148,13 +194,7 @@ export default function WellLogView({ id, path }) {
         </div>
         <span style={s.range}>{num(from, 1)}–{num(from + size, 1)} m MD</span>
       </div>
-      <div style={s.readout} aria-live="polite" aria-label="Values at the pointer's depth">
-        {readout.map(([label, value, width]) => (
-          <span key={label} style={{ ...s.field, width }}>
-            <span style={s.fieldLabel}>{label}</span> <span style={s.fieldValue}>{value}</span>
-          </span>
-        ))}
-      </div>
+      <Readout fields={readout} />
       <div ref={box} style={s.box} onWheel={e => { setTop(Math.max(extent[0], Math.min(extent[1] - size, from + (e.deltaY / plot) * size))); }}>
         <svg width={width} height={height} style={s.svg} role="img" aria-label="Composite well log"
           onPointerMove={e => { const py = e.clientY - e.currentTarget.getBoundingClientRect().top - HEAD; setHover(py >= 0 && py < plot ? py : null); }}
@@ -249,7 +289,7 @@ export default function WellLogView({ id, path }) {
   );
 }
 
-function niceStep(raw) {
+export function niceStep(raw) {
   const p = 10 ** Math.floor(Math.log10(raw || 1));
   return [1, 2, 5, 10].map(k => k * p).find(v => v >= raw) || 10 * p;
 }
@@ -263,7 +303,7 @@ function Scale({ x, w, lo, hi }) {
   );
 }
 
-function Key({ colour, label, box }) {
+export function Key({ colour, label, box }) {
   return (
     <span style={s.key}>
       <span style={box ? { ...s.swatch, background: colour } : { ...s.lineKey, background: colour }} />{label}

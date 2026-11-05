@@ -375,7 +375,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
         {!data && !error && <div style={{ ...ui.muted, padding: 22 }}>Loading…</div>}
         {data && (
           <div style={tab === "log" || tab === "data" ? (narrow ? s.bodyNarrow : s.bodyWide) : narrow ? s.bodyNarrow : s.body}>
-            {tab === "log" && <WellLogView id={id} path={data.path} />}
+            {tab === "log" && <WellLogView id={id} path={data.path} formations={data.formations} colours={colours} hidden={hiddenF} />}
             {tab === "section" && <div style={narrow ? { ...s.stage, flex: "none", minHeight: 520 } : s.stage}><WellSectionView data={data} colours={colours} hidden={hiddenF} /></div>}
             {tab === "data" && <SheetTables id={id} sheets={data.sheets} narrow={narrow} />}
             {tab === "3d" && <div style={narrow ? { ...s.stage, flex: "none" } : s.stage}>
