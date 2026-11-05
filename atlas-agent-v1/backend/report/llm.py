@@ -3,6 +3,7 @@ from openai import RateLimitError
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 from ..core.alerts import AtlasError
+from ..core.network import http_client
 from ..core.config import OPENROUTER_KEY, OPENROUTER_BASE_URL, LLM_MODEL
 from ..documents.registry import describe_sources
 from .prompt import system_prompt
@@ -14,9 +15,10 @@ if not OPENROUTER_KEY:
 # Low temperature: this is fact extraction, not brainstorming.
 # No client-side retries: they also fire on rate-limit errors and use up requests; _write_answer retries instead.
 # The timeout allows for the longer reasoning below (a time-out is retried and costs a request).
+# Over IPv4 (backend/core/network.py: OpenRouter's IPv6 addresses didn't answer on the office network, 2026-11-05).
 llm = ChatOpenAI(
     model=LLM_MODEL, temperature=0.2, api_key=OPENROUTER_KEY, base_url=OPENROUTER_BASE_URL,
-    timeout=420, max_retries=0,
+    timeout=420, max_retries=0, http_client=http_client(timeout=420),
 )
 
 # Token budget for the whole request (prompt + reasoning + answer): what a 5-operator report used before reports

@@ -1172,6 +1172,17 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       empty pages without a warning; `_months_with_files` scans both tables each update on a database-store install;
       menu 13 inserts 50,000 per batch (plan said 10,000); brief gaps between BC folder renames; 0 → 0.0 in some well
       details' JSON.
+    - **Updates over IPv4 (2026-11-05, user: "updating data sources is taking 40 plus minutes"):** root cause: on the
+      office network IPv6 connections to gis.saskatchewan.ca (and openrouter.ai) never answer; Python tried their 4 IPv6
+      addresses first, ~20 s each, so every Saskatchewan page cost ~80 s (measured 84.7 s; the source pages ~160 times) and
+      `/status` waited 30 s on the quota check. Petrinex, AER and the federal sites have IPv4 only. `backend/core/network.py`
+      `prefer_ipv4()` (urllib3 `allowed_gai_family` = AF_INET; applied in `backend/__init__.py` after `core.config` loads
+      .env) and `http_client()` (httpx bound to 0.0.0.0, the LLM's client in `report/llm.py`); `ATLAS_IPV6=1` in .env turns
+      both off. Measured: the same Saskatchewan request 84.7 → 0.43 s. Tests `test_downloads_connect_over_ipv4`,
+      `test_ipv6_can_be_switched_back_on`, `test_llm_client_connects_over_ipv4`. Also fixed the same day: menus 12/13 had
+      no `RUN_LABELS` entry, so menu 12 crashed with KeyError '12' before doing anything (test
+      `test_every_locked_menu_option_has_a_run_label`). The user then ran menu 12 on the real DB (removed the old tables:
+      1.09 GB).
     - **Map cache memory + facility and pipeline status filters (2026-11-05, user asked; plan
       `docs/superpowers/plans/2026-11-05-map-cache-memory-and-status-filters.md`, checked on the DB copy):** `map_data`
       `CACHE_VERSION` 4: `CATEGORY_COLUMNS` (fixed per frame) stored as pandas categories, `_as_text()` turns one back to

@@ -687,3 +687,28 @@ def test_month_without_files_is_downloaded_again(temp_volumetric, monkeypatch, t
     shutil.rmtree(VS.lake_dir(engine))                             # the files are lost, the loads records stay
     V.update_volumetric(date(2026, 8, 15))
     assert "2026-07" in downloads, "a month whose files are missing is downloaded again"
+
+
+# ── Network: Atlas connects over IPv4 (backend/core/network.py, 2026-11-05) ──
+
+def test_downloads_connect_over_ipv4():
+    """On a network where IPv6 doesn't answer (seen 2026-11-05: Saskatchewan's map service and OpenRouter), each
+    request lost ~80 s trying IPv6 first. Every download (requests / urllib3) resolves IPv4 addresses only."""
+    import socket
+    import backend  # noqa: F401  (applies it)
+    import urllib3.util.connection as connection
+    assert connection.allowed_gai_family() == socket.AF_INET
+
+
+def test_ipv6_can_be_switched_back_on():
+    from backend.core import network
+    assert network.prefer_ipv4({"ATLAS_IPV6": "1"}) is False
+    assert network.prefer_ipv4({}) is True
+
+
+def test_llm_client_connects_over_ipv4():
+    """The report's LLM client (httpx, not requests) binds to an IPv4 address too."""
+    from backend.core import network
+    client = network.http_client(timeout=5)
+    assert client._transport._pool._local_address == "0.0.0.0"
+    assert network.http_client(timeout=5, env={"ATLAS_IPV6": "1"})._transport._pool._local_address is None

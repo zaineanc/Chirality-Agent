@@ -238,6 +238,7 @@ Good to know:
 | A source fails in an update | The previous data is kept and the other sources still load. The end-of-run summary lists each failure with an error code (`E101`, `E201`…) and what to do, and offers to email the report to `ALERT_EMAIL`. The codes are listed in [`atlas-agent-v1/README.md`](atlas-agent-v1/README.md) ("Failures and error codes"). |
 | "Another Atlas action is running" | Atlas runs one update or report at a time, across the terminal and the web panel. Wait for it to finish. |
 | The data status says "volumes are still in the database: menu 12 moves them" | The install was made before the volumes moved to Parquet files (2026-11-05). Stop Atlas, run **menu 12**; it copies and checks them, then asks before removing the old tables. Everything works meanwhile. |
+| An update takes much longer than usual, mostly on one source, with the CPU idle | Usually a network where IPv6 connections don't answer: each request waits before falling back. Atlas connects over IPv4 for this reason; check `ATLAS_IPV6` isn't set to 1 in `.env`. |
 | "database is locked" (`E301`) | Another program had the database open while Atlas wrote to it (e.g. a database viewer). Close it and try again. |
 | A report says "rate limit" or shows no requests left | The free tier's 50 requests a day are used up. It resets at 00:00 UTC (6 PM Mountain in summer). |
 | An operator shows no data in a report | Check its BA code in `target_operators.csv` (leading zeros lost in Excel are the usual cause). |
