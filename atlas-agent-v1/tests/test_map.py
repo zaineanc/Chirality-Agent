@@ -701,3 +701,13 @@ def test_facility_and_pipeline_status_filters_apply_everywhere(map_db):
     assert lines({}) == ["000000027-1", "000000028-1", "000000029-1"]
     assert lines({"pipeline_statuses": ["abandoned"]}) == ["000000029-1"]
     assert lines({"pipeline_statuses": []}) == []
+
+
+def test_well_id_index_ready_with_the_cache(map_db):
+    """The well id index is made with the cache (built, or loaded from the saved copy), never lazily by a request, so a
+    request can't store an index of the old wells into a cache rebuilt meanwhile."""
+    d = map_db._data()
+    assert "_id_index" in d and len(d["_id_index"]) == len(d["wells"])
+    map_db._cache.clear()
+    d = map_db._data()                                            # from the saved copy
+    assert "_id_index" in d and map_db._row_of(d, "00001") is not None
