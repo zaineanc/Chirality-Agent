@@ -1,6 +1,7 @@
 """The map's Alberta and Saskatchewan data: the shapefile reader, per-well volumes from Petrinex's monthly files, the AER
 and Saskatchewan sources' tables turned into the map's conformed tables, and the map over them (views, details,
 selections), the same way as BC (test_map.py)."""
+from helpers import put_rows
 import io
 import struct
 import zipfile
@@ -113,7 +114,7 @@ def province_map(temp_pipeline, monkeypatch):
         conn.execute(insert(db.sk_well_locations), [
             dict(well_id="SKWI106010105005W200", sk_licence="01Z001", well_name="SK ONE", surface_location="06-01-050-05W2",
                  latitude=53.28, longitude=-102.6, formation="Bakken, Torquay")])
-        conn.execute(insert(db.well_production), [
+        put_rows(conn, db.well_production, [
             dict(well_id="ABWI100070102101W400", month="2026-08", province="AB", oil_m3=31.0, gas_e3m3=None),
             dict(well_id="SKWI106010105005W200", month="2026-08", province="SK", oil_m3=None, gas_e3m3=300.0)])
         conn.execute(insert(db.ab_facility_locations), [

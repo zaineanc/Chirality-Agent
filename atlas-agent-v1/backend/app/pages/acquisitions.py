@@ -3,6 +3,7 @@ import threading
 import numpy as np
 import pandas as pd
 from sqlalchemy import select
+from ...db import volume_store as VS
 from ...db import (get_engine, facility_operator_history, facility_volumes, facility_transfers, loads,
                  volume_facilities)
 from ...core.metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS
@@ -48,11 +49,10 @@ def _facility_moves(conn):
 
 def _production(conn):
     """Monthly production in boe: a facilities × months frame (0 where nothing was reported)."""
-    v = facility_volumes.c
     factor = {"OIL": BBL_PER_M3, "COND": BBL_PER_M3, "GAS": BOE_PER_10E3M3_GAS}
-    # The rows as stored (~2M), summed here: faster than a GROUP BY over the table
-    df = pd.read_sql(select(v.facility_id, v.production_month, v.product_id, v.volume)
-                     .where((v.activity_id == "PROD") & v.product_id.in_(list(factor))), conn)
+    # The rows as stored (~2M), summed here, read through the volume store
+    df = VS.read(conn, facility_volumes, ["facility_id", "production_month", "product_id", "volume"],
+                 {"activity_id": "PROD", "product_id": list(factor)})
     df["boe"] = df.volume * df.product_id.map(factor)
     return df.groupby(["facility_id", "production_month"]).boe.sum().unstack(fill_value=0.0)
 

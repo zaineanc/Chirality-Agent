@@ -3,6 +3,7 @@ from datetime import datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert, inspect
 from ...db import get_engine, loads, company_links, data_columns, unique_rows
+from ...db import volume_store as VS
 
 # Silver: one cleaned table per source, replaced whole in one transaction together with the source's company
 # links and its `loads` record (fingerprint = the bronze files + rules it was built from). Shared cleaning
@@ -40,10 +41,15 @@ def replace(source, tables, links, fingerprint, provinces=None):
     `provinces` (e.g. ("BC",)) is for tables several sources share, one per province group: in a table with a
     `province` column only those provinces' rows are replaced, so another source's rows stay. Tables without
     a province column are replaced whole. A scoped table whose columns changed can't be recreated without
-    dropping the other provinces' rows, so that raises: rebuild every source that writes it."""
+    dropping the other provinces' rows, so that raises: rebuild every source that writes it. A table the volume store
+    keeps in Parquet files (facility_volumes, from BCER) is replaced there, the same provinces only."""
     rows = 0
     with get_engine().begin() as conn:
         for table, df in tables.items():
+            if VS.in_lake(table, conn.engine):
+                every = provinces or sorted({p for p, _ in VS.partitions(conn, table)} | set(df.province))
+                rows += VS.replace_provinces(conn, table, every, unique_rows(table, df))
+                continue
             # The DELETE comes first: SQLite's driver only opens the transaction at a data change, so a DROP issued
             # first would take effect at once instead of being undone when the load fails
             scoped = provinces and "province" in table.c

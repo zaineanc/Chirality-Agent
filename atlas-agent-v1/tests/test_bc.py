@@ -741,7 +741,8 @@ def _bc_facility_volumes(engine, monkeypatch):
                                      "DLS  16-12-084-14", "B", "0", "Active", "", "01-APR-89")])
     _fake_bcer(monkeypatch, drill, facindex=facindex)
     assert runner.run_pipeline_sources(["bcer"]) == []
-    return (pd.read_sql(db.facility_volumes.select().where(db.facility_volumes.c.province == "BC"), engine),
+    from helpers import stored
+    return (stored(engine, db.facility_volumes, province="BC"),
             pd.read_sql(db.volume_facilities.select().where(db.volume_facilities.c.province == "BC"), engine))
 
 
@@ -763,6 +764,7 @@ def test_bc_facility_volumes_by_operator_of_the_month(temp_pipeline, monkeypatch
 def test_bc_facility_volumes_survive_a_petrinex_month(temp_pipeline, monkeypatch):
     """Saving an Alberta month (facility totals and details) after the BC load leaves the BC rows alone."""
     import pandas as pd
+    from backend import db
     from backend.pipeline.step1_sources import petrinex_volumes as V
     before = _bc_facility_volumes(temp_pipeline, monkeypatch)
     monkeypatch.setattr(V, "get_engine", lambda: temp_pipeline)
@@ -774,7 +776,8 @@ def test_bc_facility_volumes_survive_a_petrinex_month(temp_pipeline, monkeypatch
                             "subtype_desc": ["BATTERY"], "facility_name": ["X"], "location": ["01-01-001-01W4"],
                             "township": ["1"], "range_number": ["1"], "meridian": ["4"]})
     V.save_month("2022-03", summary, "sha", province="AB", facilities=facilities, details=details)
-    after = (pd.read_sql("select * from facility_volumes where province = 'BC'", temp_pipeline),
+    from helpers import stored
+    after = (stored(temp_pipeline, db.facility_volumes, province="BC"),
              pd.read_sql("select * from volume_facilities where province = 'BC'", temp_pipeline))
     assert len(after[0]) == len(before[0]) == 7 and len(after[1]) == len(before[1]) == 1
 
@@ -967,3 +970,16 @@ def test_bc_pipelines_loaded(temp_pipeline, monkeypatch):
     assert json.loads(one.paths) == [[[-121.0, 56.0], [-121.01, 56.01]]]
     links = pd.read_sql(db.company_links.select().where(db.company_links.c.source == "bcer_registers"), temp_pipeline)
     assert links.set_index("published_name").ba_code.get("Peace Basin Gas Ltd.") == "BC00010"
+
+
+def test_bcer_silver_replaces_only_bc_facility_files(temp_pipeline, monkeypatch):
+    """The BCER load writes BC's facility volumes through the volume store and leaves Alberta's files alone."""
+    import pandas as pd
+    from backend import db
+    from helpers import put_rows, stored
+    put_rows(temp_pipeline, db.facility_volumes, pd.DataFrame(
+        {"production_month": ["2022-03"], "facility_id": ["ABBT0000001"], "operator_ba_id": ["A001"],
+         "activity_id": ["PROD"], "product_id": ["OIL"], "province": ["AB"], "volume": [1.0]}))
+    _bc_facility_volumes(temp_pipeline, monkeypatch)
+    assert list(stored(temp_pipeline, db.facility_volumes, province="AB").volume) == [1.0]
+    assert len(stored(temp_pipeline, db.facility_volumes, province="BC")) == 7

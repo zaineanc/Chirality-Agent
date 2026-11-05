@@ -44,7 +44,7 @@ export default function MapTable({ kinds, query, view, onGo, picked, dataVersion
   // the selection's request: the map's filters as a selection takes them (statuses as a list), plus the table's picks
   const selectionBody = picked_ && { ...picked_, kind, sort: sort?.field || null, desc: !!sort?.desc, target: query.target,
     statuses: query.statuses ? query.statuses.split(",") : null, province: query.province, formation: query.formation,
-    field: query.field };
+    field: query.field, facility_statuses: query.facility_statuses ? query.facility_statuses.split(",") : null };
   const filterKey = JSON.stringify({ kind, sort, query, bbox, dataVersion, picked_ });
   const lastKey = useRef(null);
   useEffect(() => {  // any change but the page starts at page 1 again

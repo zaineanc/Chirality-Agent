@@ -5,6 +5,7 @@ import zipfile
 from datetime import date, datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert, inspect
+from ...db import volume_store as VS
 from ...db import (get_engine, volumes, well_infrastructure, facility_transfers, incident_events, target_monthly, loads,
                    bc_facilities, bc_well_locations,
                    facility_volumes, volume_facilities)
@@ -183,8 +184,7 @@ def compute_operator_monthly():
         t = facility_transfers.c
         moves = pd.read_sql(select(t.month, t.from_ba, t.to_ba, t.facilities)
                             .where((t.month >= first) & (t.kind != "internal")), conn)
-        f = facility_volumes.c
-        reporting = pd.read_sql(select(f.production_month, f.operator_ba_id, f.facility_id).distinct(), conn)
+        reporting = VS.read(conn, facility_volumes, ["production_month", "operator_ba_id", "facility_id"], distinct=True)
         i = incident_events.c
         incidents = pd.read_sql(select(i.source, i.operator_ba, i.date).where(i.date >= first), conn)
 
@@ -310,11 +310,11 @@ def compute_breakdowns(targets):
     every_code = sorted({c for _, codes in groups for c in codes})
     pairs = {(activity, product): name for name, activity, products in METRICS if name in BREAKDOWN_METRICS
              for product in products}
-    f, d = facility_volumes.c, volume_facilities.c
+    d = volume_facilities.c
     with get_engine().connect() as conn:
-        rows = pd.read_sql(select(f.production_month, f.province, f.facility_id, f.operator_ba_id, f.activity_id,
-                                  f.product_id, f.volume).where(f.operator_ba_id.in_(every_code)), conn) \
-            if every_code else pd.DataFrame()
+        rows = VS.read(conn, facility_volumes, ["production_month", "province", "facility_id", "operator_ba_id",
+                                                 "activity_id", "product_id", "volume"],
+                       {"operator_ba_id": every_code}) if every_code else pd.DataFrame()
         details = pd.read_sql(select(d.facility_id, d.subtype_desc, d.township, d.range_number, d.meridian), conn)
         areas = _facility_areas(conn) if len(rows) else {}
     empty = tuple(pd.DataFrame(columns=[c.format(kind=k) for c in BREAKDOWN_COLUMNS])

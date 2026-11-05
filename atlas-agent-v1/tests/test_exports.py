@@ -1,5 +1,6 @@
 """The Exports page: files built ready to download at the end of an update (backend/pipeline/step6_exports/exports.py), their
 index (rows, size, columns with what each holds) and the endpoints that list and stream them."""
+from helpers import put_rows
 import gzip
 import io
 import os
@@ -13,7 +14,7 @@ def _data(engine):
         conn.execute(insert(db.volumes), [
             {"production_month": "2026-07", "operator_ba_id": "T001", "operator_name": "NORTHWIND RESOURCES LTD.",
              "activity_id": "PROD", "product_id": "GAS", "volume": 3100.0, "province": "AB"}])
-        conn.execute(insert(db.facility_volumes), [
+        put_rows(conn, db.facility_volumes, [
             {"production_month": "2026-08", "facility_id": "ABBT0000001", "operator_ba_id": "T001", "activity_id": "PROD",
              "product_id": "GAS", "volume": 4000.0, "province": "AB"},
             {"production_month": "2026-08", "facility_id": "ABBT0000001", "operator_ba_id": "T001", "activity_id": "FLARE",

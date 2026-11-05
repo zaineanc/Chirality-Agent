@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import pandas as pd
 from sqlalchemy import select
+from ...db import volume_store as VS
 from ...db import (volumes, facility_volumes, volume_facilities, facility_operator_history, petrinex_facilities,
                    bc_facilities, well_infrastructure, bc_well_locations, facility_transfers, incident_events, bc_titles,
                    bc_title_owners, company_links, ghgrp_emissions, federal_grants, operator_summary, target_monthly)
@@ -79,10 +80,10 @@ def operators_monthly():
 def facilities_monthly():
     """Facility × month: each facility's volumes that month under the operator that reported them."""
     columns = {(activity, product): name for name, _, activity, products in VOLUMES + EMISSIONS for product in products}
-    f, d = facility_volumes.c, volume_facilities.c
+    d = volume_facilities.c
     with S.get_engine().connect() as conn:
-        rows = pd.read_sql(select(f.production_month, f.province, f.facility_id, f.operator_ba_id, f.activity_id,
-                                  f.product_id, f.volume), conn)
+        rows = VS.read(conn, facility_volumes, ["production_month", "province", "facility_id", "operator_ba_id",
+                                                 "activity_id", "product_id", "volume"])
         details = pd.read_sql(select(d.facility_id, d.facility_name, d.subtype_desc), conn)
         keys = _keys(conn)
     if rows.empty:

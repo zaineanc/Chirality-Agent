@@ -1,5 +1,6 @@
 """The map: layers, views, point details, selections and their export (backend/app/pages/map_data.py), and the map's API.
 BC here; Alberta and Saskatchewan in test_map_provinces.py."""
+from helpers import put_rows
 import pytest
 
 DAYS_AUG = 31
@@ -44,7 +45,7 @@ def map_db(temp_pipeline, monkeypatch):
                  status="Cancelled", location=None, latitude=56.0, longitude=-121.0, location_precision="well site"),
             dict(facility_id="BC00000003", facility_name="NW HUB", facility_type="Water Hub", operator_ba="BC00010",
                  status="Active", location=None, latitude=None, longitude=None, location_precision=None)])
-        conn.execute(insert(db.facility_volumes), [dict(production_month="2026-08", facility_id="BC00000001",
+        put_rows(conn, db.facility_volumes, [dict(production_month="2026-08", facility_id="BC00000001",
                                                         operator_ba_id="BC00010", activity_id="PROD", product_id="GAS",
                                                         province="BC", volume=1000.0)])
         conn.execute(insert(db.facility_operator_history), [
@@ -269,13 +270,20 @@ def test_selection_follows_shown_statuses_and_layers(map_db):
 def test_bc_well_events_found_by_key_not_by_scanning(map_db):
     """A BC well's completion events come from well_production by a range on its key (a LIKE scanned all ~11.5M rows:
     1.25 s of a 1.55 s click): exactly that licence's events, not a longer licence starting with the same digits."""
-    from sqlalchemy import insert, text
+    from sqlalchemy import text
     from backend import db
+    from backend.db import volume_store as VS
     with map_db.get_engine().begin() as conn:
-        conn.execute(insert(db.well_production), [{"well_id": w, "month": "2026-08", "province": "BC", "gas_e3m3": 1.0}
-                                                  for w in ("7-00", "7-02", "70-00", "7000-00")])
+        put_rows(conn, db.well_production, [{"well_id": w, "month": "2026-08", "province": "BC", "gas_e3m3": 1.0}
+                                            for w in ("7-00", "7-02", "70-00", "7000-00")])
         assert map_db._bc_events(conn, "7") == ["00", "02"]
-        sql = str(map_db._bc_events_query("7").compile(conn.engine, compile_kwargs={"literal_binds": True}))
+    # in a database, the same range searches the table's key (checked on SQLite with the table made for the check)
+    from sqlalchemy import create_engine
+    check = create_engine("sqlite://")
+    db.well_production.create(check)
+    q = VS.query(db.well_production, ["well_id"], {"well_id": VS.Range("7-", "7."), "province": "BC"}, distinct=True)
+    with check.connect() as conn:
+        sql = str(q.compile(conn.engine, compile_kwargs={"literal_binds": True}))
         plan = " ".join(str(r[-1]) for r in conn.execute(text("EXPLAIN QUERY PLAN " + sql)))
     assert "SEARCH" in plan and "SCAN well_production" not in plan, plan
 
@@ -592,3 +600,104 @@ def test_formation_and_field_filters_keep_only_those_inactive_wells(map_db):
     box = [-123, 55, -120, 58]
     assert map_db.view(box, field="ADSETT")["dormant"]["rows"] == []
     assert [r[0] for r in map_db.view(box, field="KOBES")["dormant"]["rows"]] == ["00002"]
+
+
+# ── The cache's memory layout (2026-11-05) ──────────────────────────────────────────────────────────────────────
+
+def test_cache_memory_layout(map_db):
+    """Repeated text as categories, the route points' segment numbers as int32, no id -> row dictionary, and the
+    production matrices memory-mapped from their files once saved and loaded again."""
+    import numpy as np
+    d = map_db._data()
+    assert str(d["wells"].status.dtype) == "category" and str(d["facilities"].status.dtype) == "category"
+    assert d["pipe_points"]["seg"].dtype == np.int32
+    assert "by_id" not in d and map_db._row_of(d, "00001") == int(np.flatnonzero(d["wells"].id.astype(str) == "00001")[0])
+    assert map_db._row_of(d, "nope") is None
+    map_db._cache.clear()
+    d = map_db._data()                                            # from the saved copy
+    assert isinstance(d["matrix"], np.memmap) and all(isinstance(m, np.memmap) for m in d["products"].values())
+
+
+def test_old_or_incomplete_saved_cache_is_rebuilt(map_db, monkeypatch):
+    import glob
+    import os
+    map_db._data()
+    map_db._cache.clear()
+    built = []
+    map_db._data(built)
+    assert built == [], "the saved copy is read back"
+    map_db._cache.clear()                                         # closed, as at a new start
+    import gc
+    gc.collect()
+    for path in glob.glob(os.path.join(os.path.dirname(map_db.CACHE_FILE), "*.npy"))[:1]:
+        os.remove(path)                                           # one matrix file lost
+    map_db._data(built)
+    assert built == [True], "rebuilt, not a crash"
+    monkeypatch.setattr(map_db, "CACHE_VERSION", map_db.CACHE_VERSION + 1)   # a cache saved by an older layout
+    map_db._cache.clear()
+    map_db._data(built)
+    assert built == [True, True]
+
+
+def test_filters_with_values_not_on_the_map(map_db):
+    empty = map_db.layers(codes=["ZZZZ"])
+    assert empty["counts"]["wells"] == 0
+    assert map_db.layers(formation="No Such Formation")["counts"]["wells"] == 0
+    assert map_db.view(WORLD, formation="No Such Formation")["wells"]["rows"] == []
+
+
+# ── Facility and pipeline status filters (2026-11-05) ───────────────────────────────────────────────────────────
+
+def test_facility_status_groups_cover_every_value(map_db):
+    groups = map_db.facility_status_group
+    assert [groups(v) for v in ("Active", "New", "Construction Completed")] == ["active"] * 3
+    assert [groups(v) for v in ("Permit Approved", "Under Construction")] == ["planned"] * 2
+    assert [groups(v) for v in ("Suspended", "Inactive", "Nonreporting")] == ["suspended"] * 3
+    assert [groups(v) for v in ("Abandoned", "Removed", "Retired", "Reccertified", "Recexempt", "Cancelled")] == ["closed"] * 6
+    assert [groups(v) for v in (None, "COR", "Something new")] == ["unknown"] * 3
+
+
+def test_pipeline_status_groups_cover_every_value(map_db):
+    groups = map_db.pipeline_status_group
+    assert [groups(v) for v in ("Operating", "Active", "New")] == ["in_service"] * 3
+    assert [groups(v) for v in ("Permitted", "Under Construction - New", "Under Construction - Amendment",
+                                "To Be Constructed")] == ["planned"] * 4
+    assert [groups(v) for v in ("Discontinued", "Deactivated")] == ["discontinued"] * 2
+    assert [groups(v) for v in ("Abandoned", "Removed")] == ["abandoned"] * 2
+    assert [groups(v) for v in ("Out of Jurisdiction", None, "Odd")] == ["other"] * 3
+
+
+def test_facility_and_pipeline_status_filters_apply_everywhere(map_db):
+    """Two more facilities (suspended, closed) and an abandoned pipeline beside the fixture's; each filter keeps only
+    the groups asked for, in the view, the counts, the stepper, the table, a selection and the pipelines."""
+    from sqlalchemy import insert
+    from backend import db
+    with map_db.get_engine().begin() as conn:
+        conn.execute(insert(db.facility_locations), [
+            dict(facility_id="BC00000004", province="BC", facility_name="SUSP PLANT", facility_type="Gas Plant",
+                 operator_ba="BC00010", status="Suspended", latitude=56.001, longitude=-121.001),
+            dict(facility_id="BC00000005", province="BC", facility_name="OLD SITE", facility_type="Battery Site",
+                 operator_ba="BC00010", status="Removed", latitude=56.002, longitude=-121.002)])
+        conn.execute(insert(db.pipeline_segments), [
+            dict(province="BC", segment_id="000000029-1", line_type="Gathering", status="Abandoned", length_m=300.0,
+                 operator_ba="BC00010", operator_name="Northwind BC", paths="[[[-121.0, 56.0], [-121.01, 56.01]]]")])
+    map_db._cache.clear()
+    summary = map_db.layers()
+    assert summary["counts"]["facility_statuses"] == {"active": 1, "planned": 0, "suspended": 1, "closed": 1, "unknown": 0}
+    assert summary["counts"]["pipeline_statuses"] == {"in_service": 2, "planned": 0, "discontinued": 0, "abandoned": 1,
+                                                      "other": 0}
+    ids = lambda table: sorted(r[table["fields"].index("id")] for r in table["rows"])
+    view = map_db.view(WORLD, facility_statuses=["active", "suspended"])
+    assert ids(view["facilities"]) == ["BC00000001", "BC00000004"]
+    assert map_db.view(WORLD, facility_statuses=[])["facilities"]["rows"] == []           # every group off
+    step = map_db.step(layers=["facilities"], facility_statuses=["closed"])
+    assert step["facilities"] == 1
+    table = map_db.table("facilities", facility_statuses=["closed"])
+    assert table["total"] == 1 and table["rows"][0][0] == "BC00000005"
+    box = [[-121.1, 55.9], [-120.9, 55.9], [-120.9, 56.1], [-121.1, 56.1]]
+    picked = map_db.selection([], [], [box], facility_statuses=["active"], pipeline_statuses=["in_service"])
+    assert picked["totals"]["facilities"] == 1
+    lines = lambda kw: sorted(f["properties"]["id"] for f in map_db.pipelines(**kw)["features"])
+    assert lines({}) == ["000000027-1", "000000028-1", "000000029-1"]
+    assert lines({"pipeline_statuses": ["abandoned"]}) == ["000000029-1"]
+    assert lines({"pipeline_statuses": []}) == []

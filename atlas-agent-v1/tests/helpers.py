@@ -21,6 +21,34 @@ def _tree_fingerprint(*folders):
     return digest
 
 
+def put_rows(target, table, rows):
+    """Store rows (a DataFrame or a list of dicts) of well_production or facility_volumes the way Atlas does
+    (backend/db/volume_store.py: Parquet files or the database), one province × month at a time; other months and
+    provinces stay. `target` = an engine, or a connection whose transaction the rows join."""
+    import pandas as pd
+    from sqlalchemy.engine import Connection
+    from backend.db import volume_store as VS
+    df = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(rows)
+    month = VS.LAKE_TABLES[table.name]
+
+    def put(conn):
+        for (province, m), part in df.groupby(["province", month]):
+            existing = VS.read(conn, table, filters={"province": province, month: m})
+            VS.replace_month(conn, table, province, m, pd.concat([existing, part], ignore_index=True))
+    if isinstance(target, Connection):
+        put(target)
+    else:
+        with target.begin() as conn:
+            put(conn)
+
+
+def stored(engine, table, **filters):
+    """The stored rows of well_production or facility_volumes (through the volume store), filtered by column=value."""
+    from backend.db import volume_store as VS
+    with engine.connect() as conn:
+        return VS.read(conn, table, filters=filters)
+
+
 def pd_isna(value):
     import pandas as pd
     return pd.isna(value)

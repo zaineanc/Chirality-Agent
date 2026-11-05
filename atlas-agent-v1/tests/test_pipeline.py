@@ -589,3 +589,23 @@ def test_first_conformed_build_stays_in_the_readers_database(temp_summary, tmp_p
     S.compute_summary(date(2026, 9, 30))
     built = lambda e: len(pd.read_sql(db.loads.select().where(db.loads.c.source == "conformed"), e))
     assert (built(engine), built(other)) == (1, 0)
+
+
+def test_conformed_replaces_only_bc_well_rows(temp_pipeline):
+    """build_conformed copies BC's per-well production into well_production (through the volume store); Alberta's and
+    Saskatchewan's rows, written by the Petrinex volumes step, stay."""
+    import pandas as pd
+    from sqlalchemy import insert
+    from backend import db
+    from backend.pipeline.step3_conformed import conformed
+    from helpers import put_rows, stored
+    put_rows(temp_pipeline, db.well_production, pd.DataFrame(
+        {"well_id": ["ABWI1", "SKWI1", "OLD-00"], "month": ["2026-07"] * 3, "province": ["AB", "SK", "BC"],
+         "oil_m3": [1.0, 2.0, 3.0]}))
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(db.bc_well_production), [{"wa_num": "12345", "event": "00", "month": "2026-06",
+                                                      "oil_m3": 4.0, "cond_m3": 0.0, "gas_e3m3": 1.0, "water_m3": 0.0}])
+    conformed.build_conformed(temp_pipeline)
+    rows = stored(temp_pipeline, db.well_production)
+    assert sorted(zip(rows.well_id, rows.province, rows.oil_m3)) == [
+        ("12345-00", "BC", 4.0), ("ABWI1", "AB", 1.0), ("SKWI1", "SK", 2.0)]

@@ -1,5 +1,6 @@
 """Gold tables and exports: the operator and company summaries, target-list exports, each target's
 monthly series and the export database."""
+from helpers import put_rows
 import os
 import pytest
 from helpers import pd_isna, _review
@@ -313,7 +314,7 @@ def test_monthly_series_for_every_operator(temp_companies, monkeypatch):
             {"month": "2026-07", "from_ba": "T001", "to_ba": "T003", "facilities": 4, "kind": "asset transfer"},
             {"month": "2026-08", "from_ba": "T001", "to_ba": "T004", "facilities": 2, "kind": "internal"},
             {"month": "2026-08", "from_ba": "10009", "to_ba": "10001", "facilities": 3, "kind": "asset transfer"}])
-        conn.execute(insert(db.facility_volumes), [
+        put_rows(conn, db.facility_volumes, [
             {"production_month": "2026-08", "facility_id": "ABBT0000001", "operator_ba_id": "T001", "activity_id": "PROD",
              "product_id": "GAS", "volume": 4000.0, "province": "AB"},
             {"production_month": "2026-08", "facility_id": "ABBT0000002", "operator_ba_id": "T001", "activity_id": "PROD",
@@ -412,7 +413,7 @@ def test_monthly_breakdowns_by_facility_type_and_area(temp_companies, monkeypatc
     from backend.pipeline.step2_companies import company_ids
     from backend.pipeline.step5_monthly import monthly as M
     with company_ids.get_engine().begin() as conn:
-        conn.execute(insert(db.facility_volumes), [
+        put_rows(conn, db.facility_volumes, [
             {"production_month": "2026-08", "facility_id": fac, "operator_ba_id": op, "activity_id": act,
              "product_id": prod, "province": prov, "volume": vol}
             for fac, op, act, prod, prov, vol in (
@@ -557,7 +558,7 @@ def test_acquisitions_compare_moved_facilities_with_typical(tmp_path, monkeypatc
                     "start_month": "2022-08", "end_month": None})
     with engine.begin() as conn:
         conn.execute(insert(db.facility_operator_history), history)
-        conn.execute(insert(db.facility_volumes), volumes)
+        put_rows(conn, db.facility_volumes, volumes)
         conn.execute(insert(db.volume_facilities), details)
         conn.execute(insert(db.facility_transfers).values(month="2022-08", from_ba="T001", from_name="SELLER LTD.",
                                                           to_ba="T002", to_name="BUYER LTD.", facilities=1,

@@ -2,6 +2,7 @@ import os
 from sqlalchemy import inspect, select, func, table
 from . import metadata, loads
 from .connection import make_engine, database_url, DatabaseSettings, describe
+from . import volume_store as VS
 from ..core.config import DATA_DIR
 
 # Menu option 7: every table in the database, by layer, with its rows, when it was last updated and what it holds.
@@ -107,13 +108,28 @@ def table_rows(engine):
         if "loads" in present:
             updated = dict(conn.execute(select(loads.c.source, func.max(loads.c.loaded_at)).group_by(loads.c.source)).all())
         counts = {name: conn.execute(select(func.count()).select_from(table(name))).scalar() for name in sorted(present)}
+        # the per-well and per-facility volumes, when they live in Parquet files (volume_store.py), are counted there
+        lake = {}
+        if VS.store_kind(engine) == "parquet":
+            for name in VS.LAKE_TABLES:
+                parts = VS.partitions(conn, metadata.tables[name], kind="parquet")
+                folder = os.path.join(VS.lake_dir(engine), name)
+                old = (f"; the old copy {name}_before_parquet is still in the database, unused (menu 12 removes it)"
+                       if f"{name}_before_parquet" in present else "")
+                lake[name] = (sum(parts.values()), f" (Parquet files: {len(parts)} files, "
+                                                   f"{_size(folder) / 1e6:,.1f} MB, {folder}{old})")
+                counts[name] = lake[name][0]
     out = []
     for name in sorted(set(metadata.tables) | present, key=lambda n: (LAYERS.index(TABLES[n][0]) if n in TABLES else 99, n)):
         layer, keys, purpose = TABLES.get(name, ("Not used by Atlas", [], "Not defined in backend/db/: left over from "
                                                  "an earlier version, or created by hand"))
+        if name.endswith("_before_parquet") and name[:-len("_before_parquet")] in VS.LAKE_TABLES:
+            layer, purpose = "Not used by Atlas", "The old copy menu 12 kept (no longer updated); menu 12 removes it"
         if name in metadata.tables and name not in TABLES:
             layer, purpose = "Bookkeeping", "(no description yet: add one to TABLES in backend/db/catalog.py)"
         dates = [updated[k] for k in keys if updated.get(k)]
+        if name in lake:
+            purpose += lake[name][1]
         out.append((name, layer, counts.get(name), max(dates)[:16].replace("T", " ") if dates else "", purpose))
     return out
 

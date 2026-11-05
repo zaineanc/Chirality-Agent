@@ -85,6 +85,8 @@ lists every source. No chat. |
 | `9` | **Update data sources, then write the monthly series to the export database**: menu 3 followed by menu 8. The export settings are checked first, so a wrong setting doesn't cost an update. |
 | `11` | **Developer mode**: what option 2 used to be: the backend with auto-reload on port 8000 and React's development server (live reload) on `http://localhost:3000`. Slower pages; for editing the code. |
 | `10` | **Update only the sources that failed or were never checked**: the sources whose last update failed, plus any no update has checked yet (e.g. a source added since), then the usual rebuild (company groups, summaries, monthly series, exports). Says so and does nothing when there are none. The Sources page has the same as **Update failed and unchecked**, plus **Update selected** for the sources you tick and **Update all** (menu 3). |
+| `12` | **Move the per-well and per-facility volumes to Parquet files** (`data/lake`): for a SQLite install made before 2026-11-05, whose two largest tables are still in the database. Copies them month by month, checks every month against the database (rows, the sum of every volume, distinct keys), then Atlas reads the files. Asks before removing the old tables and compacting the database (it needs free disk the size of the file). Stop Atlas first. Run it again later to remove the old tables. |
+| `13` | **Copy the Parquet volume files into the database**: the way back, or onto a company SQL Server after switching `DB_TYPE`. Checks every month, then Atlas reads the database; the files are kept. |
 
 The report uses **one LLM request**. The operator (by default the first row of
 `target_operators.csv`, or the one picked in the web panel) are looked up in the database in Python, and all their evidence goes to the LLM
@@ -300,6 +302,16 @@ Structured data lives in a SQLite file, `data/metafor.db` (git-ignored, ~330 MB)
 To browse the data, open the file in a SQLite viewer such as DB Browser for SQLite, in read-only mode while an
 update might be running.
 
+**The two largest tables live in Parquet files** (since 2026-11-05; `backend/db/volume_store.py`):
+`well_production` (monthly volumes per well, ~11.5M rows) and `facility_volumes` (monthly volumes per reporting
+facility, ~5M rows) are kept as one Parquet file per table × province × month in `data/lake/` and read with DuckDB.
+Measured on a copy of the database: about 916 MB in SQLite became about 148 MB of files, and the database went from
+2.0 to 1.1 GB; reading them in bulk (the map, Acquisitions, the exports) is about three times faster; a single well's
+or facility's rows take ~25 ms more. Everything that reads or writes them goes through `volume_store`, which also
+keeps them in the database instead when Atlas uses SQL Server or Azure SQL (or `VOLUME_STORE=database`). An install
+made before that date keeps both tables in SQLite and works as before until **menu 12** moves them (the data status
+says so); **menu 13** copies them back. `LAKE_DIR` in `.env` moves the folder.
+
 ### Company database (SQL Server or Azure SQL)
 
 The local SQLite file is the default. To keep the data in a company database instead, set a few lines in `.env`;
@@ -336,6 +348,10 @@ Security: connections are always encrypted and the server's certificate is check
 `DB_TRUST_SERVER_CERTIFICATE=yes` only for a company server with a self-signed certificate). Prefer an Entra option
 (`entra_mfa` on a desktop, `entra_integrated` on an Entra-joined PC, `entra_managed_identity` when hosted on Azure):
 no password is stored. Any password or secret lives only in `.env`, which is never committed, and is never printed.
+
+With a company database, the per-well and per-facility volumes (`well_production`, `facility_volumes`) are tables
+there like the rest. To bring the ones you already have from the local Parquet files, run **menu 13** after the
+settings point at the server (it copies and checks every month); otherwise the first update fills them.
 
 Not moved by switching: `operator_numbers` (our permanent `operator_id`s: a new database numbers operators A–Z
 again unless the table is copied across), the bronze file fingerprints (so the first update downloads everything),

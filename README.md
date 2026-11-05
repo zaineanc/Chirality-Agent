@@ -217,6 +217,9 @@ Database. You switch with settings in `.env`; no code changes are needed.
 Good to know:
 - **Only the tables move.** The vector database (`data/vector_db/`), raw downloads (`data/bronze/`), logs,
   exports, `business_context/` and `reference/` stay as files on the machine running Atlas.
+- **The per-well and per-facility volumes** are Parquet files (`data/lake/`) with the local SQLite database, and
+  tables in the company database once you switch. **Menu 13** copies the existing files into the company database
+  (and checks them), so they don't need a fresh download.
 - **Existing data isn't copied over.** The company database gets a fresh build, so `operator_id` numbers are
   renumbered unless the `operator_numbers` table is copied across. There's no copy tool yet.
 - **To go back,** remove or comment out the `DB_` lines; Atlas uses the local file again.
@@ -234,6 +237,7 @@ Good to know:
 | Menu 2 says port 8000 is in use | Another copy of the backend is running; close it (or its terminal) first. |
 | A source fails in an update | The previous data is kept and the other sources still load. The end-of-run summary lists each failure with an error code (`E101`, `E201`…) and what to do, and offers to email the report to `ALERT_EMAIL`. The codes are listed in [`atlas-agent-v1/README.md`](atlas-agent-v1/README.md) ("Failures and error codes"). |
 | "Another Atlas action is running" | Atlas runs one update or report at a time, across the terminal and the web panel. Wait for it to finish. |
+| The data status says "volumes are still in the database: menu 12 moves them" | The install was made before the volumes moved to Parquet files (2026-11-05). Stop Atlas, run **menu 12**; it copies and checks them, then asks before removing the old tables. Everything works meanwhile. |
 | "database is locked" (`E301`) | Another program had the database open while Atlas wrote to it (e.g. a database viewer). Close it and try again. |
 | A report says "rate limit" or shows no requests left | The free tier's 50 requests a day are used up. It resets at 00:00 UTC (6 PM Mountain in summer). |
 | An operator shows no data in a report | Check its BA code in `target_operators.csv` (leading zeros lost in Excel are the usual cause). |

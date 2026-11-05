@@ -21,6 +21,8 @@ class MapSelection(BaseModel):
     province: str | None = None           # BC, AB or SK (None = every province)
     formation: str | None = None          # wells with this formation only (None = every well)
     field: str | None = None              # wells in this field only (None = every well)
+    facility_statuses: list[str] | None = None  # the facility status groups shown (None = all)
+    pipeline_statuses: list[str] | None = None  # the pipeline status groups shown (None = all)
 
 
 MAP_TARGETS = 2  # operators the map shows at once
@@ -80,12 +82,12 @@ def map_layers(request: Request, target: list[str] | None = Query(None), provinc
 @router.get("/map/view")
 def map_view(request: Request, bbox: str, target: list[str] | None = Query(None), statuses: str | None = None,
              layers: str | None = None, province: str | None = None, formation: str | None = None,
-             field: str | None = None):
+             field: str | None = None, facility_statuses: str | None = None):
     """The points in a view (bbox = west,south,east,north): wells, facilities, incidents, inactive / dormant wells and
     operator changes, each as compact rows, or a grid of counts when too many are in the view; gzipped."""
     from ..pages.map_data import view
     return _json(request, view(_bbox(bbox), _map_codes(target), _list(statuses), _list(layers), _province(province),
-                               formation or None, field or None))
+                               formation or None, field or None, facility_statuses=_list(facility_statuses)))
 
 
 @router.get("/map/search")
@@ -95,21 +97,23 @@ def map_search(q: str, target: list[str] | None = Query(None), province: str | N
     return search(q, _map_codes(target), province=_province(province))
 
 
-def _table_args(target, statuses, province, formation, field, bbox):
+def _table_args(target, statuses, province, formation, field, bbox, facility_statuses=None):
     return dict(codes=_map_codes(target), statuses=_list(statuses), province=_province(province),
-                formation=formation or None, field=field or None, bbox=_bbox(bbox) if bbox else None)
+                formation=formation or None, field=field or None, bbox=_bbox(bbox) if bbox else None,
+                facility_statuses=_list(facility_statuses))
 
 
 @router.get("/map/table")
 def map_table(request: Request, kind: str = "wells", page: int = 0, sort: str | None = None, desc: bool = False,
               target: list[str] | None = Query(None), statuses: str | None = None, province: str | None = None,
-              formation: str | None = None, field: str | None = None, bbox: str | None = None):
+              formation: str | None = None, field: str | None = None, bbox: str | None = None,
+              facility_statuses: str | None = None):
     """Home's table: one page (100 rows) of the wells or facilities the map's filters keep, in the stepper's order or
     sorted by a column; `bbox` keeps only the view."""
     from ..pages.map_data import table
     try:
         return _json(request, table(kind, page, sort=sort, desc=desc,
-                                    **_table_args(target, statuses, province, formation, field, bbox)))
+                                    **_table_args(target, statuses, province, formation, field, bbox, facility_statuses)))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -117,12 +121,13 @@ def map_table(request: Request, kind: str = "wells", page: int = 0, sort: str | 
 @router.get("/map/table.csv")
 def map_table_csv(kind: str = "wells", sort: str | None = None, desc: bool = False, target: list[str] | None = Query(None),
                   statuses: str | None = None, province: str | None = None, formation: str | None = None,
-                  field: str | None = None, bbox: str | None = None):
+                  field: str | None = None, bbox: str | None = None, facility_statuses: str | None = None):
     """Every row of Home's table (the filters' wells or facilities, in the table's order) as a CSV file."""
     from datetime import date
     from ..pages.map_data import table_csv
     try:
-        text = table_csv(kind, sort=sort, desc=desc, **_table_args(target, statuses, province, formation, field, bbox))
+        text = table_csv(kind, sort=sort, desc=desc, **_table_args(target, statuses, province, formation, field, bbox,
+                                                                   facility_statuses))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return Response(text, media_type="text/csv",
@@ -140,7 +145,8 @@ class TableSelection(MapSelection):
 def _table_selection_args(body):
     return dict(sort=body.sort, desc=body.desc, codes=_map_codes(body.target), statuses=body.statuses,
                 province=_province(body.province), formation=body.formation or None, field=body.field or None,
-                selection={"wells": body.wells, "facilities": body.facilities, "shapes": body.shapes})
+                selection={"wells": body.wells, "facilities": body.facilities, "shapes": body.shapes},
+                facility_statuses=body.facility_statuses)
 
 
 @router.post("/map/table")
@@ -169,23 +175,23 @@ def map_table_selection_csv(body: TableSelection):
 @router.get("/map/step")
 def map_step(index: int | None = None, target: list[str] | None = Query(None), statuses: str | None = None,
              layers: str | None = None, province: str | None = None, formation: str | None = None,
-             field: str | None = None):
+             field: str | None = None, facility_statuses: str | None = None):
     """The wells (best producers first) and facilities the map's filters keep, one at a time: the `index`-th (wrapping;
     none = the counts only), for the map's ‹ › buttons."""
     from ..pages.map_data import step
     return step(index, _map_codes(target), _list(statuses), _list(layers), _province(province), formation or None,
-                field or None)
+                field or None, facility_statuses=_list(facility_statuses))
 
 
 @router.get("/map/pipelines")
 def map_pipelines(request: Request, target: list[str] | None = Query(None), bbox: str | None = None, limit: int = 10_000,
-                  province: str | None = None, zoom: int | None = None):
+                  province: str | None = None, zoom: int | None = None, pipeline_statuses: str | None = None):
     """The Map page's pipeline routes as GeoJSON (asked for when the layer is switched on): in a view (bbox) or
     everywhere, at most `limit`, the longest first when there are too many, thinned for `zoom`; gzipped. The last
     answers are kept (panning back to a view costs nothing) until the map's data changes."""
     from ..pages import map_data
     zoom = None if zoom is None else max(0, min(22, zoom))
-    key = (map_data._data().get("key"), tuple(_targets(target)), bbox, limit, province, zoom,
+    key = (map_data._data().get("key"), tuple(_targets(target)), bbox, limit, province, zoom, pipeline_statuses,
            "gzip" in request.headers.get("accept-encoding", ""))
     with _pipelines_lock:
         body = _pipelines_answers.get(key)
@@ -193,7 +199,7 @@ def map_pipelines(request: Request, target: list[str] | None = Query(None), bbox
             _pipelines_answers.move_to_end(key)
     if body is None:
         body = _json(request, map_data.pipelines(_map_codes(target), _bbox(bbox) if bbox else None, max(1, limit),
-                                                 _province(province), zoom)).body
+                                                 _province(province), zoom, _list(pipeline_statuses))).body
         with _pipelines_lock:
             _pipelines_answers[key] = body
             while len(_pipelines_answers) > PIPELINE_ANSWERS:
@@ -245,7 +251,8 @@ def map_selection(body: MapSelection):
     from ..pages.map_data import selection
     try:
         return selection(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses, body.layers,
-                         _province(body.province), body.formation or None, body.field or None)
+                         _province(body.province), body.formation or None, body.field or None, body.facility_statuses,
+                         body.pipeline_statuses)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -257,7 +264,8 @@ def map_selection_details(body: MapSelection):
     from ..pages.map_data import selection_details
     try:
         return selection_details(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses,
-                                 body.layers, _province(body.province), body.formation or None, body.field or None)
+                                 body.layers, _province(body.province), body.formation or None, body.field or None,
+                                 body.facility_statuses, body.pipeline_statuses)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -269,7 +277,8 @@ def map_export(body: MapSelection):
     from ..pages.map_data import export_zip
     try:
         data = export_zip(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses, body.layers,
-                          _province(body.province), body.formation or None, body.field or None)
+                          _province(body.province), body.formation or None, body.field or None, body.facility_statuses,
+                          body.pipeline_statuses)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return Response(data, media_type="application/zip",

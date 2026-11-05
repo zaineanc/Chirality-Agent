@@ -42,9 +42,13 @@ def optimize(engine=None):
 @lru_cache(maxsize=None)
 def get_engine(url=None):
     """The database connection, with any missing tables created on first use: the database chosen in .env
-    (backend/db/connection.py: local SQLite by default, or SQL Server / Azure SQL), or `url` if given."""
+    (backend/db/connection.py: local SQLite by default, or SQL Server / Azure SQL), or `url` if given. The per-well
+    and per-facility volumes are created here only when the database keeps them (volume_store.py); with the Parquet
+    store they live in files."""
+    from .volume_store import LAKE_TABLES, store_kind
     engine = make_engine(url)
-    metadata.create_all(engine)
+    parquet = store_kind(engine) == "parquet"
+    metadata.create_all(engine, tables=[t for t in metadata.sorted_tables if not (parquet and t.name in LAKE_TABLES)])
     _add_missing_columns(engine)
     _add_missing_keys(engine)
     return engine

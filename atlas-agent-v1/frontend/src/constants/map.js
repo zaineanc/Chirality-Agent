@@ -57,6 +57,22 @@ export const PRODUCTION = [
 export const OPERATOR_COLOURS = ["#3987e5", "#199e70", "#d95926"];
 export const OTHER_COLOUR = "#a8a8a8";
 
+// Facility and pipeline statuses as the map's filters group them (backend/app/pages/map_data.py has the raw values)
+export const FACILITY_STATUS = [
+  ["active", "Active"],
+  ["planned", "Planned or under construction"],
+  ["suspended", "Suspended or inactive"],
+  ["closed", "Closed (abandoned, removed, reclaimed)"],
+  ["unknown", "Status not stated"]
+];
+export const PIPELINE_STATUS = [
+  ["in_service", "In service"],
+  ["planned", "Planned or under construction"],
+  ["discontinued", "Discontinued or deactivated"],
+  ["abandoned", "Abandoned or removed"],
+  ["other", "Other or not stated"]
+];
+
 export const FACILITY_COLOUR = "#FFD757";   // gold squares (Atlas's accent; a different shape from wells)
 export const INCIDENT_COLOUR = "#e66767";
 export const DORMANT_COLOUR = "#c98500";     // a ring around the well

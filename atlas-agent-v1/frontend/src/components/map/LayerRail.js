@@ -1,6 +1,7 @@
 import React from "react";
 import { Check } from "lucide-react";
-import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR, PIPELINE_COLOUR, GRID_COLOUR } from "../../constants/map";
+import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR, PIPELINE_COLOUR, GRID_COLOUR,
+         FACILITY_STATUS, PIPELINE_STATUS } from "../../constants/map";
 import { C, R, ui } from "../../styles/theme";
 import Icon from "../common/Icon";
 import { FACILITY_KINDS } from "../../constants/facilityKinds";
@@ -25,6 +26,36 @@ const GROUPS = [["Points", ["wells", "facilities", "incidents", "dormant", "move
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
 const BASEMAPS = [["dark", "Dark"], ["satellite", "Satellite"]];
 
+// A layer's status groups as tick boxes with their counts (facilities, pipelines); at least one stays ticked
+function StatusTicks({ groups, chosen, onChange, counts = {}, colour, label }) {
+  const toggle = key => {
+    const next = new Set(chosen);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    if (next.size) onChange(next);
+  };
+  return (
+    <div style={s.options} role="group" aria-label={label}>
+      {groups.map(([k, text]) => {
+        const on = chosen.has(k);
+        return (
+          <button key={k} type="button" role="checkbox" aria-checked={on} onClick={() => toggle(k)}
+            style={{ ...s.legendRow, ...(on ? {} : s.legendOff) }}>
+            <span style={{ ...s.tick, ...(on ? { background: colour, borderColor: colour } : {}) }} aria-hidden="true">
+              {on && <Icon as={Check} size={10} />}
+            </span>
+            <span style={s.name}>{text}</span>
+            <span style={s.count}>{(counts[k] || 0).toLocaleString()}</span>
+          </button>
+        );
+      })}
+      {chosen.size < groups.length && (
+        <button type="button" style={s.reset} onClick={() => onChange(new Set(groups.map(([k]) => k)))}>Show all</button>
+      )}
+    </div>
+  );
+}
+
 // One choice of a few, as joined buttons
 function Segmented({ options, value, onChange, label }) {
   return (
@@ -38,7 +69,8 @@ function Segmented({ options, value, onChange, label }) {
 }
 
 export default function LayerRail({ layers, counts, show, onShow, colourBy, onColourBy, statuses, onStatuses, operators,
-                                   landHolders = [], floating = false, basemap = "dark", onBasemap }) {
+                                   landHolders = [], floating = false, basemap = "dark", onBasemap, facilityStatuses,
+                                   onFacilityStatuses, pipelineStatuses, onPipelineStatuses }) {
   const toggleStatus = key => {
     const next = new Set(statuses);
     if (next.has(key)) next.delete(key);
@@ -84,7 +116,10 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
         {colourBy === "production" && <span style={s.unit}>Average boe/day, last 12 months</span>}
       </div>
     );
-    if (key === "facilities") return (  // the facility kinds' markers
+    if (key === "facilities") return (  // the status groups, then the facility kinds' markers
+      <>
+      {facilityStatuses && <StatusTicks groups={FACILITY_STATUS} chosen={facilityStatuses} onChange={onFacilityStatuses}
+        counts={counts.facility_status} colour={FACILITY_COLOUR} label="Facility statuses" />}
       <div style={s.kinds}>
         {FACILITY_KINDS.map(k => (
           <span key={k.key} style={s.kind} title={k.label}>
@@ -93,12 +128,17 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
           </span>
         ))}
       </div>
+      </>
     );
     if (key === "pipelines") return (
+      <>
+      {pipelineStatuses && <StatusTicks groups={PIPELINE_STATUS} chosen={pipelineStatuses} onChange={onPipelineStatuses}
+        counts={counts.pipeline_status} colour={PIPELINE_COLOUR} label="Pipeline statuses" />}
       <div style={{ ...s.options, ...s.inline }}>
         <span style={s.keyRow}><span style={{ ...s.line, borderTop: `2px solid ${PIPELINE_COLOUR}` }} aria-hidden="true" />In service</span>
         <span style={s.keyRow}><span style={{ ...s.line, borderTop: `2px dashed ${PIPELINE_COLOUR}` }} aria-hidden="true" />Other</span>
       </div>
+      </>
     );
     if (key === "land" && landHolders.length) return (
       <div style={s.options}>

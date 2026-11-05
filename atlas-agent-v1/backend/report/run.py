@@ -5,6 +5,7 @@ from ..core.alerts import AtlasError
 from ..core.progress import progress
 from ..core.config import DATA_DIR, EMAIL_RECIPIENTS
 from ..db import get_engine, volumes
+from ..db.volume_store import NOT_MIGRATED_NOTE, not_moved
 from ..pipeline.run_update import update_all_sources
 from ..pipeline.step1_sources.petrinex_volumes import load_manifest
 from ..pipeline.step1_sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record
@@ -130,6 +131,8 @@ def data_status(today=None):
             parts.append(f"BC volumes {bc[0]} to {bc[-1]}")
             if months and bc[-1] != months[-1]:
                 warnings.append(lag_note(bc[-1], months[-1]))
+    if not_moved(get_engine()):
+        warnings.append(NOT_MIGRATED_NOTE)
     return "Data: " + "; ".join(parts), warnings
 
 

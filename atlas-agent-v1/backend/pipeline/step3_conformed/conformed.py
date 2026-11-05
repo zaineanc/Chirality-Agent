@@ -7,6 +7,7 @@ from datetime import datetime
 import pandas as pd
 from sqlalchemy import delete, insert, select
 from ...core import alerts
+from ...db import volume_store as VS
 from ...db import (get_engine, incidents, incident_events, loads, bc_incidents, company_links, well_locations,
                   facility_locations, pipeline_segments, inactive_well_events, well_production)
 from . import conformed_map as M
@@ -89,10 +90,7 @@ def build_conformed(engine=None):
             rows += len(df)
         # BC's per-well production joins AB's and SK's (written by the Petrinex volumes step): only BC's rows replaced
         bc = M.bc_production_rows(conn)
-        conn.execute(delete(well_production).where(well_production.c.province == "BC"))
-        if len(bc):
-            conn.execute(insert(well_production), records(bc[[c.name for c in well_production.columns]]))
-        rows += len(bc)
+        rows += VS.replace_provinces(conn, well_production, ["BC"], bc)  # through the volume store
         conn.execute(delete(loads).where(loads.c.source == SOURCE))
         conn.execute(insert(loads).values(source=SOURCE, unit="conformed", rows=rows,
                                           loaded_at=datetime.now().isoformat(timespec="seconds")))

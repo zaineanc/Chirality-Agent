@@ -1135,6 +1135,64 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       curve switch, hover (stage 45 at 3,217.2 m), Esc, no errors. No tests yet (a spike; the real workbook can't be a
       fixture). Not in Atlas yet: the standard template, the importer, database tables, sign-in. The original workbook
       also sits untracked in `atlas-agent-v1/` (move or delete it; never commit it).
+    - **Parquet volume store (2026-11-05, user asked: "DuckDB and Parquet for the larger files"; plan
+      `docs/superpowers/plans/2026-11-05-parquet-volume-store.md`, built in the main checkout, checked on the DB copy):**
+      `well_production` and `facility_volumes` go through `backend/db/volume_store.py` only (every reader and writer):
+      **parquet** = `<lake>/<table>/province=XX/<month>.parquet` (all columns, fixed schema from the Table, zstd, 10,000-row
+      groups, sorted by key; read with DuckDB **2.0.0**, pyarrow 25.0.1; imports lazy) or **database** = the tables as
+      before. `store_kind`: `VOLUME_STORE` if set; SQL Server / Azure SQL → database; SQLite → parquet when both lake
+      folders have `_ready.json` or the database holds no rows in either table, else database (an old install keeps
+      working; `data_status` adds `NOT_MIGRATED_NOTE`). `lake_dir`: `LAKE_DIR`, else beside the SQLite file (`data/lake`;
+      a copy or test DB gets its own), else `data/lake`. `get_engine` creates the two tables only for the database
+      store. Writes: `replace_month` (Petrinex `save_month`; file swapped in before the SQLite transaction commits, so a
+      failed commit = no `loads` record = rewritten next update) and `replace_provinces` (BCER's facility volumes via
+      `silver.replace`, conformed's BC well rows; new folder beside the old, then swapped); `os.replace` retried on
+      Windows' file-in-use. `update_volumetric` re-downloads a month whose `loads` record counts rows but whose file is
+      missing (`_months_with_files`). Reads: `read(conn, table, columns, filters {col: value | list | Range}, distinct,
+      chunksize)`, rows in key order, typed like the Table; `months`, `partitions`; `query()` = the database store's
+      SELECT. Readers moved: the map (cache build, months, BC facility volumes, well / facility details with their
+      province, `_bc_events` by key range), Acquisitions, operator monthly + breakdowns, the Facility × month export.
+      `backend/db/volume_migration.py`: **menu 12** `move_to_parquet` (WAL checkpoint, copy month by month, `verify_table`
+      = rows + sum of every Float column + distinct keys per province × month, then the markers; asks before dropping
+      the old tables; `VACUUM` only with free disk ≥ the file) and **menu 13** `move_to_database` (into the database in
+      .env, checked, markers removed; the way back or onto a company server). Menu 7 counts lake tables from the files.
+      Menu 8's export database is unaffected (`target_monthly` reads neither table). Spike on the copy: the two tables
+      ~916 MB in SQLite (2,168 → 1,083 MB compacted without them) vs ~148 MB of files; SQLite → DuckDB: map full read
+      21.4 → 7.2 s, Acquisitions 3.0 → 1.0 s, whole facility_volumes 10.4 → 3.7 s, 120 operators' breakdown rows 5.7 → 1.7
+      s, one well 0 → 0.025 s, one facility 0 → 0.022 s. Tests: `test_volume_store.py` (both stores), `test_volume_migration.py`;
+      `helpers.put_rows` / `stored`; the suite passes under `VOLUME_STORE=parquet` and `=database` (296 each). Real DB
+      NOT migrated yet: run menu 12 with Atlas stopped. **Final review fixes (same day):** `store_kind` reads the lake's
+      `_ready` markers on every call (any marker = parquet), so a running Atlas follows menu 12 / 13 run elsewhere; only
+      "the database holds rows" is cached. Old tables kept on "n" are renamed `<table>_before_parquet` (no longer
+      updated, so they can never be read or copied back as current); "y" later drops them. Rollback = menu 13 only.
+      Deferred minors from the review: no duplicate-key check on the Parquet path; a future column change needs
+      `union_by_name` or a rewrite; the file-in-use error is a raw WinError 5; DuckDB spills to `.tmp` in the working
+      folder (set `temp_directory`); migration checks don't hash text columns; VACUUM's size printed before a WAL
+      checkpoint; `:memory:` engines would use data/lake; `VOLUME_STORE=database` after the old tables were dropped shows
+      empty pages without a warning; `_months_with_files` scans both tables each update on a database-store install;
+      menu 13 inserts 50,000 per batch (plan said 10,000); brief gaps between BC folder renames; 0 → 0.0 in some well
+      details' JSON.
+    - **Map cache memory + facility and pipeline status filters (2026-11-05, user asked; plan
+      `docs/superpowers/plans/2026-11-05-map-cache-memory-and-status-filters.md`, checked on the DB copy):** `map_data`
+      `CACHE_VERSION` 4: `CATEGORY_COLUMNS` (fixed per frame) stored as pandas categories, `_as_text()` turns one back to
+      text where it is counted or filled (value_counts would list absent categories, fillna refuses new values);
+      `pipe_points.seg` int32 (lon/lat stay float64: float32 would move rounded routes); `_row_of` = a `pd.Index` made on
+      first use (the 51 MB `by_id` dict is gone); the boe matrix and the 4 product matrices are saved as
+      `map.<stamp>.<name>.npy` beside `map.pkl` and opened memory-mapped (`_save` returns the mapped cache; a missing file
+      = rebuilt; older stamps removed when not open). Not done: an unordered read for the build (float sums would vary
+      between builds). DuckDB's `temp_directory` = the system temp folder. Measured on the copy: cache in memory 785 →
+      308 MB (matrices 275 MB on disk), loading the saved cache 0.2 s, a well's details 0.48 s first (pages in) then 0.24 s,
+      a selection's More details 0.08 s, build 35.6 s. Status filters: `FACILITY_STATUS_GROUPS` (active, planned,
+      suspended, closed, unknown) and `PIPELINE_STATUS_GROUPS` (in_service, planned, discontinued, abandoned, other) map
+      the registries' raw values (AB / SK / BC; unknown values fall in the last group) to a `status_group` column built in
+      the cache; `facility_statuses` / `pipeline_statuses` (None = all) go through view, stepper, table + CSV, selections,
+      More details, export and `/map/pipelines` (its answer cache key too); `layers()` counts each group (all groups
+      listed, 0 when none). Home's Layers panel: tick boxes under Facilities and Pipelines (at least one stays ticked,
+      Show all), the layer counts follow them, the Filters badge and Clear filters include them; every group on by
+      default (the map opens as before). Proof: the 82-entry baseline identical to the Parquet stage's except the new
+      `status_group` column (equal once it is dropped) and the new count fields. AB on the copy: facilities 28,353 active,
+      89,066 suspended, 7,522 closed, 252 not stated; pipelines 168,722 in service, 2,052 planned, 47,489 discontinued,
+      105,246 abandoned, 1 other.
     - **Well view: operation, stages, formations (2026-11-02, user asked):** the 3D tab gains **Operation** = Whole well /
       Drilling / Completion with a slider and ‹ ›. Drilling = the workbook's FluidLosses rows, which are a daily drilling
       record (date, start → end depth, 28 days 2026-05-23 → 06-20, 625 → 5,468 m): the path drawn to that day's depth,

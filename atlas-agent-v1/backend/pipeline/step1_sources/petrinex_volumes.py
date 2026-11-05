@@ -6,6 +6,7 @@ import requests
 import pandas as pd
 from sqlalchemy import select, delete, insert
 from ...db import get_engine, volumes, loads, facility_volumes, volume_facilities, well_production
+from ...db import volume_store as VS
 from ...core import alerts
 from ...core.progress import progress
 
@@ -101,11 +102,9 @@ def _records(df):
 
 
 def _save_facilities(conn, month, province, facilities, details):
-    """Replace a month's facility totals, and update each facility's details unless a later month already did."""
-    conn.execute(delete(facility_volumes).where((facility_volumes.c.production_month == month)
-                                                & (facility_volumes.c.province == province)))
-    if len(facilities):
-        conn.execute(insert(facility_volumes), _records(facilities.assign(production_month=month, province=province)))
+    """Replace a month's facility totals (through the volume store), and update each facility's details unless a later
+    month already did."""
+    VS.replace_month(conn, facility_volumes, province, month, facilities.assign(production_month=month))
     ids = list(details.facility_id)
     newer = set()
     f = volume_facilities.c
@@ -120,7 +119,9 @@ def _save_facilities(conn, month, province, facilities, details):
 
 def save_month(month, summary, sha, loaded_at=None, province="AB", facilities=None, details=None, wells=None):
     """Replace a province's month (its rows and `loads` records; with `facilities`, also its facility totals and
-    details; with `wells`, its per-well volumes) in one transaction: all of it is saved, or none."""
+    details; with `wells`, its per-well volumes) in one transaction: all of it is saved, or none. The per-facility and
+    per-well volumes go through the volume store: with Parquet files, a month's files are swapped in before the
+    transaction commits, and if it doesn't, the month has no `loads` record and the next update writes it again."""
     records = _records(summary.rename(columns=DB_COLUMNS).assign(province=province))
     loaded_at = loaded_at or datetime.now().isoformat(timespec="seconds")
     with get_engine().begin() as conn:
@@ -131,10 +132,7 @@ def save_month(month, summary, sha, loaded_at=None, province="AB", facilities=No
             _save_facilities(conn, month, province, facilities, details)
             sources.append((facility_source_key(province), len(facilities)))
         if wells is not None:
-            w = well_production.c
-            conn.execute(delete(well_production).where((w.month == month) & (w.province == province)))
-            if len(wells):
-                conn.execute(insert(well_production), _records(wells.assign(month=month, province=province)))
+            VS.replace_month(conn, well_production, province, month, wells.assign(month=month))
             sources.append((well_source_key(province), len(wells)))
         for source, rows in sources:
             conn.execute(delete(loads).where((loads.c.source == source) & (loads.c.unit == month)))
@@ -216,13 +214,26 @@ def _well_totals(df):
     return wide[columns]
 
 
+def _months_with_files(province):
+    """The months whose facility and per-well totals are both stored: a `loads` record for each, and, where that record
+    counts rows, the month's rows in the volume store (Parquet files can go missing while the records stay; such a
+    month is downloaded again)."""
+    facility, well = load_facility_manifest(province), load_well_manifest(province)
+    with get_engine().connect() as conn:
+        held = {facility_volumes.name: VS.partitions(conn, facility_volumes),
+                well_production.name: VS.partitions(conn, well_production)}
+    ok = lambda manifest, table, m: not manifest[m]["rows"] or (province, m) in held[table.name]
+    return {m for m in set(facility) & set(well)
+            if ok(facility, facility_volumes, m) and ok(well, well_production, m)}
+
+
 def update_volumetric(today=None, province="AB"):
     """Download every month of a province that isn't stored yet, the stored months that have no facility-level or
     per-well totals yet (one-time backfills after 2026-10-05 and 2026-10-26), and re-download the last REFRESH_MONTHS
     stored months.
     A month that fails keeps its previous data and is retried on the next update. Returns the months that failed."""
     manifest = load_manifest(province)
-    facility_months = set(load_facility_manifest(province)) & set(load_well_manifest(province))  # both, per month
+    facility_months = _months_with_files(province)
     this_month = (today or date.today()).strftime("%Y-%m")
     label = "petrinex volumetric" + ("" if province == "AB" else f" {province}")
 

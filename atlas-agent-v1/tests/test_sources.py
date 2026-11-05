@@ -608,8 +608,9 @@ def test_facility_volumes_reconcile_and_backfill(temp_volumetric, monkeypatch):
     monkeypatch.setattr(V, "REFRESH_MONTHS", 0)
     monkeypatch.setattr(V, "_download", fake_download)
     assert V.update_volumetric(date(2026, 8, 15)) == [] and "2026-07" in downloads
+    from helpers import stored
+    assert len(stored(engine, facility_volumes)) == 2
     with engine.connect() as conn:
-        assert conn.execute(select(func.count()).select_from(facility_volumes)).scalar() == 2
         assert conn.execute(select(volume_facilities.c.subtype_desc).where(volume_facilities.c.facility_id == "ABBT0000003")).scalar() == "GAS PLANT"
         assert conn.execute(select(func.sum(volumes.c.volume)).where(volumes.c.activity_id == "PROD")).scalar() == 150.0
     assert list(V.load_facility_manifest()) == ["2026-07"]
@@ -626,3 +627,63 @@ def test_facility_volumes_reconcile_and_backfill(temp_volumetric, monkeypatch):
         row = conn.execute(select(volume_facilities.c.subtype_desc, volume_facilities.c.last_month)
                            .where(volume_facilities.c.facility_id == "ABBT0000003")).one()
     assert tuple(row) == ("GAS PLANT", "2026-07")
+
+
+# ── The large volume tables through the volume store (backend/db/volume_store.py) ──
+
+def test_save_month_writes_volumes_files_and_loads_together(temp_volumetric, monkeypatch):
+    import pandas as pd
+    from sqlalchemy import select
+    from backend.db import facility_volumes, well_production, loads
+    from helpers import stored
+    V, engine = temp_volumetric
+    summary = pd.DataFrame({"ProductionMonth": ["2026-07"], "OperatorBAID": ["T001"], "OperatorName": ["N"],
+                            "ActivityID": ["PROD"], "ProductID": ["OIL"], "Volume": [5.0]})
+    facilities = pd.DataFrame({"facility_id": ["ABBT0000001"], "operator_ba_id": ["T001"], "activity_id": ["PROD"],
+                               "product_id": ["OIL"], "volume": [5.0]})
+    details = pd.DataFrame({"facility_id": ["ABBT0000001"], "facility_type": ["BT"], "subtype": ["311"],
+                            "subtype_desc": ["BATTERY"], "facility_name": ["X"], "location": ["01-01-001-01W4"],
+                            "township": ["1"], "range_number": ["1"], "meridian": ["4"]})
+    w = pd.DataFrame({"well_id": ["ABWI100010100101W400"], "oil_m3": [5.0], "cond_m3": [0.0], "gas_e3m3": [0.0],
+                      "water_m3": [1.0], "water_inj_m3": [None], "gas_inj_e3m3": [None], "steam_inj_m3": [None],
+                      "formation": [None]})
+    V.save_month("2026-07", summary, "sha", facilities=facilities, details=details, wells=w)
+    assert list(stored(engine, facility_volumes).volume) == [5.0]
+    assert list(stored(engine, well_production).well_id) == ["ABWI100010100101W400"]
+    with engine.connect() as conn:
+        sources = {s for (s,) in conn.execute(select(loads.c.source).where(loads.c.unit == "2026-07"))}
+    assert sources == {"petrinex_volumetric", "petrinex_facility_volumes", "petrinex_well_volumes"}
+    # the month's database part fails: no loads record for it, so the next update writes the month again
+    bad = summary.assign(Volume="not a number")
+    monkeypatch.setattr(V, "_records", lambda df: (_ for _ in ()).throw(RuntimeError("insert failed")))
+    with pytest.raises(RuntimeError):
+        V.save_month("2026-08", bad, "sha2", facilities=facilities, details=details, wells=w)
+    with engine.connect() as conn:
+        assert not conn.execute(select(loads.c.source).where(loads.c.unit == "2026-08")).first()
+
+
+def test_month_without_files_is_downloaded_again(temp_volumetric, monkeypatch, tmp_path):
+    """Parquet files lost while the loads records stay (the Parquet store only)."""
+    import shutil
+    from datetime import date
+    from backend.db import volume_store as VS
+    from helpers import _petrinex_zip
+    V, engine = temp_volumetric
+    monkeypatch.setenv("VOLUME_STORE", "parquet")
+    july = VOLUME_HEADER + _volume_row("2026-07", "T001", "ABBT0000001", "PROD", "OIL", 100)
+    downloads = []
+
+    def fake_download(month, province="AB"):
+        downloads.append(month)
+        return _petrinex_zip(july) if month == "2026-07" else None
+    monkeypatch.setattr(V, "FIRST_MONTH", "2026-07")
+    monkeypatch.setattr(V, "REFRESH_MONTHS", 0)
+    monkeypatch.setattr(V, "_download", fake_download)
+    V.update_volumetric(date(2026, 8, 15))
+    assert "2026-07" in downloads
+    downloads.clear()
+    V.update_volumetric(date(2026, 8, 15))
+    assert "2026-07" not in downloads                              # stored, with its files: not downloaded again
+    shutil.rmtree(VS.lake_dir(engine))                             # the files are lost, the loads records stay
+    V.update_volumetric(date(2026, 8, 15))
+    assert "2026-07" in downloads, "a month whose files are missing is downloaded again"

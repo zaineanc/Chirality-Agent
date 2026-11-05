@@ -35,13 +35,19 @@ OPTIONS = {
            "summaries. No LLM request, no email."),
     "11": ("Start Atlas in developer mode (live reload while editing the code: backend :8000, frontend :3000)",
            "Starts the backend with auto-reload and React's development server; slower pages. Stop them with Ctrl+C."),
+    "12": ("Move the per-well and per-facility volumes to Parquet files (data/lake)",
+           "Copies the two largest tables out of the database into Parquet files, checks every month, then Atlas reads "
+           "the files. Asks before removing the old tables and compacting the database. Stop Atlas first."),
+    "13": ("Copy the Parquet volume files into the database (the way back, or after switching to a company server)",
+           "Copies the Parquet volume files into the database set in .env, checks every month, then Atlas reads the "
+           "database. The files are kept."),
 }
 MENU = "\nAtlas by Chirality — Oil & Gas E&P Tool\n" + "".join(f"  {k}  {label}\n" for k, (label, _) in OPTIONS.items())
 
 
 # Options that change the data or use an LLM request: they hold the shared run lock (backend/core/run_lock.py), so only
 # one runs at a time across this terminal and the web panel
-LOCKED = {"1", "3", "4", "8", "9", "10"}
+LOCKED = {"1", "3", "4", "8", "9", "10", "12", "13"}
 
 # Menu actions whose failures are summarized at the end, with the option to email the error report
 RUN_LABELS = {"1": "update + report (menu 1)", "3": "update (menu 3)", "4": "report (menu 4)", "5": "export (menu 5)",
@@ -166,6 +172,12 @@ def run(choice):
             print("Updating: " + ", ".join(update_log.LABELS[k] for k in sources))
             from backend.pipeline.run_update import update_all_sources
             update_all_sources(sources)
+        case "12":
+            from backend.db.volume_migration import move_to_parquet
+            move_to_parquet()
+        case "13":
+            from backend.db.volume_migration import move_to_database
+            move_to_database()
         case _:
             print("Not a valid input.")
 
