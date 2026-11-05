@@ -440,10 +440,11 @@ def _group_counts(df, groups):
 
 
 def _row_of(d, item_id):
-    """A well's row in d["wells"] (None if it isn't on the map), through an index of the ids made on first use."""
+    """A well's row in d["wells"] (None if it isn't on the map), through the index of the ids made with the cache
+    (_data); never stored here, so a request can't leave an index of older wells in a cache rebuilt meanwhile."""
     index = d.get("_id_index")
     if index is None:
-        index = d["_id_index"] = pd.Index(d["wells"]["id"])
+        index = pd.Index(d["wells"]["id"])
     at = index.get_indexer([item_id])[0]
     return None if at < 0 else int(at)
 
@@ -524,6 +525,7 @@ def _data(report=None):
                     _cache.update(_save(built))
                     if report is not None:
                         report.append(True)
+                _cache["_id_index"] = pd.Index(_cache["wells"]["id"])  # with the cache, under the lock (see _row_of)
             return _cache
 
 
