@@ -1,12 +1,12 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import MapView from "../components/map/MapView";
-import LayerRail from "../components/map/LayerRail";
+import LayerRail, { LAYERS } from "../components/map/LayerRail";
 import DetailPanel from "../components/map/DetailPanel";
 import SelectionPanel from "../components/map/SelectionPanel";
 import MoreDetails from "../components/map/MoreDetails";
 import SearchBox from "../components/map/SearchBox";
 import MapTable from "../components/map/MapTable";
-import { OperatorPicker, FormationPicker, FieldPicker, StepThrough } from "../components/map/MapPicker";
+import { OperatorPicker, FormationPicker, FieldPicker, StepThrough, TickPicker } from "../components/map/MapPicker";
 import StatusPanel from "../components/home/StatusPanel";
 import ReportComposer from "../components/run/ReportComposer";
 import useRemembered from "../hooks/useRemembered";
@@ -58,8 +58,6 @@ const ALL_FACILITY_STATUSES = new Set(FACILITY_STATUS.map(([k]) => k));
 const ALL_PIPELINE_STATUSES = new Set(PIPELINE_STATUS.map(([k]) => k));
 const groupParam = (chosen, all) => (chosen.size === all.size ? null : [...chosen].sort().join(","));  // null = all
 const NO_SELECTION = { wells: [], facilities: [] };
-// The type filter: which of the point layers Wells and Facilities are on (the same switches as in Layers)
-const POINT_TYPES = [["wells", "Wells"], ["facilities", "Facilities"], ["all", "Wells and facilities"]];
 const FIRST_TYPE = "wells";  // the map opens on wells (and Clear filters goes back to them)
 const TABLE_HEIGHT = 300;  // px: the table drawer when first opened (dragged taller or shorter, remembered)
 
@@ -243,13 +241,16 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     return () => { current = false; };
   }, [picked, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---- the filters: operators, province, formation, type (= the Wells and Facilities layers) and well statuses (in
-  // Layers). Clear filters resets all but the province; ‹ › steps through the wells and facilities they keep, best
+  // ---- the filters: operators, province, layers, statuses (wells, facilities, pipelines: the same ticks as in
+  // Layers), formation, field. Clear filters resets all but the province; ‹ › steps through the wells and facilities they keep, best
   // producers first, flying to each and opening its details
   const pointType = show.wells && show.facilities ? "all" : show.wells ? "wells" : show.facilities ? "facilities" : "none";
-  const setPointType = t => setShow(v => ({ ...v, wells: t !== "facilities", facilities: t !== "wells" }));
+  // the layers switched on (the Filters panel's Layers list = the switches in Layers); FIRST_SHOW is where Clear goes
+  const shownLayers = SHOWN_LAYERS.filter(k => show[k]);
+  const setShownLayers = list => setShow(Object.fromEntries(SHOWN_LAYERS.map(k => [k, list.includes(k)])));
+  const layersChanged = SHOWN_LAYERS.some(k => !!show[k] !== !!FIRST_SHOW[k]);
   const filtered = pickedTargets.length > 0 || !!formation || !!field || !sameStatuses(statuses, FIRST_STATUSES)
-    || pointType !== FIRST_TYPE || !!shownFacilityStatuses || !!shownPipelineStatuses;
+    || layersChanged || !!shownFacilityStatuses || !!shownPipelineStatuses;
   // two operators picked: wells take each operator's colour (the colours of their pills), until the user picks
   // another colouring; back to status when fewer are picked again, if Atlas had switched it
   const autoColour = useRef(false);
@@ -270,7 +271,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     setStatuses(FIRST_STATUSES);
     setFacilityStatuses(ALL_FACILITY_STATUSES);
     setPipelineStatuses(ALL_PIPELINE_STATUSES);
-    setPointType(FIRST_TYPE);
+    setShow(FIRST_SHOW);
   };
   const stepLayers = ["wells", "facilities"].filter(k => show[k]).join(",") || "none";
   const stepQuery = { target, statuses: shownStatuses, layers: stepLayers, province: mapProvince, formation, field,
@@ -488,7 +489,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     <StatusPanel status={status} statusError={statusError} running={running} job={job} onUpdate={() => start("update")}
       composer={composer} reportReady={reportReady} />
   );
-  // The Filters panel: whose and where (operators, province, search), which points (type, formation, field), then how
+  // The Filters panel: whose and where (operators, province, search), what is shown (layers, each one's statuses,
+// formation, field), then how
   // to work with them (select, step through the filtered points, clear filters); stacked for the side panel
   const filtersPanel = (
     <div style={s.stack}>
@@ -502,11 +504,22 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
             return <option key={label} value={code || ""}>{empty ? `${label} (no data)` : label}</option>;
           })}
         </select></label>
-      <label style={s.field}><span style={ui.label}>Type</span>
-        <select style={s.select} value={pointType} aria-label="Type" onChange={e => setPointType(e.target.value)}>
-          {pointType === "none" && <option value="none" disabled>No wells or facilities</option>}
-          {POINT_TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select></label>
+      <div style={s.field}><span style={ui.label}>Layers</span>
+        <TickPicker label="Layers" plural="Layers" value={shownLayers} onChange={setShownLayers}
+          all={SHOWN_LAYERS.filter(k => FIRST_SHOW[k])}
+          options={LAYERS.map(([key, label]) => ({ value: key, label, count: counts[key] }))} /></div>
+      {show.wells && <div style={s.field}><span style={ui.label}>Well status</span>
+        <TickPicker label="Well status" plural="Statuses" value={[...statuses]} onChange={v => setStatuses(new Set(v))}
+          least={1} all={[...FIRST_STATUSES]}
+          options={STATUS.map(([key, label]) => ({ value: key, label, count: counts.status[key] || 0 }))} /></div>}
+      {show.facilities && <div style={s.field}><span style={ui.label}>Facility status</span>
+        <TickPicker label="Facility status" plural="Statuses" value={[...facilityStatuses]} least={1}
+          onChange={v => setFacilityStatuses(new Set(v))}
+          options={FACILITY_STATUS.map(([key, label]) => ({ value: key, label, count: counts.facility_status[key] || 0 }))} /></div>}
+      {show.pipelines && <div style={s.field}><span style={ui.label}>Pipeline status</span>
+        <TickPicker label="Pipeline status" plural="Statuses" value={[...pipelineStatuses]} least={1}
+          onChange={v => setPipelineStatuses(new Set(v))}
+          options={PIPELINE_STATUS.map(([key, label]) => ({ value: key, label, count: counts.pipeline_status[key] || 0 }))} /></div>}
       <div style={s.field}><span style={ui.label}>Formation</span>
         <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} /></div>
       <div style={s.field}><span style={ui.label}>Field</span>
@@ -597,7 +610,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // The side navbar's panels (one open at a time): Filters, Layers, Selection, a picked point's Details, Report and
   // status; on a phone also the table, as sheets over the bottom tab bar
   const activeFilters = pickedTargets.length + (formation ? 1 : 0) + (field ? 1 : 0)
-    + (sameStatuses(statuses, FIRST_STATUSES) ? 0 : 1) + (pointType !== FIRST_TYPE ? 1 : 0)
+    + (sameStatuses(statuses, FIRST_STATUSES) ? 0 : 1) + (layersChanged ? 1 : 0)
     + (shownFacilityStatuses ? 1 : 0) + (shownPipelineStatuses ? 1 : 0);
   const selectedPoints = selection.wells.length + selection.facilities.length;
   const items = [

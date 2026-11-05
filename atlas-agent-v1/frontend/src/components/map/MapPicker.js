@@ -8,7 +8,8 @@ import { C, R, ui } from "../../styles/theme";
 // The map Filters panel's dropdowns: a button showing the current choice that opens its list in place, under the button
 // and as wide as it (pushing what follows down), so it always stays inside the side panel; a click outside or Esc
 // closes it. OperatorPicker ticks up to `max` target-list operators, each shown on the button as a pill in its map
-// colour; FormationPicker and FieldPicker pick one formation or field of what the map shows (or all).
+// colour; FormationPicker and FieldPicker pick one formation or field of what the map shows (or all); TickPicker ticks
+// layers or statuses.
 function Dropdown({ label, text, active, children, title }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
@@ -96,6 +97,36 @@ const titleCase = name => String(name).toLowerCase().replace(/(^|[\s\-/(])([a-z]
 export const FieldPicker = ({ fields, value, onChange }) => (
   <WellListPicker label="Field" plural="Fields" items={fields} value={value} onChange={onChange} show={titleCase} />
 );
+
+// Several of a short list ticked ([{ value, label, count }]; `value` = the ticked values): the map's layers or a layer's
+// statuses. `least` = how many stay ticked (1 for statuses: unticking the last one is refused); `all` = the ticks that
+// "All" brings back. The button names what is ticked, or "All <plural>".
+export function TickPicker({ label, plural, options, value, onChange, least = 0, all }) {
+  const ticked = options.filter(o => value.includes(o.value));
+  const everything = all || options.map(o => o.value);
+  const isAll = everything.length === value.length && everything.every(v => value.includes(v));
+  const toggle = v => {
+    const next = value.includes(v) ? value.filter(x => x !== v) : [...value, v];
+    if (next.length >= least) onChange(next);
+  };
+  const text = isAll && !all ? `All ${plural.toLowerCase()}`
+    : !ticked.length ? `No ${plural.toLowerCase()}`
+    : ticked.length <= 2 ? ticked.map(o => o.label).join(", ") : `${ticked.length} of ${options.length} ${plural.toLowerCase()}`;
+  return (
+    <Dropdown label={label} text={text} active={!isAll} title={ticked.map(o => o.label).join(", ") || undefined}>
+      {() => (
+        <>
+          <div style={s.head}>
+            <span style={ui.label}>{ticked.length} of {options.length} ticked</span>
+            {!isAll && <button type="button" style={ui.linkBtn} onClick={() => onChange(everything)}><Icon as={X} />{all ? "Reset" : `All ${plural.toLowerCase()}`}</button>}
+          </div>
+          <PickList multi options={options} selected={value} onToggle={toggle} placeholder={`Search ${plural.toLowerCase()}`}
+            label={plural} height={220} />
+        </>
+      )}
+    </Dropdown>
+  );
+}
 
 // ‹ 3 of 267 › : steps through the points the filters keep (`total`; `at` = the one shown, null before the first step)
 export function StepThrough({ total, at, noun, onStep, busy }) {

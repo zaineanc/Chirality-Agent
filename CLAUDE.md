@@ -1200,7 +1200,12 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       More details, export and `/map/pipelines` (its answer cache key too); `layers()` counts each group (all groups
       listed, 0 when none). Home's Layers panel: tick boxes under Facilities and Pipelines (at least one stays ticked,
       Show all), the layer counts follow them, the Filters badge and Clear filters include them; every group on by
-      default (the map opens as before). Proof: the 82-entry baseline identical to the Parquet stage's except the new
+      default (the map opens as before). **In the Filters panel too (same day, user asked):** the Type dropdown is
+      replaced by **Layers** (`MapPicker.TickPicker`: every layer ticked on or off, the same `show` switches as Layers;
+      "Reset" = `FIRST_SHOW`, which Clear filters now restores whole) and, while their layer is on, **Well status**,
+      **Facility status** and **Pipeline status** lists (the same sets as Layers' ticks, counts beside each, at least
+      one stays ticked); the badge counts a layer change once. Checked in Edge at 1400 / 390 px on the copy (:8001): no
+      overflow, no errors. Proof: the 82-entry baseline identical to the Parquet stage's except the new
       `status_group` column (equal once it is dropped) and the new count fields. AB on the copy: facilities 28,353 active,
       89,066 suspended, 7,522 closed, 252 not stated; pipelines 168,722 in service, 2,052 planned, 47,489 discontinued,
       105,246 abandoned, 1 other.
