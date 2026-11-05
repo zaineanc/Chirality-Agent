@@ -1234,7 +1234,16 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       **Only** shortcut on the row under the pointer (always shown on touch screens), Show all, and for wells Default
       (`firstStatuses`); empty statuses dimmed; the 13-kind facility marker key sits behind "Marker key", in 2 columns;
       long names wrap. Every layer on: panel 1,195–1,302 → 754 px. Checked in Edge at 1400×900, 1280×720, 390×844
-      (:8001, copy): every control, no overflow, no errors. Proof: the 82-entry baseline identical to the Parquet stage's except the new
+      (:8001, copy): every control, no overflow, no errors. **Province borders (same day, user asked):** layers
+      `borders-province` / `borders-country` in MapView from the base map's own `openmaptiles` tiles (source-layer
+      `boundary`, admin_level 4 / 2, maritime left out), a light neutral line (`BORDER_COLOUR` #aebbcb; the base map's own
+      are a dark dashed grey) over the base map and under every Atlas layer, kept on satellite; a **Province borders**
+      switch in Layers (Lines and areas), on by default (`FIRST_SHOW.borders`). **Reset to defaults (same day, user
+      asked):** the Filters panel opens with "N filters changed" / "Default filters" and **Reset to defaults** (greyed
+      out at the defaults; `clearFilters` now also returns the province to `FIRST_PROVINCE`, and the badge counts a
+      changed province; the old Clear filters chip by the stepper is gone); the Layers panel's top bar has **Reset to
+      defaults** (`resetLayers`: switches, well / facility / pipeline statuses, colour by status, dark base map; it leaves
+      operators, province, formation and field alone). Checked in Edge at 1400 / 390 px (:8001). Proof: the 82-entry baseline identical to the Parquet stage's except the new
       `status_group` column (equal once it is dropped) and the new count fields. AB on the copy: facilities 28,353 active,
       89,066 suspended, 7,522 closed, 252 not stated; pipelines 168,722 in service, 2,052 planned, 47,489 discontinued,
       105,246 abandoned, 1 other.

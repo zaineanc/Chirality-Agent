@@ -23,6 +23,8 @@ export const SATELLITE_ATTRIBUTION =
 // Government of Alberta's ATS map service (Open Government Licence – Alberta; answers the page's CORS), drawn as images:
 // its layers 1–6 and 15–20 (section, quarter and LSD outlines and labels; townships are drawn by Atlas).
 export const GRID_COLOUR = "#c9d3df";
+// Province and country borders (the base map's own are a dark dashed grey that barely shows): a light neutral line
+export const BORDER_COLOUR = "#aebbcb";
 export const ATS_DETAIL_TILES = "https://geospatial.alberta.ca/titan/rest/services/base/alberta_township_system/MapServer/export" +
   "?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&dpi=96" +
   "&layers=show:1,2,3,4,5,6,15,16,17,18,19,20&f=image";

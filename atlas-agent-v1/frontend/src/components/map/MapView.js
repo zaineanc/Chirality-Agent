@@ -8,8 +8,8 @@ import {
   BASEMAP_STYLE, WESTERN_CANADA, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
   SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION, SATELLITE_TILES,
   SATELLITE_MAX_ZOOM, SATELLITE_ATTRIBUTION, RELATED_COLOUR, GRID_COLOUR, ATS_DETAIL_TILES, ATS_DETAIL_FROM, ALBERTA_BOUNDS,
-  GRID_ATTRIBUTION
-} from "../../constants/map";
+  GRID_ATTRIBUTION,
+  BORDER_COLOUR } from "../../constants/map";
 
 // The map (MapLibre GL, drawn on the graphics card): one GeoJSON source per layer, built once per data load; colour,
 // filters, the selection outline and drawn shapes change paint properties and filters only, never the data.
@@ -195,6 +195,17 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                    // light grey lines become light labels on dark halos and mid-grey lines, readable on the dark map
                    paint: { "raster-brightness-min": 0.95, "raster-brightness-max": 0.2, "raster-opacity": 0.9,
                             "raster-fade-duration": 0 } });
+      // province and country borders from the base map's own tiles (OpenMapTiles boundary layer: admin_level 4 =
+      // province, 2 = country; maritime ones left out), drawn over the base map and under every Atlas layer
+      const land = ["!=", ["get", "maritime"], 1];
+      m.addLayer({ id: "borders-province", type: "line", source: "openmaptiles", "source-layer": "boundary",
+                   filter: ["all", ["==", ["get", "admin_level"], 4], land], layout: { "line-join": "round" },
+                   paint: { "line-color": BORDER_COLOUR, "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.8, 8, 1.6, 12, 2.2],
+                            "line-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0.55, 8, 0.75] } });
+      m.addLayer({ id: "borders-country", type: "line", source: "openmaptiles", "source-layer": "boundary",
+                   filter: ["all", ["==", ["get", "admin_level"], 2], land], layout: { "line-join": "round" },
+                   paint: { "line-color": BORDER_COLOUR, "line-width": ["interpolate", ["linear"], ["zoom"], 3, 1.2, 8, 2.2, 12, 3],
+                            "line-opacity": 0.8 } });
       m.addLayer({ id: "survey-grid", type: "line", source: "survey-grid", minzoom: 6, filter: ["has", "line"], layout: { visibility: "none" },
                    paint: { "line-color": GRID_COLOUR, "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.3, 10, 1.1],
                             "line-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0.22, 9, 0.6] } });
@@ -475,6 +486,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       .forEach(id => m.setLayoutProperty(id, "visibility", show.pipelines ? "visible" : "none"));
     ["land-fill", "land-line"].forEach(id => m.setLayoutProperty(id, "visibility", show.land ? "visible" : "none"));
     ["survey-grid", "survey-grid-labels", "ats-detail"].forEach(id => m.setLayoutProperty(id, "visibility", show.grid ? "visible" : "none"));
+    ["borders-province", "borders-country"].forEach(id => m.getLayer(id) && m.setLayoutProperty(id, "visibility", show.borders ? "visible" : "none"));
     m.setLayoutProperty("selected", "visibility", show.wells ? "visible" : "none");
     ["well-stack", "related"].forEach(id => m.setLayoutProperty(id, "visibility", show.wells ? "visible" : "none"));
     m.setLayoutProperty("selected-facilities", "visibility", show.facilities ? "visible" : "none");

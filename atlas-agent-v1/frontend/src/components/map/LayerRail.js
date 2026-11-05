@@ -1,13 +1,14 @@
 import React, { useState } from "react";
 import { Check, ChevronDown, ChevronRight, EyeOff, RotateCcw } from "lucide-react";
-import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR, PIPELINE_COLOUR, GRID_COLOUR,
+import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR, PIPELINE_COLOUR, GRID_COLOUR, BORDER_COLOUR,
          FACILITY_STATUS, PIPELINE_STATUS } from "../../constants/map";
 import { C, R, ui } from "../../styles/theme";
 import Icon from "../common/Icon";
 import useRemembered from "../../hooks/useRemembered";
 import { FACILITY_KINDS } from "../../constants/facilityKinds";
 
-// The map's layers panel. At the top: how many layers are on, Defaults (the map as it opens) and Hide all. Then the
+// The map's layers panel. At the top: how many layers are on, Reset to defaults (every setting here as the map opens:
+// switches, statuses, colouring, base map; `onReset`, greyed out while `atDefault`) and Hide all. Then the
 // layers in three groups that fold away (remembered), each group's header with its count on and a "Show all / Hide all"
 // for the group. A layer is one row: swatch, name, count and a switch; a layer with options (wells, facilities,
 // pipelines, land) has a chevron that opens them under it (remembered; nothing opens by itself) and, while folded, one
@@ -23,11 +24,12 @@ export const LAYERS = [
   ["moves", "Operator changes", { border: `2px solid ${MOVE_COLOUR}`, borderRadius: "50%" }],
   ["pipelines", "Pipelines", { height: 3, background: PIPELINE_COLOUR, alignSelf: "center", width: 14 }],
   ["land", "Land (PNG titles)", { background: "rgba(57, 135, 229, 0.3)", border: "1px solid #3987e5" }],
+  ["borders", "Province borders", { height: 2, background: BORDER_COLOUR, alignSelf: "center", width: 14 }],
   ["grid", "Township grid", { border: `1px solid ${GRID_COLOUR}`, background: `linear-gradient(${GRID_COLOUR}, ${GRID_COLOUR}) center / 1px 100% no-repeat` }]
 ];
 const GROUPS = [["points", "Wells and facilities", ["wells", "facilities"]],
                 ["activity", "Activity", ["incidents", "dormant", "moves"]],
-                ["lines", "Lines and areas", ["pipelines", "land", "grid"]]];
+                ["lines", "Lines and areas", ["pipelines", "land", "borders", "grid"]]];
 const WITH_OPTIONS = ["wells", "facilities", "pipelines", "land"];
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
 const BASEMAPS = [["dark", "Dark"], ["satellite", "Satellite"]];
@@ -87,7 +89,7 @@ function Segmented({ options, value, onChange, label }) {
 
 export default function LayerRail({ layers, counts, show, onShow, colourBy, onColourBy, statuses, onStatuses, operators,
                                    landHolders = [], floating = false, basemap = "dark", onBasemap, facilityStatuses,
-                                   onFacilityStatuses, pipelineStatuses, onPipelineStatuses, defaults, firstStatuses }) {
+                                   onFacilityStatuses, pipelineStatuses, onPipelineStatuses, firstStatuses, onReset, atDefault = true }) {
   const [folded, setFolded] = useRemembered("atlas.map.layerGroupsFolded", []);   // groups folded away
   const [opened, setOpened] = useRemembered("atlas.map.layerOptions", ["wells"]);  // layers whose options are open
   const [kindsOpen, setKindsOpen] = useState(false);                                // the facility marker key
@@ -95,7 +97,6 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
   const flip = (list, set, k) => set(has(list, k) ? list.filter(x => x !== k) : [...(Array.isArray(list) ? list : []), k]);
 
   const shown = layers.filter(k => show[k]);
-  const atDefaults = !defaults || layers.every(k => !!show[k] === !!defaults[k]);
   const setMany = (keys, on) => onShow({ ...show, ...Object.fromEntries(keys.map(k => [k, on])) });
   const byKey = Object.fromEntries(LAYERS.map(l => [l[0], l]));
 
@@ -216,8 +217,8 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
       <div style={s.top}>
         <span style={s.topText}>{shown.length} of {layers.length} layers on</span>
         <span style={s.topActions}>
-          {!atDefaults && <button type="button" style={s.topButton} onClick={() => onShow({ ...show, ...defaults })}
-            title="The layers the map opens with"><Icon as={RotateCcw} size={13} />Defaults</button>}
+          {onReset && <button type="button" style={{ ...s.topButton, ...(atDefault ? s.topOff : {}) }} onClick={onReset}
+            disabled={atDefault}><Icon as={RotateCcw} size={13} />Reset to defaults</button>}
           {shown.length > 0 && <button type="button" style={s.topButton} onClick={() => setMany(layers, false)}>
             <Icon as={EyeOff} size={13} />Hide all</button>}
         </span>
@@ -263,6 +264,7 @@ const s = {
   topText: { fontSize: 13, color: C.muted, whiteSpace: "nowrap" },
   topActions: { display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "flex-end" },
   topButton: { ...ui.chip, padding: "3px 9px", fontSize: 12 },
+  topOff: { opacity: 0.45, cursor: "default" },
   group: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0 },
   groupHead: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "0 2px 2px" },
   groupButton: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, background: "none", border: "none", padding: "4px",

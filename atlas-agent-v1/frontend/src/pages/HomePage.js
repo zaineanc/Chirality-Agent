@@ -15,7 +15,7 @@ import { namedRows } from "../utils/rows";
 import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapLand, getMapGrid, getMapStep, postMapSelection, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
 import { STATUS, OPERATOR_COLOURS, FACILITY_STATUS, PIPELINE_STATUS } from "../constants/map";
 import { ui } from "../styles/theme";
-import { FileText, FilterX, Info, Lasso, Layers, MousePointer2, PlayCircle, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
+import { FileText, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
 import { DEMO_LICENCE } from "../demo/steps";
 import SideNav from "../components/home/SideNav";
 import Icon from "../components/common/Icon";
@@ -29,7 +29,7 @@ import Icon from "../components/common/Icon";
 // selection survive a page switch.
 // PROTOTYPE: the 3D well view (three.js) loads only when opened, so the map page doesn't carry it
 const Well3DView = React.lazy(() => import("../components/map/Well3DView"));
-const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "land", "grid"];
+const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "land", "borders", "grid"];
 const POINT_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];  // asked for per view
 const VIEW_WAIT = 200;  // ms after the map stops before asking for the points in its view
 // The map's provinces: one at a time (each regulator's data in one view, and fewer points to draw), BC first on opening
@@ -68,7 +68,7 @@ const DEMO_BOX = { lat: 0.018, lon: 0.029 };  // the demo's selected area: about
 const demoBox = ({ lat, lon }) => [[lon - DEMO_BOX.lon, lat - DEMO_BOX.lat], [lon + DEMO_BOX.lon, lat - DEMO_BOX.lat],
                                    [lon + DEMO_BOX.lon, lat + DEMO_BOX.lat], [lon - DEMO_BOX.lon, lat + DEMO_BOX.lat]];
 const FIRST_SHOW = { wells: true, facilities: FIRST_TYPE !== "wells", incidents: false, dormant: false, moves: false,
-                     pipelines: false, land: false, grid: false };
+                     pipelines: false, land: false, borders: true, grid: false };
 
 // demo: the guided demo's run and current step ({ run, step }: steps.js), null outside it; onDemo starts it
 export default function HomePage({ statusState, jobState, reportReady, visible, dataVersion, demo, onDemo }) {
@@ -242,7 +242,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   }, [picked, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- the filters: operators, province, layers, statuses (wells, facilities, pipelines: the same ticks as in
-  // Layers), formation, field. Clear filters resets all but the province; ‹ › steps through the wells and facilities they keep, best
+  // Layers), formation, field. Reset to defaults (top of the Filters panel) puts every one back as the map opens, the
+  // province too; Reset to defaults in Layers does the same for the layers' own settings; ‹ › steps through the wells and facilities they keep, best
   // producers first, flying to each and opening its details
   const pointType = show.wells && show.facilities ? "all" : show.wells ? "wells" : show.facilities ? "facilities" : "none";
   // the layers switched on (the Filters panel's Layers list = the switches in Layers); FIRST_SHOW is where Clear goes
@@ -250,7 +251,14 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const setShownLayers = list => setShow(Object.fromEntries(SHOWN_LAYERS.map(k => [k, list.includes(k)])));
   const layersChanged = SHOWN_LAYERS.some(k => !!show[k] !== !!FIRST_SHOW[k]);
   const filtered = pickedTargets.length > 0 || !!formation || !!field || !sameStatuses(statuses, FIRST_STATUSES)
-    || layersChanged || !!shownFacilityStatuses || !!shownPipelineStatuses;
+    || layersChanged || !!shownFacilityStatuses || !!shownPipelineStatuses || mapProvince !== FIRST_PROVINCE;
+  // the Filters icon's badge: how many filters differ from the defaults
+  const activeFilters = pickedTargets.length + (formation ? 1 : 0) + (field ? 1 : 0)
+    + (sameStatuses(statuses, FIRST_STATUSES) ? 0 : 1) + (layersChanged ? 1 : 0)
+    + (shownFacilityStatuses ? 1 : 0) + (shownPipelineStatuses ? 1 : 0) + (mapProvince !== FIRST_PROVINCE ? 1 : 0);
+  // the Layers panel's own settings at their defaults: switches, statuses, colouring, base map
+  const layersAtDefault = !layersChanged && sameStatuses(statuses, FIRST_STATUSES) && !shownFacilityStatuses
+    && !shownPipelineStatuses && colourBy === "status" && basemap === "dark";
   // two operators picked: wells take each operator's colour (the colours of their pills), until the user picks
   // another colouring; back to status when fewer are picked again, if Atlas had switched it
   const autoColour = useRef(false);
@@ -266,12 +274,22 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   };
   const clearFilters = () => {
     pickOperators([]);
+    setMapProvince(FIRST_PROVINCE);
     setFormation(null);
     setField(null);
     setStatuses(FIRST_STATUSES);
     setFacilityStatuses(ALL_FACILITY_STATUSES);
     setPipelineStatuses(ALL_PIPELINE_STATUSES);
     setShow(FIRST_SHOW);
+  };
+  const resetLayers = () => {
+    setShow(FIRST_SHOW);
+    setStatuses(FIRST_STATUSES);
+    setFacilityStatuses(ALL_FACILITY_STATUSES);
+    setPipelineStatuses(ALL_PIPELINE_STATUSES);
+    autoColour.current = false;
+    setColourBy("status");
+    setBasemap("dark");
   };
   const stepLayers = ["wells", "facilities"].filter(k => show[k]).join(",") || "none";
   const stepQuery = { target, statuses: shownStatuses, layers: stepLayers, province: mapProvince, formation, field,
@@ -494,6 +512,11 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // to work with them (select, step through the filtered points, clear filters); stacked for the side panel
   const filtersPanel = (
     <div style={s.stack}>
+      <div style={s.resetRow}>
+        <span style={ui.muted}>{activeFilters ? `${activeFilters} filter${activeFilters > 1 ? "s" : ""} changed` : "Default filters"}</span>
+        <button type="button" onClick={clearFilters} disabled={!filtered} style={{ ...ui.chip, ...(filtered ? {} : s.off) }}>
+          <Icon as={RotateCcw} />Reset to defaults</button>
+      </div>
       <div style={s.field}><span style={ui.label}>Operators</span>
         <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators} max={MAP_TARGETS}
           colours={OPERATOR_COLOURS} /></div>
@@ -538,7 +561,6 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         <div style={s.tools} role="group" aria-label="Filters">
           <StepThrough total={stepping.key === stepKey ? stepping.total : 0} at={stepping.key === stepKey ? stepping.at : null}
             noun={stepNoun} busy={stepping.busy} onStep={stepBy} />
-          {filtered && <button type="button" onClick={clearFilters} style={ui.chip}><Icon as={FilterX} />Clear filters</button>}
         </div></div>
     </div>
   );
@@ -573,7 +595,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       onColourBy={c => { autoColour.current = false; setColourBy(c); }} statuses={statuses} onStatuses={setStatuses} operators={operators} landHolders={landHolders}
       basemap={basemap} onBasemap={setBasemap} floating facilityStatuses={facilityStatuses}
       onFacilityStatuses={setFacilityStatuses} pipelineStatuses={pipelineStatuses} onPipelineStatuses={setPipelineStatuses}
-      defaults={FIRST_SHOW} firstStatuses={[...FIRST_STATUSES]} />
+      firstStatuses={[...FIRST_STATUSES]} onReset={resetLayers} atDefault={layersAtDefault} />
   );
   const map = (
     <>
@@ -610,9 +632,6 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
 
   // The side navbar's panels (one open at a time): Filters, Layers, Selection, a picked point's Details, Report and
   // status; on a phone also the table, as sheets over the bottom tab bar
-  const activeFilters = pickedTargets.length + (formation ? 1 : 0) + (field ? 1 : 0)
-    + (sameStatuses(statuses, FIRST_STATUSES) ? 0 : 1) + (layersChanged ? 1 : 0)
-    + (shownFacilityStatuses ? 1 : 0) + (shownPipelineStatuses ? 1 : 0);
   const selectedPoints = selection.wells.length + selection.facilities.length;
   const items = [
     { key: "filters", label: "Filters", icon: SlidersHorizontal, badge: activeFilters },
@@ -650,6 +669,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
 
 const s = {
   stack: { display: "flex", flexDirection: "column", gap: 12, padding: "12px 14px 16px" },
+  resetRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap",
+              paddingBottom: 10, borderBottom: "1px solid #243041" },
+  off: { opacity: 0.45, cursor: "default" },
   field: { display: "flex", flexDirection: "column", gap: 5, minWidth: 0 },
   tools: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" },
   select: { ...ui.input, width: "100%", padding: "6px 10px", cursor: "pointer" }
