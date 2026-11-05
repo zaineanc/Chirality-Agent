@@ -52,7 +52,8 @@ LOCKED = {"1", "3", "4", "8", "9", "10", "12", "13"}
 # Menu actions whose failures are summarized at the end, with the option to email the error report
 RUN_LABELS = {"1": "update + report (menu 1)", "3": "update (menu 3)", "4": "report (menu 4)", "5": "export (menu 5)",
               "8": "monthly to export database (menu 8)", "9": "update + monthly to export database (menu 9)",
-              "10": "update of failed and unchecked sources (menu 10)"}
+              "10": "update of failed and unchecked sources (menu 10)",
+              "12": "move the volumes to Parquet files (menu 12)", "13": "copy the Parquet volumes into the database (menu 13)"}
 
 
 def confirm(choice, ask=None):

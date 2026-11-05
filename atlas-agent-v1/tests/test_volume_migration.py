@@ -146,3 +146,9 @@ def test_kept_old_tables_are_renamed_and_never_read_again(old_install):
     assert V.store_kind(old_install) == "parquet"
     assert M.move_to_parquet(old_install, ask=lambda q: "y") is True
     assert not {"well_production_before_parquet", "facility_volumes_before_parquet"} & set(inspect(old_install).get_table_names())
+
+
+def test_every_locked_menu_option_has_a_run_label():
+    """The menu takes the run lock with the option's label: a locked option without one crashed menu 12 (KeyError)."""
+    import main
+    assert main.LOCKED <= set(main.RUN_LABELS), sorted(main.LOCKED - set(main.RUN_LABELS))
