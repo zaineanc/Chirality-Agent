@@ -1205,7 +1205,16 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       "Reset" = `FIRST_SHOW`, which Clear filters now restores whole) and, while their layer is on, **Well status**,
       **Facility status** and **Pipeline status** lists (the same sets as Layers' ticks, counts beside each, at least
       one stays ticked); the badge counts a layer change once. Checked in Edge at 1400 / 390 px on the copy (:8001): no
-      overflow, no errors. Proof: the 82-entry baseline identical to the Parquet stage's except the new
+      overflow, no errors. **Layers panel revamped (same day, user asked: "more intuitive, ensure it fits, quality of
+      life"):** `LayerRail.js`: a top bar that stays in view while the panel scrolls ("N of 8 layers on", **Defaults** =
+      `FIRST_SHOW`, **Hide all**); three groups that fold (Wells and facilities / Activity / Lines and areas, remembered as
+      `atlas.map.layerGroupsFolded`), each header with "n of m on" and a Show all / Hide all for the group; a layer's
+      options open only from its chevron (remembered, `atlas.map.layerOptions`, wells open at first) and a folded layer
+      shows one line of what they're set to ("By status · 3 of 5 statuses", "1 of 5 statuses"); status ticks have an
+      **Only** shortcut on the row under the pointer (always shown on touch screens), Show all, and for wells Default
+      (`firstStatuses`); empty statuses dimmed; the 13-kind facility marker key sits behind "Marker key", in 2 columns;
+      long names wrap. Every layer on: panel 1,195–1,302 → 754 px. Checked in Edge at 1400×900, 1280×720, 390×844
+      (:8001, copy): every control, no overflow, no errors. Proof: the 82-entry baseline identical to the Parquet stage's except the new
       `status_group` column (equal once it is dropped) and the new count fields. AB on the copy: facilities 28,353 active,
       89,066 suspended, 7,522 closed, 252 not stated; pipelines 168,722 in service, 2,052 planned, 47,489 discontinued,
       105,246 abandoned, 1 other.

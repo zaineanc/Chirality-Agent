@@ -572,7 +572,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     <LayerRail layers={SHOWN_LAYERS} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
       onColourBy={c => { autoColour.current = false; setColourBy(c); }} statuses={statuses} onStatuses={setStatuses} operators={operators} landHolders={landHolders}
       basemap={basemap} onBasemap={setBasemap} floating facilityStatuses={facilityStatuses}
-      onFacilityStatuses={setFacilityStatuses} pipelineStatuses={pipelineStatuses} onPipelineStatuses={setPipelineStatuses} />
+      onFacilityStatuses={setFacilityStatuses} pipelineStatuses={pipelineStatuses} onPipelineStatuses={setPipelineStatuses}
+      defaults={FIRST_SHOW} firstStatuses={[...FIRST_STATUSES]} />
   );
   const map = (
     <>

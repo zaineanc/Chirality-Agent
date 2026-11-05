@@ -75,6 +75,10 @@ button:not(:disabled):is(:hover, :focus-visible):not(li button, th button, td bu
 /* (!important: the lift rule above is the more specific selector; nothing inline sets these) */
 button:not(:disabled):active { transform: translateY(0) scale(0.97) !important; box-shadow: none !important;
   filter: brightness(0.95) !important; }
+/* Home's Table tab (bottom centre, placed with its own transform): no hover or press effect at all */
+.home-table-tab, .home-table-tab:not(:disabled):is(:hover, :focus-visible, :active) {
+  transform: translateX(-50%) !important; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35) !important; filter: none !important;
+  transition: none; }
 @media (prefers-reduced-motion: reduce) {
   button, button:not(:disabled):hover, button:not(:disabled):active, button:not(:disabled):focus-visible {
     transform: none !important; transition: filter 140ms ease, background-color 140ms ease; }
@@ -260,3 +264,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* The map's layer rows (LayerRail.js): a soft highlight on hover and a visible ring for the keyboard */
 .layer-row:hover { background: #1d2838 !important; }
 .layer-row:focus-visible { outline: 2px solid #48b8c8; outline-offset: -2px; }
+/* a status tick's "Only" shortcut shows on the row under the pointer or the keyboard (always on touch screens) */
+.tick-row:hover { background: #1d2838; }
+.tick-row .tick-only { opacity: 0; }
+.tick-row:hover .tick-only, .tick-row:focus-within .tick-only { opacity: 1; }
+@media (hover: none) { .tick-row .tick-only { opacity: 1; } }
