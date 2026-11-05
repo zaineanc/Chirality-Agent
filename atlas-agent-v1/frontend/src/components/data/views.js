@@ -18,7 +18,8 @@ import Icon from "../common/Icon";
 //     table: { columns, rows, file, newestFirst, actions } (Show as table) }
 // ctx: { rows (every month of the province picked), shown (the months in range), startAt / end (indexes of the first
 // and last month shown in rows), rate ("day" | "month"), province, opts (each view's own picks), areas, areasLoading,
-// fileFor(what, perRate), exportAll, exporting, deals (the group's facility moves as namedRows: marked on the charts) }
+// fileFor(what, perRate), exportAll, exporting, deals (the group's facility moves as namedRows: marked on the charts),
+// wells (the group's wells by current status in the province: { producing, injection, suspended, ... }; null loading) }
 export const PROVINCES = { All: "All", AB: "Alberta", SK: "Saskatchewan", BC: "British Columbia" };
 const MEASURES = [["production", "Production (boe)"], ["oil", "Oil (bbl)"], ["gas", "Gas (10³m³)"], ["water", "Water produced (m³)"]];
 const COMPARE = [["value", "Values"], ["change", "Change vs last month"], ["pct", "% change vs last month"]];
@@ -99,11 +100,18 @@ function summary(ctx) {
     ...row, shares: row.values.map((v, b) => { const sum = all[all.length - 1].values[b]; return sum > 0 ? (v / sum) * 100 : null; })
   }));
   const total = figures[0];
+  // Active wells = producing + injection / disposal, by current status (one per licence, as on the map)
+  const w = ctx.wells, n = k => (w && w[k]) || 0;
+  const wellTiles = [{
+    key: "wells", label: "Active wells · current status",
+    value: w == null ? "…" : Object.keys(w).length ? whole(n("producing") + n("injection")) : null,
+    sub: w && Object.keys(w).length ? `${whole(n("producing"))} producing · ${whole(n("injection"))} injection / disposal` : null
+  }];
   const liquids = mix[0].parts.slice(0, 2).reduce((t, p) => t + p.value, 0) / (mix[0].parts.reduce((t, p) => t + p.value, 0) || 1);
   return {
     key: "summary", label: "Summary",
     rail: { value: total.latest == null ? null : whole(total.latest), sub: `${total.unit} · ${lastMonth(ctx)}` },
-    kpis: [], flow: true,
+    kpis: wellTiles, flow: true,
     render: height => (
       <div style={height ? { ...s.summary, height, overflowY: "auto" } : s.summary}>
         <KeyFigures rows={figures} columns={{ latest: lastMonth(ctx), preliminary: end >= rows.length - 2 }} />

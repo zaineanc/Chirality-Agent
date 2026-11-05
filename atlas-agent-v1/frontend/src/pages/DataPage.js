@@ -12,7 +12,7 @@ import StatTiles from "../components/data/StatTiles";
 import RangeBrush from "../components/data/RangeBrush";
 import { VIEWS, PROVINCES, areaTotals } from "../components/data/views";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../components/data/units";
-import { getProduction, getAreas, getAcquisitions, downloadMonthly } from "../api/client";
+import { getProduction, getAreas, getAcquisitions, getMapLayers, downloadMonthly } from "../api/client";
 import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
 import { ChartLine, Table2 } from "lucide-react";
@@ -92,6 +92,19 @@ export default function DataPage({ status, dataVersion }) {
     return () => { current = false; };
   }, [target, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The group's wells by current status in the province picked (the map's counts, so Home shows the same numbers);
+  // null while loading, {} when they couldn't be loaded
+  const [wells, setWells] = useState(null);
+  useEffect(() => {
+    if (!target) return;
+    let current = true;
+    setWells(null);
+    getMapLayers([target], province === "All" ? null : province)
+      .then(d => { if (current) setWells(d.counts?.statuses || {}); })
+      .catch(() => { if (current) setWells({}); });
+    return () => { current = false; };
+  }, [target, province, dataVersion]);
+
   const rows = useMemo(() => (data?.rows || []).filter(r => r.province === province), [data, province]);
   // The months on show: a preset (the latest N), or the months picked with the brush (kept across operators by month;
   // all of them when none of those months exist for this operator)
@@ -124,9 +137,10 @@ export default function DataPage({ status, dataVersion }) {
       setExporting(false);
     }
   };
-  const ctx = { rows, shown, startAt, end, rate, province, opts, areaList, areasLoading, deals, fileFor, exportAll, exporting };
+  const ctx = { rows, shown, startAt, end, rate, province, opts, areaList, areasLoading, deals, fileFor, exportAll, exporting,
+                wells };
   const views = useMemo(() => (shown.length ? VIEWS.map(build => build(ctx)) : []),
-    [rows, shown, rate, province, opts, areaList, areasLoading, deals, exporting, target]);  // eslint-disable-line react-hooks/exhaustive-deps
+    [rows, shown, rate, province, opts, areaList, areasLoading, deals, exporting, target, wells]);  // eslint-disable-line react-hooks/exhaustive-deps
   const current = views.find(v => v.key === view) || views[0];
   const brushValues = useMemo(() => rows.map(r => perRate(boeOf(r), r.days, rate)), [rows, rate]);
 

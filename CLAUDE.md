@@ -1450,6 +1450,11 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   Key figures, product rows, mix, chart, panels, button titles, "drag to zoom" all gone); labels, units, legend,
   preliminary badge and the province note stay. Converted gas is labelled "BOE": chart line "Gas (BOE, average
   boe/day)", mix "Gas (BOE)", mix title "Production mix (BOE)"; the gas row/tiles with MMcf are unchanged.
+  **Active wells tile (2026-11-05, user asked):** the Summary view's KPI row = "Active wells · current status" =
+  producing + injection / disposal wells of the target's group in the province picked, with the split under it, from
+  `GET /map/layers?target=&province=` `counts.statuses` (one per licence, statuses as the map's `_status`; the same
+  number Home shows for that operator); "…" while loading, "—" if it fails. Checked on the copy for one target: All
+  54,097, Alberta 42,549, BC 1,773 = the map's counts.
   **Simplified 2026-10-12 (user asked: concise KPIs, no clutter):** header = operator name, one muted line (company
   group when its name differs · N BA codes), Export CSV, and the hero (Total production · <month>, value, ▲▼ % vs the
   previous month and vs the same month a year earlier, 12-month sparkline); no "Data overview" label, province/month
