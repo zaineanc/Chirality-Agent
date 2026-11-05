@@ -1243,7 +1243,17 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       out at the defaults; `clearFilters` now also returns the province to `FIRST_PROVINCE`, and the badge counts a
       changed province; the old Clear filters chip by the stepper is gone); the Layers panel's top bar has **Reset to
       defaults** (`resetLayers`: switches, well / facility / pipeline statuses, colour by status, dark base map; it leaves
-      operators, province, formation and field alone). Checked in Edge at 1400 / 390 px (:8001). Proof: the 82-entry baseline identical to the Parquet stage's except the new
+      operators, province, formation and field alone). Checked in Edge at 1400 / 390 px (:8001). **More details as pages
+      (same day, user asked: "look better, no scrolling, compact, stored on pages"):** `MoreDetails.js` is a fixed-size
+      window (min(1180 px, 100%) × min(760 px, 100%)) that never scrolls, with tabs (← → when focused; the last page
+      remembered, `atlas.more.page`): **Overview** (tiles, the first chart sized to the space left, the facts beside it),
+      **Charts** (the chart picks, the chart filling the page, the range brush), then list pages from each section's
+      `page` (well: Nearby; facility: History and wells; selection: Operators and formations, Wells, Facilities and
+      incidents, Operator changes), two sections side by side or stacked when narrow (< 700 px: the facts get their own
+      page, Overview = tiles only, tabs wrap). Every list fills its space and pages with ‹ › ("1–15 of 29"); operator and
+      formation shares are paged bars (the backend's shares are fractions). Checked in Edge at 1400×900, 1280×720,
+      390×844 on a well, a facility and two drawn selections: no element scrolls or sits outside the window, paging
+      forward and back, no errors. Proof: the 82-entry baseline identical to the Parquet stage's except the new
       `status_group` column (equal once it is dropped) and the new count fields. AB on the copy: facilities 28,353 active,
       89,066 suspended, 7,522 closed, 252 not stated; pipelines 168,722 in service, 2,052 planned, 47,489 discontinued,
       105,246 abandoned, 1 other.

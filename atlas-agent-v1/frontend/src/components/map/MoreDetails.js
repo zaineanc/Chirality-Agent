@@ -4,27 +4,46 @@ import TimeSeriesChart, { monthLabel } from "../data/TimeSeriesChart";
 import ColumnChart from "../data/ColumnChart";
 import StatTiles from "../data/StatTiles";
 import RangeBrush from "../data/RangeBrush";
-import BarList from "../data/BarList";
 import { BLUE, AQUA, ORANGE, TOTAL, BBL_PER_M3, BOE_PER_E3M3, whole, compact, pctChange } from "../data/units";
 import { STATUS } from "../../constants/map";
 import { postMapSelectionDetails } from "../../api/client";
 import { DEAL_FACILITIES } from "../../utils/deals";
 import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
-import { RotateCcw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, RotateCcw, X } from "lucide-react";
 import Icon from "../common/Icon";
+import useRemembered from "../../hooks/useRemembered";
 
-// "More details" on Home: a large window over the map for the clicked well or facility (from its /map/detail, already
-// loaded) or the selection (POST /map/selection/details): KPI tiles, a production chart with its own picks and a range
-// brush (operator changes marked on their months), then lists. Esc, the × or a click outside closes it.
+// "More details" on Home: a window over the map for the clicked well or facility (from its /map/detail, already loaded)
+// or the selection (POST /map/selection/details). It never scrolls: a fixed-size window with pages (tabs, ← → when
+// they have focus; the last page picked is remembered). Overview = the key figures, a production chart and the facts;
+// Charts = every chart with its picks and a range brush (operator changes marked on their months); then pages of lists
+// (each section's `page`), each list filling its space and paged with ‹ › instead of scrolling. On a narrow screen the
+// facts get a page of their own. Esc, the × or a click outside closes it.
 //   kind: "well" | "facility" | "selection"; detail: the point's details; body: the selection's request; result: its
 //   combined numbers (/map/selection); onOpen(kind, id) opens a listed point's details (and closes this)
 const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits }));
 const daysIn = m => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
 const statusLabel = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
+const NARROW = 700;  // px: under this the window stacks (one column, the facts on their own page)
+
+// an element's size as it changes (a callback ref, so an element that appears later is measured too)
+function useSize() {
+  const [el, setEl] = useState(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    if (!el) return undefined;
+    const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return [setEl, size];
+}
 
 export default function MoreDetails({ kind, detail, body, result, onOpen, onClose }) {
   const box = useRef(null);
   const [extra, setExtra] = useState({ data: null, error: null });
+  const [pageKey, setPageKey] = useRemembered("atlas.more.page", "overview");
+  const [setStage, stage] = useSize();
   useEffect(() => {
     const onKey = e => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
@@ -45,6 +64,15 @@ export default function MoreDetails({ kind, detail, body, result, onOpen, onClos
   const sub = kind === "well" ? `${detail.label || `WA ${detail.id}`} · ${detail.operator_name || detail.operator || "No operator"}`
     : kind === "facility" ? `${detail.id} · ${detail.type || ""} · ${detail.operator_name || detail.operator || "No operator"}`
     : view?.sub;
+  const narrow = stage.w > 0 && stage.w < NARROW;
+  const pages = view ? buildPages(view, narrow) : [];
+  const page = pages.find(pg => pg.key === pageKey) || pages[0];
+  const onTabKey = e => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const k = pages.indexOf(page) + (e.key === "ArrowRight" ? 1 : -1);
+    if (pages[k]) { setPageKey(pages[k].key); e.currentTarget.querySelectorAll("[role=tab]")[k]?.focus(); }
+  };
 
   // on the page's body, so no panel's stacking (Home's layout) can put the top bar over it
   return createPortal(
@@ -53,31 +81,112 @@ export default function MoreDetails({ kind, detail, body, result, onOpen, onClos
         <div style={s.head}>
           <div style={{ minWidth: 0 }}>
             <h2 style={s.title}>{title}</h2>
-            {sub && <div style={ui.muted}>{sub}</div>}
+            {sub && <div style={s.sub}>{sub}</div>}
           </div>
           <button type="button" style={s.close} onClick={onClose} aria-label="Close"><Icon as={X} size={20} /></button>
         </div>
-        <div style={s.body}>
+        {pages.length > 1 && (
+          <div style={s.tabs} role="tablist" aria-label="Pages" onKeyDown={onTabKey}>
+            {pages.map(pg => (
+              <button key={pg.key} type="button" role="tab" aria-selected={pg === page} tabIndex={pg === page ? 0 : -1}
+                onClick={() => setPageKey(pg.key)} style={{ ...s.tab, ...(pg === page ? s.tabOn : {}) }}>{pg.label}</button>
+            ))}
+          </div>
+        )}
+        <div ref={setStage} style={s.stage} role={page ? "tabpanel" : undefined} aria-label={page?.label}>
           {extra.error && <div style={ui.alert}>{extra.error}</div>}
           {!view && !extra.error && <div style={ui.muted}>Loading…</div>}
-          {view && (
-            <>
-              <StatTiles tiles={view.kpis} />
-              {view.charts.length > 0 && <ChartCard charts={view.charts} marks={view.marks || []} />}
-              <div style={s.grid}>
-                {view.sections.filter(Boolean).map(sec => (
-                  <section key={sec.title} style={s.section}>
-                    <h3 style={s.sectionTitle}>{sec.title}</h3>
-                    {sec.render(onOpen)}
-                  </section>
-                ))}
-              </div>
-            </>
-          )}
+          {page && page.render({ onOpen, narrow })}
         </div>
       </div>
     </div>,
     document.body
+  );
+}
+
+// The view's pages: Overview, Charts, then one page per `page` named by its sections (two side by side, stacked when
+// narrow). The view's first section without a page = its facts: on Overview, or on its own page when narrow.
+function buildPages(view, narrow) {
+  const sections = view.sections.filter(Boolean);
+  const facts = sections.find(sec => !sec.page);
+  const pages = [{ key: "overview", label: "Overview",
+                   render: () => <Overview view={view} facts={narrow ? null : facts} narrow={narrow} /> }];
+  if (facts && narrow) pages.push({ key: "facts", label: facts.title, render: ({ onOpen }) => <Sections list={[facts]} narrow onOpen={onOpen} /> });
+  if (view.charts.length) pages.push({ key: "charts", label: "Charts", render: () => <ChartCard charts={view.charts} marks={view.marks || []} /> });
+  const groups = [];
+  sections.filter(sec => sec.page).forEach(sec => {
+    const g = groups.find(x => x.label === sec.page);
+    if (g) g.list.push(sec);
+    else groups.push({ label: sec.page, list: [sec] });
+  });
+  groups.forEach(g => pages.push({ key: g.label, label: g.label,
+                                   render: ({ onOpen }) => <Sections list={g.list} narrow={narrow} onOpen={onOpen} /> }));
+  return pages;
+}
+
+// Overview: the tiles, then the first chart (its lines only) beside the facts; on a narrow screen the tiles only (the
+// chart has the Charts page, where it gets the room)
+function Overview({ view, facts, narrow }) {
+  const [setPlot, plot] = useSize();
+  const chart = narrow ? null : view.charts[0];
+  const marks = view.marks || [];
+  return (
+    <div style={s.overview}>
+      <StatTiles tiles={view.kpis} />
+      <div style={{ ...s.overviewMain, gridTemplateColumns: facts ? "minmax(0, 2fr) minmax(0, 1fr)" : "minmax(0, 1fr)" }}>
+        {chart && (
+          <section style={s.chartCard}>
+            <div style={s.chartHead}>
+              <span style={s.sectionTitle}>{chart.label}</span>
+              <span style={ui.muted}>{chart.unit}</span>
+            </div>
+            <Legend series={chart.series} marks={marks} />
+            <div ref={setPlot} style={s.plot}>
+              {plot.h > 60 && <PlotOf chart={chart} months={chart.months} series={chart.series} marks={marks} height={plot.h} />}
+            </div>
+          </section>
+        )}
+        {facts && <Sections list={[facts]} />}
+      </div>
+    </div>
+  );
+}
+
+// Sections side by side (stacked when narrow), each filling its share of the page
+function Sections({ list, narrow, onOpen }) {
+  return (
+    <div style={{ ...s.sections, ...(narrow ? s.sectionsStacked : { gridTemplateColumns: `repeat(${list.length}, minmax(0, 1fr))` }) }}>
+      {list.map(sec => (
+        <section key={sec.title} style={s.section}>
+          <h3 style={s.sectionTitle}>{sec.title}</h3>
+          <div style={s.sectionBody}>{sec.render(onOpen)}</div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function Legend({ series, marks }) {
+  if (series.length < 2 && !marks.length) return null;
+  return (
+    <div style={s.legend}>
+      {series.length > 1 && series.map(x => (
+        <span key={x.key} style={s.legendItem}><span style={{ ...s.lineKey, background: x.color }} />{x.label}</span>
+      ))}
+      {marks.length > 0 && (
+        <span style={s.legendItem}><span style={{ ...s.lineKey, background: "none", borderTop: `2px dashed ${C.gold}`, height: 0 }} />
+          Operator change</span>
+      )}
+    </div>
+  );
+}
+
+function PlotOf({ chart, months, series, marks, height }) {
+  return chart.columns ? (
+    <ColumnChart months={months} height={height} series={series} marks={marks} formatValue={chart.format || whole} />
+  ) : (
+    <TimeSeriesChart months={months} height={height} series={series} unit={series.length === 1 ? chart.unit : ""}
+      formatValue={chart.format || whole} formatEnd={chart.formatEnd || compact} marks={marks} />
   );
 }
 
@@ -94,8 +203,9 @@ function ChartCard({ charts, marks }) {
   const series = chart.series.map(x => ({ ...x, values: cut(x.values) }));
   const shownMarks = marks.filter(m => m.i >= from && m.i <= to).map(m => ({ ...m, i: m.i - from }));
   const total = chart.series[0].values;
+  const [setPlot, plot] = useSize();
   return (
-    <section style={s.chartCard}>
+    <section style={{ ...s.chartCard, height: "100%" }}>
       <div style={s.chartHead}>
         <div style={s.chips} role="group" aria-label="Chart">
           {charts.map(c => (
@@ -105,23 +215,10 @@ function ChartCard({ charts, marks }) {
         </div>
         <span style={ui.muted}>{chart.unit}</span>
       </div>
-      {(series.length > 1 || shownMarks.length > 0) && (
-        <div style={s.legend}>
-          {series.length > 1 && series.map(x => (
-            <span key={x.key} style={s.legendItem}><span style={{ ...s.lineKey, background: x.color }} />{x.label}</span>
-          ))}
-          {shownMarks.length > 0 && (
-            <span style={s.legendItem}><span style={{ ...s.lineKey, background: "none", borderTop: `2px dashed ${C.gold}`, height: 0 }} />
-              Operator change</span>
-          )}
-        </div>
-      )}
-      {chart.columns ? (
-        <ColumnChart months={months} height={280} series={series} marks={shownMarks} formatValue={chart.format || whole} />
-      ) : (
-        <TimeSeriesChart months={months} height={300} series={series} unit={series.length === 1 ? chart.unit : ""}
-          formatValue={chart.format || whole} formatEnd={chart.formatEnd || compact} marks={shownMarks} />
-      )}
+      <Legend series={series} marks={shownMarks} />
+      <div ref={setPlot} style={s.plot}>
+        {plot.h > 60 && <PlotOf chart={chart} months={months} series={series} marks={shownMarks} height={plot.h} />}
+      </div>
       {n > 2 && (
         <div style={s.rangeRow}>
           <RangeBrush months={chart.months} values={total} from={from} to={to}
@@ -170,9 +267,49 @@ function Rows({ rows }) {
   );
 }
 
-function List({ items, empty = "None." }) {
-  if (!items.length) return <div style={ui.muted}>{empty}</div>;
-  return <div style={s.list}>{items.map((it, k) => <div key={k} style={s.listRow}>{it}</div>)}</div>;
+// A list that fills its space and pages (‹ ›) instead of scrolling: as many rows as fit (`rowHeight` px each)
+function List({ items, empty = "None.", rowHeight = 30 }) {
+  const [setBox, box] = useSize();
+  const [at, setAt] = useState(0);
+  const per = Math.max(1, Math.floor((box.h - (items.length * rowHeight > box.h ? 34 : 0)) / rowHeight) || 1);
+  const pages = Math.max(1, Math.ceil(items.length / per));
+  const first = Math.min(at, pages - 1) * per;
+  return (
+    <div ref={setBox} style={s.listBox}>
+      {!items.length ? <div style={ui.muted}>{empty}</div> : (
+        <>
+          <div style={s.list}>
+            {box.h > 0 && items.slice(first, first + per).map((it, k) => (
+              <div key={first + k} style={{ ...s.listRow, height: rowHeight }}>{it}</div>
+            ))}
+          </div>
+          {pages > 1 && (
+            <div style={s.pager}>
+              <span style={s.pagerText}>{num(first + 1)}–{num(Math.min(first + per, items.length))} of {num(items.length)}</span>
+              <button type="button" style={s.pageButton} aria-label="Previous rows" disabled={first === 0}
+                onClick={() => setAt(Math.max(0, Math.min(at, pages - 1) - 1))}><Icon as={ChevronLeft} size={15} /></button>
+              <button type="button" style={s.pageButton} aria-label="Next rows" disabled={first + per >= items.length}
+                onClick={() => setAt(Math.min(pages - 1, Math.min(at, pages - 1) + 1))}><Icon as={ChevronRight} size={15} /></button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// Shares as bars, paged like a list: [{ key, label, share (a fraction, 0–1) }]
+function Shares({ items, empty }) {
+  return <List empty={empty} rowHeight={30} items={items.map(it => {
+    const pct = it.share * 100;
+    return (
+      <>
+        <span style={s.shareLabel} title={it.label}>{it.label}</span>
+        <span style={s.shareTrack}><span style={{ ...s.shareBar, width: `${Math.max(1, Math.min(100, pct))}%` }} /></span>
+        <span style={s.value}>{pct < 1 ? "<1" : pct.toFixed(0)}%</span>
+      </>
+    );
+  })} />;
 }
 
 function wellView(d) {
@@ -201,9 +338,9 @@ function wellView(d) {
         ["Spud", d.spud_dates?.join(", ")], [d.dormant?.kind === "AB inactive" ? "Inactive since" : "Dormant since", d.dormant?.dormancy_date],
         ["Fractured", d.fracs ? `${d.fracs} operation${d.fracs > 1 ? "s" : ""} since 2022` : null],
         ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} /> },
-      { title: "Facilities at this site", render: onOpen => <List items={d.facilities.map(f => (
+      { title: "Facilities at this site", page: "Nearby", render: onOpen => <List items={d.facilities.map(f => (
         <button type="button" style={s.link} onClick={() => onOpen("facility", f.id)}>{f.name || f.id} ({f.id})</button>))} /> },
-      { title: "Incidents within 1 km", render: onOpen => <List items={d.incidents_nearby.map(i => (
+      { title: "Incidents within 1 km", page: "Nearby", render: onOpen => <List items={d.incidents_nearby.map(i => (
         <button type="button" style={s.link} onClick={() => onOpen("incident", i.id)}>
           {i.date} · {i.product || "Incident"} · {i.km} km</button>))} /> }
     ]
@@ -243,9 +380,9 @@ function facilityView(d) {
     sections: [
       { title: "Facility", render: () => <Rows rows={[["Type", d.type], ["Status", d.status], ["Location", d.location],
                                                       ["Location from", d.precision]]} /> },
-      { title: "Operator history", render: () => <List items={ops.slice().reverse().map(o => (
+      { title: "Operator history", page: "History and wells", render: () => <List items={ops.slice().reverse().map(o => (
         <><span style={s.grow}>{o.name || o.operator}</span><span style={ui.muted}>{o.start}{o.end ? ` – ${o.end}` : " – now"}</span></>))} /> },
-      { title: "Wells at this site", render: onOpen => <List items={d.wells.map(w => (
+      { title: "Wells at this site", page: "History and wells", render: onOpen => <List items={d.wells.map(w => (
         <button type="button" style={s.link} onClick={() => onOpen("well", w.id)}>{w.name || w.id} (WA {w.id})</button>))} /> }
     ]
   };
@@ -297,29 +434,26 @@ function selectionView(result, x) {
     ],
     charts, marks: [...byMonth.values()],
     sections: [
-      { title: "Operators, share of boe (last 12 months)", render: () => (
-        <BarList color={BLUE} unit="" formatValue={() => ""}
-          items={(result?.operators || []).slice(0, 10).map(([ba, name, share]) => ({ key: ba, label: name, value: share, share }))} />) },
-      { title: "Formations (last 12 months)", render: () => x.formations.length ? (
-        <BarList color={BLUE} unit="" formatValue={() => ""}
-          items={x.formations.slice(0, 10).map(([name, share]) => ({ key: name, label: name, value: share, share }))} />)
-        : <div style={ui.muted}>No formation recorded.</div> },
-      { title: "Largest wells", render: onOpen => <List items={x.top_wells.map(([id, name, op, status, boe]) => (
+      { title: "Operators, share of boe (last 12 months)", page: "Operators and formations", render: () => (
+        <Shares items={(result?.operators || []).map(([ba, name, share]) => ({ key: ba, label: name, share }))} />) },
+      { title: "Formations (last 12 months)", page: "Operators and formations", render: () => (
+        <Shares empty="No formation recorded." items={x.formations.map(([name, share]) => ({ key: name, label: name, share }))} />) },
+      { title: "Largest wells", page: "Wells", render: onOpen => <List rowHeight={40} items={x.top_wells.map(([id, name, op, status, boe]) => (
         <><span style={s.stackCell}>
             <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name || id}</button>
             <span style={s.subLine}>{op} · {statusLabel[status] || status}</span>
           </span>
           <span style={s.value}>{num(boe, 1)} boe/day</span></>))} /> },
-      { title: "Wells by status", render: () => <List items={STATUS.filter(([k]) => t.by_status?.[k]).map(([k, label, c]) => (
+      { title: "Wells by status", page: "Wells", render: () => <List items={STATUS.filter(([k]) => t.by_status?.[k]).map(([k, label, c]) => (
         <><span style={{ ...s.dot, background: c }} aria-hidden="true" /><span style={s.grow}>{label}</span>
           <span style={s.value}>{num(t.by_status[k])}</span></>))} /> },
-      { title: "Facilities by type", render: () => <List items={x.facilities_by_type.map(([type, n]) => (
+      { title: "Facilities by type", page: "Facilities and incidents", render: () => <List items={x.facilities_by_type.map(([type, n]) => (
         <><span style={s.grow}>{type}</span><span style={s.value}>{num(n)}</span></>))} /> },
-      { title: "Incidents (5 years)", render: onOpen => <List items={x.incidents.map(i => (
+      { title: "Incidents (5 years)", page: "Facilities and incidents", render: onOpen => <List items={x.incidents.map(i => (
         <><button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("incident", i.id)}>
           {i.date} · {i.product || "Incident"}</button>
           <span style={ui.muted}>{i.volume_m3 != null ? `${num(i.volume_m3, 1)} m³` : ""}</span></>))} /> },
-      { title: "Operator changes since 2022", render: () => <List items={x.moves.slice().reverse().map(mv => (
+      { title: "Operator changes since 2022", page: "Operator changes", render: () => <List items={x.moves.slice().reverse().map(mv => (
         <><span style={s.grow}>{mv.from_name || mv.from} → {mv.to_name || mv.to}</span>
           <span style={ui.muted}>{monthLabel(mv.month)} · {num(mv.facilities)}</span></>))} /> }
     ]
@@ -339,36 +473,58 @@ function operatorChart(ops, m) {
 const s = {
   backdrop: { position: "fixed", inset: 0, zIndex: 50, background: "rgba(8, 12, 18, 0.66)", display: "flex",
               alignItems: "center", justifyContent: "center", padding: 16 },
-  dialog: { width: "min(1180px, 100%)", maxHeight: "min(900px, 100%)", background: C.surface, borderRadius: R.float,
-            boxShadow: "0 18px 48px rgba(0,0,0,0.5)", display: "flex", flexDirection: "column", outline: "none", minWidth: 0 },
-  head: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, padding: "18px 22px 12px",
-          borderBottom: `1px solid ${C.line}` },
-  title: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 24, color: C.text, overflowWrap: "anywhere" },
+  // a fixed size: the pages fit it, nothing scrolls
+  dialog: { width: "min(1180px, 100%)", height: "min(760px, 100%)", background: C.surface, borderRadius: R.float,
+            boxShadow: "0 18px 48px rgba(0,0,0,0.5)", display: "flex", flexDirection: "column", outline: "none", minWidth: 0,
+            overflow: "hidden" },
+  head: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, padding: "16px 22px 4px" },
+  title: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 24, color: C.text, overflow: "hidden", textOverflow: "ellipsis",
+           whiteSpace: "nowrap" },
+  sub: { fontSize: 13, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   close: { background: "none", border: "none", color: C.muted, fontSize: 26, lineHeight: 1, cursor: "pointer", padding: 0 },
-  body: { overflowY: "auto", overflowX: "hidden", padding: "16px 22px 22px", display: "flex", flexDirection: "column", gap: 16 },
-  chartCard: { background: C.bg, borderRadius: R.panel, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10,
-               minWidth: 0 },
+  tabs: { display: "flex", flexWrap: "wrap", gap: "0 4px", padding: "6px 22px 0", borderBottom: `1px solid ${C.line}`,
+          flex: "none" },
+  tab: { background: "none", border: "none", borderBottom: "2px solid transparent", color: C.muted, cursor: "pointer",
+         fontFamily: "inherit", fontSize: 14, padding: "6px 12px 8px", whiteSpace: "nowrap" },
+  tabOn: { color: C.text, borderBottom: `2px solid ${C.gold}`, fontWeight: 600 },
+  stage: { flex: 1, minHeight: 0, overflow: "hidden", padding: "14px 22px 18px", display: "flex", flexDirection: "column" },
+  overview: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 12 },
+  overviewMain: { flex: 1, minHeight: 0, display: "grid", gap: 12 },
+  chartCard: { background: C.bg, borderRadius: R.panel, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8,
+               minWidth: 0, minHeight: 0 },
   chartHead: { display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  plot: { flex: 1, minHeight: 0, minWidth: 0 },
   chips: { display: "flex", flexWrap: "wrap", gap: 6 },
   legend: { display: "flex", flexWrap: "wrap", gap: "4px 18px" },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
   lineKey: { width: 14, height: 3, borderRadius: 8, flex: "none" },
   rangeRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 14px" },
   rangeText: { fontSize: 13, color: C.text, whiteSpace: "nowrap" },
-  grid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(320px, 100%), 1fr))", gap: 16 },
+  sections: { flex: 1, minHeight: 0, display: "grid", gap: 12 },
+  sectionsStacked: { gridTemplateColumns: "minmax(0, 1fr)", gridAutoRows: "minmax(0, 1fr)" },
   section: { background: C.raised, borderRadius: R.panel, padding: "12px 14px", display: "flex", flexDirection: "column",
-             gap: 8, minWidth: 0 },
+             gap: 8, minWidth: 0, minHeight: 0 },
   sectionTitle: { margin: 0, fontSize: 13, fontWeight: 600, color: C.text },
-  rows: { display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: 0, fontSize: 13 },
+  sectionBody: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" },
+  rows: { display: "grid", gridTemplateColumns: "auto 1fr", gap: "5px 12px", margin: 0, fontSize: 13, alignContent: "start" },
   dt: { color: C.muted },
   dd: { margin: 0, color: C.text, overflowWrap: "anywhere" },
-  list: { display: "flex", flexDirection: "column", gap: 4, maxHeight: 260, overflowY: "auto" },
-  listRow: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, minWidth: 0 },
+  listBox: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
+  list: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" },
+  listRow: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, minWidth: 0, flex: "none",
+             borderBottom: `1px solid ${C.line}` },
+  pager: { display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 4, height: 30, flex: "none", paddingTop: 4 },
+  pagerText: { fontSize: 12, color: C.muted, marginRight: 6, fontVariantNumeric: "tabular-nums" },
+  pageButton: { display: "flex", alignItems: "center", justifyContent: "center", width: 28, height: 26, borderRadius: R.control,
+                border: `1px solid ${C.line}`, background: C.surface, color: C.text, cursor: "pointer" },
+  shareLabel: { width: "38%", flex: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  shareTrack: { flex: 1, height: 10, borderRadius: 5, background: C.surface, overflow: "hidden" },
+  shareBar: { display: "block", height: "100%", background: BLUE, borderRadius: 5 },
   grow: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" },
-  value: { color: C.text, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
+  value: { color: C.text, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", minWidth: 42, textAlign: "right" },
   stackCell: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" },
   subLine: { fontSize: 12, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   dot: { width: 10, height: 10, borderRadius: "50%", flex: "none" },
   link: { background: "none", border: "none", color: C.cyanText, fontFamily: "inherit", fontSize: 13, textAlign: "left",
-          padding: 0, cursor: "pointer" }
+          padding: 0, cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }
 };
