@@ -1136,7 +1136,16 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       moves the window, ‹ › step half a window toward heel / toe; the readout (`readoutAt`, `Readout`, now shared with
       the vertical layout, nearest sample) keeps one layout; phones get an 84 px name column with short names. Checked
       in Edge at 1400 / 390 px (:8001): whole log 3,140–5,531 m, 200 m window, drag / wheel / buttons, Vertical and back,
-      no overflow, no errors. **Section** = `WellSectionView.js`: vertical section (TVD against distance along the
+      no overflow, no errors. **View dropdown and stage picking (same day, user asked):** a **View** select = Horizontal
+      view / Vertical view (same remembered key); **Stages** (`WellLogStages.js`): a searchable multi-pick of the 39 frac
+      stages (each "Stage 45 · 3,217.2–3,277.6 m · date time"), ‹ › to the stage before / after along the hole, Clear;
+      a stage's interval = its top to the next stage's top (the workbook has interval tops only; the toe stage runs to
+      TD, 5,148.6–5,505 m); picked stages are tinted gold across every band / track, named at the top of the well path
+      band, the window zooms to them (12% margin, at least 50 m), the readout gains a Stage field, and the pick is kept
+      when switching view. Fixed on the way (both views): curves broke into dots when zoomed past one sample per pixel;
+      they now join across empty pixels and break only at gaps over 2 m. Checked in Edge at 1400 / 390 px (:8001): pick
+      45 → 3,210–3,283 m, › → 44, 44 + 43 → 3,263–3,388 m, Esc closes only the list, Vertical keeps the pick, no errors.
+      **Section** = `WellSectionView.js`: vertical section (TVD against distance along the
       closure bearing, 16° here, with the formation layers and stages; hover a stage) and plan view (north against east
       at one scale, surface and TD marked). **Data** = each workbook sheet as a DataTable (search, filters, sorting,
       columns, CSV) from `GET /wells/3d/{id}/sheet/{name}` (StripLog 21,231 rows 1.6 MB gzipped); Excel time-of-day

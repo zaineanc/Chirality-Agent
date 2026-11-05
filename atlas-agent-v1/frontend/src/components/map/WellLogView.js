@@ -6,14 +6,16 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import Icon from "../common/Icon";
 import useRemembered from "../../hooks/useRemembered";
 import WellLogLateral from "./WellLogLateral";
+import { StagePicker, stageIntervals, stageAt, stageFocus, useStageFocus, STAGE_COLOUR } from "./WellLogStages";
 
 // PROTOTYPE: a composite (mud) log in the usual geological layout: depth (MD, metres) increasing downward, tracks side
 // by side with their scales in a header, formation tops as lines across every track. Tracks: formation names, depth
 // with frac stage tops, lithology from the cuttings (each 0.5 m interval as percentages of its described cells),
 // gamma ray with sand / shale shading at a cutoff, rate of penetration, total gas, C1–C5 on a log scale, and visual
 // porosity with show evaluation. Scroll the wheel to move down the hole; the window buttons set the depth shown.
-// Layout: "Along the lateral" (WellLogLateral.js: MD left to right, the tracks as bands, the well path in TVD on top;
-// the default) or "Vertical" (this layout); remembered.
+// View (a dropdown): "Horizontal view" (WellLogLateral.js: MD left to right, the tracks as bands, the well path in
+// TVD on top; the default) or "Vertical view" (this layout); remembered. Stages (WellLogStages.js): pick frac stages to
+// highlight their intervals and zoom the log to them, in either view.
 export const GR_MAX = 250, GR_CUTOFF = 75;    // API; the sand (left of the cutoff) / shale (right) shading
 export const ROP_MAX = 100, GAS_MAX = 5000;   // m/h; total gas units
 export const C_MIN = 1, C_MAX = 1e6;          // ppm, log scale
@@ -25,11 +27,11 @@ const TRACKS = [["Formation", 132], ["MD (m)", 64], ["Lithology", 96], ["Gamma r
 export const WINDOWS = [["all", "Whole log"], [500, "500 m"], [200, "200 m"], [100, "100 m"], [50, "50 m"]];
 const HEAD = 46;
 export const num = (v, d = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: d }));
-const LAYOUTS = [["lateral", "Along the lateral"], ["vertical", "Vertical"]];
+const LAYOUTS = [["lateral", "Horizontal view"], ["vertical", "Vertical view"]];
 
 // The readout's fields at measured depth `at` (null = off the log): always the same ones in fixed-width slots, so the
 // values change in place without moving the rest. Curves from the nearest sample.
-export function readoutAt(data, at, tvdAt) {
+export function readoutAt(data, at, tvdAt, intervals = []) {
   const md = data.track.md;
   let row = null;
   if (at != null && md.length) {
@@ -45,12 +47,13 @@ export function readoutAt(data, at, tvdAt) {
     ? `${(LITH[c] || [c])[0]} ${Math.round(100 * lith[2][k] / lith[2].reduce((a, b) => a + b, 0))}%` : null)
     .filter(Boolean).join(", ") : "—";
   const off = at == null;
+  const stage = stageAt(intervals, at);
   return [
     ["MD", off ? "—" : `${num(at, 1)} m`, 108], ["TVD", off ? "—" : `${num(tvdAt(at), 1)} m`, 112],
     ["GR", off ? "—" : `${num(row?.Gamma, 1)} API`, 100], ["ROP", off ? "—" : `${num(row?.ROP, 1)} m/h`, 104],
     ["Total gas", off ? "—" : num(row?.TotalGas), 108], ["C1", off ? "—" : `${num(row?.C1)} ppm`, 118],
     ["Lithology", lithText, 300], ["Porosity", lith?.[3] != null ? `${num(lith[3], 1)}%` : "—", 96],
-    ["Show", lith?.[4] || "—", 84], ["Formation", formation?.name || "—", 210]
+    ["Show", lith?.[4] || "—", 84], ["Stage", stage ? stage.zone : "—", 74], ["Formation", formation?.name || "—", 210]
   ];
 }
 
@@ -71,29 +74,38 @@ export default function WellLogView({ id, path, formations, colours, hidden }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [layout, setLayout] = useRemembered("atlas.well.logLayout", "lateral");
+  const [picked, setPicked] = useState([]);   // the stages picked (zones), kept when the view changes
   useEffect(() => {
     let current = true;
     getWellLogs(id).then(d => current && setData(d)).catch(e => current && setError(e.message));
     return () => { current = false; };
   }, [id]);
+  const intervals = useMemo(() => (data ? stageIntervals(data) : []), [data]);
+  const focus = useMemo(() => stageFocus(intervals, picked), [intervals, picked]);
   if (error) return <div style={ui.alert}>{error}</div>;
   if (!data) return <div style={ui.muted}>Loading the log…</div>;
-  const switcher = (
-    <div style={s.chips} role="group" aria-label="Layout">
-      {LAYOUTS.map(([k, label]) => (
-        <button key={k} type="button" aria-pressed={layout === k} onClick={() => setLayout(k)}
-          style={{ ...ui.chip, ...(layout === k ? ui.chipOn : {}) }}>{label}</button>
-      ))}
-    </div>
+  const controls = (
+    <>
+      <label style={s.chips}>
+        <span style={s.chipsLabel}>View</span>
+        <select style={s.select} value={layout} aria-label="View" onChange={e => setLayout(e.target.value)}>
+          {LAYOUTS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+        </select>
+      </label>
+      <StagePicker intervals={intervals} picked={picked} onChange={setPicked} />
+    </>
   );
+  const stages = { intervals, picked, focus };
   return layout === "vertical"
-    ? <VerticalLog data={data} path={path} switcher={switcher} />
-    : <WellLogLateral data={data} path={path} formations={formations} colours={colours} hidden={hidden} switcher={switcher} />;
+    ? <VerticalLog data={data} path={path} controls={controls} stages={stages} />
+    : <WellLogLateral data={data} path={path} formations={formations} colours={colours} hidden={hidden} controls={controls}
+        stages={stages} />;
 }
 
-function VerticalLog({ data, path, switcher }) {
+function VerticalLog({ data, path, controls, stages: chosen }) {
   const [span, setSpan] = useState("all");
   const [top, setTop] = useState(null);
+  useStageFocus(chosen.focus, setSpan, setTop);
   const [hover, setHover] = useState(null);
   const box = useRef(null);
   const [height, setHeight] = useState(500);
@@ -170,19 +182,29 @@ function VerticalLog({ data, path, switcher }) {
   const W = name => TRACKS.find(t => t[0] === name)[1];
   const lin = (name, v, max) => X(name) + Math.max(0, Math.min(1, v / max)) * W(name);
   const logx = (v) => X("C1–C5") + Math.max(0, Math.min(1, (Math.log10(Math.max(v, C_MIN)) - Math.log10(C_MIN)) / (Math.log10(C_MAX) - Math.log10(C_MIN)))) * W("C1–C5");
-  const line = (key, fx) => rows.map((r, py) => (r[key] == null ? null : `${fx(r[key])},${HEAD + py + 0.5}`))
-    .reduce((d, p, k, all) => (p == null ? d : `${d}${k === 0 || all[k - 1] == null ? "M" : "L"}${p}`), "");
+  // a curve joins its samples across pixel rows without one (zoomed in) and breaks only at a real gap (over 2 m)
+  const gapPx = Math.max(2, (2 / size) * plot);
+  const line = (key, fx) => {
+    let d = "", last = null;
+    rows.forEach((r, py) => {
+      if (r[key] == null) return;
+      d += `${last != null && py - last <= gapPx ? "L" : "M"}${fx(r[key])},${HEAD + py + 0.5}`;
+      last = py;
+    });
+    return d;
+  };
   const step = niceStep(size / Math.max(3, plot / 70));
   const ticks = [];
   for (let m = Math.ceil(from / step) * step; m <= from + size; m += step) ticks.push(m);
   const scroll = dir => setTop(Math.max(extent[0], Math.min(extent[1] - size, from + dir * size * 0.5)));
   const at = hover != null ? mdAt(hover) : null;
-  const readout = readoutAt(data, at, tvdAt);
+  const readout = readoutAt(data, at, tvdAt, chosen.intervals);
+  const marked = chosen.intervals.filter(st => chosen.picked.includes(st.zone) && st.to > from && st.from < from + size);
 
   return (
     <div style={s.wrap}>
       <div style={s.tools}>
-        {switcher}
+        {controls}
         <div style={s.chips} role="group" aria-label="Depth window">
           <span style={s.chipsLabel}>Depth</span>
           {WINDOWS.map(([k, label]) => (
@@ -220,6 +242,18 @@ function VerticalLog({ data, path, switcher }) {
               <text x={X("MD (m)") + W("MD (m)") - 6} y={HEAD + y(m) + 4} fill={C.muted} fontSize={11} textAnchor="end">{num(m)}</text>
             </g>
           ))}
+          {/* the stages picked: their intervals across every track */}
+          {marked.map(st => {
+            const y0 = HEAD + y(Math.max(st.from, from)), y1 = HEAD + y(Math.min(st.to, from + size));
+            return (
+              <g key={`k${st.zone}`} pointerEvents="none">
+                <rect x={0} y={y0} width={width} height={Math.max(1, y1 - y0)} fill={STAGE_COLOUR} fillOpacity={0.1} />
+                <line x1={0} x2={width} y1={y0} y2={y0} stroke={STAGE_COLOUR} strokeOpacity={0.6} />
+                <line x1={0} x2={width} y1={y1} y2={y1} stroke={STAGE_COLOUR} strokeOpacity={0.6} />
+                <text x={X("MD (m)") + 4} y={Math.max(HEAD + 12, y0 + 12)} fill={STAGE_COLOUR} fontSize={11} fontWeight={600}>Stage {st.zone}</text>
+              </g>
+            );
+          })}
           {/* lithology: each interval's cells as a row of percentages */}
           {visible.map(r => {
             const total = r[2].reduce((a, b) => a + b, 0) || 1;
@@ -316,6 +350,7 @@ const s = {
   tools: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 14px" },
   chips: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 },
   chipsLabel: { fontSize: 12, color: C.muted, marginRight: 2 },
+  select: { ...ui.input, padding: "5px 10px", cursor: "pointer" },
   range: { fontSize: 12, color: C.textSoft, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
   // one line, never wrapping: wider than the window scrolls sideways instead of pushing the log down
   readout: { display: "flex", gap: 0, overflowX: "auto", whiteSpace: "nowrap", fontSize: 12, height: 20, alignItems: "center",

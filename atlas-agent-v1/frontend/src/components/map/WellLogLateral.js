@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import Icon from "../common/Icon";
 import { GR_MAX, GR_CUTOFF, ROP_MAX, GAS_MAX, C_MIN, C_MAX, PORO_MAX, GAS, SHOW, WINDOWS, num, niceStep, Key,
          readoutAt, Readout } from "./WellLogView";
+import { useStageFocus, STAGE_COLOUR } from "./WellLogStages";
 
 // PROTOTYPE: the composite log laid out along the lateral, as geosteering displays do: measured depth (MD) runs left to
 // right (heel to toe) and every track is a band across the page. On top, the well path in true vertical depth (TVD),
@@ -14,17 +15,20 @@ import { GR_MAX, GR_CUTOFF, ROP_MAX, GAS_MAX, C_MIN, C_MAX, PORO_MAX, GAS, SHOW,
 // lithology (each 0.5 m interval as percentages of its described cells, stacked up the band), gamma ray with sand /
 // shale shading at the cutoff, ROP, total gas, C1–C5 (log scale) and porosity with show evaluation. Wheel or drag to
 // move along the hole; the window buttons set the length shown. `colours` / `hidden` = the 3D tab's formation colours
-// and the formations filtered out there; `formations` = the 3D data's (top and base MD).
+// and the formations filtered out there; `formations` = the 3D data's (top and base MD); `stages` = { intervals, picked,
+// focus } (WellLogStages.js): the picked stages' intervals are highlighted and the window follows the pick.
 const GUTTERS = [124, 84], RIGHT = 10;  // the name and scale column: wide, and on a narrow screen (with short names)
+const GAP_M = 2;  // metres without a sample that break a curve
 const SHORT = { path: "TVD (m)", md: "MD (m)", poro: "Porosity" };
 // the bands: [key, name, weight, least height in px]
 const BANDS = [["path", "Well path · TVD (m)", 3, 120], ["formation", "Formation", 0.55, 20], ["md", "MD (m) · stages", 0.7, 26],
                ["lith", "Lithology", 1, 30], ["gr", "Gamma ray", 1.7, 54], ["rop", "ROP", 1.1, 36], ["gas", "Total gas", 1.2, 40],
                ["c", "C1–C5", 1.7, 54], ["poro", "Porosity · show", 1, 34]];
 
-export default function WellLogLateral({ data, path, formations, colours = {}, hidden = new Set(), switcher }) {
+export default function WellLogLateral({ data, path, formations, colours = {}, hidden = new Set(), controls, stages: chosen }) {
   const [span, setSpan] = useState("all");
   const [start, setStart] = useState(null);
+  useStageFocus(chosen.focus, setSpan, setStart);
   const [hover, setHover] = useState(null);   // the pointer's x in px (null = off the plot)
   const [box, setBox] = useState({ w: 900, h: 520 });
   const ref = useRef(null);
@@ -135,15 +139,26 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
   const lin = (band, v, max) => B[band].y + B[band].h - 4 - Math.max(0, Math.min(1, v / max)) * (B[band].h - 18);
   const logy = v => B.c.y + B.c.h - 4 - Math.max(0, Math.min(1, (Math.log10(Math.max(v, C_MIN)) - Math.log10(C_MIN)) /
     (Math.log10(C_MAX) - Math.log10(C_MIN)))) * (B.c.h - 18);
-  const curve = (key, fy) => cols.map((r, px) => (r[key] == null ? null : `${G + px + 0.5},${fy(r[key])}`))
-    .reduce((d, p, k, all) => (p == null ? d : `${d}${k === 0 || all[k - 1] == null ? "M" : "L"}${p}`), "");
+  // a curve joins its samples across pixel columns without one (zoomed in, under one sample per column) and breaks
+  // only at a real gap in the log (over GAP_M metres)
+  const gapPx = Math.max(2, (GAP_M / size) * plotW);
+  const curve = (key, fy) => {
+    let d = "", last = null;
+    cols.forEach((r, px) => {
+      if (r[key] == null) return;
+      d += `${last != null && px - last <= gapPx ? "L" : "M"}${G + px + 0.5},${fy(r[key])}`;
+      last = px;
+    });
+    return d;
+  };
   const step = niceStep(size / Math.max(3, plotW / 90));
   const ticks = [];
   for (let m = Math.ceil(from / step) * step; m <= from + size; m += step) ticks.push(m);
   const stages = data.stages.filter(st => st.md >= from && st.md <= from + size);
 
   const at = hover != null ? mdAt(hover) : null;
-  const readout = readoutAt(data, at, tvdAt);
+  const readout = readoutAt(data, at, tvdAt, chosen.intervals);
+  const marked = chosen.intervals.filter(st => chosen.picked.includes(st.zone) && st.to > from && st.from < from + size);
   const cutY = lin("gr", GR_CUTOFF, GR_MAX);
 
   const onMove = e => {
@@ -159,7 +174,7 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
   return (
     <div style={s.wrap}>
       <div style={s.tools}>
-        {switcher}
+        {controls}
         <div style={s.chips} role="group" aria-label="Length shown">
           <span style={s.chipsLabel}>Length</span>
           {WINDOWS.map(([k, label]) => (
@@ -188,6 +203,19 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
             </g>
           ))}
           <line x1={G} x2={G} y1={0} y2={height} stroke={C.line} />
+          {/* the stages picked: their intervals down every band, named on the MD axis */}
+          {marked.map(st => {
+            const x0 = X(Math.max(st.from, from)), x1 = X(Math.min(st.to, from + size));
+            return (
+              <g key={`k${st.zone}`} pointerEvents="none">
+                <rect x={x0} y={0} width={Math.max(1, x1 - x0)} height={height} fill={STAGE_COLOUR} fillOpacity={0.1} />
+                <line x1={x0} x2={x0} y1={0} y2={height} stroke={STAGE_COLOUR} strokeOpacity={0.6} />
+                <line x1={x1} x2={x1} y1={0} y2={height} stroke={STAGE_COLOUR} strokeOpacity={0.6} />
+                {x1 - x0 > 44 && <text x={(x0 + x1) / 2} y={B.path.y + 14} fill={STAGE_COLOUR} fontSize={11} fontWeight={600}
+                  textAnchor="middle">Stage {st.zone}</text>}
+              </g>
+            );
+          })}
           <BandScale g={G} band={B.gr} lo="0" hi={`${GR_MAX} API`} />
           <BandScale g={G} band={B.rop} lo="0" hi={`${ROP_MAX} m/h`} />
           <BandScale g={G} band={B.gas} lo="0" hi={`${num(GAS_MAX)} u`} />
