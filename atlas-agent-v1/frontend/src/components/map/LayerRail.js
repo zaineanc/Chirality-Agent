@@ -34,7 +34,7 @@ const GROUPS = [["points", "Wells and facilities", ["wells", "facilities"]],
 const WITH_OPTIONS = ["wells", "facilities", "pipelines", "land"];
 const NAME_LAYERS = [["wells", "Wells"], ["facilities", "Facilities"], ["pipelines", "Pipelines"]];
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
-const BASEMAPS = [["dark", "Dark"], ["satellite", "Satellite"]];
+const BASEMAPS = [["satellite", "Satellite"], ["dark", "Dark"], ["light", "Light"], ["none", "None"]];
 // the production key's labels (boe/day) as the average month: each number × 365.25 / 12, to two figures
 const monthLabel = label => label.replace(/[\d.]+/g, n => {
   const v = Number(n) * DAYS_PER_MONTH;
@@ -96,7 +96,7 @@ function Segmented({ options, value, onChange, label }) {
 }
 
 export default function LayerRail({ layers, counts, show, onShow, colourBy, onColourBy, statuses, onStatuses, operators,
-                                   landHolders = [], floating = false, basemap = "dark", onBasemap, facilityStatuses,
+                                   landHolders = [], floating = false, basemap = "satellite", onBasemap, facilityStatuses,
                                    onFacilityStatuses, pipelineStatuses, onPipelineStatuses, firstStatuses, onReset, atDefault = true,
                                    rate = "day", onRate, names, onNames }) {
   const [folded, setFolded] = useRemembered("atlas.map.layerGroupsFolded", []);   // groups folded away
@@ -232,6 +232,14 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
             <Icon as={EyeOff} size={13} />Hide all</button>}
         </span>
       </div>
+      {onBasemap && (  // the base map first: a dropdown
+        <label style={s.baseRow}>
+          <span style={s.baseLabel}>Base map</span>
+          <select style={s.baseSelect} value={basemap} aria-label="Base map" onChange={e => onBasemap(e.target.value)}>
+            {BASEMAPS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+        </label>
+      )}
       {GROUPS.map(([id, title, keys]) => {
         const mine = keys.filter(k => layers.includes(k));
         if (!mine.length) return null;
@@ -278,12 +286,6 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
           <Segmented label="Production rate" options={RATES} value={rate} onChange={onRate} />
         </section>
       )}
-      {onBasemap && (
-        <section style={s.group} aria-label="Base map">
-          <div style={s.groupHead}><span style={{ ...s.groupButton, cursor: "default" }}>Base map</span></div>
-          <Segmented label="Base map" options={BASEMAPS} value={basemap} onChange={onBasemap} />
-        </section>
-      )}
     </aside>
   );
 }
@@ -298,6 +300,9 @@ const s = {
          borderBottom: `1px solid ${C.line}` },
   topText: { fontSize: 13, color: C.muted, whiteSpace: "nowrap" },
   topActions: { display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "flex-end" },
+  baseRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "2px 6px" },
+  baseLabel: { fontSize: 13, fontWeight: 600, color: C.textSoft },
+  baseSelect: { ...ui.input, padding: "5px 10px", cursor: "pointer", minWidth: 150 },
   topButton: { ...ui.chip, padding: "3px 9px", fontSize: 12 },
   topOff: { opacity: 0.45, cursor: "default" },
   group: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0 },

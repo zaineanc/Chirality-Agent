@@ -1277,7 +1277,21 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       highlight), both from zoom 11 with the wells' style (`NAME_LAYERS`, `nameText`, `namePaint` in MapView); Layers'
       **Operator names** section = a tick for Wells / Facilities / Pipelines (HomePage `names`, remembered
       `atlas.map.names`, all on at first = `FIRST_NAMES`; Reset to defaults and its "at default" check include them); a
-      label shows while its layer is on and its tick is. Checked in Edge (:8001). Proof: the 82-entry baseline identical to the Parquet stage's except the new
+      label shows while its layer is on and its tick is. Checked in Edge (:8001). **Base map dropdown (same day, user
+      asked):** the first thing in Layers = a Base map select: **Satellite (the default now, `FIRST_BASEMAP`)**, Dark,
+      Light, None; remembered under a new key `atlas.map.basemap` (so every browser opens on Satellite once; the old
+      `atlas.map.base` is ignored); Reset to defaults returns to Satellite. Light = the dark OpenFreeMap style's own layers
+      recoloured in place (`LIGHT`, `lightPaint` by source layer / type; the positron style has different layer ids, 55 vs
+      47, so it isn't swapped in), each layer's own values kept for going back (`baseLayers` now holds them); Atlas's
+      pipelines, borders, grid and name labels darker on it, softer hill shading, a dark edge on well dots
+      (`atlasOnGround`); None = every base layer hidden but the background (Atlas's layers alone, no hill shading).
+      Checked in Edge (:8001): opens on Satellite, all four, zoomed out and in, no errors. **3D well view "not loading"
+      (2026-11-06, user reported):** backend fine (/wells/3d, the well and its logs answered on :8000 and :8001; a fresh
+      browser opened it on both); cause = a tab open since before a rebuild: the view is loaded on demand (React.lazy),
+      each build renames its file and removes the old one, the server answers 404, and `<Suspense fallback={null}>` just
+      showed nothing. Fix: `utils/lazyWithReload.js` (reloads the page once per tab session when an on-demand file fails,
+      then lets the error through), used for Well3DView (the only lazy import). Checked: the chunk files 404'd once →
+      one reload → the view opens. Proof: the 82-entry baseline identical to the Parquet stage's except the new
       `status_group` column (equal once it is dropped) and the new count fields. AB on the copy: facilities 28,353 active,
       89,066 suspended, 7,522 closed, 252 not stated; pipelines 168,722 in service, 2,052 planned, 47,489 discontinued,
       105,246 abandoned, 1 other.

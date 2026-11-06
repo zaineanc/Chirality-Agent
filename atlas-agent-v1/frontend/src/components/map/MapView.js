@@ -69,6 +69,41 @@ function addTerrain(m, shaded = true) {
 }
 export const FIT_PADDING = 24;
 
+// Light base map: the dark base map's own layers recoloured in place (same tiles, fonts and icons), so Atlas's layers
+// stay as they are; each layer's light colours by what it draws (its source layer and type)
+const LIGHT = { background: "#f2f3f0", water: "#c3d5e2", waterLine: "#a3bfd3", land: "#e8ebe3", park: "#dce6d2",
+                building: "#dcd8d1", road: "#ffffff", casing: "#c7cbd1", rail: "#b3b8bf", boundary: "#9aa3ad",
+                text: "#3d4652", halo: "#ffffff" };
+function lightPaint({ id, type, sourceLayer }) {
+  const water = sourceLayer === "water" || sourceLayer === "waterway";
+  if (type === "background") return { "background-color": LIGHT.background };
+  if (type === "fill") return { "fill-color": water ? LIGHT.water : sourceLayer === "building" ? LIGHT.building
+    : /park|wood|grass|landcover/.test(`${sourceLayer} ${id}`) ? LIGHT.park : LIGHT.land };
+  if (type === "line") return { "line-color": water ? LIGHT.waterLine : sourceLayer === "boundary" ? LIGHT.boundary
+    : /rail/.test(id) ? LIGHT.rail : /casing/.test(id) ? LIGHT.casing : LIGHT.road };
+  if (type === "symbol") return { "text-color": LIGHT.text, "text-halo-color": LIGHT.halo };
+  if (type === "raster") return { "raster-opacity": 0.25 };
+  return {};
+}
+// Atlas's own layers drawn for a light ground (lines and labels darker, the hill shading softer), and back for the
+// dark ones
+function atlasOnGround(m, light) {
+  const set = (id, prop, value) => m.getLayer(id) && m.setPaintProperty(id, prop, value);
+  set("terrain-shade", "hillshade-shadow-color", light ? "#6b7480" : "#000000");
+  set("terrain-shade", "hillshade-accent-color", light ? "#6b7480" : "#000000");
+  set("terrain-shade", "hillshade-exaggeration", light ? ["interpolate", ["linear"], ["zoom"], 4, 0.45, 10, 0.3]
+    : ["interpolate", ["linear"], ["zoom"], 4, 0.8, 10, 0.55]);
+  ["pipelines", "pipelines-old"].forEach(id => set(id, "line-color", light ? "#5d6877" : PIPELINE_COLOUR));
+  ["borders-province", "borders-country"].forEach(id => set(id, "line-color", light ? "#6f7c8c" : BORDER_COLOUR));
+  set("survey-grid", "line-color", light ? "#7b8794" : GRID_COLOUR);
+  set("survey-grid-labels", "text-color", light ? "#3d4652" : GRID_COLOUR);
+  set("survey-grid-labels", "text-halo-color", light ? "#ffffff" : "#0b0f14");
+  ["well-operator", "facility-operator", "pipeline-operator"].forEach(id => {
+    set(id, "text-color", light ? "#1d2838" : "#d3dbe4");
+    set(id, "text-halo-color", light ? "#ffffff" : "#0b0f14");
+  });
+}
+
 // The "!" marker of a pipeline incident: a red disc with a white ring and a white exclamation mark, drawn once at twice
 // the pixel size for sharp edges
 export function incidentMarker(size = 44) {
@@ -166,8 +201,10 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
   const pinnedPipe = useRef(null);      // the picked pipeline: stays highlighted when the pointer moves off
   const baseLayers = useRef([]);  // the base map style's own layers (not Atlas's), read once it loads
   const satellite = basemap === "satellite";
-  const satelliteNow = useRef(satellite);
-  satelliteNow.current = satellite;
+  const groundNow = useRef(true);  // hill shading on the drawn base maps (dark, light), not on satellite or none
+  groundNow.current = basemap === "dark" || basemap === "light";
+  const lightNow = useRef(false);
+  lightNow.current = basemap === "light";
   const rateNow = useRef(rate);  // the hover reads the rate picked (set up once, so through a ref)
   rateNow.current = rate;
   handlers.current = { onPick, onShape, onDrawCancel, onView, drawing };
@@ -188,7 +225,12 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     m.on("load", () => {
       // the data credits start folded behind their "i" (MapLibre opens them until the first drag); a click shows them
       box.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
-      baseLayers.current = m.getStyle().layers.map(l => ({ id: l.id, type: l.type }));
+      // the base map's own layers, with what light mode changes and their own values to go back to
+      baseLayers.current = m.getStyle().layers.map(l => {
+        const layer = { id: l.id, type: l.type, sourceLayer: l["source-layer"], visibility: l.layout?.visibility || "visible" };
+        const light = lightPaint(layer);
+        return { ...layer, light, own: Object.fromEntries(Object.keys(light).map(k => [k, l.paint?.[k]])) };
+      });
       SOURCES.forEach(id => m.addSource(id, { type: "geojson", data: empty }));
       m.addSource("shapes", { type: "geojson", data: empty });
       m.addSource("draft", { type: "geojson", data: empty });
@@ -491,7 +533,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     m.getSource("incidents").setData(data ? features(data.incidents) : empty);
     m.getSource("dormant").setData(data ? features(data.dormant) : empty);
     m.getSource("moves").setData(data ? features(data.moves, "facility_id") : empty);
-    if (data) m.once("idle", () => addTerrain(m, !satelliteNow.current));
+    if (data) m.once("idle", () => { addTerrain(m, groundNow.current); atlasOnGround(m, lightNow.current); });
   }), [data]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
@@ -534,9 +576,18 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     m.setFilter("well-operator", ["in", ["get", "status"], ["literal", [...statuses]]]);
   }), [colourBy, operatorColours, statuses]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Satellite: the imagery under the base map's roads and labels, its flat colour fills hidden; no hill shading (the
-  // imagery shows the relief) and a dark edge around the well dots so they stand out on it
+  // The base map: dark (the style as it comes), light (its layers recoloured, see LIGHT), satellite (the imagery under
+  // the base map's roads and labels, its flat colour fills hidden, no hill shading: the imagery shows the relief) or none
+  // (only the dark ground: Atlas's layers alone). A dark edge around the well dots on satellite and light.
   useEffect(() => whenReady(m => {
+    const light = basemap === "light", none = basemap === "none";
+    baseLayers.current.forEach(l => {
+      if (!m.getLayer(l.id)) return;
+      Object.keys(l.light).forEach(k => m.setPaintProperty(l.id, k, light ? l.light[k] : l.own[k]));
+      const hide = (none && l.type !== "background") || (satellite && (l.type === "fill" || l.type === "fill-extrusion"));
+      m.setLayoutProperty(l.id, "visibility", hide ? "none" : l.visibility);
+    });
+    atlasOnGround(m, light);
     if (satellite && !m.getSource("satellite")) {
       m.addSource("satellite", { type: "raster", tiles: [SATELLITE_TILES], tileSize: 256, maxzoom: SATELLITE_MAX_ZOOM,
                                  attribution: SATELLITE_ATTRIBUTION });
@@ -544,12 +595,10 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       m.addLayer({ id: "satellite", type: "raster", source: "satellite", paint: { "raster-fade-duration": 0 } }, first);
     }
     if (m.getLayer("satellite")) m.setLayoutProperty("satellite", "visibility", satellite ? "visible" : "none");
-    baseLayers.current.filter(l => l.type === "fill" || l.type === "fill-extrusion")
-      .forEach(l => m.getLayer(l.id) && m.setLayoutProperty(l.id, "visibility", satellite ? "none" : "visible"));
-    if (m.getLayer("terrain-shade")) m.setLayoutProperty("terrain-shade", "visibility", satellite ? "none" : "visible");
+    if (m.getLayer("terrain-shade")) m.setLayoutProperty("terrain-shade", "visibility", groundNow.current ? "visible" : "none");
     m.setPaintProperty("wells", "circle-stroke-color", "#0b0f14");
-    m.setPaintProperty("wells", "circle-stroke-width", satellite ? 0.8 : 0);
-  }), [satellite]);  // eslint-disable-line react-hooks/exhaustive-deps
+    m.setPaintProperty("wells", "circle-stroke-width", satellite || light ? 0.8 : 0);
+  }), [basemap]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
     m.setFilter("selected", ["in", ["get", "_id"], ["literal", selected.wells]]);

@@ -18,6 +18,7 @@ import { ui } from "../styles/theme";
 import { FileText, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
 import { DEMO_LICENCE } from "../demo/steps";
 import SideNav from "../components/home/SideNav";
+import lazyWithReload from "../utils/lazyWithReload";
 import Icon from "../components/common/Icon";
 
 // Home: the map of British Columbia, Alberta and Saskatchewan filling the window. Left: the side navbar, an icon rail with
@@ -28,7 +29,8 @@ import Icon from "../components/common/Icon";
 // above it. Kept mounted by App while another page shows, so the job, the report choices, the map view and the
 // selection survive a page switch.
 // PROTOTYPE: the 3D well view (three.js) loads only when opened, so the map page doesn't carry it
-const Well3DView = React.lazy(() => import("../components/map/Well3DView"));
+// loaded on demand; reloads the page once if this tab predates a rebuild (the file was renamed)
+const Well3DView = lazyWithReload(() => import("../components/map/Well3DView"));
 const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "land", "borders", "grid"];
 const POINT_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];  // asked for per view
 const VIEW_WAIT = 200;  // ms after the map stops before asking for the points in its view
@@ -59,6 +61,7 @@ const ALL_PIPELINE_STATUSES = new Set(PIPELINE_STATUS.map(([k]) => k));
 const groupParam = (chosen, all) => (chosen.size === all.size ? null : [...chosen].sort().join(","));  // null = all
 const NO_SELECTION = { wells: [], facilities: [] };
 const FIRST_TYPE = "wells";  // the map opens on wells (and Clear filters goes back to them)
+const FIRST_BASEMAP = "satellite";  // the base map the map opens on (Reset to defaults in Layers goes back to it)
 const FIRST_NAMES = { wells: true, facilities: true, pipelines: true };  // operator name labels: all on at first
 const TABLE_HEIGHT = 300;  // px: the table drawer when first opened (dragged taller or shorter, remembered)
 
@@ -138,7 +141,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   }, [dataVersion]);
   const [exporting, setExporting] = useState(false);
   const [flyTo, setFlyTo] = useState(null);
-  const [basemap, setBasemap] = useRemembered("atlas.map.base", "dark");
+  const [basemap, setBasemap] = useRemembered("atlas.map.basemap", FIRST_BASEMAP);
   // production per day (average) or per month, everywhere on Home: hover, Details, Selection, table, key, More details
   const [rate, setRate] = useRemembered("atlas.more.rate", "day");
   // the operator's name under wells and facilities and along pipelines when zoomed in, each switched in Layers
@@ -260,7 +263,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     + (shownFacilityStatuses ? 1 : 0) + (shownPipelineStatuses ? 1 : 0) + (mapProvince !== FIRST_PROVINCE ? 1 : 0);
   // the Layers panel's own settings at their defaults: switches, statuses, colouring, base map
   const layersAtDefault = !layersChanged && sameStatuses(statuses, FIRST_STATUSES) && !shownFacilityStatuses
-    && !shownPipelineStatuses && colourBy === "status" && basemap === "dark"
+    && !shownPipelineStatuses && colourBy === "status" && basemap === FIRST_BASEMAP
     && Object.keys(FIRST_NAMES).every(k => (names?.[k] !== false) === FIRST_NAMES[k]);
   // two operators picked: wells take each operator's colour (the colours of their pills), until the user picks
   // another colouring; back to status when fewer are picked again, if Atlas had switched it
@@ -290,7 +293,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     setPipelineStatuses(ALL_PIPELINE_STATUSES);
     autoColour.current = false;
     setColourBy("status");
-    setBasemap("dark");
+    setBasemap(FIRST_BASEMAP);
     setNames(FIRST_NAMES);
   };
   const stepLayers = ["wells", "facilities"].filter(k => show[k]).join(",") || "none";
