@@ -19,6 +19,7 @@ import {
 // each move reports the view (onView) and Home asks for its points; a layer with too many points in the view comes as a
 // grid of counts (data.grids), drawn as circles, and a click on one zooms in.
 const SOURCES = ["wells", "facilities", "incidents", "dormant", "moves"];
+const OVERLAP_PX = 8;  // px: wells and facilities drawn this close to the one clicked count as on top of it
 const STACK_PX = 18;  // px: a click this close to a stacked dot (its number sits ~10 px up-right) picks the dot
 const OPERATOR_LABELS_FROM = 11;  // zoom: the operator's name under each well from here (a few townships; labels that would overlap give way)
 // the operator name labels, each drawn while its layer is on and its tick in Layers' "Operator names" is
@@ -170,27 +171,36 @@ function pipeHighlight(feature) {
                                                  point(first, "Start"), point(last, "End")] };
 }
 
-// Wells on one point: a small list over the map to pick one from (opened by clicking the point or its number)
+// Wells and facilities drawn on top of each other: a small list over the map to pick one from (opened by clicking
+// them, or a stacked dot's number). items: [{ kind: "well" | "facility", id, p (its properties) }]
 const STATUS_NAME = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
-function stackChooser(wells, onChoose) {
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function hereText(items) {
+  const wells = items.filter(i => i.kind === "well").length, facilities = items.length - wells;
+  return [wells && plural(wells, "well", "wells"), facilities && plural(facilities, "facility", "facilities")]
+    .filter(Boolean).join(" and ");
+}
+function pointChooser(items, onChoose) {
   const box = document.createElement("div");
   const title = document.createElement("div");
   title.className = "map-chooser-title";
-  title.textContent = `${wells.length} wells at this point`;
+  title.textContent = `${hereText(items)} here`;
   box.append(title);
-  wells.forEach(w => {
+  items.forEach(({ kind, id, p }) => {
     const row = document.createElement("button");
     row.type = "button";
     row.className = "map-chooser-row";
     const name = document.createElement("span");
     name.className = "map-chooser-name";
-    name.textContent = w.name || w.label || w._id;
+    name.textContent = kind === "well" ? p.name || p.label || id : p.name || id;
     const sub = document.createElement("span");
     sub.className = "map-chooser-sub";
-    sub.textContent = [w.name ? w.label : null, STATUS_NAME[w.status] || w.status,
-                       w.boe_day ? `${Math.round(w.boe_day).toLocaleString()} avg boe/day` : null].filter(Boolean).join(" · ");
+    sub.textContent = (kind === "well"
+      ? ["Well", p.name ? p.label : null, STATUS_NAME[p.status] || p.status,
+         p.boe_day ? `${Math.round(p.boe_day).toLocaleString()} avg boe/day` : null]
+      : ["Facility", p.name ? id : null, p.type, p.status]).filter(Boolean).join(" · ");
     row.append(name, sub);
-    row.addEventListener("click", () => onChoose(w._id));
+    row.addEventListener("click", () => onChoose(kind, id));
     box.append(row);
   });
   return box;
@@ -464,6 +474,21 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       if (pts.length >= 3) handlers.current.onShape(pts);
       else handlers.current.onDrawCancel();
     };
+    const pointsAt = at => {
+      const layers = ["facilities", "wells"].filter(l => m.getLayer(l) && m.getLayoutProperty(l, "visibility") !== "none");
+      const seen = new Set(), items = [];
+      m.queryRenderedFeatures([[at.x - OVERLAP_PX, at.y - OVERLAP_PX], [at.x + OVERLAP_PX, at.y + OVERLAP_PX]], { layers })
+        .forEach(f => {
+          const kind = f.layer.id === "facilities" ? "facility" : "well", key = `${kind}:${f.properties._id}`;
+          const q = m.project(f.geometry.coordinates);
+          if (seen.has(key) || Math.hypot(q.x - at.x, q.y - at.y) > OVERLAP_PX) return;
+          seen.add(key);
+          items.push({ kind, id: f.properties._id, p: f.properties });
+        });
+      return items.sort((a, b) => (a.kind === b.kind ? (b.p.boe_day || 0) - (a.p.boe_day || 0) : a.kind === "facility" ? -1 : 1));
+    };
+    const overlapping = hit => (hit && (hit.kind === "well" || hit.kind === "facility") && hit.f.geometry.type === "Point"
+      ? pointsAt(m.project(hit.f.geometry.coordinates)) : []);
     m.on("click", e => {
       if (handlers.current.drawing) {
         const pts = draft.current;
@@ -473,14 +498,13 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
         return drawDraft(null);
       }
       const hit = near(e);
-      // a point with several wells on it: choose which one (Shift+click still adds the top one to the selection)
-      const sharing = hit && hit.kind === "well" && !e.originalEvent.shiftKey
-        && stackAt.current.get(hit.id);
-      if (sharing) {
+      // wells and facilities on top of each other: choose which one (Shift+click still adds the one hit to the selection)
+      const here = e.originalEvent.shiftKey ? [] : overlapping(hit);
+      if (here.length > 1) {
         tip.remove();
-        return chooser.setLngLat(hit.f.geometry.coordinates).setDOMContent(stackChooser(sharing, id => {
+        return chooser.setLngLat(hit.f.geometry.coordinates).setDOMContent(pointChooser(here, (kind, id) => {
           chooser.remove();
-          handlers.current.onPick("well", id, false);
+          handlers.current.onPick(kind, id, false);
         })).addTo(m);
       }
       if (!hit) {  // a grid cell: zoom in on it
@@ -517,13 +541,15 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       }
       if (!hit) return tip.remove();
       const p = hit.f.properties;
+      const here = overlapping(hit);
+      const choose = here.length > 1 ? `${hereText(here)} here, click to choose · ` : "";
       const line = hit.kind === "pipeline"
         ? `${p.type || "Pipeline"} · ${p.operator_name || ""} · ${((p.length_m || 0) / 1000).toFixed(1)} km${PIPELINE_IN_SERVICE.includes(p.status) ? "" : ` · ${p.status}`}`
         : hit.kind === "title" ? `Title ${p.id} · ${p.split || p.holder_name || p.holder || "No holder"} · ${Math.round(p.area_ha || 0).toLocaleString()} ha${p.term_ends ? ` · first term ${p.term_ends > today() ? "ends" : "ended"} ${p.term_ends}` : ""}`
         : hit.kind === "incident" ? `${p.date || ""} · ${p.product || "Incident"}`
         : hit.f.layer.id === "moves" ? `${p.month}: ${p.from} → ${p.to}`
-        : hit.kind === "facility" ? `${p.name || p._id} · ${p.type || ""}`
-        : `${stackAt.current.get(hit.id) ? `${stackAt.current.get(hit.id).length} wells here, click to choose · ` : ""}${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(avgAtRate(p.boe_day, rateNow.current)).toLocaleString()} ${rateNow.current === "month" ? "boe/month, average of the last 12 months" : "average boe/day, last 12 months"}` : ""}`;
+        : hit.kind === "facility" ? `${choose}${p.name || p._id} · ${p.type || ""}`
+        : `${choose}${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(avgAtRate(p.boe_day, rateNow.current)).toLocaleString()} ${rateNow.current === "month" ? "boe/month, average of the last 12 months" : "average boe/day, last 12 months"}` : ""}`;
       tip.setLngLat(hit.f.geometry.type === "Point" ? hit.f.geometry.coordinates : e.lngLat).setText(line).addTo(m);  // a line: at the pointer
     });
     m.getCanvas().addEventListener("mouseleave", () => {

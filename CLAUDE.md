@@ -1299,7 +1299,14 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       chooser popup (`stackChooser`, `.map-chooser` in global.css: name / licence, status, avg boe/day per row); picking a
       row closes it and opens that well (onPick); Shift+click still adds the top well to the selection. Details' "Other
       wells at this point" list stays. Checked in Edge (:8001): hover text, chooser with both wells, pick → Details,
-      second click and number click reopen it, no errors. Proof: the 82-entry baseline identical to the Parquet stage's except the new
+      second click and number click reopen it, no errors. **Wells and facilities on top of each other (same day, user
+      asked):** the chooser now covers every well and facility drawn within `OVERLAP_PX` (8 px) of the one clicked
+      (`pointsAt`: rendered features of the visible wells / facilities layers, each once, by on-screen distance, so it also
+      catches Alberta pads whose ST102 facility point and ST37 well points differ by metres); facilities first, then wells
+      busiest first; `pointChooser` rows say Well / Facility with status (and avg boe/day or facility type); the title and
+      hover say e.g. "2 wells and 2 facilities here, click to choose"; picking opens that well or facility. Checked in
+      Edge (:8001) at the demo well's pad: 2 facilities (Bearberry single-well batteries) + 2 wells, facility picked →
+      its Details; stacked wells still work. Proof: the 82-entry baseline identical to the Parquet stage's except the new
       `status_group` column (equal once it is dropped) and the new count fields. AB on the copy: facilities 28,353 active,
       89,066 suspended, 7,522 closed, 252 not stated; pipelines 168,722 in service, 2,052 planned, 47,489 discontinued,
       105,246 abandoned, 1 other.
