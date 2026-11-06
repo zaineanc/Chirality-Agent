@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import MapView from "../components/map/MapView";
-import LayerRail, { LAYERS } from "../components/map/LayerRail";
+import LayerRail from "../components/map/LayerRail";
 import DetailPanel from "../components/map/DetailPanel";
 import SelectionPanel from "../components/map/SelectionPanel";
 import MoreDetails from "../components/map/MoreDetails";
@@ -241,20 +241,17 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     return () => { current = false; };
   }, [picked, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---- the filters: operators, province, layers, statuses (wells, facilities, pipelines: the same ticks as in
-  // Layers), formation, field. Reset to defaults (top of the Filters panel) puts every one back as the map opens, the
-  // province too; Reset to defaults in Layers does the same for the layers' own settings; ‹ › steps through the wells and facilities they keep, best
-  // producers first, flying to each and opening its details
+  // ---- the filters: operators, province, facility and pipeline statuses (the same ticks as in Layers), formation,
+  // field. The layers and well statuses are set in Layers only. Reset to defaults (top of the Filters panel) puts the
+  // filters back as the map opens, the province too; Reset to defaults in Layers does the same for the layers' own
+  // settings; ‹ › steps through the wells and facilities they keep, best producers first, flying to each and opening
+  // its details
   const pointType = show.wells && show.facilities ? "all" : show.wells ? "wells" : show.facilities ? "facilities" : "none";
-  // the layers switched on (the Filters panel's Layers list = the switches in Layers); FIRST_SHOW is where Clear goes
-  const shownLayers = SHOWN_LAYERS.filter(k => show[k]);
-  const setShownLayers = list => setShow(Object.fromEntries(SHOWN_LAYERS.map(k => [k, list.includes(k)])));
   const layersChanged = SHOWN_LAYERS.some(k => !!show[k] !== !!FIRST_SHOW[k]);
-  const filtered = pickedTargets.length > 0 || !!formation || !!field || !sameStatuses(statuses, FIRST_STATUSES)
-    || layersChanged || !!shownFacilityStatuses || !!shownPipelineStatuses || mapProvince !== FIRST_PROVINCE;
+  const filtered = pickedTargets.length > 0 || !!formation || !!field || !!shownFacilityStatuses || !!shownPipelineStatuses
+    || mapProvince !== FIRST_PROVINCE;
   // the Filters icon's badge: how many filters differ from the defaults
   const activeFilters = pickedTargets.length + (formation ? 1 : 0) + (field ? 1 : 0)
-    + (sameStatuses(statuses, FIRST_STATUSES) ? 0 : 1) + (layersChanged ? 1 : 0)
     + (shownFacilityStatuses ? 1 : 0) + (shownPipelineStatuses ? 1 : 0) + (mapProvince !== FIRST_PROVINCE ? 1 : 0);
   // the Layers panel's own settings at their defaults: switches, statuses, colouring, base map
   const layersAtDefault = !layersChanged && sameStatuses(statuses, FIRST_STATUSES) && !shownFacilityStatuses
@@ -277,10 +274,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     setMapProvince(FIRST_PROVINCE);
     setFormation(null);
     setField(null);
-    setStatuses(FIRST_STATUSES);
     setFacilityStatuses(ALL_FACILITY_STATUSES);
     setPipelineStatuses(ALL_PIPELINE_STATUSES);
-    setShow(FIRST_SHOW);
   };
   const resetLayers = () => {
     setShow(FIRST_SHOW);
@@ -527,14 +522,6 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
             return <option key={label} value={code || ""}>{empty ? `${label} (no data)` : label}</option>;
           })}
         </select></label>
-      <div style={s.field}><span style={ui.label}>Layers</span>
-        <TickPicker label="Layers" plural="Layers" value={shownLayers} onChange={setShownLayers}
-          all={SHOWN_LAYERS.filter(k => FIRST_SHOW[k])}
-          options={LAYERS.map(([key, label]) => ({ value: key, label, count: counts[key] }))} /></div>
-      {show.wells && <div style={s.field}><span style={ui.label}>Well status</span>
-        <TickPicker label="Well status" plural="Statuses" value={[...statuses]} onChange={v => setStatuses(new Set(v))}
-          least={1} all={[...FIRST_STATUSES]}
-          options={STATUS.map(([key, label]) => ({ value: key, label, count: counts.status[key] || 0 }))} /></div>}
       {show.facilities && <div style={s.field}><span style={ui.label}>Facility status</span>
         <TickPicker label="Facility status" plural="Statuses" value={[...facilityStatuses]} least={1}
           onChange={v => setFacilityStatuses(new Set(v))}

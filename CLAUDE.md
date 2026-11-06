@@ -1243,7 +1243,11 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       out at the defaults; `clearFilters` now also returns the province to `FIRST_PROVINCE`, and the badge counts a
       changed province; the old Clear filters chip by the stepper is gone); the Layers panel's top bar has **Reset to
       defaults** (`resetLayers`: switches, well / facility / pipeline statuses, colour by status, dark base map; it leaves
-      operators, province, formation and field alone). Checked in Edge at 1400 / 390 px (:8001). **More details as pages
+      operators, province, formation and field alone). Checked in Edge at 1400 / 390 px (:8001). **Filters panel slimmed
+      (2026-11-06, user asked):** the Layers and Well status pickers are gone from Filters (both stay in Layers); Filters
+      = operators, province, Facility / Pipeline status (while that layer is on), formation, field, search, select,
+      stepper; its Reset to defaults and badge no longer count layer switches or well statuses (Layers' own reset does).
+      **More details as pages
       (same day, user asked: "look better, no scrolling, compact, stored on pages"):** `MoreDetails.js` is a fixed-size
       window (min(1180 px, 100%) × min(760 px, 100%)) that never scrolls, with tabs (← → when focused; the last page
       remembered, `atlas.more.page`): **Overview** (tiles, the first chart sized to the space left, the facts beside it),
