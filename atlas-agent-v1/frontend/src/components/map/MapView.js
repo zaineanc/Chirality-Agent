@@ -19,6 +19,7 @@ import {
 // each move reports the view (onView) and Home asks for its points; a layer with too many points in the view comes as a
 // grid of counts (data.grids), drawn as circles, and a click on one zooms in.
 const SOURCES = ["wells", "facilities", "incidents", "dormant", "moves"];
+const STACK_PX = 18;  // px: a click this close to a stacked dot (its number sits ~10 px up-right) picks the dot
 const OPERATOR_LABELS_FROM = 11;  // zoom: the operator's name under each well from here (a few townships; labels that would overlap give way)
 // the operator name labels, each drawn while its layer is on and its tick in Layers' "Operator names" is
 const NAME_LAYERS = { wells: "well-operator", facilities: "facility-operator", pipelines: "pipeline-operator" };
@@ -169,6 +170,32 @@ function pipeHighlight(feature) {
                                                  point(first, "Start"), point(last, "End")] };
 }
 
+// Wells on one point: a small list over the map to pick one from (opened by clicking the point or its number)
+const STATUS_NAME = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
+function stackChooser(wells, onChoose) {
+  const box = document.createElement("div");
+  const title = document.createElement("div");
+  title.className = "map-chooser-title";
+  title.textContent = `${wells.length} wells at this point`;
+  box.append(title);
+  wells.forEach(w => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "map-chooser-row";
+    const name = document.createElement("span");
+    name.className = "map-chooser-name";
+    name.textContent = w.name || w.label || w._id;
+    const sub = document.createElement("span");
+    sub.className = "map-chooser-sub";
+    sub.textContent = [w.name ? w.label : null, STATUS_NAME[w.status] || w.status,
+                       w.boe_day ? `${Math.round(w.boe_day).toLocaleString()} avg boe/day` : null].filter(Boolean).join(" · ");
+    row.append(name, sub);
+    row.addEventListener("click", () => onChoose(w._id));
+    box.append(row);
+  });
+  return box;
+}
+
 // Wells drawn on exactly the same point: the first well there carries how many share it (`stack`), the rest 0
 function stacks(fc) {
   const first = new Map();
@@ -205,6 +232,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
   groundNow.current = basemap === "dark" || basemap === "light";
   const lightNow = useRef(false);
   lightNow.current = basemap === "light";
+  const stackAt = useRef(new Map());  // a well's id -> the wells drawn on its point (when two or more share it)
   const rateNow = useRef(rate);  // the hover reads the rate picked (set up once, so through a ref)
   rateNow.current = rate;
   handlers.current = { onPick, onShape, onDrawCancel, onView, drawing };
@@ -222,6 +250,8 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     map.current = m;
     if (process.env.NODE_ENV === "development") window.__atlasMap = m;  // for browser checks in development only
     const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10, className: "map-tip" });
+    const chooser = new maplibregl.Popup({ closeButton: true, closeOnClick: true, offset: 12, className: "map-chooser",
+                                           maxWidth: "300px", focusAfterOpen: false });
     m.on("load", () => {
       // the data credits start folded behind their "i" (MapLibre opens them until the first drag); a click shows them
       box.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
@@ -413,6 +443,12 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
         const f = found.find(x => x.layer.id === layer);
         if (f) return { kind, id: layer === "moves" ? f.properties.facility_id : kind === "pipeline" || kind === "title" ? f.properties.id : f.properties._id, f };
       }
+      // the number beside a stacked dot (drawn without taking clicks): a click near it counts as on the dot
+      if (layers.includes("wells")) {
+        const stacked = m.queryRenderedFeatures([[p.x - STACK_PX, p.y - STACK_PX], [p.x + STACK_PX, p.y + STACK_PX]], { layers: ["wells"] })
+          .find(x => stackAt.current.has(x.properties._id));
+        if (stacked) return { kind: "well", id: stacked.properties._id, f: stacked };
+      }
       return null;
     };
     const drawDraft = cursor => {
@@ -437,6 +473,16 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
         return drawDraft(null);
       }
       const hit = near(e);
+      // a point with several wells on it: choose which one (Shift+click still adds the top one to the selection)
+      const sharing = hit && hit.kind === "well" && !e.originalEvent.shiftKey
+        && stackAt.current.get(hit.id);
+      if (sharing) {
+        tip.remove();
+        return chooser.setLngLat(hit.f.geometry.coordinates).setDOMContent(stackChooser(sharing, id => {
+          chooser.remove();
+          handlers.current.onPick("well", id, false);
+        })).addTo(m);
+      }
       if (!hit) {  // a grid cell: zoom in on it
         const cell = m.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ["grid"] })[0];
         if (cell) return m.easeTo({ center: cell.geometry.coordinates, zoom: m.getZoom() + 2, duration: 600 });
@@ -477,7 +523,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
         : hit.kind === "incident" ? `${p.date || ""} · ${p.product || "Incident"}`
         : hit.f.layer.id === "moves" ? `${p.month}: ${p.from} → ${p.to}`
         : hit.kind === "facility" ? `${p.name || p._id} · ${p.type || ""}`
-        : `${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(avgAtRate(p.boe_day, rateNow.current)).toLocaleString()} ${rateNow.current === "month" ? "boe/month, average of the last 12 months" : "average boe/day, last 12 months"}` : ""}`;
+        : `${stackAt.current.get(hit.id) ? `${stackAt.current.get(hit.id).length} wells here, click to choose · ` : ""}${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(avgAtRate(p.boe_day, rateNow.current)).toLocaleString()} ${rateNow.current === "month" ? "boe/month, average of the last 12 months" : "average boe/day, last 12 months"}` : ""}`;
       tip.setLngLat(hit.f.geometry.type === "Point" ? hit.f.geometry.coordinates : e.lngLat).setText(line).addTo(m);  // a line: at the pointer
     });
     m.getCanvas().addEventListener("mouseleave", () => {
@@ -525,6 +571,15 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     // each well carries its current operator's name, for the label under it when zoomed in
     const byCode = data?.operators || {};
     const wells = data ? stacks(features(data.wells)) : empty;
+    // the wells sharing each point (for the chooser), busiest first
+    const shared = new Map();
+    wells.features.forEach(f => {
+      const key = f.geometry.coordinates.join(",");
+      shared.set(key, [...(shared.get(key) || []), f.properties]);
+    });
+    // by each well's id (a clicked feature's coordinates come back rounded, so they can't be the key)
+    stackAt.current = new Map([...shared.values()].filter(list => list.length > 1)
+      .flatMap(list => { list.sort((a, b) => (b.boe_day || 0) - (a.boe_day || 0)); return list.map(w => [w._id, list]); }));
     wells.features.forEach(f => { f.properties.opname = byCode[f.properties.operator]?.[0] || f.properties.operator || ""; });
     m.getSource("wells").setData(wells);
     const facilities = data ? withKinds(features(data.facilities)) : empty;

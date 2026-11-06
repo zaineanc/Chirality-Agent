@@ -1291,7 +1291,15 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       each build renames its file and removes the old one, the server answers 404, and `<Suspense fallback={null}>` just
       showed nothing. Fix: `utils/lazyWithReload.js` (reloads the page once per tab session when an on-demand file fails,
       then lets the error through), used for Well3DView (the only lazy import). Checked: the chunk files 404'd once →
-      one reload → the view opens. Proof: the 82-entry baseline identical to the Parquet stage's except the new
+      one reload → the view opens. **Stacked wells chooser (same day, user: "you can't select them, it just says 2"):**
+      the "2" = wells drawn on one surface point (`stacks`, the `well-stack` number from zoom 9). MapView keeps
+      `stackAt` (each such well's id → every well on its point, busiest first; keyed by id because a rendered feature's
+      coordinates come back rounded), the hover adds "2 wells here, click to choose", and a click on the dot or near its
+      number (`STACK_PX` 18 px: the number is drawn with ignore-placement, so it can't be clicked itself) opens a small
+      chooser popup (`stackChooser`, `.map-chooser` in global.css: name / licence, status, avg boe/day per row); picking a
+      row closes it and opens that well (onPick); Shift+click still adds the top well to the selection. Details' "Other
+      wells at this point" list stays. Checked in Edge (:8001): hover text, chooser with both wells, pick → Details,
+      second click and number click reopen it, no errors. Proof: the 82-entry baseline identical to the Parquet stage's except the new
       `status_group` column (equal once it is dropped) and the new count fields. AB on the copy: facilities 28,353 active,
       89,066 suspended, 7,522 closed, 252 not stated; pipelines 168,722 in service, 2,052 planned, 47,489 discontinued,
       105,246 abandoned, 1 other.
