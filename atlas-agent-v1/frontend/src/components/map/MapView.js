@@ -4,6 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { namedRows } from "../../utils/rows";
 import { facilityKind } from "../../constants/facilityKinds";
 import { addFacilityIcons } from "../../utils/facilityIcons";
+import { avgAtRate } from "../../utils/rate";
 import {
   BASEMAP_STYLE, WESTERN_CANADA, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
   SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION, SATELLITE_TILES,
@@ -18,6 +19,7 @@ import {
 // each move reports the view (onView) and Home asks for its points; a layer with too many points in the view comes as a
 // grid of counts (data.grids), drawn as circles, and a click on one zooms in.
 const SOURCES = ["wells", "facilities", "incidents", "dormant", "moves"];
+const OPERATOR_LABELS_FROM = 11;  // zoom: the operator's name under each well from here (a few townships; labels that would overlap give way)
 const CLICKABLE = [["incidents", "incident"], ["facilities", "facility"], ["moves", "facility"],
                    ["wells", "well"], ["dormant", "well"], ["pipelines", "pipeline"], ["pipelines-old", "pipeline"], ["land-fill", "title"]];
 
@@ -148,7 +150,7 @@ const landColour = colours => {
 export default function MapView({ data, extent = null, fitKey = null, onView, pipelines, land, grid = null, landColours, show, colourBy, operatorColours,
                                   statuses, selected, shapes, drawing, flyTo, focus, onPick, onShape, onDrawCancel,
                                   visible = true, fitPadding = FIT_PADDING, basemap = "dark",
-                                  related = [], pickedPipe = null, links = null }) {
+                                  related = [], pickedPipe = null, links = null, rate = "day" }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
@@ -160,6 +162,8 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
   const satellite = basemap === "satellite";
   const satelliteNow = useRef(satellite);
   satelliteNow.current = satellite;
+  const rateNow = useRef(rate);  // the hover reads the rate picked (set up once, so through a ref)
+  rateNow.current = rate;
   handlers.current = { onPick, onShape, onDrawCancel, onView, drawing };
 
   // The map and its layers, once
@@ -249,6 +253,12 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                    paint: { "text-color": "#ffffff", "text-halo-color": "#0b0f14", "text-halo-width": 1.6 } });
       m.addLayer({ id: "wells", type: "circle", source: "wells",
                    paint: { "circle-radius": r(1.6, 6), "circle-color": STATUS[0][2], "circle-opacity": 0.9 } });
+      // the current operator's name in small text under each well, zoomed in close (labels that would overlap give way)
+      m.addLayer({ id: "well-operator", type: "symbol", source: "wells", minzoom: OPERATOR_LABELS_FROM,
+                   layout: { "text-field": ["get", "opname"], "text-font": ["Noto Sans Regular"], "text-size": 10,
+                             "text-anchor": "top", "text-offset": [0, 0.7], "text-max-width": 10, "text-padding": 3 },
+                   paint: { "text-color": "#d3dbe4", "text-halo-color": "#0b0f14", "text-halo-width": 1.4,
+                            "text-opacity": ["interpolate", ["linear"], ["zoom"], OPERATOR_LABELS_FROM, 0, OPERATOR_LABELS_FROM + 0.5, 0.9] } });
       m.addLayer({ id: "dormant", type: "circle", source: "dormant",
                    paint: { "circle-radius": r(2.6, 8), "circle-opacity": 0, "circle-stroke-color": DORMANT_COLOUR,
                             "circle-stroke-width": 1.2 } });
@@ -411,7 +421,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
         : hit.kind === "incident" ? `${p.date || ""} · ${p.product || "Incident"}`
         : hit.f.layer.id === "moves" ? `${p.month}: ${p.from} → ${p.to}`
         : hit.kind === "facility" ? `${p.name || p._id} · ${p.type || ""}`
-        : `${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(p.boe_day).toLocaleString()} boe/day` : ""}`;
+        : `${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(avgAtRate(p.boe_day, rateNow.current)).toLocaleString()} ${rateNow.current === "month" ? "boe/month, average of the last 12 months" : "average boe/day, last 12 months"}` : ""}`;
       tip.setLngLat(hit.f.geometry.type === "Point" ? hit.f.geometry.coordinates : e.lngLat).setText(line).addTo(m);  // a line: at the pointer
     });
     m.getCanvas().addEventListener("mouseleave", () => {
@@ -456,7 +466,11 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
 
   useEffect(() => whenReady(m => {
     m.getSource("grid").setData(gridCells(data?.grids));
-    m.getSource("wells").setData(data ? stacks(features(data.wells)) : empty);
+    // each well carries its current operator's name, for the label under it when zoomed in
+    const names = data?.operators || {};
+    const wells = data ? stacks(features(data.wells)) : empty;
+    wells.features.forEach(f => { f.properties.opname = names[f.properties.operator]?.[0] || f.properties.operator || ""; });
+    m.getSource("wells").setData(wells);
     m.getSource("facilities").setData(data ? withKinds(features(data.facilities)) : empty);
     m.getSource("incidents").setData(data ? features(data.incidents) : empty);
     m.getSource("dormant").setData(data ? features(data.dormant) : empty);
@@ -488,7 +502,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     ["survey-grid", "survey-grid-labels", "ats-detail"].forEach(id => m.setLayoutProperty(id, "visibility", show.grid ? "visible" : "none"));
     ["borders-province", "borders-country"].forEach(id => m.getLayer(id) && m.setLayoutProperty(id, "visibility", show.borders ? "visible" : "none"));
     m.setLayoutProperty("selected", "visibility", show.wells ? "visible" : "none");
-    ["well-stack", "related"].forEach(id => m.setLayoutProperty(id, "visibility", show.wells ? "visible" : "none"));
+    ["well-stack", "related", "well-operator"].forEach(id => m.setLayoutProperty(id, "visibility", show.wells ? "visible" : "none"));
     m.setLayoutProperty("selected-facilities", "visibility", show.facilities ? "visible" : "none");
   }), [show]);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -499,6 +513,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     m.setPaintProperty("grid", "circle-color", cells);
     m.setPaintProperty("grid", "circle-stroke-color", cells);
     m.setFilter("wells", ["in", ["get", "status"], ["literal", [...statuses]]]);
+    m.setFilter("well-operator", ["in", ["get", "status"], ["literal", [...statuses]]]);
   }), [colourBy, operatorColours, statuses]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Satellite: the imagery under the base map's roads and labels, its flat colour fills hidden; no hill shading (the

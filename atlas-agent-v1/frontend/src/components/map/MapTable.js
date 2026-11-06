@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Download, Table2 } from "lucide-react";
 import { getMapTable, downloadMapTable, postMapTable, downloadMapTableSelection } from "../../api/client";
 import { STATUS } from "../../constants/map";
+import { avgAtRate } from "../../utils/rate";
 import Icon from "../common/Icon";
 import { C, R, ui } from "../../styles/theme";
 
@@ -24,7 +25,7 @@ const STATUS_OF = Object.fromEntries(STATUS.map(([k, label, colour]) => [k, [lab
 const WAIT = 200;  // ms after the view stops moving before asking again (only with "Only what's in view")
 
 export default function MapTable({ kinds, query, view, onGo, picked, dataVersion, docked = true, open = true, onOpen,
-                                   height, onHeight, closedLabel, selection = null, showSelection = 0 }) {
+                                   height, onHeight, closedLabel, selection = null, showSelection = 0, rate = "day" }) {
   const [kind, setKind] = useState(kinds[0] || "wells");
   const [page, setPage] = useState(0);
   const [sort, setSort] = useState(null);           // { field, desc }
@@ -103,6 +104,10 @@ export default function MapTable({ kinds, query, view, onGo, picked, dataVersion
       const [label, colour] = STATUS_OF[value] || [value || "", null];
       return <span style={s.status}>{colour && <span style={{ ...s.dot, background: colour }} aria-hidden="true" />}{label}</span>;
     }
+    if (field === "boe_day") {  // a 12-month average: per day, or the average month
+      const v = avgAtRate(value, rate);
+      return v == null ? "" : v.toLocaleString(undefined, { maximumFractionDigits: rate === "month" ? 0 : 1 });
+    }
     if (role === "number") return value == null ? "" : value.toLocaleString(undefined, { maximumFractionDigits: 1 });
     if (role === "go" && value) {
       return <button type="button" style={s.go} onClick={() => go(row)} title="Show on the map">{value}</button>;
@@ -151,7 +156,8 @@ export default function MapTable({ kinds, query, view, onGo, picked, dataVersion
                     <th key={field} style={{ ...s.th, ...(role === "number" ? s.num : {}) }}
                       aria-sort={on ? (sort.desc ? "descending" : "ascending") : "none"}>
                       <button type="button" style={s.sort} onClick={() => clickSort(field)}>
-                        {label}{on && <Icon as={sort.desc ? ArrowDown : ArrowUp} size={12} />}
+                        {field === "boe_day" ? (rate === "month" ? "Avg boe/month" : "Avg boe/day") : label}
+                        {on && <Icon as={sort.desc ? ArrowDown : ArrowUp} size={12} />}
                       </button>
                     </th>
                   );

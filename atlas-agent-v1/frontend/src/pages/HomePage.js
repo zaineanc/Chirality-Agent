@@ -138,6 +138,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [exporting, setExporting] = useState(false);
   const [flyTo, setFlyTo] = useState(null);
   const [basemap, setBasemap] = useRemembered("atlas.map.base", "dark");
+  // production per day (average) or per month, everywhere on Home: hover, Details, Selection, table, key, More details
+  const [rate, setRate] = useRemembered("atlas.more.rate", "day");
   // the side navbar's open panel (null = only the icons): Filters at first on a wide screen; on a phone none
   const [panel, setPanel] = useRemembered("atlas.home.side", "filters");
   const [sheet, setSheet] = useState(null);
@@ -322,7 +324,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const tableLabel = stepping.key === stepKey && !stepping.busy ? `${stepping.total.toLocaleString()} ${stepNoun}` : null;
   const [showSelection, setShowSelection] = useState(0);  // "Show in table" on the selection panel (a counter: each click)
   const tableSelection = useMemo(() => ({ ...selection, shapes }), [selection, shapes]);
-  const tableProps = { kinds: tableKinds, query: tableQuery, view, onGo: goTo, picked, dataVersion, closedLabel: tableLabel,
+  const tableProps = { rate, kinds: tableKinds, query: tableQuery, view, onGo: goTo, picked, dataVersion, closedLabel: tableLabel,
                        selection: tableSelection, showSelection };
 
   // only what the map shows counts: the statuses and layers switched on
@@ -554,7 +556,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // a picked point's details: the side navbar's Details panel (a sheet on a phone), never opened by itself; with
   // nothing picked it asks for a point
   const side = picked ? (
-    <DetailPanel detail={detail.data} loading={detail.loading} error={detail.error} siblings={siblings}
+    <DetailPanel detail={detail.data} loading={detail.loading} error={detail.error} siblings={siblings} rate={rate}
       onOpen={(kind, id) => setPicked({ kind, id })}
       onMore={["well", "facility"].includes(detail.data?.kind) ? () => setMore("detail") : null}
       on3d={detail.data?.kind === "well" && wells3d.has(picked.id) ? () => setMore("well3d") : null} />
@@ -565,7 +567,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   );
   // the selection's combined numbers: the side navbar's Selection panel (how to make one while there is none)
   const selectionPanel = selecting ? (
-    <SelectionPanel inNav result={combined.data} loading={combined.loading} error={combined.error}
+    <SelectionPanel inNav result={combined.data} loading={combined.loading} error={combined.error} rate={rate}
       counts={{ shapes: shapes.length, points: selection.wells.length + selection.facilities.length }}
       onExport={exportSelection} exporting={exporting} onClear={clear}
       onMore={combined.data ? () => setMore("selection") : null}
@@ -582,11 +584,11 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       onColourBy={c => { autoColour.current = false; setColourBy(c); }} statuses={statuses} onStatuses={setStatuses} operators={operators} landHolders={landHolders}
       basemap={basemap} onBasemap={setBasemap} floating facilityStatuses={facilityStatuses}
       onFacilityStatuses={setFacilityStatuses} pipelineStatuses={pipelineStatuses} onPipelineStatuses={setPipelineStatuses}
-      firstStatuses={[...FIRST_STATUSES]} onReset={resetLayers} atDefault={layersAtDefault} />
+      firstStatuses={[...FIRST_STATUSES]} onReset={resetLayers} atDefault={layersAtDefault} rate={rate} onRate={setRate} />
   );
   const map = (
     <>
-      <MapView data={data} extent={summary?.extent} fitKey={`${mapProvince || "all"}|${targetKey}|${formation || ""}|${field || ""}|${demoRun || ""}`} onView={setView} pipelines={show.pipelines ? pipes.data : null}
+      <MapView data={data} rate={rate} extent={summary?.extent} fitKey={`${mapProvince || "all"}|${targetKey}|${formation || ""}|${field || ""}|${demoRun || ""}`} onView={setView} pipelines={show.pipelines ? pipes.data : null}
         land={landData} grid={grid} landColours={landColours}
         show={show} colourBy={colourBy}
         operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
@@ -606,10 +608,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
 
   // the More details window, over everything, for the point or the selection shown in the side panel
   const moreWindow = more === "detail" && picked && ["well", "facility"].includes(detail.data?.kind) ? (
-    <MoreDetails kind={detail.data.kind} detail={detail.data} onClose={() => setMore(null)}
+    <MoreDetails kind={detail.data.kind} detail={detail.data} onClose={() => setMore(null)} rate={rate} onRate={setRate}
       onOpen={openFromWindow} />
   ) : more === "selection" && selecting && combined.data ? (  // whether or not a point is picked too (Details)
-    <MoreDetails kind="selection" body={body} result={combined.data} onClose={() => setMore(null)}
+    <MoreDetails kind="selection" body={body} result={combined.data} onClose={() => setMore(null)} rate={rate} onRate={setRate}
       onOpen={openFromWindow} />
   ) : more === "well3d" && picked && wells3d.has(picked.id) ? (
     <Suspense fallback={null}>

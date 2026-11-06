@@ -4,6 +4,7 @@ import { STATUS } from "../../constants/map";
 import { C, ui } from "../../styles/theme";
 import { Box, Maximize2, X } from "lucide-react";
 import Icon from "../common/Icon";
+import { monthAtRate, rateUnit } from "../../utils/rate";
 
 // The right-hand panel for one clicked point: a well, a facility or a pipeline incident (GET /map/detail). Related points
 // (a well's facilities and nearby incidents, a facility's wells) are links that open their own details.
@@ -11,11 +12,11 @@ const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(und
 const statusLabel = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
 const PRECISION = { "NTS unit": "approximate (NTS unit)", section: "approximate (section)", township: "approximate (township)" };
 
-export default function DetailPanel({ detail, loading, error, onOpen, onClose, onMore, on3d, siblings = [] }) {
+export default function DetailPanel({ detail, loading, error, onOpen, onClose, onMore, on3d, siblings = [], rate = "day" }) {
   if (loading && !detail) return <Panel onClose={onClose}><div style={ui.muted}>Loading…</div></Panel>;
   if (error) return <Panel onClose={onClose}><div style={ui.alert}>{error}</div></Panel>;
   if (!detail) return null;
-  if (detail.kind === "well") return <Well d={detail} siblings={siblings} onOpen={onOpen} onClose={onClose} onMore={onMore} on3d={on3d} />;
+  if (detail.kind === "well") return <Well d={detail} siblings={siblings} onOpen={onOpen} onClose={onClose} onMore={onMore} on3d={on3d} rate={rate} />;
   if (detail.kind === "facility") return <Facility d={detail} onOpen={onOpen} onClose={onClose} onMore={onMore} />;
   if (detail.kind === "pipeline") return <Pipeline d={detail} onClose={onClose} />;
   if (detail.kind === "title") return <Title d={detail} onOpen={onOpen} onClose={onClose} />;
@@ -85,8 +86,9 @@ export const wellLabel = w => w.label || `WA ${w.id}`;
 const REGULATOR = { BC: "BC Energy Regulator", AB: "Alberta Energy Regulator", SK: "Saskatchewan Ministry of Energy and Resources" };
 const INCIDENT_TITLE = { bcer: "Pipeline incident", aer: "Release", sk: "Incident" };
 
-function Well({ d, siblings, onOpen, onClose, onMore, on3d }) {
+function Well({ d, siblings, onOpen, onClose, onMore, on3d, rate }) {
   const p = d.production || {};
+  const boe = (p.boe_day || []).map((v, i) => monthAtRate(v, p.months[i], rate));
   return (
     <Panel title={d.name || `Well ${d.licence || d.id}`} sub={`${wellLabel(d)} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore} on3d={on3d}>
       <Rows rows={[["Status", `${statusLabel[d.status] || d.status}${d.fluid ? ` (${d.fluid})` : ""}`], ["Field", d.field], ["Formation", d.formations?.join(", ")],
@@ -94,7 +96,7 @@ function Well({ d, siblings, onOpen, onClose, onMore, on3d }) {
                    [d.dormant?.kind === "AB inactive" ? "Inactive since" : "Dormant since", d.dormant?.dormancy_date],
                    ["Fractured", d.fracs ? `${d.fracs} operation${d.fracs > 1 ? "s" : ""} since 2022` : null],
                    ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} />
-      <Trend title="Production" months={p.months} values={p.boe_day || []} unit="boe/day" digits={1} />
+      <Trend title="Production" months={p.months} values={boe} unit={rateUnit(rate)} digits={rate === "month" ? 0 : 1} />
       <Links title="Other wells at this point" onOpen={onOpen}
         items={siblings.map(w => ({ kind: "well", id: w.id, label: `${w.name || wellLabel(w)}${w.name ? ` (${wellLabel(w)})` : ""}` }))} />
       <Links title="Facilities at this site" onOpen={onOpen}

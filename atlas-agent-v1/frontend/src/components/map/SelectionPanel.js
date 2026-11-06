@@ -5,6 +5,7 @@ import { STATUS } from "../../constants/map";
 import { C, ui } from "../../styles/theme";
 import { Download, Table2, X } from "lucide-react";
 import Icon from "../common/Icon";
+import { monthAtRate, rateUnit } from "../../utils/rate";
 
 // The right-hand panel for a selection (several clicked points and/or drawn areas): their combined numbers from
 // POST /map/selection, each point counted once, and the export of its wells and monthly totals.
@@ -13,7 +14,8 @@ const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(und
 // `inNav`: inside the side navbar's Selection panel, which has its own title and close button: no title or × here (×
 // cleared the selection), a Clear selection button instead
 export default function SelectionPanel({ result, loading, error, counts, onExport, exporting, onClear, onMore, onTable,
-                                         inNav = false }) {
+                                         inNav = false, rate = "day" }) {
+  const unit = rateUnit(rate);
   const sub = [counts.shapes && `${counts.shapes} area${counts.shapes > 1 ? "s" : ""}`,
                counts.points && `${counts.points} point${counts.points > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
   const title = inNav ? null : "Selection";
@@ -31,7 +33,7 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
       <div style={{ ...s.figures, opacity: loading ? 0.5 : 1 }}>
         <Figure label="Wells" value={num(t.wells)} />
         <Figure label="Facilities" value={num(t.facilities)} />
-        <Figure label={`boe/day · ${result.latest_month}`} value={num(t.boe_day_latest)} />
+        <Figure label={`${unit} · ${result.latest_month}`} value={num(monthAtRate(t.boe_day_latest, result.latest_month, rate))} />
         <Figure label="Inactive / dormant wells" value={num(t.dormant)} />
         <Figure label="Incidents, 5 years" value={num(t.incidents_5y)} />
         <Figure label="Operator changes since 2022" value={num(t.moves_since_2022)} />
@@ -59,8 +61,9 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
       )}
       {m.months.length > 1 && (
         <div style={s.block}>
-          <span style={ui.label}>Production, boe/day</span>
-          <Sparkline values={m.boe_day} months={m.months} width={300} height={44} format={v => `${num(v)} boe/day`} />
+          <span style={ui.label}>Production, {unit}</span>
+          <Sparkline values={m.boe_day.map((v, i) => monthAtRate(v, m.months[i], rate))} months={m.months} width={300} height={44}
+            format={v => `${num(v)} ${unit}`} />
         </div>
       )}
       {result.operators.length > 0 && (
@@ -81,7 +84,7 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
           {result.shapes.map((a, i) => (
             <div key={i} style={s.row}>
               <span style={s.name}>Area {i + 1}</span>
-              <span style={s.value}>{num(a.wells)} wells · {num(a.boe_day_latest)} boe/day</span>
+              <span style={s.value}>{num(a.wells)} wells · {num(monthAtRate(a.boe_day_latest, result.latest_month, rate))} {unit}</span>
             </div>
           ))}
         </div>

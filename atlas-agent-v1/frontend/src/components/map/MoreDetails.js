@@ -25,6 +25,26 @@ const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(und
 const daysIn = m => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
 const statusLabel = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
 const NARROW = 700;  // px: under this the window stacks (one column, the facts on their own page)
+// The charts' rate: average per day (as the charts are kept) or the month's total (the average × the month's days);
+// it applies to every chart whose unit is an "average .../day", on Overview and Charts alike (remembered)
+const RATES = [["day", "Avg per day"], ["month", "Per month"]];
+const perDay = chart => /^average .*\/day$/.test(chart.unit || "");
+function atRate(chart, rate) {
+  if (!chart || rate !== "month" || !perDay(chart)) return chart;
+  return { ...chart, unit: chart.unit.replace(/^average /, "").replace(/\/day$/, "/month"),
+           series: chart.series.map(x => ({ ...x, values: x.values.map((v, i) => (v == null ? null : v * daysIn(chart.months[i]))) })) };
+}
+function RateSwitch({ chart, rate, onRate }) {
+  if (!perDay(chart)) return null;
+  return (
+    <div style={s.chips} role="group" aria-label="Rate">
+      {RATES.map(([k, label]) => (
+        <button key={k} type="button" aria-pressed={rate === k} onClick={() => onRate(k)}
+          style={{ ...ui.chip, ...(rate === k ? ui.chipOn : {}) }}>{label}</button>
+      ))}
+    </div>
+  );
+}
 
 // an element's size as it changes (a callback ref, so an element that appears later is measured too)
 function useSize() {
@@ -39,10 +59,13 @@ function useSize() {
   return [setEl, size];
 }
 
-export default function MoreDetails({ kind, detail, body, result, onOpen, onClose }) {
+// rate / onRate: Home's production rate (its switch in Layers); without them the window keeps its own
+export default function MoreDetails({ kind, detail, body, result, onOpen, onClose, rate: homeRate, onRate }) {
   const box = useRef(null);
   const [extra, setExtra] = useState({ data: null, error: null });
   const [pageKey, setPageKey] = useRemembered("atlas.more.page", "overview");
+  const [ownRate, setOwnRate] = useRemembered("atlas.more.rate", "day");
+  const rate = homeRate || ownRate, setRate = onRate || setOwnRate;
   const [setStage, stage] = useSize();
   useEffect(() => {
     const onKey = e => { if (e.key === "Escape") onClose(); };
@@ -65,7 +88,7 @@ export default function MoreDetails({ kind, detail, body, result, onOpen, onClos
     : kind === "facility" ? `${detail.id} · ${detail.type || ""} · ${detail.operator_name || detail.operator || "No operator"}`
     : view?.sub;
   const narrow = stage.w > 0 && stage.w < NARROW;
-  const pages = view ? buildPages(view, narrow) : [];
+  const pages = view ? buildPages(view, narrow, rate, setRate) : [];
   const page = pages.find(pg => pg.key === pageKey) || pages[0];
   const onTabKey = e => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -106,13 +129,13 @@ export default function MoreDetails({ kind, detail, body, result, onOpen, onClos
 
 // The view's pages: Overview, Charts, then one page per `page` named by its sections (two side by side, stacked when
 // narrow). The view's first section without a page = its facts: on Overview, or on its own page when narrow.
-function buildPages(view, narrow) {
+function buildPages(view, narrow, rate, onRate) {
   const sections = view.sections.filter(Boolean);
   const facts = sections.find(sec => !sec.page);
   const pages = [{ key: "overview", label: "Overview",
-                   render: () => <Overview view={view} facts={narrow ? null : facts} narrow={narrow} /> }];
+                   render: () => <Overview view={view} facts={narrow ? null : facts} narrow={narrow} rate={rate} onRate={onRate} /> }];
   if (facts && narrow) pages.push({ key: "facts", label: facts.title, render: ({ onOpen }) => <Sections list={[facts]} narrow onOpen={onOpen} /> });
-  if (view.charts.length) pages.push({ key: "charts", label: "Charts", render: () => <ChartCard charts={view.charts} marks={view.marks || []} /> });
+  if (view.charts.length) pages.push({ key: "charts", label: "Charts", render: () => <ChartCard charts={view.charts} marks={view.marks || []} rate={rate} onRate={onRate} /> });
   const groups = [];
   sections.filter(sec => sec.page).forEach(sec => {
     const g = groups.find(x => x.label === sec.page);
@@ -126,9 +149,9 @@ function buildPages(view, narrow) {
 
 // Overview: the tiles, then the first chart (its lines only) beside the facts; on a narrow screen the tiles only (the
 // chart has the Charts page, where it gets the room)
-function Overview({ view, facts, narrow }) {
+function Overview({ view, facts, narrow, rate, onRate }) {
   const [setPlot, plot] = useSize();
-  const chart = narrow ? null : view.charts[0];
+  const chart = narrow ? null : atRate(view.charts[0], rate);
   const marks = view.marks || [];
   return (
     <div style={s.overview}>
@@ -138,7 +161,8 @@ function Overview({ view, facts, narrow }) {
           <section style={s.chartCard}>
             <div style={s.chartHead}>
               <span style={s.sectionTitle}>{chart.label}</span>
-              <span style={ui.muted}>{chart.unit}</span>
+              <span style={s.headRight}><RateSwitch chart={view.charts[0]} rate={rate} onRate={onRate} />
+                <span style={ui.muted}>{chart.unit}</span></span>
             </div>
             <Legend series={chart.series} marks={marks} />
             <div ref={setPlot} style={s.plot}>
@@ -192,9 +216,10 @@ function PlotOf({ chart, months, series, marks, height }) {
 
 // The chart: one of the view's charts at a time (chips), the range brush under it, operator changes marked
 //   charts: [{ key, label, unit, months, series, columns? (a ColumnChart), format }]
-function ChartCard({ charts, marks }) {
+function ChartCard({ charts, marks, rate, onRate }) {
   const [key, setKey] = useState(charts[0].key);
-  const chart = charts.find(c => c.key === key) || charts[0];
+  const picked = charts.find(c => c.key === key) || charts[0];
+  const chart = atRate(picked, rate);
   const n = chart.months.length;
   const [range, setRange] = useState(null);   // [from, to] indexes, null = every month
   const [from, to] = range && range[1] < n ? range : [0, n - 1];
@@ -213,7 +238,8 @@ function ChartCard({ charts, marks }) {
               style={{ ...ui.chip, ...(c.key === chart.key ? ui.chipOn : {}) }}>{c.label}</button>
           ))}
         </div>
-        <span style={ui.muted}>{chart.unit}</span>
+        <span style={s.headRight}><RateSwitch chart={picked} rate={rate} onRate={onRate} />
+          <span style={ui.muted}>{chart.unit}</span></span>
       </div>
       <Legend series={series} marks={shownMarks} />
       <div ref={setPlot} style={s.plot}>
@@ -492,6 +518,7 @@ const s = {
   overviewMain: { flex: 1, minHeight: 0, display: "grid", gap: 12 },
   chartCard: { background: C.bg, borderRadius: R.panel, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8,
                minWidth: 0, minHeight: 0 },
+  headRight: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
   chartHead: { display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 },
   plot: { flex: 1, minHeight: 0, minWidth: 0 },
   chips: { display: "flex", flexWrap: "wrap", gap: 6 },

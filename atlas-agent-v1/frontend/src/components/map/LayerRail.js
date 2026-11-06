@@ -6,6 +6,7 @@ import { C, R, ui } from "../../styles/theme";
 import Icon from "../common/Icon";
 import useRemembered from "../../hooks/useRemembered";
 import { FACILITY_KINDS } from "../../constants/facilityKinds";
+import { RATES, DAYS_PER_MONTH } from "../../utils/rate";
 
 // The map's layers panel. At the top: how many layers are on, Reset to defaults (every setting here as the map opens:
 // switches, statuses, colouring, base map; `onReset`, greyed out while `atDefault`) and Hide all. Then the
@@ -33,6 +34,12 @@ const GROUPS = [["points", "Wells and facilities", ["wells", "facilities"]],
 const WITH_OPTIONS = ["wells", "facilities", "pipelines", "land"];
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
 const BASEMAPS = [["dark", "Dark"], ["satellite", "Satellite"]];
+// the production key's labels (boe/day) as the average month: each number × 365.25 / 12, to two figures
+const monthLabel = label => label.replace(/[\d.]+/g, n => {
+  const v = Number(n) * DAYS_PER_MONTH;
+  const p = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 1);
+  return (Math.round(v / p) * p).toLocaleString();
+});
 const ofText = (n, all, noun) => (n === all ? `All ${noun}` : `${n} of ${all} ${noun}`);
 
 // A layer's statuses as tick boxes with their counts (each its own colour, or one for all); "Only" shows just that
@@ -89,7 +96,8 @@ function Segmented({ options, value, onChange, label }) {
 
 export default function LayerRail({ layers, counts, show, onShow, colourBy, onColourBy, statuses, onStatuses, operators,
                                    landHolders = [], floating = false, basemap = "dark", onBasemap, facilityStatuses,
-                                   onFacilityStatuses, pipelineStatuses, onPipelineStatuses, firstStatuses, onReset, atDefault = true }) {
+                                   onFacilityStatuses, pipelineStatuses, onPipelineStatuses, firstStatuses, onReset, atDefault = true,
+                                   rate = "day", onRate }) {
   const [folded, setFolded] = useRemembered("atlas.map.layerGroupsFolded", []);   // groups folded away
   const [opened, setOpened] = useRemembered("atlas.map.layerOptions", ["wells"]);  // layers whose options are open
   const [kindsOpen, setKindsOpen] = useState(false);                                // the facility marker key
@@ -112,7 +120,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
 
   const options = key => {
     if (key === "wells") {
-      const legend = colourBy === "production" ? PRODUCTION.map(([, label, c]) => [label, c])
+      const legend = colourBy === "production" ? PRODUCTION.map(([, label, c]) => [rate === "month" ? monthLabel(label) : label, c])
         : colourBy === "operator" ? [...operators.map(o => [o.name, o.colour]), ["Other", OTHER_COLOUR]] : null;
       return (
         <>
@@ -128,7 +136,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
                   <span style={s.name} title={label}>{label}</span>
                 </div>
               ))}
-              {colourBy === "production" && <span style={s.unit}>Average boe/day, last 12 months</span>}
+              {colourBy === "production" && <span style={s.unit}>{rate === "month" ? "Average boe/month" : "Average boe/day"}, last 12 months</span>}
             </div>
           )}
         </>
@@ -243,6 +251,12 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
           </section>
         );
       })}
+      {onRate && (
+        <section style={s.group} aria-label="Production">
+          <div style={s.groupHead}><span style={{ ...s.groupButton, cursor: "default" }}>Production</span></div>
+          <Segmented label="Production rate" options={RATES} value={rate} onChange={onRate} />
+        </section>
+      )}
       {onBasemap && (
         <section style={s.group} aria-label="Base map">
           <div style={s.groupHead}><span style={{ ...s.groupButton, cursor: "default" }}>Base map</span></div>

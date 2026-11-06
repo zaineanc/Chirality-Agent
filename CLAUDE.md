@@ -1257,7 +1257,21 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       page, Overview = tiles only, tabs wrap). Every list fills its space and pages with ‹ › ("1–15 of 29"); operator and
       formation shares are paged bars (the backend's shares are fractions). Checked in Edge at 1400×900, 1280×720,
       390×844 on a well, a facility and two drawn selections: no element scrolls or sits outside the window, paging
-      forward and back, no errors. Proof: the 82-entry baseline identical to the Parquet stage's except the new
+      forward and back, no errors. **Per day / Per month (2026-11-06, user asked):** a Rate switch on the Overview chart
+      and the Charts page (`RATES`, `atRate`, `RateSwitch`; remembered `atlas.more.rate`): every chart whose unit is
+      "average …/day" (production, gas, water, flared and vented, by operator) shows the month's total = the daily
+      average × the month's days, unit "…/month"; Wells reporting has no switch; the tiles stay per day. Checked in Edge
+      (:8001): the demo well's Sep 2026 74 boe/day → 2.2k boe/month (73.6 × 30). **Home-wide rate + operator labels
+      (same day, user asked):** `utils/rate.js` (`RATES` Avg per day / Per month, `avgAtRate` = a 12-month average × 365.25/12,
+      `monthAtRate` = a month's figure × its days, `rateUnit`); one remembered setting (`atlas.more.rate`, HomePage `rate`)
+      with its switch in Layers ("Production", above Base map), passed to the well hover ("28 average boe/day, last 12
+      months" / "852 boe/month, average of the last 12 months"), Details (well production trend; facility trends were
+      already monthly totals), Selection (latest month, sparkline, per area), the table's column ("Avg boe/day" / "Avg
+      boe/month"; the CSV stays per day from the server), the production colour key (labels converted to two figures:
+      Under 300 … 6,100 or more; the colours stay on the daily thresholds) and More details (props override its own).
+      MapView layer `well-operator`: the current operator's name (the map summary's `operators[code][0]`, property
+      `opname`) in 10 px under each well from zoom 11 (`OPERATOR_LABELS_FROM`), overlapping labels give way, same status
+      filter and visibility as the wells. Checked in Edge (:8001). Proof: the 82-entry baseline identical to the Parquet stage's except the new
       `status_group` column (equal once it is dropped) and the new count fields. AB on the copy: facilities 28,353 active,
       89,066 suspended, 7,522 closed, 252 not stated; pipelines 168,722 in service, 2,052 planned, 47,489 discontinued,
       105,246 abandoned, 1 other.
