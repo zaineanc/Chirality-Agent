@@ -1551,7 +1551,21 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   yellow ΔE 8.4 under protan, so the legend names every slice), Other #6b7686 (3.6:1). The dataviz skill prefers a
   segmented bar over a pie; built as a pie because the user asked for one, the bars stay. Checked in Edge at 1400×900,
   1280×720, 390×844 (CNRL: Leismer 9%, Moore 9%, Devenish 8%, Northern Montney 6%, Brintnell 5%, Other 63%; same
-  colours on 1 year), no overflow, no errors.
+  colours on 1 year), no overflow, no errors. **Renamed "Production by area"** (2026-11-06, user picked it over a
+  second "Production"). **Show on map (same day, user asked):** a **Show on map** button in Operator Data's bar, and
+  every area row / pie slice / legend row in Production by area (BarList and PieChart items take `onClick`, Enter too,
+  title "Show on the map"): App's `showOnMap(request)` stores `mapRequest` {targets, province, area, at} and goes to
+  `#/`; HomePage applies it once per `at`: operators = that target, province (All → every province; an area → its
+  province), formation and field cleared, Filters panel opened; an area becomes the Field filter when the map's field
+  list for that operator has the name (case-insensitive, applied when the new /map/layers arrives; Saskatchewan pools and
+  township areas have no field, so the map shows the operator and province only). Checked in Edge (:8001): ARC Resources
+  → map ARC, all provinces; Kakwa (AB) → ARC, Alberta, field Kakwa, framed. No errors. **Bar hover card (same day,
+  user asked: no expanding rows):** `BarList` no longer adds a detail line under the hovered row; a card
+  (`role=tooltip`, position fixed, pointer-events none, 260 px, kept inside the window) beside the pointer, or under a
+  focused row, shows the area, value + unit and share, the item's `detail` lines (an area: province, its rank "number 3
+  of 575 areas in <range>", reporting facilities in the latest month; Other: how many areas, their facilities) and
+  "Click to show it on the map". Checked in Edge at 1400 / 390 px (:8001): rows don't move, the card follows, stays on
+  screen.
   **Active wells tile (2026-11-05, user asked):** the Summary view's KPI row = "Active wells · current status" =
   producing + injection / disposal wells of the target's group in the province picked, with the split under it, from
   `GET /map/layers?target=&province=` `counts.statuses` (one per licence, statuses as the map's `_status`; the same

@@ -75,7 +75,8 @@ const FIRST_SHOW = { wells: true, facilities: FIRST_TYPE !== "wells", incidents:
                      pipelines: false, land: false, borders: true, grid: false };
 
 // demo: the guided demo's run and current step ({ run, step }: steps.js), null outside it; onDemo starts it
-export default function HomePage({ statusState, jobState, reportReady, visible, dataVersion, demo, onDemo }) {
+// mapRequest: { targets, province, area, at } from another page's "Show on map" (applied once per `at`)
+export default function HomePage({ statusState, jobState, reportReady, visible, dataVersion, demo, onDemo, mapRequest }) {
   const { status, error: statusError } = statusState;
   const { job, setJob, running } = jobState;
   const phone = useMediaQuery("(max-width: 760px)");  // a phone: the side navbar becomes a bottom tab bar
@@ -278,6 +279,27 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     }
     setMapTargets(names);
   };
+  // "Show on map" from Operator Data: that operator and province, every other filter cleared; an area becomes the Field
+  // filter when the map knows a field by that name (Petrinex / BCER fields; Saskatchewan pools and townships aren't)
+  const pendingField = useRef(null);
+  const fieldNamed = (fields, name) => (fields || []).find(([f]) => String(f).toLowerCase() === String(name).toLowerCase())?.[0];
+  useEffect(() => {
+    if (!mapRequest) return;
+    const targets = mapRequest.targets || [], province = mapRequest.province ?? null;
+    const same = targets.join("|") === targetKey && province === mapProvince;
+    pickOperators(targets);
+    setMapProvince(province);
+    setFormation(null);
+    setField(same && mapRequest.area ? fieldNamed(summary?.fields, mapRequest.area) || null : null);
+    pendingField.current = same ? null : mapRequest.area || null;  // else: once the map's list for them arrives
+    if (!phone) setPanel("filters");
+  }, [mapRequest?.at]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!pendingField.current || !summary) return;
+    const match = fieldNamed(summary.fields, pendingField.current);
+    pendingField.current = null;
+    if (match) setField(match);
+  }, [summary]);  // eslint-disable-line react-hooks/exhaustive-deps
   const clearFilters = () => {
     pickOperators([]);
     setMapProvince(FIRST_PROVINCE);

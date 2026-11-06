@@ -15,7 +15,7 @@ import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../compo
 import { getProduction, getAreas, getAcquisitions, getMapLayers, downloadMonthly } from "../api/client";
 import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
-import { ChartLine, Table2 } from "lucide-react";
+import { ChartLine, MapPin, Table2 } from "lucide-react";
 import Icon from "../components/common/Icon";
 
 // Data overview: a target operator's monthly production and activity for its whole company group (as in the reports
@@ -45,7 +45,8 @@ function useHeight() {
   return [ref, height];
 }
 
-export default function DataPage({ status, dataVersion }) {
+// onShowOnMap({ targets, province, area }): open Home's map filtered to this operator (App)
+export default function DataPage({ status, dataVersion, onShowOnMap }) {
   const targets = useMemo(() => status?.target_operators || [], [status]);
   const phone = useMediaQuery(PHONE);
   const [target, setTarget] = useRemembered("atlas.data.operator", "");
@@ -139,7 +140,9 @@ export default function DataPage({ status, dataVersion }) {
       setExporting(false);
     }
   };
-  const ctx = { rows, shown, startAt, end, rate, province, opts, areaList, areaRank, areasLoading, deals, fileFor, exportAll, exporting,
+  // an area picked in Production by area: the map for this operator in that area's province, on that field
+  const showArea = onShowOnMap ? a => onShowOnMap({ targets: [target], province: a.province, area: a.name }) : null;
+  const ctx = { rows, shown, startAt, end, rate, province, opts, areaList, areaRank, areasLoading, deals, fileFor, exportAll, exporting, showArea,
                 wells };
   const views = useMemo(() => (shown.length ? VIEWS.map(build => build(ctx)) : []),
     [rows, shown, rate, province, opts, areaList, areaRank, areasLoading, deals, exporting, target, wells]);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -205,6 +208,12 @@ export default function DataPage({ status, dataVersion }) {
             <Chips options={RATES} value={rate} onChange={setRate} />
           </div>
           <div style={s.who}>
+            {onShowOnMap && (
+              <Button variant="secondary" style={s.exportButton} disabled={!target}
+                onClick={() => onShowOnMap({ targets: [target], province: province === "All" ? null : province })}>
+                <Icon as={MapPin} />Show on map
+              </Button>
+            )}
             <Button variant="secondary" style={s.exportButton} onClick={exportMonthly} disabled={!data?.rows?.length}>
               <DownloadIcon />Export CSV
             </Button>

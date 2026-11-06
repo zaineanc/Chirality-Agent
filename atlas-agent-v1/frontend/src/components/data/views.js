@@ -216,7 +216,7 @@ function production(ctx) {
   };
 }
 
-// --- Where it's produced: the range's production by area, largest first; a pie of the operator's five largest areas
+// --- Production by area: the range's production by area, largest first; a pie of the operator's five largest areas
 // (over all its months, so each area keeps its colour whatever range is picked) and "Other", beside the bars
 const PIE_COLOURS = [BLUE, ORANGE, AQUA, "#c98500", "#d55181"];  // dataviz order, validated on the panel #171f2b
 const PIE_OTHER = "#6b7686";  // a neutral grey that still clears 3:1 on the panel
@@ -250,7 +250,7 @@ function areas(ctx) {
   const label = a => (both ? `${a.name} (${a.province})` : a.name);
   const latest = lastMonth(ctx);
   return {
-    key: "areas", label: "Where it's produced",
+    key: "areas", label: "Production by area",
     rail: all.length ? { value: all[0].name, sub: `${all[0].share.toFixed(0)}% of production` }
       : { value: ctx.areasLoading ? "Loading…" : null, sub: "largest area" },
     kpis: all.length ? [
@@ -263,15 +263,18 @@ function areas(ctx) {
     flow: true,  // on a phone the pie and the bars stack at their own height (the page scrolls)
     render: height => {
       const fit = height ? Math.max(4, Math.floor((height - 8) / 25) - 1) : 10;  // rows of ~25px, one kept for "Other"
-      const items = all.slice(0, fit).map(a => ({
+      const items = all.slice(0, fit).map((a, k) => ({
         key: `${a.name}|${a.province}`, label: label(a), value: a.value, share: a.share / 100,
-        detail: `${PROVINCES[a.province] || a.province} · ${a.facilities ? `${a.facilities} reporting facilities in ${latest}` : `no facilities reporting in ${latest}`}`
+        detail: [`${PROVINCES[a.province] || a.province} · number ${k + 1} of ${whole(all.length)} areas in ${rangeText(ctx)}`,
+                 a.facilities ? `${whole(a.facilities)} reporting facilities in ${latest}` : `No facilities reporting in ${latest}`],
+        onClick: ctx.showArea ? () => ctx.showArea(a) : null
       }));
       const rest = all.slice(fit);
       if (rest.length) {
         const boe = rest.reduce((t, a) => t + a.value, 0), share = rest.reduce((t, a) => t + a.share, 0);
         items.push({ key: "other", label: `Other (${rest.length} areas)`, value: boe, share: share / 100, muted: true,
-                     detail: "Every other area, together" });
+                     detail: [`Every other area together: ${whole(rest.length)} areas`,
+                              `${whole(rest.reduce((t, a) => t + (a.facilities || 0), 0))} reporting facilities in ${latest}`] });
       }
       const bars = <BarList items={items} color={BLUE} formatValue={whole} unit={unit} />;
       // the pie: the five largest areas of all the operator's months in their fixed colours, then everything else
@@ -281,7 +284,8 @@ function areas(ctx) {
         .sort((a, b) => PIE_COLOURS.indexOf(coloured.get(keyOf(a))) - PIE_COLOURS.indexOf(coloured.get(keyOf(b))));
       const others = all.filter(a => !coloured.has(keyOf(a)));
       const slices = [
-        ...own.map(a => ({ key: keyOf(a), label: label(a), value: a.value, share: a.share, color: coloured.get(keyOf(a)) })),
+        ...own.map(a => ({ key: keyOf(a), label: label(a), value: a.value, share: a.share, color: coloured.get(keyOf(a)),
+                           onClick: ctx.showArea ? () => ctx.showArea(a) : null })),
         ...(others.length ? [{ key: "other", label: `Other (${others.length} areas)`, muted: true, color: PIE_OTHER,
           value: others.reduce((t, a) => t + a.value, 0), share: others.reduce((t, a) => t + a.share, 0) }] : [])
       ];

@@ -37,6 +37,12 @@ const UPDATE_KINDS = ["update", "update_report"];
 // here, so Home (which starts jobs) and the report page (which shows their result) share them.
 export default function App() {
   const page = usePage();
+  // "Show on map" from another page: Home applies it (operator, province, area) and the address goes to Home
+  const [mapRequest, setMapRequest] = useState(null);
+  const showOnMap = request => {
+    setMapRequest({ ...request, at: Date.now() });
+    window.location.hash = "#/";
+  };
   const statusState = useStatus();
   const jobState = useJob(statusState.reload);
   const { job } = jobState;
@@ -141,12 +147,12 @@ export default function App() {
         {/* Kept mounted while hidden, so a running job's log and the chosen operators survive a visit to another page */}
         <div hidden={page !== "home"}>
           <ErrorBoundary><HomePage statusState={statusState} jobState={jobState} reportReady={!!lastReport} visible={page === "home"} dataVersion={dataVersion}
-            demo={demo ? { run: demo.run, step: demoStep } : null} onDemo={startDemo} /></ErrorBoundary>
+            demo={demo ? { run: demo.run, step: demoStep } : null} onDemo={startDemo} mapRequest={mapRequest} /></ErrorBoundary>
         </div>
         {page !== "home" && (
           <ErrorBoundary key={page}>
             {page === "report" && <ReportPage report={demo ? null : lastReport} job={demo ? null : job} reportRunning={!demo && reportRunning} />}
-            {page === "data" && <DataPage status={statusState.status} dataVersion={dataVersion} />}
+            {page === "data" && <DataPage status={statusState.status} dataVersion={dataVersion} onShowOnMap={showOnMap} />}
             {page === "incidents" && <IncidentsPage status={statusState.status} dataVersion={dataVersion} />}
             {page === "acquisitions" && <AcquisitionsPage status={statusState.status} dataVersion={dataVersion} />}
             {page === "exports" && <ExportsPage dataVersion={dataVersion} />}

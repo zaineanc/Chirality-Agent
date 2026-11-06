@@ -1,30 +1,48 @@
 import React, { useState } from "react";
-import { C } from "../../styles/theme";
+import { C, R } from "../../styles/theme";
 
 // Ranked horizontal bars: one per item, longest first, the value and share at each bar's tip (one magnitude, so one
-// hue). Hovering a row shows its details. items: [{ key, label, value, share, detail?, muted? }]; a muted item
-// ("Other") shows its value and share without a bar
+// hue). Hovering (or focusing) a row highlights it and shows a small card beside the pointer with its details, so the
+// rows never move. items: [{ key, label, value, share, detail? (a line or a list of lines), muted?, onClick? }]; a muted
+// item ("Other") shows its value and share without a bar; an item with onClick opens it (click or Enter), e.g. on the map
+const CARD_W = 260;  // px: the card's width, for flipping it left of the pointer near the right edge
+
 export default function BarList({ items, color, formatValue, unit }) {
-  const [hover, setHover] = useState(null);
+  const [hover, setHover] = useState(null);   // { key, x, y } (x, y in the window, for the card)
   // Scaled to the named items: a catch-all "Other" (muted) can be larger than any of them, so it gets no bar
   const max = Math.max(1, ...items.filter(i => !i.muted).map(i => i.value));
   const pct = item => Math.max(0.5, (item.value / max) * 100);  // of the track, which leaves room for the label
+  const at = hover && items.find(i => i.key === hover.key);
+  // right of the pointer, else left of it, always inside the window
+  const left = hover && Math.max(8, Math.min(window.innerWidth - CARD_W - 8,
+    hover.x + 16 + CARD_W > window.innerWidth ? hover.x - 16 - CARD_W : hover.x + 16));
   return (
     <div style={s.wrap} role="list" onPointerLeave={() => setHover(null)}>
       {items.map(item => (
-        <div key={item.key} role="listitem" style={{ ...s.row, ...(hover === item.key ? s.rowOn : {}) }}
-          onPointerEnter={() => setHover(item.key)} tabIndex={0} onFocus={() => setHover(item.key)} onBlur={() => setHover(null)}
+        <div key={item.key} role="listitem"
+          style={{ ...s.row, ...(hover?.key === item.key ? s.rowOn : {}), ...(item.onClick ? s.clickable : {}) }}
+          onPointerMove={e => setHover({ key: item.key, x: e.clientX, y: e.clientY })} tabIndex={0}
+          onFocus={e => { const r = e.currentTarget.getBoundingClientRect(); setHover({ key: item.key, x: r.left + r.width * 0.4, y: r.bottom }); }}
+          onBlur={() => setHover(null)}
+          onClick={item.onClick || undefined} onKeyDown={item.onClick ? e => { if (e.key === "Enter") item.onClick(); } : undefined}
           aria-label={`${item.label}: ${formatValue(item.value)} ${unit}, ${(item.share * 100).toFixed(0)}%`}>
-          <span style={{ ...s.label, ...(item.muted ? s.labelMuted : {}) }} title={item.label}>{item.label}</span>
+          <span style={{ ...s.label, ...(item.muted ? s.labelMuted : {}) }}>{item.label}</span>
           <span style={s.track}>
             {!item.muted && <span style={{ ...s.bar, width: `${pct(item)}%`, background: color }} />}
             <span style={{ ...s.value, left: item.muted ? 0 : `calc(${pct(item)}% + 8px)` }}>
               {formatValue(item.value)} <span style={s.share}>{(item.share * 100).toFixed(item.share < 0.01 ? 1 : 0)}%</span>
             </span>
           </span>
-          {hover === item.key && item.detail && <span style={s.detail}>{item.detail}</span>}
         </div>
       ))}
+      {at && (
+        <div role="tooltip" style={{ ...s.card, left, top: hover.y + 14 }}>
+          <div style={s.cardTitle}>{at.label}</div>
+          <div style={s.cardValue}>{formatValue(at.value)} {unit} · {(at.share * 100).toFixed(1)}% of production</div>
+          {[].concat(at.detail || []).filter(Boolean).map(line => <div key={line} style={s.cardLine}>{line}</div>)}
+          {at.onClick && <div style={s.cardHint}>Click to show it on the map</div>}
+        </div>
+      )}
     </div>
   );
 }
@@ -34,6 +52,7 @@ const s = {
   row: { display: "grid", gridTemplateColumns: "minmax(90px, 32%) 1fr", alignItems: "center", gap: 10, padding: "3px 4px",
          borderRadius: 8, position: "relative", outline: "none" },
   rowOn: { background: "rgba(255,255,255,0.05)" },
+  clickable: { cursor: "pointer" },
   label: { fontSize: 13, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   labelMuted: { color: C.muted, fontStyle: "italic" },
   // The track stops 120px short of the row's end, so the value at the longest bar's tip always fits
@@ -42,5 +61,12 @@ const s = {
   bar: { position: "absolute", left: 0, top: 2, height: 14, borderRadius: "0 4px 4px 0" },
   value: { position: "absolute", top: 1, fontSize: 12, color: C.text, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" },
   share: { color: C.muted },
-  detail: { gridColumn: "1 / -1", fontSize: 12, color: C.textSoft, padding: "2px 0 4px" }
+  // the card beside the pointer: fixed in the window (no panel can clip it), never in the pointer's way
+  card: { position: "fixed", zIndex: 40, width: CARD_W, boxSizing: "border-box", padding: "8px 10px", pointerEvents: "none",
+          background: C.raised, border: `1px solid ${C.line}`, borderRadius: R.control, boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
+          display: "flex", flexDirection: "column", gap: 3 },
+  cardTitle: { fontSize: 13, fontWeight: 600, color: C.text },
+  cardValue: { fontSize: 12, color: C.text, fontVariantNumeric: "tabular-nums" },
+  cardLine: { fontSize: 12, color: C.textSoft },
+  cardHint: { fontSize: 11, color: C.muted, marginTop: 2 }
 };

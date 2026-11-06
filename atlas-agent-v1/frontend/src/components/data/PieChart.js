@@ -5,7 +5,8 @@ import { C } from "../../styles/theme";
 // between them), the hovered or focused slice brought forward with its name, value and share in the middle row under the
 // pie; the legend names every slice with its share, so identity never rests on colour alone. Slices under 0.5% are left
 // out of the drawing (they stay in the legend).
-//   slices: [{ key, label, value, share (0–100), color, muted }], format(value), unit, size (px)
+//   slices: [{ key, label, value, share (0–100), color, muted, onClick }], format(value), unit, size (px); a slice or
+//   legend row with onClick opens it (click or Enter)
 const polar = (r, a) => [r * Math.sin(a), -r * Math.cos(a)];
 function arc(r, from, to) {
   if (to - from >= 0.9999) return `M0,${-r}A${r},${r} 0 1 1 0,${r}A${r},${r} 0 1 1 0,${-r}Z`;  // one slice: the whole disc
@@ -32,7 +33,8 @@ export default function PieChart({ slices, format, unit, size = 240, label = "Sh
           <path key={x.key} d={arc(x.key === at ? r + 3 : r, x.from, x.to)} fill={x.color}
             stroke={C.panel} strokeWidth={2} strokeLinejoin="round"
             opacity={at && x.key !== at ? 0.55 : 1}
-            onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)} style={{ cursor: "default" }} />
+            onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)} onClick={x.onClick || undefined}
+            style={{ cursor: x.onClick ? "pointer" : "default" }} />
         ))}
       </svg>
       <div style={s.readout} aria-live="polite">
@@ -40,8 +42,10 @@ export default function PieChart({ slices, format, unit, size = 240, label = "Sh
       </div>
       <ul style={s.legend}>
         {slices.map(x => (
-          <li key={x.key} style={{ ...s.item, ...(at === x.key ? s.itemOn : {}) }} tabIndex={0}
-            onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)} onFocus={() => setAt(x.key)} onBlur={() => setAt(null)}>
+          <li key={x.key} style={{ ...s.item, ...(at === x.key ? s.itemOn : {}), ...(x.onClick ? { cursor: "pointer" } : {}) }} tabIndex={0}
+            onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)} onFocus={() => setAt(x.key)} onBlur={() => setAt(null)}
+            onClick={x.onClick || undefined} onKeyDown={x.onClick ? e => { if (e.key === "Enter") x.onClick(); } : undefined}
+            title={x.onClick ? "Show on the map" : undefined}>
             <span style={{ ...s.swatch, background: x.color }} aria-hidden="true" />
             <span style={{ ...s.name, ...(x.muted ? s.muted : {}) }} title={x.label}>{x.label}</span>
             <span style={s.share}>{x.share < 1 ? "<1" : x.share.toFixed(0)}%</span>
