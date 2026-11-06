@@ -2,6 +2,7 @@ import React from "react";
 import TimeSeriesChart, { monthLabel, tickLabel } from "./TimeSeriesChart";
 import ColumnChart from "./ColumnChart";
 import BarList from "./BarList";
+import PieChart from "./PieChart";
 import KeyFigures, { MixBars } from "./KeyFigures";
 import { dealMarks } from "../../utils/deals";
 import { C, ui } from "../../styles/theme";
@@ -215,7 +216,11 @@ function production(ctx) {
   };
 }
 
-// --- Where it's produced: the range's production by area, largest first
+// --- Where it's produced: the range's production by area, largest first; a pie of the operator's five largest areas
+// (over all its months, so each area keeps its colour whatever range is picked) and "Other", beside the bars
+const PIE_COLOURS = [BLUE, ORANGE, AQUA, "#c98500", "#d55181"];  // dataviz order, validated on the panel #171f2b
+const PIE_OTHER = "#6b7686";  // a neutral grey that still clears 3:1 on the panel
+const PIE_SLICES = PIE_COLOURS.length;
 export function areaTotals(areas, shown, province, rate) {
   if (!areas || !shown.length) return [];
   const months = new Set(shown.map(r => r.month));
@@ -237,7 +242,7 @@ export function areaTotals(areas, shown, province, rate) {
 }
 
 function areas(ctx) {
-  const { rate, areaList: all } = ctx;
+  const { rate, areaList: all, areaRank = [] } = ctx;
   const unit = unitFor("boe", rate);
   const both = new Set(all.map(a => a.province)).size > 1;
   const top3 = all.slice(0, 3).reduce((t, a) => t + a.share, 0);
@@ -255,8 +260,9 @@ function areas(ctx) {
       { key: "fac", label: `Reporting facilities · ${latest}`, value: whole(facilities), sub: "in these areas" }
     ] : [],
     empty: all.length ? null : ctx.areasLoading ? "Loading areas…" : "No area data for these months.",
+    flow: true,  // on a phone the pie and the bars stack at their own height (the page scrolls)
     render: height => {
-      const fit = Math.max(4, Math.floor((height - 8) / 25) - 1);  // rows of ~25px, one kept for "Other"
+      const fit = height ? Math.max(4, Math.floor((height - 8) / 25) - 1) : 10;  // rows of ~25px, one kept for "Other"
       const items = all.slice(0, fit).map(a => ({
         key: `${a.name}|${a.province}`, label: label(a), value: a.value, share: a.share / 100,
         detail: `${PROVINCES[a.province] || a.province} · ${a.facilities ? `${a.facilities} reporting facilities in ${latest}` : `no facilities reporting in ${latest}`}`
@@ -267,7 +273,26 @@ function areas(ctx) {
         items.push({ key: "other", label: `Other (${rest.length} areas)`, value: boe, share: share / 100, muted: true,
                      detail: "Every other area, together" });
       }
-      return <BarList items={items} color={BLUE} formatValue={whole} unit={unit} />;
+      const bars = <BarList items={items} color={BLUE} formatValue={whole} unit={unit} />;
+      // the pie: the five largest areas of all the operator's months in their fixed colours, then everything else
+      const keyOf = a => `${a.name}|${a.province}`;
+      const coloured = new Map(areaRank.slice(0, PIE_SLICES).map((a, k) => [keyOf(a), PIE_COLOURS[k]]));
+      const own = all.filter(a => coloured.has(keyOf(a)))
+        .sort((a, b) => PIE_COLOURS.indexOf(coloured.get(keyOf(a))) - PIE_COLOURS.indexOf(coloured.get(keyOf(b))));
+      const others = all.filter(a => !coloured.has(keyOf(a)));
+      const slices = [
+        ...own.map(a => ({ key: keyOf(a), label: label(a), value: a.value, share: a.share, color: coloured.get(keyOf(a)) })),
+        ...(others.length ? [{ key: "other", label: `Other (${others.length} areas)`, muted: true, color: PIE_OTHER,
+          value: others.reduce((t, a) => t + a.value, 0), share: others.reduce((t, a) => t + a.share, 0) }] : [])
+      ];
+      // the pie as large as the space leaves beside its legend (rows of ~25 px, the readout line and gaps)
+      const size = height ? Math.max(120, Math.min(260, height - 26 * slices.length - 56)) : 220;
+      return (
+        <div style={s.areas}>
+          <div style={s.pie}><PieChart slices={slices} format={whole} unit={unit} size={size} /></div>
+          <div style={s.bars}>{bars}</div>
+        </div>
+      );
     },
     table: {
       file: ctx.fileFor("production_by_area"), rows: all,
@@ -425,5 +450,8 @@ function activity(ctx) {
 export const VIEWS = [summary, production, areas, water, flaring, activity];
 
 const s = {
-  summary: { color: C.textSoft }  // a block: the key figures keep their height and the summary scrolls as one
+  summary: { color: C.textSoft },
+  areas: { display: "flex", flexWrap: "wrap", gap: 28, alignItems: "flex-start", minWidth: 0 },  // narrow: the bars go under
+  pie: { flex: "0 0 280px", maxWidth: "100%", minWidth: 0 },
+  bars: { flex: "1 1 320px", minWidth: 0, overflow: "hidden" }  // a block: the key figures keep their height and the summary scrolls as one
 };

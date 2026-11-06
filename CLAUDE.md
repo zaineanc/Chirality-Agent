@@ -1542,6 +1542,16 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
   Key figures, product rows, mix, chart, panels, button titles, "drag to zoom" all gone); labels, units, legend,
   preliminary badge and the province note stay. Converted gas is labelled "BOE": chart line "Gas (BOE, average
   boe/day)", mix "Gas (BOE)", mix title "Production mix (BOE)"; the gas row/tiles with MMcf are unchanged.
+  **Pie on Where it's produced (2026-11-06, user asked):** `components/data/PieChart.js` (SVG pie + legend with each
+  share + a hover / focus readout "name value unit · share"; 2 px gaps in the panel colour; slices under 0.5% not drawn)
+  beside the bars (`views.js` areas: wraps under on narrow screens; `flow: true` so a phone shows both at their natural
+  height). Slices = the operator's 5 largest areas over ALL its months (`ctx.areaRank` = `areaTotals` on every row, in
+  DataPage), so an area keeps its colour whatever range is picked, + "Other" (the rest of the range); colours = the
+  dataviz order blue, orange, aqua, yellow #c98500, magenta #d55181 (validated on the panel #171f2b: all pass, orange ↔
+  yellow ΔE 8.4 under protan, so the legend names every slice), Other #6b7686 (3.6:1). The dataviz skill prefers a
+  segmented bar over a pie; built as a pie because the user asked for one, the bars stay. Checked in Edge at 1400×900,
+  1280×720, 390×844 (CNRL: Leismer 9%, Moore 9%, Devenish 8%, Northern Montney 6%, Brintnell 5%, Other 63%; same
+  colours on 1 year), no overflow, no errors.
   **Active wells tile (2026-11-05, user asked):** the Summary view's KPI row = "Active wells · current status" =
   producing + injection / disposal wells of the target's group in the province picked, with the split under it, from
   `GET /map/layers?target=&province=` `counts.statuses` (one per licence, statuses as the map's `_status`; the same

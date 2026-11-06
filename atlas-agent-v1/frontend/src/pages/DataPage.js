@@ -120,6 +120,8 @@ export default function DataPage({ status, dataVersion }) {
   const end = shown.length ? startAt + shown.length - 1 : -1;
   const months = shown.map(r => r.month);
   const areaList = useMemo(() => areaTotals(areas, shown, province, rate), [areas, shown, province, rate]);
+  // the areas ranked over every month (not just the range shown): the pie's fixed colours
+  const areaRank = useMemo(() => areaTotals(areas, rows, province, rate), [areas, rows, province, rate]);
   const deals = useMemo(() => (province === "All" ? moves : moves.filter(r => r.get("province") === province)),
     [moves, province]);
 
@@ -137,10 +139,10 @@ export default function DataPage({ status, dataVersion }) {
       setExporting(false);
     }
   };
-  const ctx = { rows, shown, startAt, end, rate, province, opts, areaList, areasLoading, deals, fileFor, exportAll, exporting,
+  const ctx = { rows, shown, startAt, end, rate, province, opts, areaList, areaRank, areasLoading, deals, fileFor, exportAll, exporting,
                 wells };
   const views = useMemo(() => (shown.length ? VIEWS.map(build => build(ctx)) : []),
-    [rows, shown, rate, province, opts, areaList, areasLoading, deals, exporting, target, wells]);  // eslint-disable-line react-hooks/exhaustive-deps
+    [rows, shown, rate, province, opts, areaList, areaRank, areasLoading, deals, exporting, target, wells]);  // eslint-disable-line react-hooks/exhaustive-deps
   const current = views.find(v => v.key === view) || views[0];
   const brushValues = useMemo(() => rows.map(r => perRate(boeOf(r), r.days, rate)), [rows, rate]);
 
