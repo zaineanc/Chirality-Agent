@@ -20,6 +20,11 @@ import {
 // grid of counts (data.grids), drawn as circles, and a click on one zooms in.
 const SOURCES = ["wells", "facilities", "incidents", "dormant", "moves"];
 const OPERATOR_LABELS_FROM = 11;  // zoom: the operator's name under each well from here (a few townships; labels that would overlap give way)
+// the operator name labels, each drawn while its layer is on and its tick in Layers' "Operator names" is
+const NAME_LAYERS = { wells: "well-operator", facilities: "facility-operator", pipelines: "pipeline-operator" };
+const nameText = { "text-font": ["Noto Sans Regular"], "text-size": 10, "text-padding": 3 };
+const namePaint = { "text-color": "#d3dbe4", "text-halo-color": "#0b0f14", "text-halo-width": 1.4,
+                    "text-opacity": ["interpolate", ["linear"], ["zoom"], OPERATOR_LABELS_FROM, 0, OPERATOR_LABELS_FROM + 0.5, 0.9] };
 const CLICKABLE = [["incidents", "incident"], ["facilities", "facility"], ["moves", "facility"],
                    ["wells", "well"], ["dormant", "well"], ["pipelines", "pipeline"], ["pipelines-old", "pipeline"], ["land-fill", "title"]];
 
@@ -150,7 +155,8 @@ const landColour = colours => {
 export default function MapView({ data, extent = null, fitKey = null, onView, pipelines, land, grid = null, landColours, show, colourBy, operatorColours,
                                   statuses, selected, shapes, drawing, flyTo, focus, onPick, onShape, onDrawCancel,
                                   visible = true, fitPadding = FIT_PADDING, basemap = "dark",
-                                  related = [], pickedPipe = null, links = null, rate = "day" }) {
+                                  related = [], pickedPipe = null, links = null, rate = "day",
+                                  names = { wells: true, facilities: true, pipelines: true } }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
@@ -255,10 +261,9 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                    paint: { "circle-radius": r(1.6, 6), "circle-color": STATUS[0][2], "circle-opacity": 0.9 } });
       // the current operator's name in small text under each well, zoomed in close (labels that would overlap give way)
       m.addLayer({ id: "well-operator", type: "symbol", source: "wells", minzoom: OPERATOR_LABELS_FROM,
-                   layout: { "text-field": ["get", "opname"], "text-font": ["Noto Sans Regular"], "text-size": 10,
-                             "text-anchor": "top", "text-offset": [0, 0.7], "text-max-width": 10, "text-padding": 3 },
-                   paint: { "text-color": "#d3dbe4", "text-halo-color": "#0b0f14", "text-halo-width": 1.4,
-                            "text-opacity": ["interpolate", ["linear"], ["zoom"], OPERATOR_LABELS_FROM, 0, OPERATOR_LABELS_FROM + 0.5, 0.9] } });
+                   layout: { ...nameText, "text-field": ["get", "opname"], "text-anchor": "top", "text-offset": [0, 0.7],
+                             "text-max-width": 10 },
+                   paint: namePaint });
       m.addLayer({ id: "dormant", type: "circle", source: "dormant",
                    paint: { "circle-radius": r(2.6, 8), "circle-opacity": 0, "circle-stroke-color": DORMANT_COLOUR,
                             "circle-stroke-width": 1.2 } });
@@ -269,6 +274,15 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                    // ignore-placement: the markers never push the township labels off the map
                    layout: { "icon-image": "facility", "icon-allow-overlap": true, "icon-ignore-placement": true,
                              "icon-size": ["interpolate", ["linear"], ["zoom"], 4, 0.5, 10, 0.9, 14, 1.3] } });
+      // under each facility's icon, and along each pipeline (repeated along long lines), the same way
+      m.addLayer({ id: "facility-operator", type: "symbol", source: "facilities", minzoom: OPERATOR_LABELS_FROM,
+                   layout: { ...nameText, "text-field": ["get", "opname"], "text-anchor": "top", "text-offset": [0, 1.1],
+                             "text-max-width": 10 },
+                   paint: namePaint });
+      m.addLayer({ id: "pipeline-operator", type: "symbol", source: "pipelines", minzoom: OPERATOR_LABELS_FROM,
+                   layout: { ...nameText, "text-field": ["coalesce", ["get", "operator_name"], ["get", "operator"], ""],
+                             "symbol-placement": "line", "symbol-spacing": 400, "text-offset": [0, 0.8] },
+                   paint: namePaint }, "pipe-casing");
       addFacilityIcons(m).then(() => m.getLayer("facilities") && m.setLayoutProperty("facilities", "icon-image", FACILITY_ICON))
         .catch(() => {});  // the hollow squares stay
       m.addImage("incident", incidentMarker(), { pixelRatio: 2 });
@@ -467,11 +481,13 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
   useEffect(() => whenReady(m => {
     m.getSource("grid").setData(gridCells(data?.grids));
     // each well carries its current operator's name, for the label under it when zoomed in
-    const names = data?.operators || {};
+    const byCode = data?.operators || {};
     const wells = data ? stacks(features(data.wells)) : empty;
-    wells.features.forEach(f => { f.properties.opname = names[f.properties.operator]?.[0] || f.properties.operator || ""; });
+    wells.features.forEach(f => { f.properties.opname = byCode[f.properties.operator]?.[0] || f.properties.operator || ""; });
     m.getSource("wells").setData(wells);
-    m.getSource("facilities").setData(data ? withKinds(features(data.facilities)) : empty);
+    const facilities = data ? withKinds(features(data.facilities)) : empty;
+    facilities.features.forEach(f => { f.properties.opname = byCode[f.properties.operator]?.[0] || f.properties.operator || ""; });
+    m.getSource("facilities").setData(facilities);
     m.getSource("incidents").setData(data ? features(data.incidents) : empty);
     m.getSource("dormant").setData(data ? features(data.dormant) : empty);
     m.getSource("moves").setData(data ? features(data.moves, "facility_id") : empty);
@@ -502,9 +518,11 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     ["survey-grid", "survey-grid-labels", "ats-detail"].forEach(id => m.setLayoutProperty(id, "visibility", show.grid ? "visible" : "none"));
     ["borders-province", "borders-country"].forEach(id => m.getLayer(id) && m.setLayoutProperty(id, "visibility", show.borders ? "visible" : "none"));
     m.setLayoutProperty("selected", "visibility", show.wells ? "visible" : "none");
-    ["well-stack", "related", "well-operator"].forEach(id => m.setLayoutProperty(id, "visibility", show.wells ? "visible" : "none"));
+    ["well-stack", "related"].forEach(id => m.setLayoutProperty(id, "visibility", show.wells ? "visible" : "none"));
+    Object.entries(NAME_LAYERS).forEach(([layer, id]) => m.getLayer(id)
+      && m.setLayoutProperty(id, "visibility", show[layer] && names[layer] !== false ? "visible" : "none"));
     m.setLayoutProperty("selected-facilities", "visibility", show.facilities ? "visible" : "none");
-  }), [show]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }), [show, names]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
     m.setPaintProperty("wells", "circle-color", wellColour(colourBy, operatorColours));

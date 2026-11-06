@@ -59,6 +59,7 @@ const ALL_PIPELINE_STATUSES = new Set(PIPELINE_STATUS.map(([k]) => k));
 const groupParam = (chosen, all) => (chosen.size === all.size ? null : [...chosen].sort().join(","));  // null = all
 const NO_SELECTION = { wells: [], facilities: [] };
 const FIRST_TYPE = "wells";  // the map opens on wells (and Clear filters goes back to them)
+const FIRST_NAMES = { wells: true, facilities: true, pipelines: true };  // operator name labels: all on at first
 const TABLE_HEIGHT = 300;  // px: the table drawer when first opened (dragged taller or shorter, remembered)
 
 const LINK_MIN_M = 25;  // a facility's wells closer than this get no link line (most sit at the facility's own point)
@@ -140,6 +141,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [basemap, setBasemap] = useRemembered("atlas.map.base", "dark");
   // production per day (average) or per month, everywhere on Home: hover, Details, Selection, table, key, More details
   const [rate, setRate] = useRemembered("atlas.more.rate", "day");
+  // the operator's name under wells and facilities and along pipelines when zoomed in, each switched in Layers
+  const [names, setNames] = useRemembered("atlas.map.names", FIRST_NAMES);
   // the side navbar's open panel (null = only the icons): Filters at first on a wide screen; on a phone none
   const [panel, setPanel] = useRemembered("atlas.home.side", "filters");
   const [sheet, setSheet] = useState(null);
@@ -257,7 +260,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     + (shownFacilityStatuses ? 1 : 0) + (shownPipelineStatuses ? 1 : 0) + (mapProvince !== FIRST_PROVINCE ? 1 : 0);
   // the Layers panel's own settings at their defaults: switches, statuses, colouring, base map
   const layersAtDefault = !layersChanged && sameStatuses(statuses, FIRST_STATUSES) && !shownFacilityStatuses
-    && !shownPipelineStatuses && colourBy === "status" && basemap === "dark";
+    && !shownPipelineStatuses && colourBy === "status" && basemap === "dark"
+    && Object.keys(FIRST_NAMES).every(k => (names?.[k] !== false) === FIRST_NAMES[k]);
   // two operators picked: wells take each operator's colour (the colours of their pills), until the user picks
   // another colouring; back to status when fewer are picked again, if Atlas had switched it
   const autoColour = useRef(false);
@@ -287,6 +291,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     autoColour.current = false;
     setColourBy("status");
     setBasemap("dark");
+    setNames(FIRST_NAMES);
   };
   const stepLayers = ["wells", "facilities"].filter(k => show[k]).join(",") || "none";
   const stepQuery = { target, statuses: shownStatuses, layers: stepLayers, province: mapProvince, formation, field,
@@ -584,11 +589,12 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       onColourBy={c => { autoColour.current = false; setColourBy(c); }} statuses={statuses} onStatuses={setStatuses} operators={operators} landHolders={landHolders}
       basemap={basemap} onBasemap={setBasemap} floating facilityStatuses={facilityStatuses}
       onFacilityStatuses={setFacilityStatuses} pipelineStatuses={pipelineStatuses} onPipelineStatuses={setPipelineStatuses}
-      firstStatuses={[...FIRST_STATUSES]} onReset={resetLayers} atDefault={layersAtDefault} rate={rate} onRate={setRate} />
+      firstStatuses={[...FIRST_STATUSES]} onReset={resetLayers} atDefault={layersAtDefault} rate={rate} onRate={setRate}
+      names={names || FIRST_NAMES} onNames={setNames} />
   );
   const map = (
     <>
-      <MapView data={data} rate={rate} extent={summary?.extent} fitKey={`${mapProvince || "all"}|${targetKey}|${formation || ""}|${field || ""}|${demoRun || ""}`} onView={setView} pipelines={show.pipelines ? pipes.data : null}
+      <MapView data={data} rate={rate} names={names || FIRST_NAMES} extent={summary?.extent} fitKey={`${mapProvince || "all"}|${targetKey}|${formation || ""}|${field || ""}|${demoRun || ""}`} onView={setView} pipelines={show.pipelines ? pipes.data : null}
         land={landData} grid={grid} landColours={landColours}
         show={show} colourBy={colourBy}
         operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}

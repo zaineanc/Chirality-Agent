@@ -32,6 +32,7 @@ const GROUPS = [["points", "Wells and facilities", ["wells", "facilities"]],
                 ["activity", "Activity", ["incidents", "dormant", "moves"]],
                 ["lines", "Lines and areas", ["pipelines", "land", "borders", "grid"]]];
 const WITH_OPTIONS = ["wells", "facilities", "pipelines", "land"];
+const NAME_LAYERS = [["wells", "Wells"], ["facilities", "Facilities"], ["pipelines", "Pipelines"]];
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
 const BASEMAPS = [["dark", "Dark"], ["satellite", "Satellite"]];
 // the production key's labels (boe/day) as the average month: each number × 365.25 / 12, to two figures
@@ -97,7 +98,7 @@ function Segmented({ options, value, onChange, label }) {
 export default function LayerRail({ layers, counts, show, onShow, colourBy, onColourBy, statuses, onStatuses, operators,
                                    landHolders = [], floating = false, basemap = "dark", onBasemap, facilityStatuses,
                                    onFacilityStatuses, pipelineStatuses, onPipelineStatuses, firstStatuses, onReset, atDefault = true,
-                                   rate = "day", onRate }) {
+                                   rate = "day", onRate, names, onNames }) {
   const [folded, setFolded] = useRemembered("atlas.map.layerGroupsFolded", []);   // groups folded away
   const [opened, setOpened] = useRemembered("atlas.map.layerOptions", ["wells"]);  // layers whose options are open
   const [kindsOpen, setKindsOpen] = useState(false);                                // the facility marker key
@@ -251,6 +252,26 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
           </section>
         );
       })}
+      {onNames && (
+        <section style={s.group} aria-label="Operator names">
+          <div style={s.groupHead}><span style={{ ...s.groupButton, cursor: "default" }}>Operator names</span>
+            <span style={s.groupCount}>zoomed in</span></div>
+          <div style={{ ...s.ticks, padding: "0 6px" }} role="group" aria-label="Operator names on">
+            {NAME_LAYERS.map(([k, label]) => {
+              const on = names[k] !== false;
+              return (
+                <button key={k} type="button" role="checkbox" aria-checked={on} onClick={() => onNames({ ...names, [k]: !on })}
+                  style={{ ...s.tickButton, ...(on ? {} : s.tickOff) }}>
+                  <span style={{ ...s.tick, ...(on ? { background: C.cyan, borderColor: C.cyan } : {}) }} aria-hidden="true">
+                    {on && <Icon as={Check} size={10} />}
+                  </span>
+                  <span style={s.name}>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
       {onRate && (
         <section style={s.group} aria-label="Production">
           <div style={s.groupHead}><span style={{ ...s.groupButton, cursor: "default" }}>Production</span></div>

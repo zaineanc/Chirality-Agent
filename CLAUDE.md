@@ -1271,7 +1271,13 @@ port 8000 is already in use (another copy would answer the readiness check). Rea
       Under 300 … 6,100 or more; the colours stay on the daily thresholds) and More details (props override its own).
       MapView layer `well-operator`: the current operator's name (the map summary's `operators[code][0]`, property
       `opname`) in 10 px under each well from zoom 11 (`OPERATOR_LABELS_FROM`), overlapping labels give way, same status
-      filter and visibility as the wells. Checked in Edge (:8001). Proof: the 82-entry baseline identical to the Parquet stage's except the new
+      filter and visibility as the wells. Checked in Edge (:8001). **Names on facilities and pipelines + ticks (same
+      day, user asked):** `facility-operator` (the facility's operator, `opname` from the map summary, under its icon) and
+      `pipeline-operator` (the registry's `operator_name`, else the code, along the line every 400 px, under the
+      highlight), both from zoom 11 with the wells' style (`NAME_LAYERS`, `nameText`, `namePaint` in MapView); Layers'
+      **Operator names** section = a tick for Wells / Facilities / Pipelines (HomePage `names`, remembered
+      `atlas.map.names`, all on at first = `FIRST_NAMES`; Reset to defaults and its "at default" check include them); a
+      label shows while its layer is on and its tick is. Checked in Edge (:8001). Proof: the 82-entry baseline identical to the Parquet stage's except the new
       `status_group` column (equal once it is dropped) and the new count fields. AB on the copy: facilities 28,353 active,
       89,066 suspended, 7,522 closed, 252 not stated; pipelines 168,722 in service, 2,052 planned, 47,489 discontinued,
       105,246 abandoned, 1 other.
