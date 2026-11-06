@@ -16,8 +16,7 @@ import useMediaQuery from "./hooks/useMediaQuery";
 import useWarmup from "./hooks/useWarmup";
 import useUpdates from "./hooks/useUpdates";
 import useRemembered from "./hooks/useRemembered";
-import { Toaster } from "./components/ui/sonner";
-import { toast } from "sonner";
+import { Toaster, toast } from "sonner";
 import UpdatesBell from "./components/updates/UpdatesBell";
 import LoadingScreen from "./components/layout/LoadingScreen";
 import LoadProgress from "./components/common/LoadProgress";
@@ -141,7 +140,7 @@ export default function App() {
 
   return (
     <div style={fixed ? { ...s.shell, ...s.fixed } : s.shell}>
-      <Toaster />
+      <Toaster theme="dark" position="bottom-right" toastOptions={{ style: TOAST }} />
       <TopNav active={page} badges={badges} overMap={page === "home"} bell={bell} />
       <main style={fixed ? { ...s.main, ...s.mainFixed } : s.main}>
         {/* Kept mounted while hidden, so a running job's log and the chosen operators survive a visit to another page */}
@@ -177,6 +176,9 @@ function Refreshing({ warmup }) {
   return <LoadProgress key="refreshing" variant="floating" delay={0} label="New data: preparing the pages"
     steps={steps.map(st => ({ label: st.label, state: st.state }))} share={steps.length ? (finished + running) / steps.length : null} />;
 }
+
+// the app's toasts (sonner), in Atlas's palette
+const TOAST = { background: C.raised, border: `1px solid ${C.line}`, color: C.text, fontFamily: FONT };
 
 const s = {
   // A column as tall as the window at least, so the footer sits at the bottom of a short page

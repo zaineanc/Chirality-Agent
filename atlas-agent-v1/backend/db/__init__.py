@@ -1,5 +1,4 @@
 from functools import lru_cache
-from sqlalchemy import inspect
 from .connection import make_engine
 
 # The structured data store: every table, one file per layer (tables_*.py), re-exported here so code imports

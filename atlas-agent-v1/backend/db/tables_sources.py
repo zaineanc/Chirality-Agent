@@ -1,6 +1,6 @@
 # Cleaned per-source tables (pipeline step 1): Petrinex lists and histories, AER and Saskatchewan
 # locations, BC Energy Regulator, BC land titles, ECCC GHGRP and federal grants.
-from sqlalchemy import Table, Column, String, Float, Integer, Index, Text, PrimaryKeyConstraint, text
+from sqlalchemy import Table, Column, String, Float, Integer, Index, Text, PrimaryKeyConstraint
 from .metadata import metadata
 
 # Silver: ECCC Greenhouse Gas Reporting Program, Alberta and Saskatchewan facilities (pipeline/step1_sources/ghgrp.py)

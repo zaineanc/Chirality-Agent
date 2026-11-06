@@ -1,6 +1,6 @@
 # Downloaded data: Petrinex and AER as published, stored their own way (volumes at operator,
 # facility and well level; the Petrinex lists; AER snapshots; in-situ decks).
-from sqlalchemy import Table, Column, String, Float, Integer, Index, PrimaryKeyConstraint, text
+from sqlalchemy import Table, Column, String, Float, Integer, Index, PrimaryKeyConstraint
 from .metadata import metadata
 
 # Petrinex volumetric totals: one row per production month × operator × activity × product

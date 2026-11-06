@@ -1,9 +1,8 @@
-import json
 import re
 import pandas as pd
 from sqlalchemy import select
 from ...db import (bc_well_locations, bc_facilities, bc_pipelines, bc_dormant_wells, bc_well_production, company_links,
-                  well_infrastructure, volume_facilities, inactive_wells, incidents, ab_well_locations, ab_facility_locations,
+                  well_infrastructure, volume_facilities, inactive_wells, ab_well_locations, ab_facility_locations,
                   ab_release_locations, ab_pipelines, sk_well_locations, sk_incidents, sk_pipelines)
 from ...core.metrics import BC_NOT_BUILT
 
@@ -178,8 +177,3 @@ def bc_production_rows(conn):
         "well_id": p.wa_num + "-" + p.event, "month": p.month, "province": "BC", "oil_m3": p.oil_m3, "cond_m3": p.cond_m3,
         "gas_e3m3": p.gas_e3m3, "water_m3": p.water_m3, "water_inj_m3": None, "gas_inj_e3m3": None, "steam_inj_m3": None,
         "formation": p.formation_code})
-
-
-def paths_points(paths_json):
-    """Every point of a stored route ([[[lon, lat], ...], ...] as JSON)."""
-    return [p for part in json.loads(paths_json or "[]") for p in part]

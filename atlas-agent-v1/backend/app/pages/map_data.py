@@ -148,12 +148,6 @@ def map_id(province, licence):
     return licence if province == "BC" else f"{province}-{licence}"
 
 
-def well_key(item_id):
-    """(province, licence) of a map well id."""
-    m = re.fullmatch(r"(AB|SK)-(.+)", str(item_id))
-    return (m[1], m[2]) if m else ("BC", str(item_id))
-
-
 def _label(province, licence):
     return f"WA {licence}" if province == "BC" else f"Licence {licence}"
 
