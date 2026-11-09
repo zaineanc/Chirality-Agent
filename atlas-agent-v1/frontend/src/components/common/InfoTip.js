@@ -63,7 +63,7 @@ const s = {
   tip: { position: "absolute", top: "100%", paddingTop: 6, zIndex: 30, width: "max-content",
          maxWidth: "min(320px, calc(100vw - 16px))" },
   box: {
-    display: "block", background: C.header, border: `1px solid ${C.border}`, borderLeft: `3px solid ${C.gold}`,
+    display: "block", background: C.header, border: `1px solid ${C.border}`,
     borderRadius: 8, padding: "10px 12px", fontSize: 13, lineHeight: 1.5, color: C.textSoft,
     textTransform: "none", letterSpacing: "normal", fontWeight: 400, boxShadow: "0 6px 18px rgba(0,0,0,0.35)",
     whiteSpace: "normal", textAlign: "left"
