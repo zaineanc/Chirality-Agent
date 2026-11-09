@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useId } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useId } from "react";
 import { C } from "../../styles/theme";
 
 // A small "i" next to a title: more about the section on hover, keyboard focus or tap (Esc or a click
@@ -6,8 +6,17 @@ import { C } from "../../styles/theme";
 export default function InfoTip({ children, label = "More information" }) {
   const [open, setOpen] = useState(false);
   const [alignRight, setAlignRight] = useState(false);
+  const [shift, setShift] = useState(0);  // px moved sideways so the tip stays 8 px inside the window
   const ref = useRef(null);
+  const tipRef = useRef(null);
   const id = useId();
+  useLayoutEffect(() => {
+    if (!open) return setShift(0);
+    const box = tipRef.current?.getBoundingClientRect();
+    if (!box) return;
+    const left = box.left - shift, right = box.right - shift;
+    setShift(left < 8 ? 8 - left : right > window.innerWidth - 8 ? window.innerWidth - 8 - right : 0);
+  }, [open, alignRight]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open) return;
@@ -27,7 +36,7 @@ export default function InfoTip({ children, label = "More information" }) {
     <span ref={ref} style={s.wrap} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
       <button type="button" style={s.icon} aria-label={label} aria-expanded={open}
         aria-describedby={open ? id : undefined} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
-        onClick={() => setOpen(v => !v)}>
+        onClick={() => setOpen(true)}>
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" strokeWidth="1.4" />
           <circle cx="8" cy="4.8" r="1" fill="currentColor" />
@@ -36,7 +45,8 @@ export default function InfoTip({ children, label = "More information" }) {
       </button>
       {open && (
         // The outer span's padding bridges the gap to the icon, so moving the mouse onto the tip keeps it open
-        <span role="tooltip" id={id} className="info-tip" style={{ ...s.tip, ...(alignRight ? { right: -6 } : { left: -6 }) }}>
+        <span ref={tipRef} role="tooltip" id={id} className="info-tip"
+          style={{ ...s.tip, ...(alignRight ? { right: -6 } : { left: -6 }), transform: `translateX(${shift}px)` }}>
           <span style={s.box}>{children}</span>
         </span>
       )}
@@ -50,7 +60,8 @@ const s = {
     display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, padding: 0,
     background: "none", border: "none", color: C.muted, cursor: "help", borderRadius: 8
   },
-  tip: { position: "absolute", top: "100%", paddingTop: 6, zIndex: 30, width: "max-content", maxWidth: 320 },
+  tip: { position: "absolute", top: "100%", paddingTop: 6, zIndex: 30, width: "max-content",
+         maxWidth: "min(320px, calc(100vw - 16px))" },
   box: {
     display: "block", background: C.header, border: `1px solid ${C.border}`, borderLeft: `3px solid ${C.gold}`,
     borderRadius: 8, padding: "10px 12px", fontSize: 13, lineHeight: 1.5, color: C.textSoft,

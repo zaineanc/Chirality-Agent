@@ -19,6 +19,7 @@ import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
 import { ChartLine, MapPin, Table2, X } from "lucide-react";
 import Icon from "../components/common/Icon";
+import InfoTip from "../components/common/InfoTip";
 
 // Data overview: a target operator's monthly production and activity for its whole company group (as in the reports
 // and the monthly export), on one screen that doesn't scroll. The bar on top picks the operator, province and rate; the
@@ -33,6 +34,18 @@ const RATES = [["day", "Per day (average)"], ["month", "Per month (total)"]];
 const RANGES = [["all", "All", null], ["36", "3 years", 36], ["24", "2 years", 24], ["12", "1 year", 12], ["6", "6 months", 6]];
 const OPTIONS = { measure: "production", compare: "value", deals: "on", water: "volumes", flaring: "volumes", activity: "drilling" };
 const PHONE = "(max-width: 860px)";
+// The search's formats (what /map/search matches: any part of a name, licence, code or location, 2 characters or more)
+const code = text => <span style={{ whiteSpace: "nowrap" }}>{text}</span>;
+const SEARCH_HELP = (
+  <>
+    This operator's wells and facilities: type 2 or more characters of a name, number, code or location.
+    <span style={{ display: "block", marginTop: 6 }}>Well licence: AB 7 digits ({code("0461198")}), SK 6 characters
+      ({code("08D121")}), BC WA number, 5 digits ({code("22164")})</span>
+    <span style={{ display: "block" }}>Facility code: {code("ABBT0047051")}, {code("SKBT0038138")}, {code("BC00025491")}</span>
+    <span style={{ display: "block" }}>Location: {code("06-10-050-21W5")} (AB, SK), {code("02-08-082-19")} or
+      {" "}{code("B-A077-J/094-H-06")} (BC), with the zeros</span>
+  </>
+);
 const PHONE_CHART = 320;
 
 // The height of an element, following its size (the chart fills the room the stage leaves it)
@@ -225,6 +238,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
             <span className="filter-label" style={ui.label}>Well or facility</span>
             <div style={s.search}>
               <SearchBox key={`${target}|${searchKey}`} target={target ? [target] : null} onChoose={setItem} />
+              <InfoTip label="How to search">{SEARCH_HELP}</InfoTip>
               {item && (
                 <button type="button" style={s.clearItem} onClick={closeItem} aria-label={`Back to ${target}`}
                   title={`Back to ${target}`}><Icon as={X} size={15} /></button>
@@ -384,7 +398,7 @@ const s = {
   item: { display: "flex", flexDirection: "column", gap: 2, padding: "2px 12px 0", minWidth: 0 },
   itemName: { fontSize: 14, fontWeight: 600, color: C.text, overflowWrap: "anywhere" },
   itemSub: { fontSize: 12, lineHeight: 1.5, color: C.muted },
-  search: { display: "flex", alignItems: "center", gap: 6, width: 280, maxWidth: "100%" },
+  search: { display: "flex", alignItems: "center", gap: 6, width: 300, maxWidth: "100%" },
   clearItem: { display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, flex: "none",
                border: `1px solid ${C.line}`, borderRadius: R.chip, background: C.raised, color: C.textSoft, cursor: "pointer" },
   exportButton: { padding: "6px 12px" },
