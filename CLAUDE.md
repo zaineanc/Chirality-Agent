@@ -214,6 +214,10 @@ need a `RUN_LABELS` entry.
 - 2026-11-09: **BC land layer "Land (PNG titles)" removed** with its `bc_tenure` source, `bc_title*` tables,
   `pages/land_data.py`, `/map/land`, title details, selection block, land-grid helpers in `core/geo.py`, the
   `bc_land_holdings` export and `tests/test_land.py`.
+- 2026-11-09: Home rail reordered (Layers, Filters, Selection, Details, Report). **Operator Data searches the
+  operator's wells and facilities** (`/map/search` with the target): one opens in the same views (`utils/itemRows.js`
+  turns `/map/detail`'s months into the page's rows; `ITEM_VIEWS` in `views.js`), and Show on map sends
+  `mapRequest.pick` so Home picks it, flies there after framing the operator and opens Details.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

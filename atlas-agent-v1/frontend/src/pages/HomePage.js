@@ -75,7 +75,8 @@ const FIRST_SHOW = { wells: true, facilities: FIRST_TYPE !== "wells", incidents:
                      pipelines: false, borders: true, grid: false };
 
 // demo: the guided demo's run and current step ({ run, step }: steps.js), null outside it; onDemo starts it
-// mapRequest: { targets, province, area, at } from another page's "Show on map" (applied once per `at`)
+// mapRequest: { targets, province, area, pick: { kind, id, lat, lon }, at } from another page's "Show on map" (applied
+// once per `at`)
 export default function HomePage({ statusState, jobState, reportReady, visible, dataVersion, demo, onDemo, mapRequest }) {
   const { status, error: statusError } = statusState;
   const { job, setJob, running } = jobState;
@@ -259,6 +260,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // "Show on map" from Operator Data: that operator and province, every other filter cleared; an area becomes the Field
   // filter when the map knows a field by that name (Petrinex / BCER fields; Saskatchewan pools and townships aren't)
   const pendingField = useRef(null);
+  const pendingFly = useRef(null);  // a picked point's place, flown to once the map has framed its operator
   const fieldNamed = (fields, name) => (fields || []).find(([f]) => String(f).toLowerCase() === String(name).toLowerCase())?.[0];
   useEffect(() => {
     if (!mapRequest) return;
@@ -269,8 +271,21 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     setFormation(null);
     setField(same && mapRequest.area ? fieldNamed(summary?.fields, mapRequest.area) || null : null);
     pendingField.current = same ? null : mapRequest.area || null;  // else: once the map's list for them arrives
-    if (!phone) setPanel("filters");
+    const p = mapRequest.pick;  // a well or facility opened in Operator Data: picked, flown to, its Details open
+    if (p) {
+      setPicked({ kind: p.kind, id: p.id });
+      // the map frames the operator once its summary arrives: fly after that, or now when nothing changes
+      const place = p.lat != null && p.lon != null ? { lat: p.lat, lon: p.lon, zoomIn: true } : null;
+      if (same && !formation && !field) setFlyTo(place);
+      else pendingFly.current = place;
+      openPanel("details");
+    } else if (!phone) setPanel("filters");
   }, [mapRequest?.at]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!summary || !pendingFly.current) return;
+    setFlyTo(pendingFly.current);
+    pendingFly.current = null;
+  }, [summary]);
   useEffect(() => {
     if (!pendingField.current || !summary) return;
     const match = fieldNamed(summary.fields, pendingField.current);

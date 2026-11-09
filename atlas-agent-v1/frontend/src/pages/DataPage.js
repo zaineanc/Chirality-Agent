@@ -10,19 +10,22 @@ import DataTable, { saveCsv, fileName } from "../components/data/DataTable";
 import ViewList from "../components/data/ViewList";
 import StatTiles from "../components/data/StatTiles";
 import RangeBrush from "../components/data/RangeBrush";
-import { VIEWS, PROVINCES, areaTotals } from "../components/data/views";
+import { VIEWS, ITEM_VIEWS, PROVINCES, areaTotals, itemTiles } from "../components/data/views";
+import SearchBox from "../components/map/SearchBox";
+import { itemRows } from "../utils/itemRows";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../components/data/units";
-import { getProduction, getAreas, getAcquisitions, getMapLayers, downloadMonthly } from "../api/client";
+import { getProduction, getAreas, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
 import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
-import { ChartLine, MapPin, Table2 } from "lucide-react";
+import { ChartLine, MapPin, Table2, X } from "lucide-react";
 import Icon from "../components/common/Icon";
 
 // Data overview: a target operator's monthly production and activity for its whole company group (as in the reports
 // and the monthly export), on one screen that doesn't scroll. The bar on top picks the operator, province and rate; the
 // list on the left picks a view (components/data/views.js), shown beside it with its KPIs, its chart (or its table) and
 // the range: preset buttons and a brush over the whole series, shared by every view. On a phone the views are a row of
-// tabs and the page scrolls.
+// tabs and the page scrolls. The search beside the operator opens one of its wells or facilities in the same views (its
+// own months from /map/detail); "Show on map" then opens that point on Home.
 // Every measure per day or per month. Petrinex reports monthly totals only, so per day is the month's average daily
 // rate (its total ÷ its days, so months compare evenly), not a daily reading
 const RATES = [["day", "Per day (average)"], ["month", "Per month (total)"]];
@@ -65,6 +68,24 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
   const [exporting, setExporting] = useState(false);  // the operator's full monthly files are downloading
   const [exportError, setExportError] = useState(null);
   const [canvasRef, canvasHeight] = useHeight();
+  // a well or facility of the operator opened with the search ({ kind, id, label, lat, lon }), its details, and a key
+  // that empties the search box when it is closed
+  const [item, setItem] = useState(null);
+  const [itemDetail, setItemDetail] = useState(null);
+  const [itemError, setItemError] = useState(null);
+  const [searchKey, setSearchKey] = useState(0);
+  const closeItem = () => { setItem(null); setSearchKey(k => k + 1); };
+  useEffect(() => {
+    setItemDetail(null);
+    setItemError(null);
+    if (!item) return;
+    let current = true;
+    getMapDetail(item.kind, item.id)
+      .then(d => { if (current) setItemDetail(d); })
+      .catch(err => { if (current) setItemError(err.message); });
+    return () => { current = false; };
+  }, [item, dataVersion]);
+  useEffect(() => { setItem(null); }, [target]);  // another operator: back to its whole data
 
   useEffect(() => {  // start on the target list's first row (or the last pick, while it is still on the list)
     if (targets.length && !targets.some(t => t.name === target)) setTarget(targets[0].name);
@@ -106,7 +127,10 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
     return () => { current = false; };
   }, [target, province, dataVersion]);
 
-  const rows = useMemo(() => (data?.rows || []).filter(r => r.province === province), [data, province]);
+  const operatorRows = useMemo(() => (data?.rows || []).filter(r => r.province === province), [data, province]);
+  const itemMonths = useMemo(() => itemRows(itemDetail), [itemDetail]);
+  const rows = item ? itemMonths : operatorRows;
+  const itemLoading = !!item && !itemDetail && !itemError;
   // The months on show: a preset (the latest N), or the months picked with the brush (kept across operators by month;
   // all of them when none of those months exist for this operator)
   const shown = useMemo(() => {
@@ -123,11 +147,12 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
   const areaList = useMemo(() => areaTotals(areas, shown, province, rate), [areas, shown, province, rate]);
   // the areas ranked over every month (not just the range shown): the pie's fixed colours
   const areaRank = useMemo(() => areaTotals(areas, rows, province, rate), [areas, rows, province, rate]);
-  const deals = useMemo(() => (province === "All" ? moves : moves.filter(r => r.get("province") === province)),
-    [moves, province]);
+  const deals = useMemo(() => (item ? [] : province === "All" ? moves : moves.filter(r => r.get("province") === province)),
+    [moves, province, item]);
+  const itemName = item ? itemDetail?.name || item.label || item.id : null;
 
   // Every table's CSV is named operator, what, rate, province, months
-  const fileFor = (what, perDayOrMonth = true) => fileName(target, what, perDayOrMonth && `per_${rate}`,
+  const fileFor = (what, perDayOrMonth = true) => fileName(item ? `${target} ${itemName}` : target, what, perDayOrMonth && `per_${rate}`,
     province === "All" ? null : province, months[0], months[months.length - 1]);
   const exportAll = async () => {
     setExportError(null);
@@ -141,11 +166,13 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
     }
   };
   // an area picked in Production by area: the map for this operator in that area's province, on that field
-  const showArea = onShowOnMap ? a => onShowOnMap({ targets: [target], province: a.province, area: a.name }) : null;
-  const ctx = { rows, shown, startAt, end, rate, province, opts, areaList, areaRank, areasLoading, deals, fileFor, exportAll, exporting, showArea,
+  const showArea = onShowOnMap && !item ? a => onShowOnMap({ targets: [target], province: a.province, area: a.name }) : null;
+  const ctx = { rows, shown, startAt, end, rate, province: item ? "All" : province, opts, item: itemDetail, areaList, areaRank, areasLoading, deals, fileFor, exportAll, exporting, showArea,
                 wells };
-  const views = useMemo(() => (shown.length ? VIEWS.map(build => build(ctx)) : []),
-    [rows, shown, rate, province, opts, areaList, areaRank, areasLoading, deals, exporting, target, wells]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // one well: no flaring (facilities report it); one facility: every item view
+  const builders = item ? ITEM_VIEWS.filter((_, k) => item.kind === "facility" || k < 3) : VIEWS;
+  const views = useMemo(() => (shown.length ? builders.map(build => build(ctx)) : []),
+    [rows, shown, rate, province, opts, areaList, areaRank, areasLoading, deals, exporting, target, wells, itemDetail]);  // eslint-disable-line react-hooks/exhaustive-deps
   const current = views.find(v => v.key === view) || views[0];
   const brushValues = useMemo(() => rows.map(r => perRate(boeOf(r), r.days, rate)), [rows, rate]);
 
@@ -153,7 +180,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
   // since 2022-01, one row for all provinces together plus one per province, volumes as Petrinex reports them and the
   // same in barrels / MMcf / boe, oldest month first
   const exportMonthly = () => {
-    const all = data?.rows || [];
+    const all = item ? itemMonths : data?.rows || [];
     if (!all.length) return;
     const round = (v, d = 1) => (v == null ? null : Number(v.toFixed(d)));
     const header = ["month", "province", "days", "oil_m3", "oil_bbl", "condensate_m3", "condensate_bbl", "gas_e3m3",
@@ -168,7 +195,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
       round(r.water_produced_m3), round(r.water_injected_m3), round(r.source_water_m3), round(r.steam_injected_m3),
       round(r.flared_e3m3), round(r.vented_e3m3), round(r.fuel_e3m3), r.wells_spudded, r.facilities_acquired,
       r.facilities_divested, r.releases]);
-    const slug = target.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+    const slug = (item ? `${target} ${itemName}` : target).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
     const all_months = all.map(r => r.month).sort();
     saveCsv(`${slug}_monthly_production_${all_months[0]}_${all_months[all_months.length - 1]}.csv`, [header, ...body]);
   };
@@ -194,7 +221,17 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
       <div className="data-filters" style={s.bar} role="region" aria-label="Filters">
         <div style={s.barInner}>
           <OperatorSelect targets={targets} value={target} onChange={setTarget} labelClassName="filter-label" />
-          {data && (
+          <div style={s.control}>
+            <span className="filter-label" style={ui.label}>Well or facility</span>
+            <div style={s.search}>
+              <SearchBox key={`${target}|${searchKey}`} target={target ? [target] : null} onChoose={setItem} />
+              {item && (
+                <button type="button" style={s.clearItem} onClick={closeItem} aria-label={`Back to ${target}`}
+                  title={`Back to ${target}`}><Icon as={X} size={15} /></button>
+              )}
+            </div>
+          </div>
+          {data && !item && (
             // Every province Atlas covers is always listed; one the operator has no data in is greyed out
             <div style={s.control}>
               <span className="filter-label" style={ui.label}>Province</span>
@@ -210,7 +247,9 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
           <div style={s.who}>
             {onShowOnMap && (
               <Button variant="secondary" style={s.exportButton} disabled={!target}
-                onClick={() => onShowOnMap({ targets: [target], province: province === "All" ? null : province })}>
+                onClick={() => onShowOnMap(item ? { targets: [target], province: itemDetail?.province || null,
+                  pick: { kind: item.kind, id: item.id, lat: item.lat, lon: item.lon } }
+                  : { targets: [target], province: province === "All" ? null : province })}>
                 <Icon as={MapPin} />Show on map
               </Button>
             )}
@@ -221,9 +260,17 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
         </div>
       </div>
 
-      {(error || exportError) && <div style={{ ...ui.alert, margin: "12px 24px 0" }}>{error || exportError}</div>}
-      {!data && loading && <div style={{ ...ui.muted, padding: 24 }}>Loading…</div>}
-      {data && !shown.length && (
+      {(error || exportError || itemError) && (
+        <div style={{ ...ui.alert, margin: "12px 24px 0" }}>{error || exportError || itemError}</div>
+      )}
+      {((!data && loading) || itemLoading) && <div style={{ ...ui.muted, padding: 24 }}>Loading…</div>}
+      {item && itemDetail && !shown.length && (
+        <div style={s.noProduction}>
+          <StatTiles tiles={itemTiles(itemDetail)} />
+          <div style={ui.statusLine}>No production reported for {itemName}.</div>
+        </div>
+      )}
+      {!item && data && !shown.length && (
         <div style={{ ...ui.statusLine, padding: 24 }}>No data{province === "All" ? "" : ` in ${PROVINCES[province]}`} for this operator.</div>
       )}
 
@@ -233,7 +280,13 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
             <ViewList views={views.map(v => ({ key: v.key, label: v.label }))} value={current.key} onChange={setView} horizontal />
           ) : (
             <aside style={s.rail}>
-              <div style={s.whoText}>{group}{codes} BA code{codes === 1 ? "" : "s"}</div>
+              {item ? (
+                <div style={s.item}>
+                  <div style={s.itemName}>{itemName}</div>
+                  <div style={s.itemSub}>{item.kind === "well" ? "Well" : "Facility"} · {itemDetail?.label || item.id}</div>
+                  <button type="button" style={{ ...ui.linkBtn, alignSelf: "flex-start" }} onClick={closeItem}>Back to {target}</button>
+                </div>
+              ) : <div style={s.whoText}>{group}{codes} BA code{codes === 1 ? "" : "s"}</div>}
               <ViewList views={views.map(v => ({ key: v.key, label: v.label, ...v.rail }))} value={current.key}
                 onChange={setView} />
               <a href="#/sources" style={s.credit}>Data: Petrinex (© Government of Alberta), AER, BC Energy Regulator,
@@ -326,6 +379,14 @@ const s = {
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   who: { marginLeft: "auto", display: "flex", alignItems: "center", gap: 14, minWidth: 0 },
   whoText: { fontSize: 12, lineHeight: 1.5, color: C.muted, padding: "2px 12px 0" },
+  noProduction: { width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px", display: "flex",
+                  flexDirection: "column", gap: 12, boxSizing: "border-box" },
+  item: { display: "flex", flexDirection: "column", gap: 2, padding: "2px 12px 0", minWidth: 0 },
+  itemName: { fontSize: 14, fontWeight: 600, color: C.text, overflowWrap: "anywhere" },
+  itemSub: { fontSize: 12, lineHeight: 1.5, color: C.muted },
+  search: { display: "flex", alignItems: "center", gap: 6, width: 280, maxWidth: "100%" },
+  clearItem: { display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, flex: "none",
+               border: `1px solid ${C.line}`, borderRadius: R.chip, background: C.raised, color: C.textSoft, cursor: "pointer" },
   exportButton: { padding: "6px 12px" },
   body: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px 18px",
           display: "grid", gridTemplateColumns: "268px minmax(0, 1fr)", gap: 16, transition: "opacity 120ms" },

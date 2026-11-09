@@ -5,7 +5,8 @@ import { signedPct, changeColor, changeGlyph } from "./units";
 // A view's KPIs as a row of tiles: a label, one figure and a line under it (sub, else the unit). A change tile shows its
 // percentage with ▲/▼, green when it favours the operator and red when not (upIsGood); its absolute change goes in the
 // line under it.
-//   tiles: [{ key, label, value (text), unit, sub, badge, change: { pct, upIsGood } }]
+//   tiles: [{ key, label, value (text), unit, sub, badge, change: { pct, upIsGood }, text (a name, not a figure: smaller,
+//   wrapping) }]
 export default function StatTiles({ tiles }) {
   if (!tiles?.length) return null;
   return (
@@ -21,7 +22,7 @@ export default function StatTiles({ tiles }) {
                   {signedPct(t.change.pct)}</>}
               </span>
             ) : (
-              <span style={s.value} title={t.value ?? undefined}>{t.value ?? "—"}</span>
+              <span style={t.text ? { ...s.value, ...s.text } : s.value} title={t.value ?? undefined}>{t.value ?? "—"}</span>
             )}
             {(t.sub || t.unit) && <span style={s.sub}>{t.sub || t.unit}</span>}
           </div>
@@ -39,6 +40,7 @@ const s = {
   badge: { fontSize: 10, color: C.ink, background: C.gold, borderRadius: R.chip, padding: "0 6px", fontWeight: 600 },
   value: { fontFamily: FONT_DISPLAY, fontSize: 26, fontWeight: 700, color: C.text, lineHeight: 1.1,
            fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+  text: { fontSize: 16, lineHeight: 1.3, whiteSpace: "normal", overflowWrap: "anywhere" },
   arrow: { fontSize: 14, marginRight: 4, verticalAlign: "2px" },
   sub: { fontSize: 12, color: C.textSoft, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }
 };

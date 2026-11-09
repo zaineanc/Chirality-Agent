@@ -20,7 +20,8 @@ import Icon from "../common/Icon";
 // ctx: { rows (every month of the province picked), shown (the months in range), startAt / end (indexes of the first
 // and last month shown in rows), rate ("day" | "month"), province, opts (each view's own picks), areas, areasLoading,
 // fileFor(what, perRate), exportAll, exporting, deals (the group's facility moves as namedRows: marked on the charts),
-// wells (the group's wells by current status in the province: { producing, injection, suspended, ... }; null loading) }
+// wells (the group's wells by current status in the province: { producing, injection, suspended, ... }; null loading),
+// item (a well's or facility's /map/detail when one is open instead of the whole operator; rows are then its months) }
 export const PROVINCES = { All: "All", AB: "Alberta", SK: "Saskatchewan", BC: "British Columbia" };
 const MEASURES = [["production", "Production (boe)"], ["oil", "Oil (bbl)"], ["gas", "Gas (10³m³)"], ["water", "Water produced (m³)"]];
 const COMPARE = [["value", "Values"], ["change", "Change vs last month"], ["pct", "% change vs last month"]];
@@ -108,11 +109,12 @@ function summary(ctx) {
     value: w == null ? "…" : Object.keys(w).length ? whole(n("producing") + n("injection")) : null,
     sub: w && Object.keys(w).length ? `${whole(n("producing"))} producing · ${whole(n("injection"))} injection / disposal` : null
   }];
+  const kpis = ctx.item ? itemTiles(ctx.item) : wellTiles;
   const liquids = mix[0].parts.slice(0, 2).reduce((t, p) => t + p.value, 0) / (mix[0].parts.reduce((t, p) => t + p.value, 0) || 1);
   return {
     key: "summary", label: "Summary",
     rail: { value: total.latest == null ? null : whole(total.latest), sub: `${total.unit} · ${lastMonth(ctx)}` },
-    kpis: wellTiles, flow: true,
+    kpis, flow: true,
     render: height => (
       <div style={height ? { ...s.summary, height, overflowY: "auto" } : s.summary}>
         <KeyFigures rows={figures} columns={{ latest: lastMonth(ctx), preliminary: end >= rows.length - 2 }} />
@@ -130,6 +132,22 @@ function summary(ctx) {
       ]
     }
   };
+}
+
+// A well's or facility's own tiles on the Summary: its status, its operator, and where it produces from (a well) or what
+// it is (a facility)
+export function itemTiles(d) {
+  const tile = (key, label, value, sub) => ({ key, label, value: value || "—", sub, text: true });
+  const status = tile("status", "Status", d.status && d.status[0].toUpperCase() + d.status.slice(1),
+                      d.province ? PROVINCES[d.province] : null);
+  const operator = tile("operator", "Operator", d.operator_name || d.operator, d.operator_name ? d.operator : null);
+  if (d.kind === "facility") {
+    return [status, operator, tile("type", "Facility type", d.type, d.id),
+            { ...tile("wells", "Linked wells", d.wells?.length ? whole(d.wells.length) : null, d.location), text: false }];
+  }
+  const spud = d.spud_dates?.[0];
+  return [status, operator, tile("field", "Field", d.field, d.formations?.length ? d.formations.join(", ") : null),
+          tile("spud", "Spudded", spud, d.location)];
 }
 
 // --- Production: one measure over time, as values or as the change vs the month before
@@ -191,7 +209,7 @@ function production(ctx) {
     kpis: quantityTiles(ctx, QUANTITY[measure]),
     controls: [{ key: "measure", label: "Show", options: MEASURES, value: measure },
                { key: "compare", label: "Compare", options: COMPARE, value: mode },
-               { key: "deals", label: "Deals", options: [["on", "Show"], ["off", "Hide"]], value: opts.deals }],
+               ...(ctx.item ? [] : [{ key: "deals", label: "Deals", options: [["on", "Show"], ["off", "Hide"]], value: opts.deals }])],
     legend: [...(series.length > 1 ? series : []), ...(marks.length ? [DEAL_KEY] : [])],
     empty: has ? null : `No production reported${ctx.province === "All" ? "" : ` in ${PROVINCES[ctx.province]}`} in these months.`,
     render: height => (
@@ -207,7 +225,7 @@ function production(ctx) {
         ...series.map(x => ({ key: x.key, label: `${x.label} (${full.unit})${suffix}`, value: ({ i }) => x.values[i], format,
                               digits: mode === "pct" ? 2 : 1 }))
       ],
-      actions: (
+      actions: ctx.item ? null : (
         <button type="button" style={ui.linkBtn} disabled={ctx.exporting} onClick={ctx.exportAll}>
           <Icon as={FileArchive} />{ctx.exporting ? "Exporting…" : "All monthly columns (zip)"}
         </button>
@@ -452,6 +470,8 @@ function activity(ctx) {
 }
 
 export const VIEWS = [summary, production, areas, water, flaring, activity];
+// one well or facility: no areas or activity (an operator's), and flaring only where a facility reports it
+export const ITEM_VIEWS = [summary, production, water, flaring];
 
 const s = {
   summary: { color: C.textSoft },
