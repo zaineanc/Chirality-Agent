@@ -626,24 +626,25 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     </Suspense>
   ) : null;
 
-  // The side navbar's panels (one open at a time): Filters, Layers, Selection, a picked point's Details, Report and
-  // status; on a phone also the table, as sheets over the bottom tab bar
+  // The side navbar's panels (one open at a time), in the order they're used: what the map shows (Layers, Filters), an
+  // area then one point in it (Selection, Details), then Report and status; on a phone the table sits before Report,
+  // as sheets over the bottom tab bar
   const selectedPoints = selection.wells.length + selection.facilities.length;
   const items = [
-    { key: "filters", label: "Filters", icon: SlidersHorizontal, badge: activeFilters },
     { key: "layers", label: "Layers", icon: Layers },
-    // a picked point's details: lit, with a dot, while a point is picked
-    { key: "details", label: "Details", icon: Info, lit: !!picked, badge: !!picked },
+    { key: "filters", label: "Filters", icon: SlidersHorizontal, badge: activeFilters },
     // lit while a selection exists; the badge counts its drawn areas (a dot for points picked only)
     { key: "selection", label: "Selection", icon: SquareDashedMousePointer, lit: selecting,
       badge: shapes.length || (selectedPoints ? true : 0) },
+    // a picked point's details: lit, with a dot, while a point is picked
+    { key: "details", label: "Details", icon: Info, lit: !!picked, badge: !!picked },
     { key: "report", label: "Report and status", icon: FileText, badge: running }
   ];
   const panels = { filters: filtersPanel, layers, details: side, selection: selectionPanel, report: statusPanel };
   const demoButton = { key: "demo", label: "Demo", icon: PlayCircle, lit: !!demo, onClick: onDemo };
 
   if (phone) {
-    const phoneItems = [...items, { key: "table", label: "Table", icon: Table2 }];
+    const phoneItems = [...items.slice(0, -1), { key: "table", label: "Table", icon: Table2 }, items[items.length - 1]];
     return (
       <div className="home-page home-phone">
         <div className="home-map">{map}</div>

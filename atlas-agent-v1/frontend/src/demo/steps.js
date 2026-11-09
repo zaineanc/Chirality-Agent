@@ -17,7 +17,7 @@ export const STEPS = [
            "Zoomed out, points are grouped into cells with their counts; click a cell to zoom in. The data updates from each regulator with Update data."],
     page: "home", home: { panel: null }, ring: ".home-map" },
   { title: "The side navbar",
-    text: ["Everything on Home opens from this rail, one panel at a time: Filters, Layers, Details, Selection, and Report and status. Demo, at the bottom, starts this tour."],
+    text: ["Everything on Home opens from this rail, one panel at a time: Layers, Filters, Selection, Details, and Report and status. Demo, at the bottom, starts this tour."],
     page: "home", home: { panel: null }, ring: ".side-rail, .side-tabs" },
   { title: "Filters",
     text: ["Filters decide what the map shows: up to two operators (each with its whole company group), the province, wells or facilities, a formation and a field.",
