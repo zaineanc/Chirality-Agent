@@ -1,4 +1,4 @@
-# Home's map: the summary, the points per view, search, the table, the stepper, pipelines, land, the township
+# Home's map: the summary, the points per view, search, the table, the stepper, pipelines, the township
 # grid, a point's details and selections.
 import gzip
 import threading
@@ -211,14 +211,6 @@ PIPELINE_ANSWERS = 40  # pipeline answers kept (their bytes, gzipped: ~1 MB each
 
 
 _pipelines_answers, _pipelines_lock = OrderedDict(), threading.Lock()
-
-
-@router.get("/map/land")
-def map_land(request: Request, target: list[str] | None = Query(None)):
-    """The Map page's BC land (active petroleum and natural gas titles: filled boxes and outlines) as GeoJSON, asked for
-    when the layer is switched on, gzipped; every holder or the targets' company groups."""
-    from ..pages.land_data import land
-    return _json(request, land(_map_codes(target)))
 
 
 @router.get("/map/grid")

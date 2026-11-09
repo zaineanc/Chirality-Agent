@@ -256,29 +256,7 @@ Map-service features are sorted and written with sorted keys, so unchanged data 
 7.3 **Checks**: fails on too few incidents (400), dormant wells (9,000) or segments (5,000), or duplicate IDs; warns if
 under 80% of incident and dormant-well names link.
 
-### 8. BC petroleum and natural gas titles (`sources/bc_tenure.py`; key `bc_tenure`)
-
-8.1 **Download**: `ips_extract.zip` (the Provincial Oil and Gas Tenure Registry Extract) from the BC Data Catalogue,
-with `If-Modified-Since`.
-
-8.2 **Changes** (pipe-separated latin-1 files inside a folder named after the month):
-- **Titles** → `bc_titles`: dates cut to YYYY-MM-DD; area, bonus and $/ha as numbers.
-- **Holders** → `bc_title_owners`: title × client code × share (%), client name from `Clients.csv`.
-- **Tracts** → `bc_title_tracts`, **rights** → `bc_title_rights` (by formation zone), **wells** → `bc_title_wells`.
-- **Land shapes** → `bc_title_shapes`, active titles only (`_shapes`). The registry's own polygons are "Access Only",
-  so Atlas draws the land from each tract's grid references:
-  - each reference is read with `geo.tract_cells`: a number, an optional `F` (fractional: only part of the cell, which
-    part not given) and an optional half (N/S/E/W) or quarter (NE/NW/SE/SW);
-  - NTS units become exact boxes (`geo.nts_unit_box`);
-  - DLS sections are drawn **as quarters** (`geo.dls_quarter_box`), so a half or quarter section is just that part,
-    using a grid fitted to BC's surveyed well locations (`geo.fit_dls`, which reads `bc_well_locations` from step 6:
-    this source must run after BCER);
-  - fractional cells are drawn whole and counted (`fractional`); cells that can't be placed are counted (`missing`);
-  - a title's boxes are merged and its outline traced (`geo.land_shape`); its centre is the mean of its boxes.
-- **Links**: holder names linked by exact name.
-
-8.3 **Checks**: fails on under 30,000 titles or 8,000 active, or duplicate title or title × holder; warns if under 97%
-of cells are placed or under 50% of active area (hectares × share) is held by linked companies.
+### 8. (removed 2026-11-09: BC petroleum and natural gas titles, `bc_tenure`)
 
 ### 9. AER spatial files (`sources/aer_spatial.py`; key `aer_spatial`)
 
@@ -472,7 +450,7 @@ rows only).
 
 Every export on the Exports page, written ready to download so a download only streams a file: each one built from the
 stored tables (`EXPORTS`: operator × month, facility × month, the target list's monthly series, operator × year with
-GHGRP and grants, the wells, facilities, deals, BC land holdings and incidents registers, the summaries and the
+GHGRP and grants, the wells, facilities, deals and incidents registers, the summaries and the
 target-list cuts), keys first, written gzipped to `data/exports/latest/<key>.csv.gz` (through a `.tmp` file), then the
 index `manifest.json` (title, grain, rows, size, saved CSV size, build time, the data's latest month, and each column with
 what it holds). One failing export keeps its previous file; an export with no rows is dropped from the index. About 70 s.
@@ -503,7 +481,6 @@ codes whose facilities now sit with one operator, shared Business Numbers. Writt
 | `well_infrastructure` | 6 (BC), 13 (AB, SK) | silver |
 | `facility_operator_history` | 6 (BC), 11 (AB, SK) | silver |
 | `bc_incidents`, `bc_dormant_wells`, `bc_pipelines` | 7 | silver |
-| `bc_titles`, `bc_title_owners`, `bc_title_tracts`, `bc_title_rights`, `bc_title_wells`, `bc_title_shapes` | 8 | silver |
 | `ghgrp_emissions`, `ghgrp_sources` | 9 | silver |
 | `federal_grants` | 10 | silver |
 | `companies`, `company_identifiers` | 14 | gold |
@@ -528,8 +505,7 @@ Data sources page's What's new, Sources and Update history. Logging never stops 
 
 ## Order dependencies to keep
 
-- **BCER (6) runs first among the pipeline sources**: name linking in 7–10 includes BC volume names, and the land grid
-  in 8 is fitted to BCER's well locations.
+- **BCER (6) runs first among the pipeline sources**: name linking in 7–10 includes BC volume names.
 - **Petrinex volumes (3) run before the pipeline sources**: name linking uses the volume reporters' names, and the
   grants query (10) is built from them.
 - **Company groups (14) run after every source** and before gold (15–18), which all read the groups.

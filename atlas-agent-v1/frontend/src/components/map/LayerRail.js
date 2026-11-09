@@ -12,7 +12,7 @@ import { RATES, DAYS_PER_MONTH } from "../../utils/rate";
 // switches, statuses, colouring, base map; `onReset`, greyed out while `atDefault`) and Hide all. Then the
 // layers in three groups that fold away (remembered), each group's header with its count on and a "Show all / Hide all"
 // for the group. A layer is one row: swatch, name, count and a switch; a layer with options (wells, facilities,
-// pipelines, land) has a chevron that opens them under it (remembered; nothing opens by itself) and, while folded, one
+// pipelines) has a chevron that opens them under it (remembered; nothing opens by itself) and, while folded, one
 // line saying what its options are set to. Status ticks have an "Only" shortcut per row; the facility marker key sits
 // behind its own toggle. The base map last.
 export const LAYERS = [
@@ -24,14 +24,13 @@ export const LAYERS = [
   ["dormant", "Inactive / dormant wells", { border: `2px solid ${DORMANT_COLOUR}`, borderRadius: "50%" }],
   ["moves", "Operator changes", { border: `2px solid ${MOVE_COLOUR}`, borderRadius: "50%" }],
   ["pipelines", "Pipelines", { height: 3, background: PIPELINE_COLOUR, alignSelf: "center", width: 14 }],
-  ["land", "Land (PNG titles)", { background: "rgba(57, 135, 229, 0.3)", border: "1px solid #3987e5" }],
   ["borders", "Province borders", { height: 2, background: BORDER_COLOUR, alignSelf: "center", width: 14 }],
   ["grid", "Township grid", { border: `1px solid ${GRID_COLOUR}`, background: `linear-gradient(${GRID_COLOUR}, ${GRID_COLOUR}) center / 1px 100% no-repeat` }]
 ];
 const GROUPS = [["points", "Wells and facilities", ["wells", "facilities"]],
                 ["activity", "Activity", ["incidents", "dormant", "moves"]],
-                ["lines", "Lines and areas", ["pipelines", "land", "borders", "grid"]]];
-const WITH_OPTIONS = ["wells", "facilities", "pipelines", "land"];
+                ["lines", "Lines and areas", ["pipelines", "borders", "grid"]]];
+const WITH_OPTIONS = ["wells", "facilities", "pipelines"];
 const NAME_LAYERS = [["wells", "Wells"], ["facilities", "Facilities"], ["pipelines", "Pipelines"]];
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
 const BASEMAPS = [["satellite", "Satellite"], ["dark", "Dark"], ["light", "Light"], ["none", "None"]];
@@ -96,7 +95,7 @@ function Segmented({ options, value, onChange, label }) {
 }
 
 export default function LayerRail({ layers, counts, show, onShow, colourBy, onColourBy, statuses, onStatuses, operators,
-                                   landHolders = [], floating = false, basemap = "satellite", onBasemap, facilityStatuses,
+                                   floating = false, basemap = "satellite", onBasemap, facilityStatuses,
                                    onFacilityStatuses, pipelineStatuses, onPipelineStatuses, firstStatuses, onReset, atDefault = true,
                                    rate = "day", onRate, names, onNames }) {
   const [folded, setFolded] = useRemembered("atlas.map.layerGroupsFolded", []);   // groups folded away
@@ -115,7 +114,6 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
       + (colourBy === "status" ? ` · ${ofText(statuses.size, STATUS.length, "statuses")}` : "");
     if (key === "facilities" && facilityStatuses) return ofText(facilityStatuses.size, FACILITY_STATUS.length, "statuses");
     if (key === "pipelines" && pipelineStatuses) return ofText(pipelineStatuses.size, PIPELINE_STATUS.length, "statuses");
-    if (key === "land" && landHolders.length) return `Coloured by main holder`;
     return null;
   };
 
@@ -171,16 +169,6 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
           <span style={s.keyRow}><span style={{ ...s.line, borderTop: `2px dashed ${PIPELINE_COLOUR}` }} aria-hidden="true" />Other</span>
         </div>
       </>
-    );
-    if (key === "land" && landHolders.length) return (
-      <div style={s.ticks}>
-        {[...landHolders, ...(landHolders.more ? [{ name: "Other holders", colour: OTHER_COLOUR }] : [])].map(h => (
-          <span key={h.name} style={s.keyRow}>
-            <span style={{ ...s.swatch, background: `${h.colour}55`, border: `1px solid ${h.colour}` }} aria-hidden="true" />
-            <span style={s.name} title={h.name}>{h.name}</span>
-          </span>
-        ))}
-      </div>
     );
     return null;
   };

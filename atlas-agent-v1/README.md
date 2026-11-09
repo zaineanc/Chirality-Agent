@@ -493,7 +493,7 @@ atlas-agent-v1/
 │   │   │   ├── petrinex_volumes.py, petrinex_reference.py  # Petrinex volumes; PDF lists → BA/facility tables
 │   │   │   ├── petrinex_well_infrastructure.py, petrinex_operator_history.py, petrinex_business_associates.py
 │   │   │   ├── aer.py, aer_spatial.py, aer_insitu.py  # AER snapshots; locations; in-situ decks → vector DB
-│   │   │   ├── bcer.py, bcer_registers.py, bc_tenure.py  # BC Energy Regulator; registers; land titles
+│   │   │   ├── bcer.py, bcer_registers.py  # BC Energy Regulator; registers
 │   │   │   ├── sk_energy.py           # Saskatchewan wells, incidents, pipelines
 │   │   │   ├── ghgrp.py, grants.py    # ECCC GHGRP, federal grants
 │   │   │   └── petrinex_files.py      # Petrinex public-data API URLs, zip-in-zip CSV reader
@@ -527,7 +527,6 @@ atlas-agent-v1/
 │       │   └── common.py          # Shared: gzipped JSON, a target's company group
 │       ├── pages/                 # The computations behind the pages (no web code)
 │       │   ├── map_data.py        # The map: points per view, details, selections, the table, the map cache
-│       │   ├── land_data.py       # BC land titles
 │       │   ├── survey_grid.py     # The township grid
 │       │   ├── incident_log.py    # The Incidents page's log
 │       │   └── acquisitions.py    # The Acquisitions page

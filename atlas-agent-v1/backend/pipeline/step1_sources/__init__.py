@@ -3,7 +3,6 @@ the bronze → silver contract (common/base.py); Petrinex volumes and reference 
 in-situ decks load their own way (run_update.py runs them first)."""
 from .bcer import BCERSource
 from .bcer_registers import BCERRegistersSource
-from .bc_tenure import BCTenureSource
 from .aer_spatial import AERSpatialSource
 from .sk_energy import SKEnergySource
 from .ghgrp import GHGRPSource
@@ -18,7 +17,6 @@ from .petrinex_well_infrastructure import WellInfrastructureSource
 SOURCES = [
     BCERSource(),
     BCERRegistersSource(),  # links its names through BC volume names too, so after BCER
-    BCTenureSource(),       # the same, and its DLS grid is fitted to BCER's well locations
     AERSpatialSource(),     # Alberta's map: well, facility, release and pipeline locations
     SKEnergySource(),       # Saskatchewan's map: wells, incidents, pipelines
     GHGRPSource(),

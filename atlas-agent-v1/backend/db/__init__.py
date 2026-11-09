@@ -9,8 +9,7 @@ from .tables_downloaded import (volumes, petrinex_ba, petrinex_facilities, well_
                                 insitu_presentations, well_production, facility_volumes, volume_facilities)
 from .tables_sources import (ghgrp_emissions, ghgrp_sources, well_infrastructure, bc_well_production, bc_well_injection,
                              bc_completions, bc_codes, bc_well_locations, bc_facilities, bc_incidents, bc_pipelines,
-                             bc_titles, bc_title_owners, bc_title_tracts, bc_title_rights, bc_title_wells,
-                             bc_title_shapes, bc_dormant_wells, ab_well_locations, ab_facility_locations,
+                             bc_dormant_wells, ab_well_locations, ab_facility_locations,
                              ab_release_locations, ab_pipelines, sk_well_locations, sk_incidents, sk_pipelines,
                              facility_operator_history, business_associates, federal_grants)
 from .tables_companies import (company_links, companies, company_identifiers)

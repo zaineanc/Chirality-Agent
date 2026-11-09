@@ -7,8 +7,8 @@ import pandas as pd
 from sqlalchemy import select
 from ...db import volume_store as VS
 from ...db import (volumes, facility_volumes, volume_facilities, facility_operator_history, petrinex_facilities,
-                   bc_facilities, well_infrastructure, bc_well_locations, facility_transfers, incident_events, bc_titles,
-                   bc_title_owners, company_links, ghgrp_emissions, federal_grants, operator_summary, target_monthly)
+                   bc_facilities, well_infrastructure, bc_well_locations, facility_transfers, incident_events,
+                   company_links, ghgrp_emissions, federal_grants, operator_summary, target_monthly)
 from ...core.metrics import VOLUMES, EMISSIONS, BBL_PER_M3, BOE_PER_10E3M3_GAS
 from ...core.provinces import code_province
 from ..step4_summaries import operator_summary as S
@@ -217,27 +217,6 @@ def deals():
         .sort_values(["month", "facilities"], ascending=[True, False])
 
 
-def bc_land_holdings():
-    """Active BC petroleum and natural gas titles × holder: each holder's share and net hectares."""
-    t, l = bc_titles.c, company_links.c
-    with S.get_engine().connect() as conn:
-        titles = pd.read_sql(select(t.title_id, t.title_type, t.issue_date, t.initial_expiry_date, t.area_ha,
-                                    t.bonus_paid).where(t.status == "A"), conn)
-        owners = pd.read_sql(select(bc_title_owners), conn)
-        links = pd.read_sql(select(l.published_name, l.ba_code).where(l.source == "bc_tenure"), conn)
-        keys = _keys(conn)
-    if titles.empty:
-        return None
-    df = titles.merge(owners, on="title_id")
-    df["ba_code"] = df.client_name.map(dict(zip(links.published_name, links.ba_code)))
-    df["net_ha"] = (df.area_ha * df.share / 100).round(2)
-    df = _with_ids(df, "ba_code", keys)
-    return df.rename(columns={"initial_expiry_date": "first_term_ends", "client_name": "holder_name",
-                              "client_code": "holder_code", "area_ha": "title_area_ha", "share": "share_pct"})[
-        ["title_id", "title_type", "issue_date", "first_term_ends", "title_area_ha", "bonus_paid", "holder_code",
-         "holder_name", "share_pct", "net_ha", "ba_code", "operator_id", "group_id"]].sort_values(["title_id", "holder_code"])
-
-
 def incidents():
     with S.get_engine().connect() as conn:
         df = pd.read_sql(select(incident_events), conn)
@@ -300,11 +279,6 @@ EXPORTS = [
            {"kind": "merger, internal (same company group) or asset transfer",
             "deal": f"1 when {DEAL_FACILITIES} or more facilities moved", "facilities": "Facilities moved",
             "facility_types": "Main facility types moved", "from_ba": "Seller's code", "to_ba": "Buyer's code"}),
-    Export("bc_land_holdings", "BC land holdings", "Registers", "Active title × holder",
-           "Every active BC petroleum and natural gas title with each holder's share and net hectares.", bc_land_holdings,
-           {"title_id": "Title number", "first_term_ends": "End of the title's first term",
-            "title_area_ha": "Title's area, hectares", "share_pct": "Holder's share, %",
-            "net_ha": "Title area × share", "ba_code": "Holder's operator code (exact name match; blank when unlinked)"}),
     Export("incidents", "Incidents", "Registers", "One row per incident",
            "AER releases (Alberta) and BC pipeline incidents, as on the Incidents page.", incidents,
            {"source": "aer or bcer", "volume_unit": "m3 or 103m3: never add the two together"}),

@@ -12,7 +12,7 @@ import ReportComposer from "../components/run/ReportComposer";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { namedRows } from "../utils/rows";
-import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapLand, getMapGrid, getMapStep, postMapSelection, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
+import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapGrid, getMapStep, postMapSelection, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
 import { STATUS, OPERATOR_COLOURS, FACILITY_STATUS, PIPELINE_STATUS } from "../constants/map";
 import { ui } from "../styles/theme";
 import { FileText, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
@@ -31,7 +31,7 @@ import Icon from "../components/common/Icon";
 // PROTOTYPE: the 3D well view (three.js) loads only when opened, so the map page doesn't carry it
 // loaded on demand; reloads the page once if this tab predates a rebuild (the file was renamed)
 const Well3DView = lazyWithReload(() => import("../components/map/Well3DView"));
-const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "land", "borders", "grid"];
+const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "borders", "grid"];
 const POINT_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];  // asked for per view
 const VIEW_WAIT = 200;  // ms after the map stops before asking for the points in its view
 // The map's provinces: one at a time (each regulator's data in one view, and fewer points to draw), BC first on opening
@@ -72,7 +72,7 @@ const DEMO_BOX = { lat: 0.018, lon: 0.029 };  // the demo's selected area: about
 const demoBox = ({ lat, lon }) => [[lon - DEMO_BOX.lon, lat - DEMO_BOX.lat], [lon + DEMO_BOX.lon, lat - DEMO_BOX.lat],
                                    [lon + DEMO_BOX.lon, lat + DEMO_BOX.lat], [lon - DEMO_BOX.lon, lat + DEMO_BOX.lat]];
 const FIRST_SHOW = { wells: true, facilities: FIRST_TYPE !== "wells", incidents: false, dormant: false, moves: false,
-                     pipelines: false, land: false, borders: true, grid: false };
+                     pipelines: false, borders: true, grid: false };
 
 // demo: the guided demo's run and current step ({ run, step }: steps.js), null outside it; onDemo starts it
 // mapRequest: { targets, province, area, at } from another page's "Show on map" (applied once per `at`)
@@ -121,7 +121,6 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [show, setShow] = useState(FIRST_SHOW);
   const [pipes, setPipes] = useState({ key: null, data: null });    // the view's pipelines, asked for when the layer is on
   const [pipeError, setPipeError] = useState(null);
-  const [land, setLand] = useState({ key: null, data: null });       // the same for the Land layer
   const [grid, setGrid] = useState(null);                            // the township grid, asked for once when switched on
   const [colourBy, setColourBy] = useState("status");
   const [statuses, setStatuses] = useState(FIRST_STATUSES);
@@ -212,33 +211,11 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   }, [show.pipelines, pipeKey]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!show.land || (land.data && land.key === targetKey && land.version === dataVersion)) return;
-    let current = true;
-    getMapLand(target).then(d => { if (current) setLand({ key: targetKey, version: dataVersion, data: d }); }).catch(e => { if (current) setError(e.message); });
-    return () => { current = false; };
-  }, [show.land, targetKey, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
-  const landData = land.key === targetKey ? land.data : null;
-  useEffect(() => {
     if (!show.grid || grid) return;
     let current = true;
     getMapGrid().then(d => { if (current) setGrid(d); }).catch(e => { if (current) setError(e.message); });
     return () => { current = false; };
   }, [show.grid]);  // eslint-disable-line react-hooks/exhaustive-deps
-  // The three holders with most land shown get the operator hues; the rest are "Other holders"
-  const landHolders = useMemo(() => {
-    const area = {}, names = {};
-    (landData?.features || []).filter(f => !f.properties.line).forEach(f => {
-      const p = f.properties;
-      if (!p.holder) return;
-      area[p.holder] = (area[p.holder] || 0) + (p.area_ha || 0);
-      names[p.holder] = p.holder_name || p.holder;
-    });
-    const ranked = Object.entries(area).sort((a, b) => b[1] - a[1]);
-    const top = ranked.slice(0, OPERATOR_COLOURS.length).map(([holder], i) => ({ holder, name: names[holder], colour: OPERATOR_COLOURS[i] }));
-    top.more = ranked.length > top.length;  // the legend lists "Other holders" only when some are left
-    return top;
-  }, [landData]);
-  const landColours = useMemo(() => Object.fromEntries(landHolders.map(h => [h.holder, h.colour])), [landHolders]);
 
   useEffect(() => {
     if (!picked) return setDetail({ data: null, loading: false, error: null });
@@ -390,12 +367,11 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       counts: { wells: shownWells, facilities: shownOf(facilityStatuses, ALL_FACILITY_STATUSES, c.facilities, c.facility_statuses),
                 incidents: c.incidents, dormant: c.dormant, moves: c.moves, status: c.statuses || {},
                 pipelines: shownOf(pipelineStatuses, ALL_PIPELINE_STATUSES, c.pipelines, c.pipeline_statuses),
-                facility_status: c.facility_statuses || {}, pipeline_status: c.pipeline_statuses || {},
-                land: land.key === targetKey ? land.data?.features.filter(f => !f.properties.line).length : undefined },
+                facility_status: c.facility_statuses || {}, pipeline_status: c.pipeline_statuses || {} },
       operators: picked.length ? picked : (summary?.top_operators || []).slice(0, OPERATOR_COLOURS.length)
         .map((ba, i) => ({ name: summary.operators[ba]?.[0] || ba, codes: [ba], colour: OPERATOR_COLOURS[i] }))
     };
-  }, [summary, land, targetKey, statuses, facilityStatuses, pipelineStatuses]);
+  }, [summary, statuses, facilityStatuses, pipelineStatuses]);
   const operatorColours = useMemo(() => Object.fromEntries(operators.flatMap(o => o.codes.map(c => [c, o.colour]))), [operators]);
   const noData = pickedTargets.length > 0 && summary && !summary.counts.wells && !summary.counts.facilities;
 
@@ -592,7 +568,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       on3d={detail.data?.kind === "well" && wells3d.has(picked.id) ? () => setMore("well3d") : null} />
   ) : (
     <div style={s.stack}>
-      <span style={ui.muted}>Select a well, facility, incident, pipeline or land title on the map to see its details.</span>
+      <span style={ui.muted}>Select a well, facility, incident or pipeline on the map to see its details.</span>
     </div>
   );
   // the selection's combined numbers: the side navbar's Selection panel (how to make one while there is none)
@@ -611,7 +587,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   );
   const layers = (
     <LayerRail layers={SHOWN_LAYERS} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
-      onColourBy={c => { autoColour.current = false; setColourBy(c); }} statuses={statuses} onStatuses={setStatuses} operators={operators} landHolders={landHolders}
+      onColourBy={c => { autoColour.current = false; setColourBy(c); }} statuses={statuses} onStatuses={setStatuses} operators={operators}
       basemap={basemap} onBasemap={setBasemap} floating facilityStatuses={facilityStatuses}
       onFacilityStatuses={setFacilityStatuses} pipelineStatuses={pipelineStatuses} onPipelineStatuses={setPipelineStatuses}
       firstStatuses={[...FIRST_STATUSES]} onReset={resetLayers} atDefault={layersAtDefault} rate={rate} onRate={setRate}
@@ -620,7 +596,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const map = (
     <>
       <MapView data={data} rate={rate} names={names || FIRST_NAMES} extent={summary?.extent} fitKey={`${mapProvince || "all"}|${targetKey}|${formation || ""}|${field || ""}|${demoRun || ""}`} onView={setView} pipelines={show.pipelines ? pipes.data : null}
-        land={landData} grid={grid} landColours={landColours}
+        grid={grid}
         show={show} colourBy={colourBy}
         operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}

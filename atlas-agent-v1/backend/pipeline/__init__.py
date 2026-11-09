@@ -3,7 +3,7 @@ two writers at once). Each step reads what the steps before it wrote.
 
     1  step1_sources/     download and clean every source, one module per source: Petrinex (reference lists, volumes,
                           well infrastructure, operator history, business associates), AER (snapshots, locations,
-                          in-situ decks), BC Energy Regulator, BC land titles, Saskatchewan, ECCC GHGRP, federal grants
+                          in-situ decks), BC Energy Regulator, Saskatchewan, ECCC GHGRP, federal grants
     2  step2_companies/   company groups: confirmed review rows, official amalgamations, same-name links
     3  step3_conformed/   one table per kind of thing for every province (wells, facilities, pipelines, incidents,
                           inactive wells) from the per-source tables

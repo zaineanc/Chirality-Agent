@@ -2088,3 +2088,40 @@ Checked: `CI=true` build clean; tests 317 pass, 2 skip, the 2 known data-depende
   Bash mangle backslash escapes (`\b`, `\n`, `\d`): write such code with the Write/Edit tools instead.
 - Embedding model load prints noisy progress bars; filter them when reading output.
 - Delete `__pycache__` after any bulk `sed` over `backend/` (sed also rewrites `.pyc` files).
+
+## After the split (2026-11-06 to 11-09): CLAUDE.md entries as written before the second clean-up
+
+**Direction (2026-11-06, user):** from now on Atlas is a **sandbox that receives operator data from clients who share
+it with Chirality Research**, for now as a **non-profit data-sharing platform**. Client-shared data is confidential
+by default (the first example is the well workbook in `data/well_data/`). **Anonymous benchmarking** is the model
+(user, same day): e.g. drilling and completions are benchmarked across contributors so an operator can compare itself
+with the others anonymously, without anyone gaining a competitive advantage: an operator sees its own data in full
+and the others only as anonymous aggregates. Benchmarks cover **historical performance** too (user, same day), not
+only the latest wells. **The context (user, same day): an informal joint industry project (JIP) on the Montney
+formation** (Canada: northeast BC and northwest Alberta), where operators share data to improve every operator's
+Montney operations. The Montney is the first case, not the limit (user, same day): the platform and its
+environmental layers should work for every formation and province Atlas covers. The public regulator data stays as context
+around it. **Idea (user, 2026-11-09, not designed yet):** members upload files; any file that can be tied to a UWI
+appears under a Files tab on that well (Details), and information can be pulled from it. The architecture waits on
+the user's talks with Chirality's stakeholders (which file types). **Visibility (user, same day):** every member can
+see what has been uploaded, and the uploader decides what to make public. **Completions benchmark idea:** score an
+operator's work on a specific well against other operators anonymously, e.g. "50th percentile of all operators who
+worked on this licence" (what the comparison group is, is not settled yet). Environmental layer research:
+`docs/research/2026-11-06-environmental-layers.md`. Not decided yet: who sees which client's data, sign-in, how clients send data, and whether the public-data
+licences allow showing regulator data to people outside Chirality (AER and BCER need permission for that; see
+"Data and safety").
+
+## Recent changes
+- 2026-11-06: code bloat trimmed (unused functions, imports, the old Home layout's CSS); the regulator-link work was
+  already gone. **Tailwind and shadcn removed**: `components/ui/`, `lib/utils.js`, `tailwind.config.js`,
+  `styles/tailwind.css` and the packages tailwindcss, tailwind-merge, clsx, class-variance-authority and
+  @radix-ui/react-popover; the What's new bell (`updates/UpdatesBell.js`, its own portal panel: Esc / outside click
+  closes), the Sources update sections (`updates/UpdatesPanel.js`, `WhatsNewLines.js`) and a new
+  `components/common/Badge.js` use inline styles; sonner's Toaster is styled in `App.js`. CLAUDE.md shortened, the old
+  text moved to `docs/history.md`.
+- 2026-11-09 (user asked): **the BC land layer "Land (PNG titles)" removed with everything that existed only for it**:
+  the `bc_tenure` source, its six `bc_title*` tables (db.py, catalog), `app/pages/land_data.py`, `GET /map/land`, title
+  details and the selection's land block, the land-grid helpers in `core/geo.py` (NTS unit / DLS section boxes, the
+  DLS fit, `land_shape`), the `bc_land_holdings` export, `tests/test_land.py`, the Layers entry, the Sources entry and
+  the demo text. The real database keeps its old `bc_title*` tables and `company_links` rows with source `bc_tenure`
+  (unused; menu 7 lists the tables as not in db.py). BC land rights are no longer in Atlas (F5's land roll-up is moot).

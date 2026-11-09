@@ -47,7 +47,6 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
           ))}
         </div>
       )}
-      {result.land?.titles > 0 && <Land land={result.land} />}
       {t.wells > 0 && (
         <div style={s.block}>
           <span style={ui.label}>Wells by status</span>
@@ -95,29 +94,6 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
         <Icon as={Table2} />Show in table</button>}
       {clearButton}
     </Panel>
-  );
-}
-
-// The active BC petroleum and natural gas titles with land in the drawn areas: hectares by holder (each holder's share of
-// each title)
-function Land({ land }) {
-  return (
-    <div style={s.block}>
-      <span style={ui.label}>Land (PNG titles)</span>
-      <div style={s.figures}>
-        <Figure label="Titles" value={num(land.titles)} />
-        <Figure label="Hectares" value={num(land.area_ha)} />
-        <Figure label="First term ends within a year" value={num(land.expiring)} />
-        <Figure label="Titles without wells" value={num(land.no_wells)} />
-      </div>
-      {land.holders.map(([name, ha, share]) => (
-        <div key={name} style={s.share}>
-          <div style={s.row}><span style={s.name}>{name}</span><span style={s.value}>{num(ha)} ha · {(share * 100).toFixed(1)}%</span></div>
-          <div style={s.track}><div style={{ ...s.bar, width: `${Math.max(share * 100, 0.5)}%` }} /></div>
-        </div>
-      ))}
-      {land.more_holders > 0 && <span style={ui.muted}>+{land.more_holders} more</span>}
-    </div>
   );
 }
 

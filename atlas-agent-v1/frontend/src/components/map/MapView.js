@@ -28,7 +28,7 @@ const nameText = { "text-font": ["Noto Sans Regular"], "text-size": 10, "text-pa
 const namePaint = { "text-color": "#d3dbe4", "text-halo-color": "#0b0f14", "text-halo-width": 1.4,
                     "text-opacity": ["interpolate", ["linear"], ["zoom"], OPERATOR_LABELS_FROM, 0, OPERATOR_LABELS_FROM + 0.5, 0.9] };
 const CLICKABLE = [["incidents", "incident"], ["facilities", "facility"], ["moves", "facility"],
-                   ["wells", "well"], ["dormant", "well"], ["pipelines", "pipeline"], ["pipelines-old", "pipeline"], ["land-fill", "title"]];
+                   ["wells", "well"], ["dormant", "well"], ["pipelines", "pipeline"], ["pipelines-old", "pipeline"]];
 
 function features(table, idField = "id") {
   return {
@@ -217,14 +217,7 @@ function stacks(fc) {
   return fc;
 }
 
-// The land layer's colour: each title's main holder, the three with most land in their colours, the rest "Other"
-const today = () => new Date().toISOString().slice(0, 10);
-const landColour = colours => {
-  const pairs = Object.entries(colours || {}).flat();
-  return pairs.length ? ["match", ["get", "holder"], ...pairs, OTHER_COLOUR] : OTHER_COLOUR;
-};
-
-export default function MapView({ data, extent = null, fitKey = null, onView, pipelines, land, grid = null, landColours, show, colourBy, operatorColours,
+export default function MapView({ data, extent = null, fitKey = null, onView, pipelines, grid = null, show, colourBy, operatorColours,
                                   statuses, selected, shapes, drawing, flyTo, focus, onPick, onShape, onDrawCancel,
                                   visible = true, fitPadding = FIT_PADDING, basemap = "dark",
                                   related = [], pickedPipe = null, links = null, rate = "day",
@@ -308,14 +301,6 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                             "text-opacity": 0.85 } });
       m.addLayer({ id: "shapes-fill", type: "fill", source: "shapes", paint: { "fill-color": SELECTION_COLOUR, "fill-opacity": 0.08 } });
       m.addLayer({ id: "shapes-line", type: "line", source: "shapes", paint: { "line-color": SELECTION_COLOUR, "line-width": 2 } });
-      // BC land under everything else: each title's boxes faintly filled, its outline drawn (the outline features carry
-      // line = 1)
-      m.addSource("land", { type: "geojson", data: empty });
-      m.addLayer({ id: "land-fill", type: "fill", source: "land", filter: ["!", ["has", "line"]],
-                   layout: { visibility: "none" }, paint: { "fill-color": OTHER_COLOUR, "fill-opacity": 0.2 } });
-      m.addLayer({ id: "land-line", type: "line", source: "land", filter: ["has", "line"],
-                   layout: { visibility: "none" }, paint: { "line-color": OTHER_COLOUR, "line-width": r(0.6, 1.8),
-                                                             "line-opacity": 0.85 } });
       m.addSource("pipelines", { type: "geojson", data: empty });
       const inService = ["in", ["get", "status"], ["literal", PIPELINE_IN_SERVICE]];
       m.addLayer({ id: "pipelines", type: "line", source: "pipelines", filter: inService,
@@ -451,7 +436,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       if (core) return { kind: "well", id: core.properties._id, f: core };
       for (const [layer, kind] of CLICKABLE) {
         const f = found.find(x => x.layer.id === layer);
-        if (f) return { kind, id: layer === "moves" ? f.properties.facility_id : kind === "pipeline" || kind === "title" ? f.properties.id : f.properties._id, f };
+        if (f) return { kind, id: layer === "moves" ? f.properties.facility_id : kind === "pipeline" ? f.properties.id : f.properties._id, f };
       }
       // the number beside a stacked dot (drawn without taking clicks): a click near it counts as on the dot
       if (layers.includes("wells")) {
@@ -545,7 +530,6 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       const choose = here.length > 1 ? `${hereText(here)} here, click to choose · ` : "";
       const line = hit.kind === "pipeline"
         ? `${p.type || "Pipeline"} · ${p.operator_name || ""} · ${((p.length_m || 0) / 1000).toFixed(1)} km${PIPELINE_IN_SERVICE.includes(p.status) ? "" : ` · ${p.status}`}`
-        : hit.kind === "title" ? `Title ${p.id} · ${p.split || p.holder_name || p.holder || "No holder"} · ${Math.round(p.area_ha || 0).toLocaleString()} ha${p.term_ends ? ` · first term ${p.term_ends > today() ? "ends" : "ended"} ${p.term_ends}` : ""}`
         : hit.kind === "incident" ? `${p.date || ""} · ${p.product || "Incident"}`
         : hit.f.layer.id === "moves" ? `${p.month}: ${p.from} → ${p.to}`
         : hit.kind === "facility" ? `${choose}${p.name || p._id} · ${p.type || ""}`
@@ -626,18 +610,12 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     m._atlasPipe = pickedPipe;
     m.getSource("pipe-highlight").setData(pipeHighlight(pipeById.current.get(pickedPipe)));
   }), [pickedPipe, pipelines]);  // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => whenReady(m => m.getSource("land").setData(land || empty)), [land]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => whenReady(m => m.getSource("survey-grid").setData(grid || empty)), [grid]);  // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => whenReady(m => {
-    m.setPaintProperty("land-fill", "fill-color", landColour(landColours));
-    m.setPaintProperty("land-line", "line-color", landColour(landColours));
-  }), [landColours]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
     SOURCES.forEach(id => m.setLayoutProperty(id, "visibility", show[id] ? "visible" : "none"));
     ["pipelines", "pipelines-old", "pipe-casing", "pipe-line", "pipe-ends", "pipe-end-labels"]
       .forEach(id => m.setLayoutProperty(id, "visibility", show.pipelines ? "visible" : "none"));
-    ["land-fill", "land-line"].forEach(id => m.setLayoutProperty(id, "visibility", show.land ? "visible" : "none"));
     ["survey-grid", "survey-grid-labels", "ats-detail"].forEach(id => m.setLayoutProperty(id, "visibility", show.grid ? "visible" : "none"));
     ["borders-province", "borders-country"].forEach(id => m.getLayer(id) && m.setLayoutProperty(id, "visibility", show.borders ? "visible" : "none"));
     m.setLayoutProperty("selected", "visibility", show.wells ? "visible" : "none");

@@ -40,11 +40,11 @@ def test_exports_built_listed_and_streamed(temp_companies, tmp_path, monkeypatch
     conformed.build_conformed()
     S.build_operator_summary()
     folder = str(tmp_path / "latest")
-    keys = ["operators_monthly", "operators_yearly", "facilities_monthly", "deals", "operator_summary", "bc_land_holdings"]
+    keys = ["operators_monthly", "operators_yearly", "facilities_monthly", "deals", "operator_summary"]
     index = X.build_exports(folder, keys=keys)
 
     built = index["exports"]
-    assert set(built) == set(keys) - {"bc_land_holdings"}, "an export with no rows (no BC titles here) isn't listed"
+    assert set(built) == set(keys)
     assert index["data_through"] == "2026-08" and index["built_at"]
     monthly = built["operators_monthly"]
     assert monthly["grain"] == "Operator code × month" and monthly["rows"] > 0 and monthly["bytes"] > 0

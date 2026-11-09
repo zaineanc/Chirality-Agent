@@ -247,28 +247,6 @@ export const SOURCES = [
     ]
   },
   {
-    name: "BC petroleum and natural gas tenure",
-    short: "BC land (PNG titles)",
-    feeds: ["acquisitions"],
-    regions: ["British Columbia"],
-    provider: "Government of British Columbia",
-    site: "https://catalogue.data.gov.bc.ca/dataset/300c0980-b5e3-4202-b0da-d816f14fadad",
-    summary: "The Provincial Oil and Gas Tenure Registry Extract: every Crown petroleum and natural gas title in British Columbia, its holders and its land (the Map page's Land layer).",
-    contains: [
-      "Each title's type, status, issue date, term, first-term end, area, bonus paid and $/ha; its holders with their shares; its land by NTS unit or DLS section; its rights by zone; and its wells",
-      "Atlas draws each active title's land from its tract locations (NTS units exactly; DLS sections fitted to BC wells' surveyed locations), since the registry's title polygons aren't open; drawn areas match the registry's hectares within about 1%",
-      "Holders are company names, linked to codes by exact name; a title takes the colour of its largest holder"
-    ],
-    usedFor: "The Map page's Land layer, a title's details and the land inside a drawn area (hectares by holder, titles whose first term ends within a year, titles without wells)",
-    updates: "Published monthly; each update downloads it when it changed",
-    citedAs: [],
-    notes: "Contains information licensed under the Open Government Licence – British Columbia. Crown titles only, non-confidential records.",
-    files: [
-      { label: "Tenure registry extract (ips_extract.zip)", url: "https://catalogue.data.gov.bc.ca/dataset/300c0980-b5e3-4202-b0da-d816f14fadad/resource/c212a8a7-c625-4464-b9c8-4527c843f52f/download/ips_extract.zip" },
-      { label: "Open Government Licence – British Columbia", url: "https://www2.gov.bc.ca/gov/content/data/open-data/open-government-licence-bc" }
-    ]
-  },
-  {
     name: "Alberta Township System (ATS v4.1)",
     short: "Alberta township grid",
     feeds: [],

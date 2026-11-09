@@ -8,7 +8,7 @@ export const API = process.env.NODE_ENV === "production" ? "" : "http://localhos
 
 // What each call loads, as the progress bar names it; calls not listed (polls: status, warm-up, jobs) aren't shown
 const LABELS = [
-  ["/map/layers", "map"], ["/map/view", "map"], ["/map/land", "land titles"], ["/map/pipelines", "pipelines"], ["/map/detail", "details"],
+  ["/map/layers", "map"], ["/map/view", "map"], ["/map/pipelines", "pipelines"], ["/map/detail", "details"],
   ["/map/selection/details", "more details"], ["/map/selection", "selection"], ["/map/export", "selection export"],
   ["/data/production", "production"], ["/data/areas", "areas"], ["/data/incidents", "incident log"],
   ["/data/acquisitions", "acquisitions"], ["/exports", "exports"], ["/updates", "update history"], ["/export/", "export"]
@@ -50,8 +50,6 @@ export const sendErrorReport = () => (demoOn() ? Promise.reject(new Error(NOT_IN
 
 // The Map page: its layers (every operator, or a target's company group), one point's details, and a selection's
 // combined numbers (`body` = {wells, facilities, shapes, target}) or its CSV zip
-// BC land (active petroleum and natural gas titles) as GeoJSON, asked for when the Land layer is switched on
-export const getMapLand = target => request(`/map/land?${query({ target })}`);
 // Every Dominion Land Survey township's outline and label (Alberta's and Canada's official grids)
 export const getMapGrid = () => request("/map/grid");
 // The points in a view: { wells, facilities, incidents, dormant, moves } compact, or `grids` of counts when a layer has too

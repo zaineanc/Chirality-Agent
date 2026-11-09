@@ -24,7 +24,6 @@ SOURCES = [
     ("aer_inactive_wells", "AER inactive wells", 45),
     ("bcer", "BC Energy Regulator", 35),
     ("bcer_registers", "BC incidents, dormant wells and pipelines", 35),
-    ("bc_tenure", "BC land titles", 40),
     ("aer_spatial", "AER well, facility, release and pipeline locations", 35),
     ("sk_energy", "Saskatchewan wells, incidents and pipelines", 14),
     ("ghgrp", "GHGRP emissions", 400),
@@ -44,7 +43,7 @@ ALIASES = {"volumetric": "petrinex_volumetric", "volumetric_sk": "petrinex_volum
 # the update itself uses (UPDATE_NAMES; the rest are the same)
 GROUPS = {"petrinex_volumetric": "volumetric", "petrinex_volumetric_sk": "volumetric",
           "aer_well_licences": "aer", "aer_incidents": "aer", "aer_inactive_wells": "aer",
-          **{k: "pipeline" for k in ("bcer", "bcer_registers", "bc_tenure", "aer_spatial", "sk_energy", "ghgrp",
+          **{k: "pipeline" for k in ("bcer", "bcer_registers", "aer_spatial", "sk_energy", "ghgrp",
                                      "federal_grants", "petrinex_operator_history", "petrinex_business_associates",
                                      "petrinex_well_infrastructure")}}
 UPDATE_NAMES = {"petrinex_reference": "petrinex", "petrinex_volumetric": "volumetric_ab", "petrinex_volumetric_sk": "volumetric_sk"}

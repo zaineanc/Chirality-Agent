@@ -19,7 +19,6 @@ export default function DetailPanel({ detail, loading, error, onOpen, onClose, o
   if (detail.kind === "well") return <Well d={detail} siblings={siblings} onOpen={onOpen} onClose={onClose} onMore={onMore} on3d={on3d} rate={rate} />;
   if (detail.kind === "facility") return <Facility d={detail} onOpen={onOpen} onClose={onClose} onMore={onMore} />;
   if (detail.kind === "pipeline") return <Pipeline d={detail} onClose={onClose} />;
-  if (detail.kind === "title") return <Title d={detail} onOpen={onOpen} onClose={onClose} />;
   return <Incident d={detail} onClose={onClose} />;
 }
 
@@ -147,61 +146,6 @@ function Pipeline({ d, onClose }) {
   );
 }
 
-// The registry's title types seen in active titles
-const TITLE_TYPES = { PNG: "Petroleum and natural gas lease", NG: "Natural gas lease", DL: "Drilling licence", PD: "Permit",
-                      GP: "Geothermal permit", GL: "Geothermal lease" };
-const RIGHTS = { PNG: "Petroleum and natural gas", NG: "Natural gas", PET: "Petroleum", G: "Geothermal", U: "Underground storage" };
-
-function Title({ d, onOpen, onClose }) {
-  const today = new Date().toISOString().slice(0, 10);
-  const money = v => (v ? `$${num(v)}` : null);
-  return (
-    <Panel title={`Title ${d.id}`} sub={TITLE_TYPES[d.type] || d.type} onClose={onClose}>
-      <Rows rows={[["Status", d.status === "A" ? "Active" : "Cancelled"], ["Area", d.area_ha != null ? `${num(d.area_ha, 1)} ha` : null],
-                   ["Issued", d.issue_date], ["Term", d.term ? `${d.term} years` : null],
-                   [d.term_ends && d.term_ends < today ? "First term ended" : "First term ends", d.term_ends],
-                   ["Ended", d.ended], ["Bonus paid", money(d.bonus_paid)],
-                   ["Per hectare", d.dollar_per_ha ? `$${num(d.dollar_per_ha, 2)}` : null],
-                   ["Fractional cells", d.fractional ? `${d.fractional}, drawn whole` : null]]} />
-      {d.holders?.length > 0 && (
-        <div style={s.block}>
-          <span style={ui.label}>{d.holders.length > 1 ? `Held by ${d.holders.length} companies` : "Held by"}</span>
-          {d.holders.map(h => (
-            <div key={h.client_code} style={s.holder}>
-              <div style={s.history}>
-                <span>{h.group || h.name}{h.group && h.group !== h.name ? <span style={s.unit}> ({h.name})</span> : null}</span>
-                <span style={s.share}>{h.share != null ? `${num(h.share, 2)}%` : "share not given"}</span>
-              </div>
-              {h.share != null && <div style={s.track}><div style={{ ...s.bar, width: `${Math.max(h.share, 0.5)}%` }} /></div>}
-            </div>
-          ))}
-        </div>
-      )}
-      {d.rights?.length > 0 && (
-        <div style={s.block}>
-          <span style={ui.label}>Rights</span>
-          {d.rights.map((r, i) => (
-            <div key={i} style={s.right}>
-              {r.include ? "" : "Excludes "}{RIGHTS[r.right] || r.right || "Rights"}{r.zone ? `: ${r.zone}` : ""}
-              {d.tracts.length > 1 && <span style={s.unit}> · tract {r.tract}</span>}
-            </div>
-          ))}
-        </div>
-      )}
-      {d.tracts?.length > 0 && (
-        <div style={s.block}>
-          <span style={ui.label}>Land</span>
-          {d.tracts.map((t, i) => (
-            <div key={i} style={s.right}>{t.system === "TWP" ? `Township ${t.where}, sections` : `NTS ${t.where}, units`} {t.cells}</div>
-          ))}
-        </div>
-      )}
-      <Links title="Wells" onOpen={onOpen}
-        items={(d.wells || []).map(w => ({ kind: "well", id: w.id, label: `${w.name || w.id} (WA ${w.id})` }))} />
-    </Panel>
-  );
-}
-
 function Incident({ d, onClose }) {
   // AER gives each volume's unit; BC's are m³; Saskatchewan's records don't say
   const unit = d.volume_unit === "103m3" ? "10³m³" : d.volume_unit === "m3" || d.source === "bcer" ? "m³" : null;
@@ -230,10 +174,5 @@ const s = {
           padding: "2px 0", cursor: "pointer" },
   more: { ...ui.button, ...ui.buttonSecondary, padding: "6px 12px", alignSelf: "flex-start" },
   actions: { display: "flex", flexWrap: "wrap", gap: 8 },
-  history: { display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, color: C.textSoft },
-  right: { fontSize: 13, color: C.textSoft, overflowWrap: "anywhere" },
-  holder: { display: "flex", flexDirection: "column", gap: 3 },
-  share: { fontSize: 13, color: C.text, fontVariantNumeric: "tabular-nums", flex: "none" },
-  track: { height: 4, background: C.header, borderRadius: 2 },
-  bar: { height: 4, background: C.gold, borderRadius: 2 }
+  history: { display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, color: C.textSoft }
 };
