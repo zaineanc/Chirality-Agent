@@ -711,3 +711,30 @@ def test_well_id_index_ready_with_the_cache(map_db):
     map_db._cache.clear()
     d = map_db._data()                                            # from the saved copy
     assert "_id_index" in d and map_db._row_of(d, "00001") is not None
+
+
+def test_compare_follows_the_map_filters(map_db):
+    """Compare: each operator's wells as the map shows them, summed per month (wells' production, never facilities')."""
+    c = map_db.compare([["BC00010"], ["BC00011"]])
+    assert c["months"][-1] == "2026-08" and [g["wells"] for g in c["groups"]] == [3, 1]
+    northwind, prairie = (g["monthly"] for g in c["groups"])
+    assert northwind["boe_day"][-1] == round((300 * GAS_BOE + 31 * OIL_BOE) / DAYS_AUG, 1), "facility gas isn't added"
+    assert northwind["oil_bbl_day"][-1] == round(31 * OIL_BOE / DAYS_AUG, 1) and prairie["gas_e3m3_day"][-1] == round(600 / DAYS_AUG, 2)
+    shown = map_db.compare([["BC00010"]], statuses=["producing"])["groups"][0]
+    assert shown["wells"] == 1 and shown["monthly"]["boe_day"][-1] == round(300 * GAS_BOE / DAYS_AUG, 1), "the status ticks"
+    assert map_db.compare([["BC00010"]], province="AB")["groups"][0]["wells"] == 0
+    assert map_db.compare([["BC00010"]], layers=["facilities"])["groups"][0]["wells"] == 0, "wells layer off"
+    assert map_db.compare([["BC00010"]], field="NOWHERE")["groups"][0]["wells"] == 0
+
+
+def test_compare_details_per_operator(map_db):
+    """Compare's More details: each operator's wells by status, formations and largest wells, under the same filters."""
+    c = map_db.compare([["BC00010"], ["BC00011"]], details=True)
+    northwind, prairie = c["groups"]
+    assert sum(northwind["by_status"].values()) == 3 and northwind["by_status"]["producing"] == 1
+    assert [w[0] for w in northwind["top_wells"]][0] == "00001", "largest first"
+    assert prairie["by_status"] == {"producing": 1} and [w[0] for w in prairie["top_wells"]] == ["00003"]
+    assert "formations" in northwind
+    shown = map_db.compare([["BC00010"]], statuses=["producing"], details=True)["groups"][0]
+    assert shown["by_status"] == {"producing": 1}
+    assert "by_status" not in map_db.compare([["BC00010"]])["groups"][0], "only when asked"

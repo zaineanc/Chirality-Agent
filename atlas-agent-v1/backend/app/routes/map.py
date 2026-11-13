@@ -23,6 +23,7 @@ class MapSelection(BaseModel):
     field: str | None = None              # wells in this field only (None = every well)
     facility_statuses: list[str] | None = None  # the facility status groups shown (None = all)
     pipeline_statuses: list[str] | None = None  # the pipeline status groups shown (None = all)
+    details: bool = False                 # /map/compare: each operator's statuses, formations and largest wells too
 
 
 MAP_TARGETS = 2  # operators the map shows at once
@@ -247,6 +248,16 @@ def map_selection(body: MapSelection):
                          body.pipeline_statuses)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/map/compare")
+def map_compare(body: MapSelection):
+    """Home's Compare panel: each target's (company group's) wells as the map shows them, and their production per
+    month (the selection's filters; its points and shapes aren't used)."""
+    from ..pages.map_data import compare
+    groups = [_target_codes(t)[1] for t in _targets(body.target)]
+    return compare(groups, body.statuses, body.layers, _province(body.province), body.formation or None,
+                   body.field or None, body.details)
 
 
 @router.post("/map/selection/details")

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { OPERATOR_SHAPES, markStyle } from "../../constants/map";
 import { ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import PickList from "../data/PickList";
 import { sortedTargets } from "../../utils/targets";
@@ -46,7 +47,7 @@ export function OperatorPicker({ targets, value, onChange, max = 2, colours = []
     <span style={s.pills}>
       {value.map((name, i) => (
         <span key={name} style={{ ...s.pill, borderColor: `${colours[i]}88` }}>
-          <span style={{ ...s.dot, background: colours[i] }} aria-hidden="true" />
+          <span style={markStyle(OPERATOR_SHAPES[i], colours[i], 8)} aria-hidden="true" />
           <span style={s.text}>{name}</span>
         </span>
       ))}

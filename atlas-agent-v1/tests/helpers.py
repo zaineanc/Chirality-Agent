@@ -101,21 +101,32 @@ BCER_RECEIPT_HEADER = ["Fac Id Code", "Gas Prod Vol", "Lease Fuel", "Flared Gas"
 
 def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=(), w_status=(), drill_ev=(), compl_ev=(),
                     area=(), f_operator=(), facilities=(), f_receipt=(), wtr_inj=(), gas_inj=(), disposal=(), projects=(),
-                    codes=(), compl_wo=()):
+                    codes=(), compl_wo=(), form_top=()):
     """BCER's drill_csv.zip with the members Atlas reads: real titles and headers, rows only where given.
     `f_receipt` = (facility code, period YYYYMM, flared, vented, lease fuel[, gas, oil, water produced]) rows (gas 100,
     oil and water 0 when left out); the other columns are made up.
     `wtr_inj` / `gas_inj` = (wa, event, period, area, formation, pool, volume, project); `disposal` = (wa, event, year, month,
     water m³, gas 10³m³); `projects` = (area, formation, pool, project, name, type); `codes` = (table, code, description);
-    `compl_wo` = (wa, event, date YYYYMMDD, sub-activity, formation, workover key)."""
+    `compl_wo` = (wa, event, date YYYYMMDD, sub-activity, formation, workover key[, top m, base m, summary]);
+    `drill_ev` = (uwi, wa, event, spud[, rig release, TD m, contractor, TD UTM north, TD UTM east, directional flag]);
+    `wells` = (location, name, wa, lat, long, directional, operator, area[, surface UTM north, east, zone (10)]); `form_top` =
+    (wa, drilling event, formation, measured top m, TVD top m). Short rows are padded with empty values."""
+    pad = lambda rows, n: [tuple(r) + ("",) * (n - len(r)) for r in rows]
     import zipfile
     members = {
         "clients.csv": _bcer_csv(clients_title, ["Client Id", "Client Name", "Client Abbrev", "Client Eff Period"], clients),
         "wells.csv": _bcer_csv('"WELLS FILE"', ["Well Surf Loc", "Well Name", "WA Num", "Surf Nad83 Lat", "Surf Nad83 Long",
-                                                "Directional Flag", "Oper Id", "Well Area Name"], wells),
+                                                "Directional Flag", "Oper Id", "Well Area Name", "Surf UTM83 Northng",
+                                                "Surf UTM83 Eastng", "Surf UTM Zone Num"],
+                               [r if len(r) > 10 else tuple(r) + ("",) * (10 - len(r)) + ("10",) for r in wells]),
         "w_status.csv": _bcer_csv('"W_STATUS FILE"', ["Wa Num", "Mode Code", "Fluid Type", "Ops Type", "Status Eff Date",
                                                       "Status Term Date"], w_status),
-        "drill_ev.csv": _bcer_csv('"DRILL_EV FILE"', ["UWI", "WA NUM", "Drilling Event", "Spud Date"], drill_ev),
+        "drill_ev.csv": _bcer_csv('"DRILL_EV FILE"', ["UWI", "WA NUM", "Drilling Event", "Spud Date", "Rig Rels Date",
+                                                      "Td Depth (m)", "Contrctr", "Td utm83 northng (m)",
+                                                      "Td utm83 eastng (m)", "Dirctnl flag"], pad(drill_ev, 10)),
+        "form_top.csv": _bcer_csv('"FORM_TOP FILE"', ["UWI", "Wa_num", "Drillng_event_seq", "Oper_minstry_flag", "Formtn_code",
+                                                      "Meas_formtn_top_depth", "Tvd_formtn_top_depth "],
+                                  [("100", wa, ev, "O", form, md, tvd) for wa, ev, form, md, tvd in form_top]),
         "compl_ev.csv": _bcer_csv('"COMPL_EV FILE"', ["UWI", "Area_code", "Formtn_code", "Pool_seq", "Wa_num",
                                                       "Drillng_event_seq", "Compltn_event_seq"], compl_ev),
         "f_operator.csv": _bcer_csv('"F_OPERATOR FILE"', ["Fac Id Code", "Oper Id", "Fac Oper Eff Period",
@@ -151,7 +162,8 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
             "Compltn_top_depth (m)", "Compltn_base_depth (m)", "Openhole_diam (mm)", "Compltn_type", "Stimltn_type",
             "Flowng_press (kPa)", "Flow_rate (e3m3/d)", "Flow_rate_date", "Flow_fluid_type", "Stimltn_vol (m3)",
             "Stimltn_press (kPa)", "Flow_summry", "Compltn_summry", "Project_code", "Compltn_workover_key"],
-            [("100", "2000", form, "A", wa, ev, day, act) + ("",) * 14 + (key,) for wa, ev, day, act, form, key in compl_wo]),
+            [("100", "2000", r[4], "A", r[0], r[1], r[2], r[3], *(tuple(r[6:8]) + ("", ""))[:2]) + ("",) * 10
+             + ((r[8] if len(r) > 8 else ""), "", r[5]) for r in compl_wo]),
     }
     out = io_bytes()
     with zipfile.ZipFile(out, "w") as z:
@@ -160,14 +172,15 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
     return out.getvalue()
 
 
-def _bcer_prod_zip(old=(), new=()):
-    """BCER's prod_csv.zip with the two production members Atlas reads (real header with the stray space); `old` /
-    `new` = rows (wa, event, period, gas, oil, water, cond, days) for the 2016-2024 / 2025-on members."""
+def _bcer_prod_zip(old=(), new=(), older=()):
+    """BCER's prod_csv.zip with the three production members Atlas reads (real header with the stray space); `older` /
+    `old` / `new` = rows (wa, event, period, gas, oil, water, cond, days) for the 2007-2015 / 2016-2024 / 2025-on members."""
     import zipfile
     from backend.pipeline.step1_sources.bcer import PROD_COLUMNS
     header = [c + " " if c == "Prod_days" else c for c in PROD_COLUMNS]
     out = io_bytes()
     with zipfile.ZipFile(out, "w") as z:
+        z.writestr("zone_prd_2007_to_2015.csv", _bcer_csv('"ZONE_PRD_2007_TO_2015 FILE"', header, _prod_rows(older)))
         z.writestr("zone_prd_2016_to_2024.csv", _bcer_csv('"ZONE_PRD_2016_TO_2024 FILE"', header, _prod_rows(old)))
         z.writestr("zone_prd_2025_to_present.csv", _bcer_csv('"ZONE_PRD_2025_TO_present FILE"', header, _prod_rows(new)))
     return out.getvalue()

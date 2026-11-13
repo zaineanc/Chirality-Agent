@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { markStyle } from "../../constants/map";
 import { Check, ChevronDown, ChevronRight, EyeOff, RotateCcw } from "lucide-react";
 import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR, PIPELINE_COLOUR, GRID_COLOUR, BORDER_COLOUR,
          FACILITY_STATUS, PIPELINE_STATUS } from "../../constants/map";
@@ -120,7 +121,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
   const options = key => {
     if (key === "wells") {
       const legend = colourBy === "production" ? PRODUCTION.map(([, label, c]) => [rate === "month" ? monthLabel(label) : label, c])
-        : colourBy === "operator" ? [...operators.map(o => [o.name, o.colour]), ["Other", OTHER_COLOUR]] : null;
+        : colourBy === "operator" ? [...operators.map(o => [o.name, o.colour, o.shape]), ["Other", OTHER_COLOUR]] : null;
       return (
         <>
           <Segmented label="Colour wells by" options={COLOUR_BY} value={colourBy} onChange={onColourBy} />
@@ -129,9 +130,9 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
               label="Well statuses" all={firstStatuses} />
           ) : (
             <div style={s.ticks}>
-              {legend.map(([label, c]) => (
+              {legend.map(([label, c, shape]) => (
                 <div key={label} style={s.keyRow}>
-                  <span style={{ ...s.dot, background: c }} aria-hidden="true" />
+                  <span style={markStyle(shape, c, 10)} aria-hidden="true" />
                   <span style={s.name} title={label}>{label}</span>
                 </div>
               ))}

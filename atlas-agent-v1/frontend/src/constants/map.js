@@ -58,6 +58,13 @@ export const PRODUCTION = [
 // Colour by operator: the three operators with most wells shown get the validated hues, the rest are "Other"
 export const OPERATOR_COLOURS = ["#3987e5", "#199e70", "#d95926"];
 export const OTHER_COLOUR = "#a8a8a8";
+// The marker of each operator picked: the first's wells are dots, the second's diamonds (MapView's "wells-alt"), so
+// the two differ by shape as well as colour. markStyle: the same mark in a key, `size` px across.
+export const OPERATOR_SHAPES = ["circle", "diamond"];
+export const markStyle = (shape, colour, size) => (shape === "diamond"
+  ? { width: size * 0.72, height: size * 0.72, margin: size * 0.14, transform: "rotate(45deg)", background: colour,
+      flex: "none", display: "inline-block" }
+  : { width: size, height: size, borderRadius: "50%", background: colour, flex: "none", display: "inline-block" });
 
 // Facility and pipeline statuses as the map's filters group them (backend/app/pages/map_data.py has the raw values)
 export const FACILITY_STATUS = [

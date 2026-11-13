@@ -4,6 +4,7 @@
 export const PAGES = [
   { key: "home", label: "Home", path: "" },
   { key: "data", label: "Operator Data", path: "data" },
+  { key: "benchmarks", label: "Benchmarks", path: "benchmarks" },
   { key: "acquisitions", label: "Acquisitions", path: "acquisitions" },
   { key: "incidents", label: "Incidents", path: "incidents" },
   { key: "report", label: "Report", path: "report" },

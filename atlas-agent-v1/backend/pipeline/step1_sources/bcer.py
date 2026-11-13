@@ -2,9 +2,10 @@ import io
 import zipfile
 from datetime import date
 import pandas as pd
+import numpy as np
 from ...db import (business_associates, well_infrastructure, bc_well_production, volumes, facility_operator_history,
-                   bc_well_injection, bc_codes, bc_completions, bc_well_locations, bc_facilities,
-                   facility_volumes, volume_facilities)
+                   bc_well_injection, bc_codes, bc_completions, bc_frac_stages, bc_well_metrics, bc_well_locations,
+                   bc_facilities, facility_volumes, volume_facilities)
 from ...core.metrics import BC_NOT_BUILT
 from ...core import geo
 from ..common import quality
@@ -28,6 +29,10 @@ from ..common.silver import text, number
 # water_injected_m3 includes disposal too). codes.csv (formation names, scheme types...) is kept whole in bc_codes.
 # Wells: one row per well x drilling event (a well with no event gets event 00). A well's CURRENT status (the w_status row
 # with no termination date) sits on its LATEST event's row only, so counts are per well, like Alberta's wellbores.
+# Drilling and completions benchmark (2026-11-13): every frac stage (compl_wo.csv FRAC rows, all years) into
+# bc_frac_stages, and one row per well into bc_well_metrics (drill_ev.csv, form_top.csv, the stages, and each well's
+# first 6 / 12 producing months from the production history since 2007: zone_prd_2007_to_2015.csv is read for those only,
+# bc_well_production still starts in 2022). BCER publishes no proppant or fluid volumes (Stimltn_vol is empty).
 
 BASE = "https://iris.bcogc.ca/download/"
 FILES = {name: BASE + name for name in ("prod_csv.zip", "drill_csv.zip", "facindex.csv")}
@@ -37,6 +42,11 @@ MIN_FACILITY_PERIODS = 40_000  # f_operator.csv has 46,367
 MIN_PROD_ROWS = 400_000  # 505,579 completion-event months from 2022-01 (2026-10)
 MIN_PLACED_SHARE = 0.99  # wells.csv: 39,817 of 39,907 wells have NAD83 coordinates (2026-10)
 FIRST_PERIOD = "202201"  # Atlas holds volumes from 2022-01
+EARLY_FROM = "200701"    # the production history read for wells' first months (a well producing then: start unknown)
+PROD_MEMBERS = ("zone_prd_2007_to_2015.csv", "zone_prd_2016_to_2024.csv", "zone_prd_2025_to_present.csv")
+MIN_METRIC_WELLS = 30_000  # one bc_well_metrics row per wells.csv well (39,907)
+PAD_M = 60                # wells whose surface points are this close (chained) share a pad
+CAMPAIGN_GAP_DAYS = 120   # spuds on a pad further apart than this start a new drilling campaign
 NO_OPERATOR = "BC00000"  # BCER's own "No Operator or Non-Active Operator" client
 PRODUCTS = (("GAS", "gas_e3m3"), ("OIL", "oil_m3"), ("COND", "cond_m3"), ("WATER", "water_m3"))  # ids metrics.VOLUMES reads
 
@@ -45,13 +55,18 @@ PROD_COLUMNS = ["Wa_num", "Compltn_event_seq", "Prod_period", "UWI", "Area_code"
                 "Gas_prod_cum (e3m3)", "Oil_prod_cum (m3)", "Water_prod_cum (m3)", "Cond_prod_cum (m3)", "Project_code"]
 # (file, member) -> the columns the later steps read; a missing one means BCER changed the layout
 MEMBERS = {
+    ("prod_csv.zip", "zone_prd_2007_to_2015.csv"): PROD_COLUMNS,
     ("prod_csv.zip", "zone_prd_2016_to_2024.csv"): PROD_COLUMNS,
     ("prod_csv.zip", "zone_prd_2025_to_present.csv"): PROD_COLUMNS,
     ("drill_csv.zip", "clients.csv"): ["Client Id", "Client Name", "Client Abbrev", "Client Eff Period"],
     ("drill_csv.zip", "wells.csv"): ["Well Surf Loc", "Well Name", "WA Num", "Surf Nad83 Lat", "Surf Nad83 Long",
-                                    "Directional Flag", "Oper Id", "Well Area Name"],
+                                    "Directional Flag", "Oper Id", "Well Area Name", "Surf UTM83 Northng", "Surf UTM83 Eastng",
+                                    "Surf UTM Zone Num"],
     ("drill_csv.zip", "w_status.csv"): ["Wa Num", "Mode Code", "Fluid Type", "Ops Type", "Status Eff Date", "Status Term Date"],
-    ("drill_csv.zip", "drill_ev.csv"): ["UWI", "WA NUM", "Drilling Event", "Spud Date"],
+    ("drill_csv.zip", "drill_ev.csv"): ["UWI", "WA NUM", "Drilling Event", "Spud Date", "Rig Rels Date", "Td Depth (m)",
+                                       "Contrctr", "Td utm83 northng (m)", "Td utm83 eastng (m)"],
+    ("drill_csv.zip", "form_top.csv"): ["Wa_num", "Drillng_event_seq", "Formtn_code", "Meas_formtn_top_depth",
+                                       "Tvd_formtn_top_depth"],
     ("drill_csv.zip", "f_operator.csv"): ["Fac Id Code", "Oper Id", "Fac Oper Eff Period", "Fac Oper Term Period"],
     ("drill_csv.zip", "facilities.csv"): ["Fac Id Code", "Fac Name", "Fac Class Code"],
     ("drill_csv.zip", "area.csv"): ["Area Code", "Area Desc"],
@@ -66,8 +81,9 @@ MEMBERS = {
     ("drill_csv.zip", "projects.csv"): ["Area Code", "Formtn Code", "Pool Seq", "Project Code", "Project Type"],
     ("drill_csv.zip", "codes.csv"): ["Table ID", "Code", "Description"],
     ("drill_csv.zip", "compl_wo.csv"): ["Formtn_code", "Wa_num", "Compltn_event_seq", "Compltn_date", "Compltn_sub_act",
+                                        "Compltn_top_depth (m)", "Compltn_base_depth (m)", "Compltn_summry",
                                         "Compltn_workover_key"],
-    ("drill_csv.zip", "compl_ev.csv"): ["Area_code", "Wa_num", "Drillng_event_seq", "Compltn_event_seq"],
+    ("drill_csv.zip", "compl_ev.csv"): ["Area_code", "Formtn_code", "Wa_num", "Drillng_event_seq", "Compltn_event_seq"],
     ("facindex.csv", None): ["Facility Code", "Facility Name", "Facility Type", "Operator Code", "Operator Name", "Location",
                              "Class Code", "Compressor Power", "Date Status", "Operations Termination Date",
                              "Operations Effective Date"],
@@ -202,15 +218,47 @@ def _facilities(facindex, wells):
     return out.merge(_facility_points(index, wells), on="facility_id", how="left")
 
 
-def _production(prod, drill):
-    """bc_well_production: the two current production members from 2022-01 (month YYYY-MM), each well's current operator
-    from wells.csv (BC00000 when it has none). One row per completion event x month, as published."""
+def _read_production(prod):
+    """The production members since 2007, read once: (the rows from 2022-01, as published, for bc_well_production;
+    each well's monthly totals since 2007 over its completion events: wa, period YYYYMM, gas, liquids (oil + condensate),
+    water, days)."""
     wanted = [c.strip() for c in PROD_COLUMNS if "_cum" not in c and c != "Project_code"]
-    parts = []
-    for member in ("zone_prd_2016_to_2024.csv", "zone_prd_2025_to_present.csv"):
+    recent, monthly = [], []
+    for member in PROD_MEMBERS:
         df = read_member(prod, member, usecols=wanted)
-        parts.append(df[df.Prod_period >= FIRST_PERIOD])
-    df = pd.concat(parts, ignore_index=True)
+        df = df[df.Prod_period.str.strip() >= EARLY_FROM]
+        recent.append(df[df.Prod_period >= FIRST_PERIOD])
+        m = pd.DataFrame({"wa": df.Wa_num.str.strip().str.zfill(5), "period": df.Prod_period.str.strip().str[:6],
+                          "gas": number(df["Gas_prod_vol (e3m3)"]).fillna(0),
+                          "liquids": number(df["Oil_prod_vol (m3)"]).fillna(0) + number(df["Cond_prod_vol (m3)"]).fillna(0),
+                          "water": number(df["Water_prod_vol (m3)"]).fillna(0), "days": number(df.Prod_days).fillna(0)})
+        monthly.append(m.groupby(["wa", "period"], as_index=False).sum())
+    monthly = pd.concat(monthly, ignore_index=True).groupby(["wa", "period"], as_index=False).sum()
+    return pd.concat(recent, ignore_index=True), monthly
+
+
+def _early_production(monthly):
+    """Each well's first 6 and 12 producing months (a month with any volume or producing days) from `monthly`
+    (_read_production): totals, None for a well with fewer; first month None when it was producing at EARLY_FROM (its
+    start is before the history read)."""
+    m = monthly[(monthly[["gas", "liquids", "water", "days"]] > 0).any(axis=1)].sort_values(["wa", "period"])
+    m = m.assign(n=m.groupby("wa").cumcount() + 1)
+    first = m.groupby("wa").period.min()
+    out = pd.DataFrame({"first_prod_month": (first.str[:4] + "-" + first.str[4:6]).where(first != EARLY_FROM, None),
+                        "prod_months": m.groupby("wa").size()})
+    for n in (6, 12):
+        sums = m[m.n <= n].groupby("wa")[["gas", "liquids", "water", "days"]].sum()
+        sums = sums.where(out.prod_months.reindex(sums.index) >= n).where(out.first_prod_month.reindex(sums.index).notna())
+        for column in ("gas", "liquids", "water"):
+            out[f"{column}_{n}"] = sums[column]
+        if n == 12:
+            out["prod_days_12"] = sums["days"]
+    return out
+
+
+def _production(df, drill):
+    """bc_well_production: the production rows from 2022-01 (_read_production; month YYYY-MM), each well's current
+    operator from wells.csv (BC00000 when it has none). One row per completion event x month, as published."""
     wells = read_member(drill, "wells.csv", usecols=["WA Num", "Oper Id"]).drop_duplicates("WA Num")
     operator = pd.Series(wells["Oper Id"].map(bc_code).values, index=wells["WA Num"].str.strip().str.zfill(5))
     wa = df.Wa_num.str.strip().str.zfill(5)
@@ -350,13 +398,147 @@ def _injection_volumes(injection, operators):
         "activity_id": "INJ", "product_id": "WATER", "volume": sums.volume, "province": "BC"})
 
 
-def _completions(drill):
-    """bc_completions rows: completion and workover records (compl_wo.csv) dated from 2022-01-01, one per record, with
-    the well's current operator."""
+def _read_completions(drill):
+    """compl_wo.csv's columns the completions and frac stages use, read once (74 MB)."""
+    return read_member(drill, "compl_wo.csv", usecols=["Formtn_code", "Wa_num", "Compltn_event_seq", "Compltn_date",
+                                                        "Compltn_sub_act", "Compltn_top_depth (m)", "Compltn_base_depth (m)",
+                                                        "Compltn_summry", "Compltn_workover_key"])
+
+
+def _frac_stages(compl):
+    """bc_frac_stages: compl_wo.csv's FRAC records (every year), less those whose summary says the stage wasn't fracked
+    ("No frac on stage 40.")."""
+    df = compl[(compl.Compltn_sub_act.str.strip() == "FRAC")
+               & ~compl.Compltn_summry.str.contains(r"\bno frac", case=False, regex=True)]
+    df = df.drop_duplicates("Compltn_workover_key", keep="last")
+    return pd.DataFrame({
+        "work_key": df.Compltn_workover_key.str.strip(), "wa_num": df.Wa_num.str.strip().str.zfill(5),
+        "event": df.Compltn_event_seq.str.strip(), "date": _iso(df.Compltn_date), "formation_code": text(df.Formtn_code),
+        "top_m": number(df["Compltn_top_depth (m)"]), "base_m": number(df["Compltn_base_depth (m)"])})
+
+
+def _pads(east, north, zone):
+    """A pad number per well (positional): wells whose surface points (UTM metres, `zone` keeping zones apart) are within
+    PAD_M of each other, chained; a well without coordinates is its own pad. Points are bucketed in PAD_M cells, so
+    only the 9 neighbouring cells are compared, then pairs are joined with union-find."""
+    n = len(east)
+    parent = np.arange(n)
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    x, y = np.asarray(east, dtype=float), np.asarray(north, dtype=float) + np.nan_to_num(np.asarray(zone, dtype=float)) * 1e7
+    ok = ~(np.isnan(x) | np.isnan(y))
+    pts = pd.DataFrame({"i": np.flatnonzero(ok), "x": x[ok], "y": y[ok]})
+    pts["cx"], pts["cy"] = np.floor(pts.x / PAD_M).astype(np.int64), np.floor(pts.y / PAD_M).astype(np.int64)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            other = pts.assign(cx=pts.cx + dx, cy=pts.cy + dy)
+            pairs = pts.merge(other, on=["cx", "cy"], suffixes=("", "_o"))
+            pairs = pairs[(pairs.i < pairs.i_o) & (np.hypot(pairs.x - pairs.x_o, pairs.y - pairs.y_o) <= PAD_M)]
+            for a, b in zip(pairs.i.values, pairs.i_o.values):
+                ra, rb = root(a), root(b)
+                if ra != rb:
+                    parent[max(ra, rb)] = min(ra, rb)
+    return np.array([root(i) for i in range(n)])
+
+
+def _campaigns(pad, spud, released):
+    """(wells, days per well) of each well's drilling campaign: wells of a pad in spud order, a new campaign where the
+    next spud is more than CAMPAIGN_GAP_DAYS after the previous; days = last rig release - first spud. Wells without a
+    spud date get None."""
+    df = pd.DataFrame({"pad": pad, "spud": spud.values, "released": released.values}).reset_index(drop=True)
+    has = df.spud.notna()
+    d = df[has].sort_values(["pad", "spud"])
+    gap = d.groupby("pad").spud.diff().dt.days
+    d["campaign"] = (gap.isna() | (gap > CAMPAIGN_GAP_DAYS)).cumsum()
+    c = d.groupby("campaign").agg(wells=("pad", "size"), first=("spud", "min"), last=("released", "max"))
+    c["per_well"] = ((c["last"] - c["first"]).dt.days / c.wells).where(lambda v: v >= 0)
+    wells = pd.Series(np.nan, index=df.index)
+    per_well = pd.Series(np.nan, index=df.index)
+    wells[d.index] = d.campaign.map(c.wells).values
+    per_well[d.index] = d.campaign.map(c.per_well).values
+    return wells, per_well
+
+
+def _well_metrics(drill, stages, early):
+    """bc_well_metrics (see backend/db): one row per wells.csv well, from its drilling events, `stages`
+    (_frac_stages), its target formation's top and `early` (_early_production)."""
+    wa = lambda s: s.str.strip().str.zfill(5)
+    wells = read_member(drill, "wells.csv", usecols=["WA Num", "Well Name", "Oper Id", "Surf UTM83 Northng",
+                                                      "Surf UTM83 Eastng", "Surf UTM Zone Num",
+                                                      "Directional Flag"]).drop_duplicates("WA Num")
+    wells.index = wa(wells["WA Num"])
+    ev = read_member(drill, "drill_ev.csv", usecols=["WA NUM", "Drilling Event", "Spud Date", "Rig Rels Date", "Td Depth (m)",
+                                                      "Contrctr", "Td utm83 northng (m)", "Td utm83 eastng (m)"])
+    ev = ev.assign(wa=wa(ev["WA NUM"]), event=ev["Drilling Event"].str.strip().str.zfill(2)).sort_values(["wa", "event"])
+    events = ev.groupby("wa").size()
+    first = ev.drop_duplicates("wa").set_index("wa").reindex(wells.index)
+    spud = pd.to_datetime(first["Spud Date"].str.strip(), format="%Y%m%d", errors="coerce")
+    released = pd.to_datetime(first["Rig Rels Date"].str.strip(), format="%Y%m%d", errors="coerce")
+    days = (released - spud).dt.days
+    reach = np.hypot(number(first["Td utm83 northng (m)"]) - number(wells["Surf UTM83 Northng"]),
+                     number(first["Td utm83 eastng (m)"]) - number(wells["Surf UTM83 Eastng"]))
+    has_bottom = (number(first["Td utm83 northng (m)"]) > 0) & (number(wells["Surf UTM83 Northng"]) > 0)
+    rig = text(first.Contrctr).str[:40]
+    # the target: the formation most stages were in, else the first completion's; the field: the first completion's area
+    compl = read_member(drill, "compl_ev.csv", usecols=["Wa_num", "Area_code", "Formtn_code", "Compltn_event_seq"])
+    compl = compl.assign(wa=wa(compl.Wa_num)).sort_values(["wa", "Compltn_event_seq"]).drop_duplicates("wa").set_index("wa")
+    area = read_member(drill, "area.csv").drop_duplicates("Area Code", keep="last").set_index("Area Code")["Area Desc"]
+    placed = stages[stages.top_m > 0]
+    by_well = stages.groupby("wa_num").agg(frac_stages=("work_key", "size"), frac_first=("date", "min"),
+                                           frac_last=("date", "max"))
+    by_well["treated_m"] = placed.groupby("wa_num").base_m.max() - placed.groupby("wa_num").top_m.min()
+    by_well["target"] = stages.dropna(subset=["formation_code"]).groupby("wa_num").formation_code.agg(
+        lambda f: f.value_counts().index[0])
+    s = by_well.reindex(wells.index)
+    target = s.target.fillna(text(compl.Formtn_code).reindex(wells.index))
+    tops = read_member(drill, "form_top.csv", usecols=["Wa_num", "Drillng_event_seq", "Formtn_code", "Meas_formtn_top_depth",
+                                                        "Tvd_formtn_top_depth"])
+    tops = pd.DataFrame({"wa": wa(tops.Wa_num), "formation": tops.Formtn_code.str.strip(),
+                         "md": number(tops.Meas_formtn_top_depth), "tvd": number(tops.Tvd_formtn_top_depth)})
+    tops = tops[tops.md > 0].sort_values("md").drop_duplicates(["wa", "formation"]).set_index(["wa", "formation"])
+    keys = pd.MultiIndex.from_arrays([wells.index, target.fillna("")])
+    e = early.reindex(wells.index)
+    out = pd.DataFrame({
+        "wa_num": wells.index, "operator_ba": wells["Oper Id"].map(bc_code).values,
+        "field_name": text(compl.Area_code.reindex(wells.index).str.strip().map(area)).str[:60].values,
+        "spud_date": spud.dt.strftime("%Y-%m-%d").values, "rig_release_date": released.dt.strftime("%Y-%m-%d").values,
+        "drill_days": days.where(days >= 0).values, "td_m": number(first["Td Depth (m)"]).where(lambda v: v > 0).values,
+        "reach_m": reach.where(has_bottom).round(0).values, "rig": rig.values,
+        "contractor": rig.str.replace(r"\s+(?:NO\.?\s*)?#?\d+[A-Z]?$", "", regex=True).str[:40].values,
+        "drilling_events": events.reindex(wells.index).fillna(0).astype(int).values,
+        "target_formation": target.values,
+        "target_top_md": tops.md.reindex(keys).values, "target_top_tvd": tops.tvd.reindex(keys).values,
+        "frac_stages": s.frac_stages.fillna(0).astype(int).values, "frac_first": s.frac_first.values,
+        "frac_last": s.frac_last.values, "treated_m": s.treated_m.values,
+        **{c: e[c].values for c in ("first_prod_month", "prod_months", "gas_6", "liquids_6", "water_6", "gas_12",
+                                    "liquids_12", "water_12", "prod_days_12")}})
+    hz = wells["Well Name"].str.upper().str.contains(r"(?:^|[^A-Z0-9])HZ(?:[^A-Z0-9]|$)").values
+    pad = _pads(number(wells["Surf UTM83 Eastng"]).where(lambda v: v > 0).values,
+                number(wells["Surf UTM83 Northng"]).where(lambda v: v > 0).values, number(wells["Surf UTM Zone Num"]).values)
+    lowest = pd.Series(wells.index.values).groupby(pad).transform("min").values  # the pad's lowest WA number names it
+    campaign_wells, per_well = _campaigns(pad, spud.reset_index(drop=True), released.reset_index(drop=True))
+    out["pad_id"] = lowest
+    out["campaign_wells"] = campaign_wells.values
+    out["campaign_days_per_well"] = per_well.round(1).values
+    long = lambda c, at: pd.to_numeric(out[c], errors="coerce").fillna(0).values >= at
+    # 300+ m fracked counts only on a directional well: a vertical one fracked in zones 300 m apart isn't horizontal
+    directional = (wells["Directional Flag"].str.strip() == "Y").values
+    out["horizontal"] = (hz | long("reach_m", 500) | (directional & long("treated_m", 300))).astype(int)
+    out = out.replace({np.nan: None})
+    out["prod_months"] = out.prod_months.fillna(0).astype(int)
+    return out
+
+
+def _completions(df, drill):
+    """bc_completions rows: completion and workover records (compl_wo.csv, read by _read_completions) dated from
+    2022-01-01, one per record, with the well's current operator."""
     wells = read_member(drill, "wells.csv", usecols=["WA Num", "Oper Id"]).drop_duplicates("WA Num")
     operator = pd.Series(wells["Oper Id"].map(bc_code).values, index=wells["WA Num"].str.strip().str.zfill(5))
-    df = read_member(drill, "compl_wo.csv", usecols=["Formtn_code", "Wa_num", "Compltn_event_seq", "Compltn_date",
-                                                     "Compltn_sub_act", "Compltn_workover_key"])
     df = df[df.Compltn_date.str.strip() >= FIRST_PERIOD + "01"].drop_duplicates("Compltn_workover_key", keep="last")
     wa = df.Wa_num.str.strip().str.zfill(5)
     return pd.DataFrame({
@@ -406,9 +588,9 @@ class BCERSource(PipelineSource):
     key = "bcer"
     name = "BC Energy Regulator"
     provinces = ("BC",)
-    rules_version = 12  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection;
+    rules_version = 13  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection;
     # 8: completions; 9: flaring and injection capped at production's latest month; 10: well coordinates; 11: facility list;
-    # 12: production per facility
+    # 12: production per facility; 13: frac stages and well metrics (drilling and completions benchmark)
 
     def fetch(self, previous):
         return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=600))
@@ -429,7 +611,11 @@ class BCERSource(PipelineSource):
         for column in ("corporate_status", "status_date", "amalgamated_into", "amalgamated_into_name", "amalgamation_recorded"):
             ba[column] = None
         no_links = pd.DataFrame(columns=["published_name", "business_number", "ba_code", "method"])
-        production = _production(raw["prod_csv.zip"], raw["drill_csv.zip"])
+        recent, monthly = _read_production(raw["prod_csv.zip"])
+        production = _production(recent, raw["drill_csv.zip"])
+        compl = _read_completions(raw["drill_csv.zip"])
+        stages = _frac_stages(compl)
+        metrics = _well_metrics(raw["drill_csv.zip"], stages, _early_production(monthly))
         # the drilling zip is weekly, production monthly: months after production's latest wait for it, so BC never
         # shows a month with flaring or injection but no production
         last = production.month.max() if len(production) else None
@@ -447,7 +633,8 @@ class BCERSource(PipelineSource):
         codes = codes[codes.table_id != ""].drop_duplicates(["table_id", "code"], keep="last")
         return {business_associates: ba, well_infrastructure: _wells(raw["drill_csv.zip"]),
                 bc_well_production: production, bc_well_injection: injection, bc_codes: codes,
-                bc_completions: _completions(raw["drill_csv.zip"]), bc_well_locations: locations,
+                bc_completions: _completions(compl, raw["drill_csv.zip"]), bc_frac_stages: stages,
+                bc_well_metrics: metrics, bc_well_locations: locations,
                 bc_facilities: facilities, facility_volumes: by_facility,
                 volume_facilities: _volume_facilities(by_facility, facilities),
                 volumes: pd.concat([_production_volumes(production, ba), flaring,
@@ -524,6 +711,18 @@ class BCERSource(PipelineSource):
                           "facilities (cancelled permits left out) with coordinates"),
         ]
 
+    def metric_checks(self, tables):
+        m, s = tables[bc_well_metrics], tables[bc_frac_stages]
+        recent = m[(m.spud_date.fillna("") >= "2015") & (m.horizontal == 1)]
+        fracked = float((recent.frac_stages > 0).mean()) if len(recent) else 1.0
+        return [
+            quality.min_rows(m, MIN_METRIC_WELLS, "BC well metrics"),
+            quality.unique(m, ["wa_num"], "BC well metrics unique well"),
+            quality.unique(s, ["work_key"], "BC frac stages unique"),
+            quality.Check("BC horizontal wells since 2015 with frac stages", "pass" if fracked >= 0.8 else "warn",
+                          f"{fracked:.1%} of {len(recent):,}", "most horizontal wells are fracked"),
+        ]
+
     def checks(self, tables, links):
         b, w = tables[business_associates], tables[well_infrastructure]
         other = sum(int((df.province != "BC").sum()) for df in tables.values() if "province" in df.columns)
@@ -537,4 +736,5 @@ class BCERSource(PipelineSource):
                           "a scoped source must never write another province's rows"),
         ] + (self.production_checks(tables) + self.flaring_checks(tables) if bc_well_production in tables else []) \
             + (self.facility_history_checks(tables) if facility_operator_history in tables else []) \
-            + (self.location_checks(tables) if bc_well_locations in tables else [])
+            + (self.location_checks(tables) if bc_well_locations in tables else []) \
+            + (self.metric_checks(tables) if bc_well_metrics in tables else [])

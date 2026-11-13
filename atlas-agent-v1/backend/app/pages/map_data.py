@@ -1043,15 +1043,9 @@ def _selection_details(wells, facilities, shapes, codes, statuses, layers, provi
     d = _data()
     w_mask, f_mask, i_mask = _select(d, wells, facilities, shapes, codes, statuses, layers, province, formation, field,
                                      facility_statuses, pipeline_statuses)[:3]
-    days, m, p = d["days"], d["matrix"], d["products"]
+    days, m = d["days"], d["matrix"]
     rows = _rows_of(d, w_mask)
-    total = lambda k: p[k][rows].sum(axis=0, dtype=np.float64)
-    per_day = lambda k, digits: [round(float(v), digits) for v in total(k) / days]
-    monthly = {"months": d["months"], "boe_day": [round(float(v), 1) for v in m[rows].sum(axis=0, dtype=np.float64) / days],
-               "oil_bbl_day": [round(float(v) * BBL_PER_M3, 1) for v in total("oil_m3") / days],
-               "cond_bbl_day": [round(float(v) * BBL_PER_M3, 1) for v in total("cond_m3") / days],
-               "gas_e3m3_day": per_day("gas_e3m3", 2), "water_m3_day": per_day("water_m3", 1),
-               "wells_reporting": [int(v) for v in (m[rows] > 0).sum(axis=0)]}
+    monthly = {"months": d["months"], **_monthly_products(d, rows)}
     chosen = d["wells"][w_mask]
     names = lambda c: d["operators"].get(c, [c])[0]
     top_ops = chosen.groupby("operator").boe_12m.sum().sort_values(ascending=False)
@@ -1081,6 +1075,53 @@ def _selection_details(wells, facilities, shapes, codes, statuses, layers, provi
                    "to_name": names(r.operator_ba), "facilities": int(r.facility_id)}
                   for r in mv.sort_values("start_month").itertuples()],
     }
+
+
+def _monthly_products(d, rows):
+    """The production matrices' rows summed per month, per day: boe, oil and condensate (bbl), gas (10³m³), water (m³),
+    and the wells reporting."""
+    days, m, p = d["days"], d["matrix"], d["products"]
+    total = lambda k: p[k][rows].sum(axis=0, dtype=np.float64)
+    per_day = lambda k, digits: [round(float(v), digits) for v in total(k) / days]
+    return {"boe_day": [round(float(v), 1) for v in m[rows].sum(axis=0, dtype=np.float64) / days],
+            "oil_bbl_day": [round(float(v) * BBL_PER_M3, 1) for v in total("oil_m3") / days],
+            "cond_bbl_day": [round(float(v) * BBL_PER_M3, 1) for v in total("cond_m3") / days],
+            "gas_e3m3_day": per_day("gas_e3m3", 2), "water_m3_day": per_day("water_m3", 1),
+            "wells_reporting": [int(v) for v in (m[rows] > 0).sum(axis=0)]}
+
+
+def compare(groups, statuses=None, layers=None, province=None, formation=None, field=None, details=False):
+    """Home's Compare panel: for each group of BA codes (an operator's company group), its wells as the map shows
+    them (the province, formation, field and status filters; none while the wells layer is off), with their production
+    summed per month (_monthly_products: the wells' own volumes, never facility totals). With `details` (its More
+    details window), each group's wells by status, formation shares (last 12 months) and largest wells too."""
+    d = _data()
+    w = d["wells"]
+    keep = np.ones(len(w), dtype=bool) if layers is None or "wells" in layers else np.zeros(len(w), dtype=bool)
+    if province is not None:
+        keep &= (w.province == province).values
+    status = _status_keep(w, "wells", statuses)
+    if status is not None:
+        keep &= status
+    if formation or field:
+        keep &= _wells_mask(d, formation, field)
+    out = []
+    for codes in groups:
+        mask = keep & w.operator.isin(list(codes)).values
+        rows = _rows_of(d, mask)
+        group = {"wells": int(mask.sum()), "monthly": _monthly_products(d, rows)}
+        if details:
+            chosen = w[mask]
+            f = d["formations"]
+            by_formation = f[f.prow.isin(rows)].groupby("formation").boe.sum().sort_values(ascending=False)
+            share_total = by_formation.sum()
+            top = chosen[chosen.boe_12m > 0].sort_values("boe_12m", ascending=False).head(TOP_WELLS)
+            group.update({
+                "by_status": _as_text(chosen.status).value_counts().to_dict(),
+                "formations": [[n, round(float(v / share_total), 4)] for n, v in by_formation.items() if share_total and v > 0],
+                "top_wells": [[r.id, r.well_name or r.label, r.status, float(r.boe_day)] for r in top.itertuples()]})
+        out.append(group)
+    return _plain({"months": d["months"], "latest_month": d["latest"], "groups": out})
 
 
 def export_zip(wells, facilities, shapes, codes=None, statuses=None, layers=None, province=None, formation=None, field=None,

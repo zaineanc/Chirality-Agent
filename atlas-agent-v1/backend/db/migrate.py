@@ -57,3 +57,22 @@ def _add_missing_keys(engine):
                 raise
         print(f"[db] {table.name}: primary key ({', '.join(wanted)}) added, {after:,} rows"
               + (f", {before - after:,} repeated keys left out" if before != after else ""))
+
+
+def _recreate_stale_empty_tables(engine):
+    """An empty table made from an older definition (a column added since, before any update filled it: 2026-11-13,
+    bc_well_metrics made by an app started mid-change) is dropped and made again from the current definition.
+    create_all never changes a table that exists, and with no rows nothing is lost. Tables with rows are left alone."""
+    inspector = inspect(engine)
+    for table in metadata.sorted_tables:
+        if not inspector.has_table(table.name):
+            continue
+        stored = {c["name"] for c in inspector.get_columns(table.name)}
+        if {c.name for c in table.columns} <= stored:
+            continue
+        with engine.begin() as conn:
+            if conn.execute(text(f'SELECT 1 FROM "{table.name}"')).first() is not None:
+                continue
+            table.drop(conn)
+            table.create(conn)
+        print(f"[db] {table.name}: empty table made again with its current columns")

@@ -116,6 +116,62 @@ bc_completions = Table(
     Column("operator_ba", String(10)),
 )
 
+# Silver: BC Energy Regulator frac stages (compl_wo.csv FRAC records, every year): one row per stage with its measured
+# interval; stages BCER's summary says weren't fracked are left out
+bc_frac_stages = Table(
+    "bc_frac_stages", metadata,
+    Column("work_key", String(12), primary_key=True),
+    Column("wa_num", String(10), nullable=False),
+    Column("event", String(4)),                            # completion event
+    Column("date", String(10)),
+    Column("formation_code", String(8)),
+    Column("top_m", Float),                                # measured depth
+    Column("base_m", Float),
+    Index("ix_bc_frac_stages_wa", "wa_num"),
+)
+
+# Silver: one row per BC well for drilling and completion benchmarks (BCER drill_csv.zip + prod_csv.zip). Drilling from
+# its first drilling event (drill_ev.csv): days spud to rig release, measured depth, reach (surface to bottom hole, where
+# BCER gives bottom-hole coordinates: mostly wells from 2019 on), rig and contractor (the rig's name without its number).
+# Fracs from bc_frac_stages; the target formation = the stages' (else the first completion's), its top from form_top.csv.
+# Early production = the first 6 / 12 producing months (months with volume or producing days, every completion event
+# summed) from the production history since 2007 (None when the well has fewer, or was producing in 2007-01: its start is
+# unknown). The operator is the well's CURRENT one (wells.csv): BC records no operator at drilling time.
+bc_well_metrics = Table(
+    "bc_well_metrics", metadata,
+    Column("wa_num", String(10), primary_key=True),
+    Column("operator_ba", String(10)),
+    Column("field_name", String(60)),
+    Column("horizontal", Integer),                         # 1: HZ in its name, a reach over 500 m, or directional and 300+ m fracked
+    Column("spud_date", String(10)),
+    Column("rig_release_date", String(10)),
+    Column("drill_days", Float),
+    Column("td_m", Float),
+    Column("reach_m", Float),
+    Column("rig", String(40)),                             # "PRECISION 546"
+    Column("contractor", String(40)),                      # "PRECISION"
+    Column("drilling_events", Integer),
+    # the pad: wells whose surface points are within 60 m (chained), named after its lowest WA number; its drilling
+    # campaigns split where spuds are 120+ days apart. Days per well = (campaign's last rig release - first spud) / wells:
+    # comparable between operators, unlike one well's spud to rig release (pads are batch drilled)
+    Column("pad_id", String(12)),
+    Column("campaign_wells", Integer),
+    Column("campaign_days_per_well", Float),
+    Column("target_formation", String(8)),                 # bc_codes FORT
+    Column("target_top_md", Float),
+    Column("target_top_tvd", Float),
+    Column("frac_stages", Integer),
+    Column("frac_first", String(10)),
+    Column("frac_last", String(10)),
+    Column("treated_m", Float),                            # deepest stage base - shallowest stage top
+    Column("first_prod_month", String(7)),
+    Column("prod_months", Integer),                        # producing months in the history
+    Column("gas_6", Float), Column("liquids_6", Float), Column("water_6", Float),          # 10³m³; m³ oil + condensate; m³
+    Column("gas_12", Float), Column("liquids_12", Float), Column("water_12", Float),
+    Column("prod_days_12", Float),
+    Index("ix_bc_well_metrics_operator", "operator_ba"),
+)
+
 # Silver: BC Energy Regulator code lists (codes.csv): formation names (table FORT), scheme types (PROJ) and the rest
 bc_codes = Table(
     "bc_codes", metadata,

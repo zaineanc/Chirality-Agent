@@ -5,8 +5,8 @@ import ColumnChart from "../data/ColumnChart";
 import StatTiles from "../data/StatTiles";
 import RangeBrush from "../data/RangeBrush";
 import { BLUE, AQUA, ORANGE, TOTAL, BBL_PER_M3, BOE_PER_E3M3, whole, compact, pctChange } from "../data/units";
-import { STATUS } from "../../constants/map";
-import { postMapSelectionDetails } from "../../api/client";
+import { STATUS, markStyle } from "../../constants/map";
+import { postMapSelectionDetails, postMapCompare } from "../../api/client";
 import { DEAL_FACILITIES } from "../../utils/deals";
 import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
 import { ChevronLeft, ChevronRight, RotateCcw, X } from "lucide-react";
@@ -19,8 +19,9 @@ import useRemembered from "../../hooks/useRemembered";
 // Charts = every chart with its picks and a range brush (operator changes marked on their months); then pages of lists
 // (each section's `page`), each list filling its space and paged with ‹ › instead of scrolling. On a narrow screen the
 // facts get a page of their own. Esc, the × or a click outside closes it.
-//   kind: "well" | "facility" | "selection"; detail: the point's details; body: the selection's request; result: its
-//   combined numbers (/map/selection); onOpen(kind, id) opens a listed point's details (and closes this)
+//   kind: "well" | "facility" | "selection" | "compare"; detail: the point's details; body: the selection's request
+//   (compare: the map's filters, /map/compare); result: its combined numbers (/map/selection); operators: compare's two
+//   ({ name, colour, shape }); onOpen(kind, id) opens a listed point's details (and closes this)
 const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits }));
 const daysIn = m => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
 const statusLabel = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
@@ -60,7 +61,7 @@ function useSize() {
 }
 
 // rate / onRate: Home's production rate (its switch in Layers); without them the window keeps its own
-export default function MoreDetails({ kind, detail, body, result, onOpen, onClose, rate: homeRate, onRate }) {
+export default function MoreDetails({ kind, detail, body, result, operators, onOpen, onClose, rate: homeRate, onRate }) {
   const box = useRef(null);
   const [extra, setExtra] = useState({ data: null, error: null });
   const [pageKey, setPageKey] = useRemembered("atlas.more.page", "overview");
@@ -74,16 +75,17 @@ export default function MoreDetails({ kind, detail, body, result, onOpen, onClos
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   useEffect(() => {
-    if (kind !== "selection") return;
+    if (kind !== "selection" && kind !== "compare") return;
     let current = true;
-    postMapSelectionDetails(body).then(d => { if (current) setExtra({ data: d, error: null }); })
+    const ask = kind === "compare" ? postMapCompare({ ...body, details: true }) : postMapSelectionDetails(body);
+    ask.then(d => { if (current) setExtra({ data: d, error: null }); })
       .catch(e => { if (current) setExtra({ data: null, error: e.message }); });
     return () => { current = false; };
   }, [kind, JSON.stringify(body)]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const view = kind === "well" ? wellView(detail) : kind === "facility" ? facilityView(detail)
-    : extra.data ? selectionView(result, extra.data) : null;
-  const title = kind === "selection" ? "Selection" : detail?.name || detail?.id;
+    : extra.data ? (kind === "compare" ? compareView(extra.data, operators) : selectionView(result, extra.data)) : null;
+  const title = kind === "selection" ? "Selection" : kind === "compare" ? "Compare" : detail?.name || detail?.id;
   const sub = kind === "well" ? `${detail.label || `WA ${detail.id}`} · ${detail.operator_name || detail.operator || "No operator"}`
     : kind === "facility" ? `${detail.id} · ${detail.type || ""} · ${detail.operator_name || detail.operator || "No operator"}`
     : view?.sub;
@@ -195,7 +197,8 @@ function Legend({ series, marks }) {
   return (
     <div style={s.legend}>
       {series.length > 1 && series.map(x => (
-        <span key={x.key} style={s.legendItem}><span style={{ ...s.lineKey, background: x.color }} />{x.label}</span>
+        <span key={x.key} style={s.legendItem}>
+          <span style={x.shape ? markStyle(x.shape, x.color, 10) : { ...s.lineKey, background: x.color }} />{x.label}</span>
       ))}
       {marks.length > 0 && (
         <span style={s.legendItem}><span style={{ ...s.lineKey, background: "none", borderTop: `2px dashed ${C.gold}`, height: 0 }} />
@@ -486,6 +489,91 @@ function selectionView(result, x) {
   };
 }
 
+// Compare's window: the two operators' wells as the map shows them (/map/compare with details), side by side: each
+// measure's chart with both lines, a table of figures beside it, then each one's wells by status, largest wells and
+// formations. The months end at the last one either reported (BC's newest month can still be all zeros).
+function compareView(x, operators) {
+  const g = x.groups;
+  const reported = i => g.some(o => o.monthly.boe_day[i] > 0 || o.monthly.water_m3_day[i] > 0);
+  let end = x.months.length - 1;
+  while (end >= 0 && !reported(end)) end--;
+  const months = x.months.slice(0, end + 1);
+  const cut = v => v.slice(0, end + 1);
+  const ops = operators.map((o, k) => ({ ...o, m: g[k].monthly, d: g[k] }));
+  const line = (o, values) => ({ key: o.name, label: o.name, color: o.colour, shape: o.shape, values: cut(values) });
+  const both = f => ops.map(o => line(o, f(o.m)));
+  const perWell = m => m.boe_day.map((v, i) => (m.wells_reporting[i] ? v / m.wells_reporting[i] : null));
+  const charts = months.length ? [
+    { key: "boe", label: "Production", unit: "average boe/day", months, series: both(m => m.boe_day) },
+    { key: "perwell", label: "Per reporting well", unit: "average boe/day", months, format: v => num(v, 1), series: both(perWell) },
+    { key: "liquids", label: "Liquids", unit: "average bbl/day", months,
+      series: both(m => m.oil_bbl_day.map((v, i) => v + m.cond_bbl_day[i])) },
+    { key: "gas", label: "Gas", unit: "average 10³m³/day", months, format: v => num(v, 1), series: both(m => m.gas_e3m3_day) },
+    { key: "water", label: "Water", unit: "average m³/day", months, format: v => num(v, 1), series: both(m => m.water_m3_day) },
+    { key: "wells", label: "Wells reporting", unit: "wells", months, series: both(m => m.wells_reporting) }
+  ] : [];
+  const last = months.length - 1, year = last - 12;
+  // the last 12 months: shares from totals (per day × days), so months of different lengths weigh right
+  const recent = months.map((mo, i) => [i, daysIn(mo)]).slice(-12);
+  const total = (m, f) => recent.reduce((t, [i, days]) => t + f(m, i) * days, 0);
+  const figures = ops.map(o => {
+    const m = o.m;
+    const boe = total(m, (mm, i) => mm.boe_day[i]), liquids = total(m, (mm, i) => mm.oil_bbl_day[i] + mm.cond_bbl_day[i]);
+    const water = total(m, (mm, i) => mm.water_m3_day[i]);
+    return {
+      latest: last >= 0 ? m.boe_day[last] : null,
+      year: year >= 0 ? pctChange(m.boe_day[last], m.boe_day[year]) : null,
+      avg: recent.length ? boe / recent.reduce((t, [, days]) => t + days, 0) : null,
+      perWell: last >= 0 && m.wells_reporting[last] ? m.boe_day[last] / m.wells_reporting[last] : null,
+      liquids: boe > 0 ? (liquids / boe) * 100 : null,
+      cut: water + liquids / BBL_PER_M3 > 0 ? (water / (water + liquids / BBL_PER_M3)) * 100 : null,
+      wells: o.d.wells, reporting: last >= 0 ? m.wells_reporting[last] : null
+    };
+  });
+  const pct = v => (v == null ? "—" : `${v.toFixed(v < 10 ? 1 : 0)}%`);
+  const change = v => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
+  const at = last >= 0 ? monthLabel(months[last]) : "";
+  const rows = [
+    [`Production · ${at}`, "boe/day", f => num(f.latest)], ["vs a year earlier", null, f => change(f.year)],
+    ["Last 12 months", "average boe/day", f => num(f.avg)], [`Per reporting well · ${at}`, "boe/day", f => num(f.perWell, 1)],
+    ["Liquids share", "of boe, last 12 months", f => pct(f.liquids)], ["Water cut", "of liquids, last 12 months", f => pct(f.cut)],
+    ["Wells on the map", null, f => num(f.wells)], [`Wells reporting · ${at}`, null, f => num(f.reporting)]
+  ];
+  const each = (title, page, render) => ops.map(o => ({ title: `${title} · ${o.name}`, page, render: onOpen => render(o, onOpen) }));
+  return {
+    sub: `${ops.map(o => o.name).join(" and ")} · the wells the map shows`,
+    kpis: ops.flatMap((o, k) => [
+      { key: `boe${k}`, label: `${o.name} · ${at}`, value: num(figures[k].latest), unit: "average boe/day" },
+      { key: `year${k}`, label: "vs a year earlier", change: { pct: figures[k].year } }
+    ]),
+    charts,
+    sections: [
+      { title: "Side by side", render: () => (
+        <table style={s.compare}>
+          <thead><tr><th style={s.compareTh} />{ops.map(o => (
+            <th key={o.name} style={{ ...s.compareTh, textAlign: "right" }} aria-label={o.name}>
+              <span style={markStyle(o.shape, o.colour, 10)} /></th>))}</tr></thead>
+          <tbody>{rows.map(([label, sub, f]) => (
+            <tr key={label}>
+              <td style={s.compareTd}><span style={{ display: "block" }}>{label}</span>{sub && <span style={s.subLine}>{sub}</span>}</td>
+              {figures.map((fig, k) => <td key={k} style={{ ...s.compareTd, ...s.value }}>{f(fig)}</td>)}
+            </tr>))}</tbody>
+        </table>) },
+      ...each("Wells by status", "Wells by status", o => <List items={STATUS.filter(([k]) => o.d.by_status?.[k]).map(([k, label, c]) => (
+        <><span style={{ ...s.dot, background: c }} aria-hidden="true" /><span style={s.grow}>{label}</span>
+          <span style={s.value}>{num(o.d.by_status[k])}</span></>))} />),
+      ...each("Largest wells", "Largest wells", (o, onOpen) => <List rowHeight={40} items={(o.d.top_wells || []).map(([id, name, status, boe]) => (
+        <><span style={s.stackCell}>
+            <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name || id}</button>
+            <span style={s.subLine}>{statusLabel[status] || status}</span>
+          </span>
+          <span style={s.value}>{num(boe, 1)} boe/day</span></>))} />),
+      ...each("Formations, last 12 months", "Formations", o => (
+        <Shares empty="No formation recorded." items={(o.d.formations || []).map(([name, share]) => ({ key: name, label: name, share }))} />))
+    ]
+  };
+}
+
 // The largest operators' boe/day: the top 3 in the validated colours, everyone else together as "Other"
 function operatorChart(ops, m) {
   const colours = [BLUE, AQUA, ORANGE];
@@ -552,6 +640,9 @@ const s = {
   stackCell: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" },
   subLine: { fontSize: 12, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   dot: { width: 10, height: 10, borderRadius: "50%", flex: "none" },
+  compare: { width: "100%", borderCollapse: "collapse", fontSize: 13 },
+  compareTh: { padding: "4px 6px", borderBottom: `1px solid ${C.line}` },
+  compareTd: { padding: "5px 6px", borderBottom: `1px solid ${C.line}`, verticalAlign: "top", color: C.textSoft },
   link: { background: "none", border: "none", color: C.cyanText, fontFamily: "inherit", fontSize: 13, textAlign: "left",
           padding: 0, cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }
 };

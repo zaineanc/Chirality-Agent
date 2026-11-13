@@ -8,7 +8,7 @@ from .metadata import metadata
 from .tables_downloaded import (volumes, petrinex_ba, petrinex_facilities, well_licences, incidents, inactive_wells,
                                 insitu_presentations, well_production, facility_volumes, volume_facilities)
 from .tables_sources import (ghgrp_emissions, ghgrp_sources, well_infrastructure, bc_well_production, bc_well_injection,
-                             bc_completions, bc_codes, bc_well_locations, bc_facilities, bc_incidents, bc_pipelines,
+                             bc_completions, bc_frac_stages, bc_well_metrics, bc_codes, bc_well_locations, bc_facilities, bc_incidents, bc_pipelines,
                              bc_dormant_wells, ab_well_locations, ab_facility_locations,
                              ab_release_locations, ab_pipelines, sk_well_locations, sk_incidents, sk_pipelines,
                              facility_operator_history, business_associates, federal_grants)
@@ -18,7 +18,7 @@ from .tables_conformed import (incident_events, well_locations, facility_locatio
 from .tables_summaries import (facility_transfers, operator_summary, operator_numbers, company_summary, target_monthly)
 from .tables_housekeeping import (bronze_files, loads, quality_checks, update_runs, update_log)
 from .rows import data_columns, unique_rows
-from .migrate import ADDED_COLUMNS, _add_missing_columns, _add_missing_keys
+from .migrate import ADDED_COLUMNS, _add_missing_columns, _add_missing_keys, _recreate_stale_empty_tables
 
 
 def optimize(engine=None):
@@ -48,5 +48,6 @@ def get_engine(url=None):
     parquet = store_kind(engine) == "parquet"
     metadata.create_all(engine, tables=[t for t in metadata.sorted_tables if not (parquet and t.name in LAKE_TABLES)])
     _add_missing_columns(engine)
+    _recreate_stale_empty_tables(engine)
     _add_missing_keys(engine)
     return engine

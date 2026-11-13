@@ -908,3 +908,24 @@ def test_warmup_runs_again_once_an_update_changed_the_data(monkeypatch):
     assert started == ["2026-10-26T11:44:42"] and w["done"] is False and w["version"] == "2026-10-26T11:44:42"
     client.get("/warmup")
     assert started == ["2026-10-26T11:44:42"], "one warm-up per data version"
+
+
+def test_empty_table_behind_its_definition_is_recreated(tmp_path):
+    """An empty table made from an older definition (a missing column) is made again from the current one; a table
+    holding rows is never touched."""
+    import sqlite3
+    from sqlalchemy import inspect
+    from backend import db
+    from backend.db.connection import make_engine
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE bc_well_metrics (wa_num VARCHAR(10) NOT NULL PRIMARY KEY, operator_ba VARCHAR(10))")
+    con.execute("CREATE TABLE bc_frac_stages (work_key VARCHAR(40) NOT NULL PRIMARY KEY, wa_num VARCHAR(10))")
+    con.execute("INSERT INTO bc_frac_stages VALUES ('1', '100')")
+    con.commit()
+    con.close()
+    engine = make_engine(f"sqlite:///{path.as_posix()}")
+    db._recreate_stale_empty_tables(engine)
+    columns = lambda t: {c["name"] for c in inspect(engine).get_columns(t)}
+    assert "pad_id" in columns("bc_well_metrics")
+    assert columns("bc_frac_stages") == {"work_key", "wa_num"}, "a table with rows is left alone"

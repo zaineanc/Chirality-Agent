@@ -8,14 +8,15 @@ import SearchBox from "../components/map/SearchBox";
 import MapTable from "../components/map/MapTable";
 import { OperatorPicker, FormationPicker, FieldPicker, StepThrough, TickPicker } from "../components/map/MapPicker";
 import StatusPanel from "../components/home/StatusPanel";
+import ComparePanel from "../components/home/ComparePanel";
 import ReportComposer from "../components/run/ReportComposer";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { namedRows } from "../utils/rows";
 import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapGrid, getMapStep, postMapSelection, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
-import { STATUS, OPERATOR_COLOURS, FACILITY_STATUS, PIPELINE_STATUS } from "../constants/map";
+import { STATUS, OPERATOR_COLOURS, OPERATOR_SHAPES, FACILITY_STATUS, PIPELINE_STATUS } from "../constants/map";
 import { ui } from "../styles/theme";
-import { FileText, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
+import { FileText, GitCompareArrows, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
 import { DEMO_LICENCE } from "../demo/steps";
 import SideNav from "../components/home/SideNav";
 import lazyWithReload from "../utils/lazyWithReload";
@@ -371,7 +372,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // colour (its whole company group), else the three operators with most wells on the map; each named in the legend
   const { counts, operators } = useMemo(() => {
     const c = summary?.counts || {};
-    const picked = (summary?.targets || []).map((t, i) => ({ name: t.name, codes: t.codes, colour: OPERATOR_COLOURS[i] }));
+    const picked = (summary?.targets || []).map((t, i) => ({ name: t.name, codes: t.codes, colour: OPERATOR_COLOURS[i],
+                                                              shape: OPERATOR_SHAPES[i] }));
     // the Wells count follows the status ticks too (the statuses shown), as the stepper and the table do
     const shownWells = statuses.size === ALL_STATUSES.size || !c.statuses ? c.wells
       : [...statuses].reduce((n, k) => n + (c.statuses[k] || 0), 0);
@@ -389,6 +391,19 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   }, [summary, statuses, facilityStatuses, pipelineStatuses]);
   const operatorColours = useMemo(() => Object.fromEntries(operators.flatMap(o => o.codes.map(c => [c, o.colour]))), [operators]);
   const noData = pickedTargets.length > 0 && summary && !summary.counts.wells && !summary.counts.facilities;
+  // Compare: while two operators are picked, each one's wells as the map shows them (the same filters and layers)
+  const comparing = pickedTargets.length === 2 && operators.length === 2;
+  const compareQuery = { target: pickedTargets, statuses: [...statuses], province: mapProvince, formation, field,
+                         layers: Object.keys(show).filter(k => show[k]) };
+  // The report follows the map: its operators (those with data in the map's province, up to the report's limit) and
+  // province, whenever they change on the map; still changeable in the report's own panel
+  useEffect(() => {
+    if (!targets.length) return;
+    setProvince(mapProvince);
+    const max = status?.max_operators ?? 2;
+    const ok = pickedTargets.filter(n => !mapProvince || (targets.find(t => t.name === n)?.provinces || []).includes(mapProvince));
+    if (ok.length) setChosen(ok.slice(0, max));
+  }, [targetKey, mapProvince, targets.length]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // where a well, facility or incident is (from the layers), for the camera and the picked point's highlight
   const places = useMemo(() => {
@@ -613,7 +628,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       <MapView data={data} rate={rate} names={names || FIRST_NAMES} extent={summary?.extent} fitKey={`${mapProvince || "all"}|${targetKey}|${formation || ""}|${field || ""}|${demoRun || ""}`} onView={setView} pipelines={show.pipelines ? pipes.data : null}
         grid={grid}
         show={show} colourBy={colourBy}
-        operatorColours={operatorColours} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
+        operatorColours={operatorColours} altCodes={comparing ? operators[1].codes : null} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
         onDrawCancel={() => setDrawing(false)} visible={visible} basemap={basemap} related={related}
         pickedPipe={picked?.kind === "pipeline" ? picked.id : null} links={links}
@@ -635,6 +650,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   ) : more === "selection" && selecting && combined.data ? (  // whether or not a point is picked too (Details)
     <MoreDetails kind="selection" body={body} result={combined.data} onClose={() => setMore(null)} rate={rate} onRate={setRate}
       onOpen={openFromWindow} />
+  ) : more === "compare" && comparing ? (
+    <MoreDetails kind="compare" body={compareQuery} operators={operators} onClose={() => setMore(null)} rate={rate}
+      onRate={setRate} onOpen={openFromWindow} />
   ) : more === "well3d" && picked && wells3d.has(picked.id) ? (
     <Suspense fallback={null}>
       <Well3DView id={picked.id} name={detail.data?.name || detail.data?.label} onClose={() => setMore(null)} tabRequest={demoTab} />
@@ -648,6 +666,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const items = [
     { key: "layers", label: "Layers", icon: Layers },
     { key: "filters", label: "Filters", icon: SlidersHorizontal, badge: activeFilters },
+    // two operators' production side by side (lit while two are picked)
+    { key: "compare", label: "Compare", icon: GitCompareArrows, lit: comparing },
     // lit while a selection exists; the badge counts its drawn areas (a dot for points picked only)
     { key: "selection", label: "Selection", icon: SquareDashedMousePointer, lit: selecting,
       badge: shapes.length || (selectedPoints ? true : 0) },
@@ -655,7 +675,12 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     { key: "details", label: "Details", icon: Info, lit: !!picked, badge: !!picked },
     { key: "report", label: "Report and status", icon: FileText, badge: running }
   ];
-  const panels = { filters: filtersPanel, layers, details: side, selection: selectionPanel, report: statusPanel };
+  const panels = { filters: filtersPanel, layers, details: side, selection: selectionPanel, report: statusPanel,
+                   compare: <ComparePanel operators={comparing ? operators : []} picked={pickedTargets} query={compareQuery}
+                                          rate={rate} onMore={() => setMore("compare")}
+                                          dataVersion={dataVersion} picker={
+                                            <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators}
+                                              max={MAP_TARGETS} colours={OPERATOR_COLOURS} />} /> };
   const demoButton = { key: "demo", label: "Demo", icon: PlayCircle, lit: !!demo, onClick: onDemo };
 
   if (phone) {

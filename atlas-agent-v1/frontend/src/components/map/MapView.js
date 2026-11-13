@@ -28,7 +28,7 @@ const nameText = { "text-font": ["Noto Sans Regular"], "text-size": 10, "text-pa
 const namePaint = { "text-color": "#d3dbe4", "text-halo-color": "#0b0f14", "text-halo-width": 1.4,
                     "text-opacity": ["interpolate", ["linear"], ["zoom"], OPERATOR_LABELS_FROM, 0, OPERATOR_LABELS_FROM + 0.5, 0.9] };
 const CLICKABLE = [["incidents", "incident"], ["facilities", "facility"], ["moves", "facility"],
-                   ["wells", "well"], ["dormant", "well"], ["pipelines", "pipeline"], ["pipelines-old", "pipeline"]];
+                   ["wells", "well"], ["wells-alt", "well"], ["dormant", "well"], ["pipelines", "pipeline"], ["pipelines-old", "pipeline"]];
 
 function features(table, idField = "id") {
   return {
@@ -146,6 +146,21 @@ function withKinds(fc) {
   return fc;
 }
 
+// The second operator's well marker: a diamond as a signed distance field (alpha 191 on the edge, ramping over a few
+// pixels either side), so MapLibre colours it per well and draws a clean edge at any size
+const DIAMOND_PX = 32;
+const WELL_LAYERS = ["wells", "wells-alt"];
+function diamond(size) {
+  const data = new Uint8Array(size * size * 4), c = (size - 1) / 2, half = size * 0.375;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const inside = (half - (Math.abs(x - c) + Math.abs(y - c))) / Math.SQRT2;  // px inside the edge (negative: outside)
+      data.set([255, 255, 255, Math.max(0, Math.min(255, Math.round(191 + inside * 24)))], (y * size + x) * 4);
+    }
+  }
+  return { width: size, height: size, data };
+}
+
 function hollowSquare(size, ring, edge, thickness = 2) {
   const data = new Uint8Array(size * size * 4);
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -221,7 +236,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                                   statuses, selected, shapes, drawing, flyTo, focus, onPick, onShape, onDrawCancel,
                                   visible = true, fitPadding = FIT_PADDING, basemap = "dark",
                                   related = [], pickedPipe = null, links = null, rate = "day",
-                                  names = { wells: true, facilities: true, pipelines: true } }) {
+                                  names = { wells: true, facilities: true, pipelines: true }, altCodes = null }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
@@ -326,6 +341,12 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                    paint: { "text-color": "#ffffff", "text-halo-color": "#0b0f14", "text-halo-width": 1.6 } });
       m.addLayer({ id: "wells", type: "circle", source: "wells",
                    paint: { "circle-radius": r(1.6, 6), "circle-color": STATUS[0][2], "circle-opacity": 0.9 } });
+      // the second operator picked: its wells as diamonds (the same area as a dot), so the two differ by shape too
+      m.addImage("well-diamond", diamond(DIAMOND_PX), { sdf: true });
+      m.addLayer({ id: "wells-alt", type: "symbol", source: "wells", filter: ["in", ["get", "operator"], ["literal", []]],
+                   layout: { "icon-image": "well-diamond", "icon-size": r(0.17, 0.62), "icon-allow-overlap": true,
+                             "icon-ignore-placement": true },
+                   paint: { "icon-color": STATUS[0][2], "icon-opacity": 0.9, "icon-halo-color": "#0b0f14" } });
       // the current operator's name in small text under each well, zoomed in close (labels that would overlap give way)
       m.addLayer({ id: "well-operator", type: "symbol", source: "wells", minzoom: OPERATOR_LABELS_FROM,
                    layout: { ...nameText, "text-field": ["get", "opname"], "text-anchor": "top", "text-offset": [0, 0.7],
@@ -431,7 +452,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       const incident = found.find(x => x.layer.id === "incidents");
       if (incident) return { kind: "incident", id: incident.properties._id, f: incident };
       // right on a well (inside a facility's hollow square): the well; on the square's ring: the facility
-      const core = found.find(x => x.layer.id === "wells" && Math.hypot(...(([a, b]) => [a - p.x, b - p.y])(
+      const core = found.find(x => WELL_LAYERS.includes(x.layer.id) && Math.hypot(...(([a, b]) => [a - p.x, b - p.y])(
         Object.values(m.project(x.geometry.coordinates)))) <= WELL_CORE_PX);
       if (core) return { kind: "well", id: core.properties._id, f: core };
       for (const [layer, kind] of CLICKABLE) {
@@ -440,7 +461,8 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       }
       // the number beside a stacked dot (drawn without taking clicks): a click near it counts as on the dot
       if (layers.includes("wells")) {
-        const stacked = m.queryRenderedFeatures([[p.x - STACK_PX, p.y - STACK_PX], [p.x + STACK_PX, p.y + STACK_PX]], { layers: ["wells"] })
+        const stacked = m.queryRenderedFeatures([[p.x - STACK_PX, p.y - STACK_PX], [p.x + STACK_PX, p.y + STACK_PX]],
+                                                { layers: WELL_LAYERS.filter(l => layers.includes(l)) })
           .find(x => stackAt.current.has(x.properties._id));
         if (stacked) return { kind: "well", id: stacked.properties._id, f: stacked };
       }
@@ -460,7 +482,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       else handlers.current.onDrawCancel();
     };
     const pointsAt = at => {
-      const layers = ["facilities", "wells"].filter(l => m.getLayer(l) && m.getLayoutProperty(l, "visibility") !== "none");
+      const layers = ["facilities", ...WELL_LAYERS].filter(l => m.getLayer(l) && m.getLayoutProperty(l, "visibility") !== "none");
       const seen = new Set(), items = [];
       m.queryRenderedFeatures([[at.x - OVERLAP_PX, at.y - OVERLAP_PX], [at.x + OVERLAP_PX, at.y + OVERLAP_PX]], { layers })
         .forEach(f => {
@@ -614,6 +636,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
 
   useEffect(() => whenReady(m => {
     SOURCES.forEach(id => m.setLayoutProperty(id, "visibility", show[id] ? "visible" : "none"));
+    m.setLayoutProperty("wells-alt", "visibility", show.wells ? "visible" : "none");
     ["pipelines", "pipelines-old", "pipe-casing", "pipe-line", "pipe-ends", "pipe-end-labels"]
       .forEach(id => m.setLayoutProperty(id, "visibility", show.pipelines ? "visible" : "none"));
     ["survey-grid", "survey-grid-labels", "ats-detail"].forEach(id => m.setLayoutProperty(id, "visibility", show.grid ? "visible" : "none"));
@@ -627,13 +650,16 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
 
   useEffect(() => whenReady(m => {
     m.setPaintProperty("wells", "circle-color", wellColour(colourBy, operatorColours));
+    m.setPaintProperty("wells-alt", "icon-color", wellColour(colourBy, operatorColours));
     // well cells in the wells' colours (their most common status or operator, their average production)
     const cells = ["case", ["==", ["get", "layer"], "wells"], wellColour(colourBy, operatorColours), GRID_COLOURS()];
     m.setPaintProperty("grid", "circle-color", cells);
     m.setPaintProperty("grid", "circle-stroke-color", cells);
-    m.setFilter("wells", ["in", ["get", "status"], ["literal", [...statuses]]]);
+    const shown = ["in", ["get", "status"], ["literal", [...statuses]]], alt = ["in", ["get", "operator"], ["literal", altCodes || []]];
+    m.setFilter("wells", ["all", shown, ["!", alt]]);
+    m.setFilter("wells-alt", ["all", shown, alt]);
     m.setFilter("well-operator", ["in", ["get", "status"], ["literal", [...statuses]]]);
-  }), [colourBy, operatorColours, statuses]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }), [colourBy, operatorColours, statuses, (altCodes || []).join("|")]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // The base map: dark (the style as it comes), light (its layers recoloured, see LIGHT), satellite (the imagery under
   // the base map's roads and labels, its flat colour fills hidden, no hill shading: the imagery shows the relief) or none
@@ -657,6 +683,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     if (m.getLayer("terrain-shade")) m.setLayoutProperty("terrain-shade", "visibility", groundNow.current ? "visible" : "none");
     m.setPaintProperty("wells", "circle-stroke-color", "#0b0f14");
     m.setPaintProperty("wells", "circle-stroke-width", satellite || light ? 0.8 : 0);
+    m.setPaintProperty("wells-alt", "icon-halo-width", satellite || light ? 0.8 : 0);
   }), [basemap]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {

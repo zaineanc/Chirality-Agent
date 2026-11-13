@@ -10,7 +10,7 @@ export const API = process.env.NODE_ENV === "production" ? "" : "http://localhos
 const LABELS = [
   ["/map/layers", "map"], ["/map/view", "map"], ["/map/pipelines", "pipelines"], ["/map/detail", "details"],
   ["/map/selection/details", "more details"], ["/map/selection", "selection"], ["/map/export", "selection export"],
-  ["/data/production", "production"], ["/data/areas", "areas"], ["/data/incidents", "incident log"],
+  ["/data/production", "production"], ["/data/areas", "areas"], ["/data/bc-benchmark", "benchmark"], ["/data/incidents", "incident log"],
   ["/data/acquisitions", "acquisitions"], ["/exports", "exports"], ["/updates", "update history"], ["/export/", "export"]
 ];
 const labelFor = path => LABELS.find(([prefix]) => path.startsWith(prefix))?.[1];
@@ -85,6 +85,10 @@ export const postMapSelection = body => request("/map/selection", {
 export const postMapSelectionDetails = body => request("/map/selection/details", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: json(body)
 });
+// Home's Compare panel: each operator's wells as the map shows them, and their production per month
+export const postMapCompare = body => request("/map/compare", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: json(body)
+});
 export const downloadMapSelection = body => track(labelFor("/map/export"), saveSelection(body));
 async function saveSelection(body) {
   notInDemo();
@@ -100,6 +104,9 @@ async function saveSelection(body) {
 export const getProduction = target => request(`/data/production?target=${encodeURIComponent(real(target))}`);
 
 // The same target's production by area (field, pool or township-range) per month, compact: { areas, rows }
+// The Benchmarks page: an operator's BC horizontal wells against a peer group
+export const getBcBenchmark = ({ target, formation, field, first_year, last_year, names }) =>
+  request(`/data/bc-benchmark?${query({ target, formation, field, first_year, last_year, names: names ? 1 : null })}`);
 export const getAreas = target => request(`/data/areas?target=${encodeURIComponent(real(target))}`);
 
 // AER releases for the Incidents page: every operator, or one target's company group (target = its name).

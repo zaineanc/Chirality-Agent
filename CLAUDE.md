@@ -20,6 +20,14 @@ profile and target list: `business_context/README.md`. Full history of every cha
 - Not decided: sign-in and access, file types (waits on the user's stakeholder talks), and whether the regulator
   licences allow showing their data outside Chirality (AER and BCER need permission).
 - Client data is confidential by default (first example: the well workbook in `data/well_data/`).
+- **Project brief (user, 2026-11-13): Canadian Completions Peer Review Platform**,
+  `docs/projects/2026-11-13-completions-peer-review-brief.md` (on disk only, git-ignored). A non-profit, operator-only
+  completions benchmarking consortium, BC first (pilot: 4–6 Montney operators, one year of wells): give-to-get,
+  Competition Act safeguards (raw data seen only by the submitter and a neutral administrator; cost aggregated only,
+  thresholds ≥5 wells and ≥3 operators, lagged), one data dictionary, synthetic data only, regulator layouts as
+  adapter stubs, Canadian hosting, `DECISIONS.md` and `TODO-VERIFY.md`. **Its process is binding: open questions first,
+  then the architecture and a phased plan for approval, before any scaffolding.** Not started. Atlas's public BC
+  benchmark (`bc_well_metrics`, the Benchmarks page) is the public-data side it can build on.
 - Environmental layer research (sources, licences): `docs/research/2026-11-06-environmental-layers.md`.
 
 ## First build: setup tasks to do for a new team member (added 2026-10-05, user asked)
@@ -77,7 +85,10 @@ If a step fails, explain it using the README's troubleshooting table and ask bef
   licences, releases, inactive wells, in-situ decks, ST37/ST102/pipeline/release locations.
 - **Saskatchewan:** Petrinex volumes, wells, operator history, amalgamations; well, incident and pipeline locations.
 - **British Columbia (BCER):** volumes, wells, drilling, completions/fracs, formations, injection, flaring/venting,
-  facilities, pipeline incidents, dormant wells, pipelines.
+  facilities, pipeline incidents, dormant wells, pipelines. Since 2026-11-13 also `bc_frac_stages` (every frac stage,
+  all years) and `bc_well_metrics` (one row per well: drilling days, depth, reach, rig, pad and campaign days per well,
+  target formation and top, stages, treated length, first 6/12 producing months from history since 2007). No proppant
+  or fluid volumes are public. Design: `docs/research/2026-11-13-bc-drilling-completions-benchmark.md` (on disk only).
 - **Federal:** ECCC GHGRP emissions, federal grants.
 - Not in the data: SK facility list and regulator releases, BC spills at wells/facilities, BC fuel gas, BC land
   rights (removed 2026-11-09), operational priorities (`NOT_IN_DATA` in `backend/report/prompt.py`). Formations are
@@ -113,7 +124,9 @@ need a `RUN_LABELS` entry.
   `jobs.py`, `launcher.py`.
 
 **Frontend (`frontend/src`, React CRA; the address hash picks the page, `constants/pages.js`)**
-- Pages: Home (`#/`, the map with the side navbar), Operator Data, Acquisitions, Incidents, Report, Exports, Sources.
+- Pages: Home (`#/`, the map with the side navbar), Operator Data, Benchmarks (`#/benchmarks`, BC drilling and
+  completions vs peers: `pages/BenchmarkPage.js`, `components/benchmark/`, backend `app/pages/bc_benchmark.py`),
+  Acquisitions, Incidents, Report, Exports, Sources.
   A new page = an entry in `constants/pages.js` + a file in `pages/` + a line in `App.js`.
 - `components/` by feature, `hooks/`, `api/client.js` (every backend call; `API = ""` built, `:8000` in development),
   `constants/`, `utils/`, `demo/` (guided demo with anonymized names).
@@ -152,6 +165,9 @@ need a `RUN_LABELS` entry.
 - Real-world cross-checks cite fetched sources or Atlas queries, never memory.
 
 ## Data and safety
+- **Git ignores every new `*.csv` and `*.md` except `README.md`** (user, 2026-11-13): briefs, designs, research notes,
+  DECISIONS.md and plans stay on disk only. Files already tracked (this file, `docs/history.md`, `reference/*.csv`, the
+  `_example_*` files) stay tracked.
 - Never commit: `.env`, `data/` (database, lake, caches, logs, `data/well_data/` client workbooks),
   `business_context/*` except README and `_example_*` (confidential; never copy target-list names into committed
   files). A client workbook also sits untracked in `atlas-agent-v1/`: never commit it.
@@ -218,6 +234,18 @@ need a `RUN_LABELS` entry.
   operator's wells and facilities** (`/map/search` with the target): one opens in the same views (`utils/itemRows.js`
   turns `/map/detail`'s months into the page's rows; `ITEM_VIEWS` in `views.js`), and Show on map sends
   `mapRequest.pick` so Home picks it, flies there after framing the operator and opens Details.
+- 2026-11-13: **Home Compare panel** (`components/home/ComparePanel.js`), always on the rail (an operator picker
+  until two are picked): `/map/compare` (`map_data.compare`) sums each operator's wells **as the map shows them**
+  (province, formation, field, status ticks, wells layer), so Compare, Selection and the table agree; it ends at the
+  last month either reported. The second operator's wells are **diamonds** (`wells-alt` layer, `markStyle` /
+  `OPERATOR_SHAPES` in `constants/map.js` for every key). The report panel follows the map's operators and province.
+  Compare's **More details** = `MoreDetails kind="compare"` (`compareView`; `/map/compare` with `details: true` adds
+  each operator's wells by status, formations and largest wells).
+- 2026-11-13: **BC drilling and completions benchmark.** BCER source `rules_version` 13: `bc_frac_stages`,
+  `bc_well_metrics` (pads = wells within 60 m, campaigns split at 120-day gaps; first 6/12 producing months from
+  zone_prd 2007 on, read for this only); `/data/bc-benchmark` and the **Benchmarks** page (peer group = formation ×
+  field × spud years; operators' medians and middle half, percentile, rank, learning curve, own wells; peers anonymous
+  unless Named). Not yet in the real database: the next menu 3 update builds it (~23 s more for BCER).
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

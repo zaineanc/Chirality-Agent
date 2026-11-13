@@ -83,6 +83,7 @@ def _fake_bcer(monkeypatch, drill, prod=None, facindex=None):
     monkeypatch.setattr(bcer, "MIN_PROD_ROWS", 0)
     monkeypatch.setattr(bcer, "MIN_FACILITY_PERIODS", 0)
     monkeypatch.setattr(bcer, "MIN_PLACED_SHARE", 0)
+    monkeypatch.setattr(bcer, "MIN_METRIC_WELLS", 0)
     prod = prod or _bcer_prod_zip(new=[("00001", "00", _recent_month(), "1", "1", "1", "1", "30")])  # one current row
     files = {"prod_csv.zip": prod, "drill_csv.zip": drill, "facindex.csv": facindex or _bcer_facindex()}
     monkeypatch.setattr(bcer.BCERSource, "fetch", lambda self, previous: {n: (bcer.FILES[n], c) for n, c in files.items()})
@@ -983,3 +984,73 @@ def test_bcer_silver_replaces_only_bc_facility_files(temp_pipeline, monkeypatch)
     _bc_facility_volumes(temp_pipeline, monkeypatch)
     assert list(stored(temp_pipeline, db.facility_volumes, province="AB").volume) == [1.0]
     assert len(stored(temp_pipeline, db.facility_volumes, province="BC")) == 7
+
+
+
+def test_bc_well_metrics_from_drilling_fracs_tops_and_production(temp_pipeline, monkeypatch):
+    """bc_well_metrics: one row per BC well, from its first drilling event (days, depth, reach, rig), its frac stages
+    (count, treated length, dates, formation; a stage BCER notes as not fracked left out), the formation's top, and its
+    first 6 and 12 producing months from the full production history (unknown when it was producing at the history's
+    start). bc_frac_stages keeps the stages."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline.common import runner
+    from helpers import _bcer_drill_zip, _bcer_prod_zip
+    drill = _bcer_drill_zip(
+        wells=[("A-001-A/094-A-01", "NW HZ ONE", "00001", "", "", "Y", "00010", "X", "6200000", "500000"),
+               ("16-12-084-14", "NW TWO", "00002", "", "", "N", "00010", "X", "6100000", "400000")],
+        drill_ev=[("u1", "00001", "00", "20230101", "20230131", "5000", "PRECISION 546", "6203000", "500000", "Y"),
+                  ("u1b", "00001", "01", "20250101", "20250201", "5200", "OTHER 1", "", "", "Y"),
+                  ("u2", "00002", "00", "20100101", "20100111", "1500", "ENSIGN 12", "", "", "N")],
+        compl_wo=[("00001", "00", "20230301", "FRAC", "5000", "000000001", "3000", "3050"),
+                  ("00001", "00", "20230302", "FRAC", "5000", "000000002", "3100", "3150"),
+                  ("00001", "00", "20230303", "FRAC", "5000", "000000003", "4000", "4050"),
+                  ("00001", "00", "20230303", "FRAC", "5000", "000000004", "4100", "4150", "No frac on stage 4."),
+                  ("00001", "00", "20230225", "PERF", "5000", "000000005", "3000", "4150")],
+        form_top=[("00001", "00", "5000", "2500", "2200"), ("00001", "00", "4000", "2000", "1900")])
+    months = [f"{2023 + (3 + k) // 12}{(3 + k) % 12 + 1:02d}" for k in range(13)]  # 202304 .. 202404
+    prod = _bcer_prod_zip(
+        older=[("00002", "00", "200701", "50", "0", "1", "0", "31"), ("00002", "00", "200702", "50", "0", "1", "0", "28")],
+        old=[("00001", "00", m, "300", "10", "5", "2", "30") for m in months[:9]],
+        new=[("00001", "00", m, "300", "10", "5", "2", "30") for m in months[9:]]
+            + [("00003", "00", _recent_month(), "1", "0", "0", "0", "30")])  # keeps the "data is current" check passing
+    _fake_bcer(monkeypatch, drill, prod=prod)
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    m = pd.read_sql(db.bc_well_metrics.select(), temp_pipeline).set_index("wa_num")
+    one, two = m.loc["00001"], m.loc["00002"]
+    assert (one.spud_date, one.rig_release_date, one.drill_days, one.td_m) == ("2023-01-01", "2023-01-31", 30, 5000)
+    assert (one.reach_m, one.rig, one.contractor, one.drilling_events, one.horizontal) == (3000, "PRECISION 546", "PRECISION", 2, 1)
+    assert (one.frac_stages, one.treated_m, one.frac_first, one.frac_last) == (3, 1050, "2023-03-01", "2023-03-03")
+    assert (one.target_formation, one.target_top_md, one.target_top_tvd) == ("5000", 2500, 2200)
+    assert (one.first_prod_month, one.prod_months, one.operator_ba) == ("2023-04", 13, "BC00010")
+    assert (one.gas_6, one.gas_12, one.liquids_12, one.water_12, one.prod_days_12) == (1800, 3600, 144, 60, 360)
+    assert (two.horizontal, two.drill_days, two.frac_stages) == (0, 10, 0)
+    assert pd.isna(two.gas_12) and pd.isna(two.first_prod_month), "producing when the history starts: its first months are unknown"
+    s = pd.read_sql(db.bc_frac_stages.select(), temp_pipeline)
+    assert sorted(s.work_key) == ["000000001", "000000002", "000000003"] and s.top_m.min() == 3000
+
+
+
+def test_bc_well_metrics_pads_and_drilling_campaigns(temp_pipeline, monkeypatch):
+    """Wells whose surface points are within 60 m share a pad (chained: A-B 40 m and B-C 40 m put A and C together); a
+    pad's drilling splits into campaigns where spuds are more than 120 days apart, and each campaign's days per well =
+    (its last rig release - its first spud) / its wells: batch drilling makes one well's spud-to-release meaningless."""
+    import pandas as pd
+    from backend import db
+    from backend.pipeline.common import runner
+    from helpers import _bcer_drill_zip, _bcer_prod_zip
+    well = lambda wa, north: ("", f"NW HZ {wa}", wa, "", "", "Y", "00010", "X", str(north), "500000")
+    drill = _bcer_drill_zip(
+        wells=[well("00001", 6200000), well("00002", 6200040), well("00003", 6200080), well("00004", 6300000)],
+        drill_ev=[("u1", "00001", "00", "20230101", "20230120", "5000", "PRECISION 546"),
+                  ("u2", "00002", "00", "20230105", "20230210", "5000", "PRECISION 546"),
+                  ("u3", "00003", "00", "20250101", "20250131", "5000", "PRECISION 546"),
+                  ("u4", "00004", "00", "20230101", "20230111", "5000", "ENSIGN 12")])
+    _fake_bcer(monkeypatch, drill, prod=_bcer_prod_zip(new=[("00001", "00", _recent_month(), "1", "0", "0", "0", "30")]))
+    assert runner.run_pipeline_sources(["bcer"]) == []
+    m = pd.read_sql(db.bc_well_metrics.select(), temp_pipeline).set_index("wa_num")
+    assert m.loc["00001", "pad_id"] == m.loc["00002", "pad_id"] == m.loc["00003", "pad_id"] != m.loc["00004", "pad_id"]
+    assert m.loc["00001", "campaign_wells"] == m.loc["00002", "campaign_wells"] == 2
+    assert m.loc["00001", "campaign_days_per_well"] == 20, "2023-01-01 to 2023-02-10 = 40 days over 2 wells"
+    assert (m.loc["00003", "campaign_wells"], m.loc["00003", "campaign_days_per_well"]) == (1, 30), "two years later"
+    assert (m.loc["00004", "campaign_wells"], m.loc["00004", "campaign_days_per_well"]) == (1, 10)
