@@ -287,6 +287,11 @@ need a `RUN_LABELS` entry.
 - 2026-11-16: **Map ruler** (`components/map/ruler.js`, a MapLibre control above the zoom buttons): click points,
   each shows the great-circle distance so far; double-click ends, Esc or the button clears. MapView skips picks and hover
   while it's on; drawing a selection turns it off.
+- 2026-11-16: **Benchmark charts reworked**: every chart has both axes drawn and titled and is exactly its box's height
+  (svg `display: block`); a picked well is labelled "Well <value>" on every chart and the operator's own marks turn light
+  grey (blue = the subject only). Info tips (`Help` in `BenchmarkPage.js`): each metric's formula (`METRIC_HELP`), how it
+  is scored (`scoreHelp`: percentile, quartile, rank), how to read the open chart (`CHART_HELP`); Overview and Ranking
+  give the full scoring. Phone: the filter bar is a two-column grid (`.bench-filters`), chart chips scroll sideways.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

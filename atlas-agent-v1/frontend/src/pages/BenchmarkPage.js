@@ -6,6 +6,7 @@ import { OperatorRanges, YearLines, WellBars, Histogram, CrossPlot, CountBars } 
 import MetricsTable, { LeagueTable } from "../components/benchmark/Scorecard";
 import { QUARTILES } from "../components/benchmark/quartiles";
 import SearchSelect from "../components/benchmark/SearchSelect";
+import { PEER_HELP, WELL_HELP, TABLE_HELP, LEAGUE_HELP, METRIC_HELP, scoreHelp, CHART_HELP } from "../components/benchmark/help";
 import InfoTip from "../components/common/InfoTip";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
@@ -26,7 +27,7 @@ const CHARTS = [["box", "Box"], ["histogram", "Histogram"], ["cross", "Cross-plo
                 ["count", "Count"]];
 const PERF = ["p10", "p25", "p50", "p75", "p90"];
 const PHONE = "(max-width: 860px)";
-const BLUE = "#3987e5", GREY = "#6b7686";
+const BLUE = "#3987e5", GREY = "#6b7686", OWN = "#aab5c3";
 
 // An element's size as it changes (the stage's chart fills what is left)
 function useBox() {
@@ -201,24 +202,28 @@ export default function BenchmarkPage({ status, dataVersion, account }) {
   const span = data?.years;
   const yearOptions = span ? Array.from({ length: span[1] - span[0] + 1 }, (_, k) => span[0] + k) : [];
   const fieldTotal = (data?.fields || []).reduce((n, f) => n + f[1], 0);
-  const h = phone ? 340 : Math.max(220, canvas.height);   // the chart fills the stage
+  const h = phone ? 360 : Math.max(220, canvas.height);   // the chart fills the stage
+  const axis = meta && `${meta.label} (${meta.unit})`;     // the value axis's title
+  const tag = W && o ? `Well ${format(o.value)}` : null;  // the picked well's label on every chart
 
   const chartEl = !meta || !view ? null
     : view === "box" ? <OperatorRanges rows={stat.operators} peer={peer} format={format} unit={meta.unit} name={shown} better={meta.better}
-        height={h} mark={W ? o.value : null} />
+        height={h} mark={W ? o.value : null} markLabel={tag} xTitle={axis} />
     : view === "histogram" ? <Histogram edges={hist.edges} peerCounts={hist.peer} ownCounts={W ? hist.own.map(() => 0) : hist.own} peer={peer}
-        better={meta.better} format={format} unit={meta.unit} name={shown} height={h} mark={W ? o.value : null} />
+        better={meta.better} format={format} unit={meta.unit} name={shown} height={h} mark={W ? o.value : null} markLabel={tag} xTitle={axis} />
     : view === "cross" ? <CrossPlot points={points} height={h} focus={W?.wa_num}
         xMeta={{ label: xMeta.label, unit: xMeta.unit, format: v => fmt(v, xMeta.digits) }} yMeta={{ label: meta.label, unit: meta.unit, format }}
         medians={{ peerX: data.stats[xMeta.key].peer.p50, peerY: peer.p50, ownX: W ? null : data.stats[xMeta.key].target.median, ownY: W ? null : o.value }} />
     : view === "years" ? <YearLines years={trend.years} target={W ? [] : trend.target} peer={trend.peer} peerLow={trend.peer_p25}
-        peerHigh={trend.peer_p75} format={format} unit={meta.unit} label={W ? "Well" : shown} height={h}
-        point={W ? { i: trend.years.indexOf(spudYear), v: o.value } : null} />
+        peerHigh={trend.peer_p75} format={format} unit={meta.unit} label={W ? "Well" : shown} height={h} yTitle={axis}
+        point={W ? { i: trend.years.indexOf(spudYear), v: o.value } : null} markLabel={tag} />
     : view === "count" ? <CountBars rows={data.counts} name={shown} height={h} />
-    : <WellBars wells={ownWells} peer={peer} format={format} unit={meta.unit} better={meta.better} height={h} focus={W?.wa_num} />;
+    : <WellBars wells={ownWells} peer={peer} format={format} unit={meta.unit} better={meta.better} height={h} focus={W?.wa_num}
+        markLabel={tag} xTitle="Own wells, sorted" yTitle={axis} />;
 
   const legend = meta && view && !asTable ? [
     { key: "own", label: W ? "Well" : shown, swatch: BLUE },
+    ...(W && ["box", "cross"].includes(view) ? [{ key: "op", label: shown, swatch: OWN }] : []),
     ...(["box", "count", "cross"].includes(view) ? [{ key: "peer", label: view === "cross" ? "Peer wells" : "Other ops", swatch: GREY }] : []),
     ...(view !== "count" ? [{ key: "p50", label: "Peer P50", dash: true }] : []),
     ...(view === "years" || (!meta.better && view !== "cross" && view !== "count") ? [{ key: "band", label: "P25–P75", band: true }] : []),
@@ -227,7 +232,7 @@ export default function BenchmarkPage({ status, dataVersion, account }) {
 
   return (
     <div style={phone ? s.pagePhone : s.page}>
-      <div className="data-filters" style={s.bar} role="region" aria-label="Peer group">
+      <div className="data-filters bench-filters" style={s.bar} role="region" aria-label="Peer group">
         <div style={s.barInner}>
           <OperatorSelect targets={targets} value={shown} onChange={setTarget} labelClassName="filter-label" />
           <SearchSelect label="Formation" value={g?.formation ?? formation} width={150}
@@ -258,7 +263,7 @@ export default function BenchmarkPage({ status, dataVersion, account }) {
             <SearchSelect label="Well" value={well} width={190}
               options={[["", "All", ownWells.length], ...ownWells.map(w => [w.key, `${w.key} · ${w.label}`, null])]} onChange={setWell} />
           )}
-          <div style={s.control}>
+          <div className="bench-wide" style={s.control}>
             <span className="filter-label" style={ui.label}>Peers</span>
             <span style={s.row}>
               {member ? <span style={s.anon}>Anonymous</span>
@@ -283,8 +288,14 @@ export default function BenchmarkPage({ status, dataVersion, account }) {
           <section id="bench-stage" role="tabpanel" aria-label={meta ? meta.label : mode === LEAGUE ? "Ranking" : "Overview"} style={s.stage}>
             <div style={s.head}>
               <h1 style={s.title}>{meta ? meta.label : mode === LEAGUE ? "Ranking" : "Overview"}
-                {mode === LEAGUE && <InfoTip label="About the ranking">{LEAGUE_HELP}</InfoTip>}
-                {mode === OVERVIEW && <InfoTip label="About the table">{TABLE_HELP}</InfoTip>}
+                {meta && (
+                  <InfoTip label={`About ${meta.label}`}>
+                    <Help parts={[[meta.label, METRIC_HELP[meta.key]], ["Score", scoreHelp(meta, !!W)],
+                                  ...(view ? [[CHARTS.find(c => c[0] === view)[1], CHART_HELP[view][W ? 1 : 0]]] : [])]} />
+                  </InfoTip>
+                )}
+                {mode === LEAGUE && <InfoTip label="About the ranking"><Help parts={LEAGUE_HELP} /></InfoTip>}
+                {mode === OVERVIEW && <InfoTip label="About the table"><Help parts={TABLE_HELP} /></InfoTip>}
               </h1>
               {figures.length > 0 && (
                 <div style={s.figures}>
@@ -294,8 +305,8 @@ export default function BenchmarkPage({ status, dataVersion, account }) {
                   ))}
                 </div>
               )}
-              <div style={s.headRight}>
-                {meta && charts.length > 1 && <Chips options={charts} value={view} onChange={setChart} label="Chart" />}
+              <div style={phone ? s.headRightPhone : s.headRight}>
+                {meta && charts.length > 1 && <Chips options={charts} value={view} onChange={setChart} label="Chart" scroll={phone} />}
                 {view === "cross" && meta && !asTable && (
                   <label style={s.row}><span style={ui.label}>X</span>
                     <select style={s.select} value={xMeta.key} onChange={e => setXKey(e.target.value)} aria-label="X axis">
@@ -369,18 +380,20 @@ function Rail({ rows, value, onChange }) {
   );
 }
 
-const PEER_HELP = "Peers = horizontal wells in the formation, field and spud years. Wells count for their current operator; peers "
-  + "anonymous unless Named; ranks need 5+ wells. Source: BCER.";
-const WELL_HELP = "The picked well against every other operator's well in this group. Source: BCER.";
-const TABLE_HELP = "Peer columns in performance order, as Rushmore: P10 = best 10% of peer wells. Design = how the well was "
-  + "built (MD, length, stages, spacing, timing): compared, not ranked.";
-const LEAGUE_HELP = "Score = avg percentile over the ranked metrics. Ops need 5+ wells on at least half of them. Quartile = "
-  + "place in the table.";
 const titleCase = text => String(text).toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
 
-function Chips({ options, value, onChange, label }) {
+// An info tip's text: [[title, text]] one under the other
+function Help({ parts }) {
   return (
-    <div style={s.chips} role="group" aria-label={label}>
+    <span style={s.help}>
+      {parts.map(([head, text]) => <span key={head}><b style={s.helpHead}>{head}</b>{text}</span>)}
+    </span>
+  );
+}
+
+function Chips({ options, value, onChange, label, scroll = false }) {
+  return (
+    <div style={scroll ? s.chipsScroll : s.chips} role="group" aria-label={label}>
       {options.map(([key, text]) => (
         <button key={String(key)} type="button" aria-pressed={value === key} onClick={() => onChange(key)}
           style={{ ...ui.chip, padding: "3px 10px", fontSize: 12.5, ...(value === key ? { ...ui.chipOn, fontWeight: 600 } : {}) }}>{text}</button>
@@ -422,6 +435,11 @@ const s = {
   figValue: { fontSize: 15, color: C.text, fontVariantNumeric: "tabular-nums" },
   headRight: { marginLeft: "auto", display: "flex", flexWrap: "wrap", gap: "6px 12px", alignItems: "center" },
   chips: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5 },
+  chipsScroll: { display: "flex", alignItems: "center", gap: 5, overflowX: "auto", flex: "1 1 100%", minWidth: 0,
+                 scrollbarWidth: "none" },
+  headRightPhone: { width: "100%", minWidth: 0, display: "flex", flexWrap: "wrap", gap: "6px 12px", alignItems: "center" },
+  help: { display: "flex", flexDirection: "column", gap: 8, width: 300, maxWidth: "100%" },
+  helpHead: { display: "block", color: C.text, fontWeight: 700, marginBottom: 1 },
   legend: { display: "flex", flexWrap: "wrap", gap: "2px 16px" },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
   key: { width: 10, height: 10, flex: "none" },
