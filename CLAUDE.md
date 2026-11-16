@@ -292,6 +292,9 @@ need a `RUN_LABELS` entry.
   grey (blue = the subject only). Info tips (`Help` in `BenchmarkPage.js`): each metric's formula (`METRIC_HELP`), how it
   is scored (`scoreHelp`: percentile, quartile, rank), how to read the open chart (`CHART_HELP`); Overview and Ranking
   give the full scoring. Phone: the filter bar is a two-column grid (`.bench-filters`), chart chips scroll sideways.
+  Then a **Guide** button (after Peers) opens `components/benchmark/BenchmarkGuide.js`: tabs Peers, Metrics (every
+  formula), Scores (percentile, quartile, rank, P-values, Ranking, with worked examples), Views, Well, Data (BCER, pads,
+  12-mo, gaps). All help text lives in `components/benchmark/help.js`: keep it in step with `bc_benchmark.py` / `bcer.py`.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

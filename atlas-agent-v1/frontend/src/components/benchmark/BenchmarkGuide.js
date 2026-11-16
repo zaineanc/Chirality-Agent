@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import Icon from "../common/Icon";
+import useMediaQuery from "../../hooks/useMediaQuery";
 import { QUARTILES } from "./quartiles";
 import { METRIC_HELP, CHART_HELP, PCT, QUART } from "./help";
 import { C, FONT_DISPLAY, R } from "../../styles/theme";
@@ -15,6 +16,7 @@ const CHART_NAMES = [["box", "Box"], ["histogram", "Histogram"], ["cross", "Cros
 
 export default function BenchmarkGuide({ metrics, onClose }) {
   const [page, setPage] = useState(PAGES[0].key);
+  const narrow = useMediaQuery("(max-width: 640px)");  // the metrics table stacks each formula under its name
   const box = useRef(null);
   useEffect(() => {
     const onKey = e => { if (e.key === "Escape") onClose(); };
@@ -42,7 +44,7 @@ export default function BenchmarkGuide({ metrics, onClose }) {
               onClick={() => setPage(p.key)} style={{ ...s.tab, ...(p === current ? s.tabOn : {}) }}>{p.label}</button>
           ))}
         </div>
-        <div style={s.body} role="tabpanel" aria-label={current.label}>{current.render({ metrics })}</div>
+        <div style={s.body} role="tabpanel" aria-label={current.label}>{current.render({ metrics, narrow })}</div>
       </div>
     </div>,
     document.body
@@ -83,20 +85,20 @@ const PAGES = [
       </Part>
     </>
   ) },
-  { key: "metrics", label: "Metrics", render: ({ metrics }) => (
+  { key: "metrics", label: "Metrics", render: ({ metrics, narrow }) => (
     <>
       <div style={s.table} role="table" aria-label="Metrics">
-        <div role="row" style={{ ...s.row, ...s.rowHead }}>
+        <div role="row" style={{ ...s.row, ...(narrow ? s.rowNarrow : {}), ...s.rowHead }}>
           <span role="columnheader">Metric</span><span role="columnheader">Unit</span>
-          <span role="columnheader">Formula</span><span role="columnheader">Best</span>
+          {!narrow && <span role="columnheader">Formula</span>}<span role="columnheader">Best</span>
         </div>
         {metrics.map((m, i) => (
           <React.Fragment key={m.key}>
             {m.group !== metrics[i - 1]?.group && <div role="row" style={s.groupRow}><span role="cell">{m.group}</span></div>}
-            <div role="row" style={s.row}>
+            <div role="row" style={{ ...s.row, ...(narrow ? s.rowNarrow : {}) }}>
               <span role="cell" style={s.metric}>{m.label}</span>
               <span role="cell" style={s.unit}>{m.unit}</span>
-              <span role="cell">{METRIC_HELP[m.key]}</span>
+              <span role="cell" style={narrow ? s.formulaNarrow : undefined}>{METRIC_HELP[m.key]}</span>
               <span role="cell" style={s.unit}>{m.better === "low" ? "Low" : m.better === "high" ? "High" : "Design"}</span>
             </div>
           </React.Fragment>
@@ -237,6 +239,9 @@ const s = {
   table: { display: "flex", flexDirection: "column", fontSize: 13, color: C.textSoft },
   row: { display: "grid", gridTemplateColumns: "minmax(110px, 0.9fr) minmax(60px, 0.5fr) minmax(0, 2.6fr) 56px", gap: 12,
          padding: "7px 0", borderBottom: `1px solid ${C.line}`, alignItems: "baseline" },
+  // narrow: metric, unit and best on one line, the formula under them (grid-area order: metric unit formula best)
+  rowNarrow: { gridTemplateColumns: "minmax(0, 1fr) auto 52px", gridTemplateAreas: '"m u b" "f f f"', rowGap: 2 },
+  formulaNarrow: { gridArea: "f" },
   rowHead: { fontSize: 12, color: C.muted, fontWeight: 600 },
   groupRow: { fontSize: 12, fontWeight: 600, color: C.muted, padding: "12px 0 2px" },
   metric: { color: C.text, fontWeight: 600 },

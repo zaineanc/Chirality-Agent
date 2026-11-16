@@ -8,6 +8,9 @@ import { QUARTILES } from "../components/benchmark/quartiles";
 import SearchSelect from "../components/benchmark/SearchSelect";
 import { PEER_HELP, WELL_HELP, TABLE_HELP, LEAGUE_HELP, METRIC_HELP, scoreHelp, CHART_HELP } from "../components/benchmark/help";
 import InfoTip from "../components/common/InfoTip";
+import Icon from "../components/common/Icon";
+import BenchmarkGuide from "../components/benchmark/BenchmarkGuide";
+import { BookOpen } from "lucide-react";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { getBcBenchmark } from "../api/client";
@@ -57,6 +60,8 @@ export default function BenchmarkPage({ status, dataVersion, account }) {
   const [years, setYears] = useState([null, null]);    // null = the operator's span
   const [well, setWell] = useState("");               // a WA number: one well against the other operators
   const [names, setNames] = useState(false);
+  const [guide, setGuide] = useState(false);          // the Guide popup
+  const closeGuide = useCallback(() => setGuide(false), []);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -270,11 +275,13 @@ export default function BenchmarkPage({ status, dataVersion, account }) {
                 : <Chips options={[[false, "Anonymous"], [true, "Named"]]} value={names} onChange={setNames} label="Peers" />}
               {g?.operators < 5 && <span style={{ color: C.gold, fontSize: 12.5 }}>&lt;5 ops</span>}
               <InfoTip label="About the peer group">{W ? WELL_HELP : PEER_HELP}</InfoTip>
+              {data && <button type="button" style={s.guide} onClick={() => setGuide(true)}><Icon as={BookOpen} />Guide</button>}
             </span>
           </div>
         </div>
       </div>
 
+      {guide && data && <BenchmarkGuide metrics={data.metrics} onClose={closeGuide} />}
       {error && <div style={{ ...ui.alert, margin: "10px 20px 0" }}>{error}</div>}
       {!data && loading && <div style={{ ...ui.muted, padding: 20 }}>Loading…</div>}
       {data && !metrics.length && <div style={{ ...ui.statusLine, padding: "14px 20px" }}>No Hz wells in this group.</div>}
@@ -410,6 +417,7 @@ const s = {
               alignItems: "flex-end", boxSizing: "border-box" },
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   row: { display: "inline-flex", alignItems: "center", gap: 6 },
+  guide: { ...ui.chip, padding: "3px 10px", fontSize: 12.5, marginLeft: 6 },
   anon: { ...ui.chip, ...ui.chipOn, padding: "3px 10px", fontSize: 12.5, fontWeight: 600, cursor: "default" },
   select: { ...ui.input, minWidth: 0, padding: "6px 10px", cursor: "pointer", maxWidth: "100%" },
   body: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "12px 20px 14px", display: "grid",
