@@ -284,6 +284,10 @@ need a `RUN_LABELS` entry.
   Sources prose in `constants/sources.js` cut (URLs, `fresh`, keys unchanged), demo steps shortened. Caveats moved to
   InfoTips (active wells, the daily rate, how to select). Checked: eslint on every changed file.
 
+- 2026-11-16: **Map ruler** (`components/map/ruler.js`, a MapLibre control above the zoom buttons): click points,
+  each shows the great-circle distance so far; double-click ends, Esc or the button clears. MapView skips picks and hover
+  while it's on; drawing a selection turns it off.
+
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use
   `sys.stdout.reconfigure(encoding="utf-8")` for non-ASCII output.

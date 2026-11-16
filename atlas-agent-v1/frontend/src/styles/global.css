@@ -164,6 +164,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .maplibregl-ctrl-group { background: rgba(23, 31, 43, 0.9) !important; border-radius: 6px !important; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35) !important; }
 .maplibregl-ctrl-group button + button { border-top: 1px solid #243041 !important; }
 .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(0.9); }
+.maplibregl-ctrl-group button.map-ruler { display: grid; place-items: center; color: #d3dbe4; }
+.maplibregl-ctrl-group button.map-ruler[aria-pressed="true"] { background: #d3dbe4; color: #121821; }
 .maplibregl-ctrl-scale { background: rgba(23, 31, 43, 0.7) !important; color: #8a98aa !important; border-color: #8a98aa !important; }
 
 /* Home: the map fills the window (under the translucent top bar); Atlas's panels float over it */

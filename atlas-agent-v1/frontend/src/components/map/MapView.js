@@ -5,6 +5,7 @@ import { namedRows } from "../../utils/rows";
 import { facilityKind } from "../../constants/facilityKinds";
 import { addFacilityIcons } from "../../utils/facilityIcons";
 import { avgAtRate } from "../../utils/rate";
+import RulerControl from "./ruler";
 import {
   BASEMAP_STYLE, WESTERN_CANADA, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
   SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION, SATELLITE_TILES,
@@ -241,6 +242,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
   const map = useRef(null);
   const ready = useRef(false);
   const draft = useRef([]);
+  const ruler = useRef(null);  // the ruler (ruler.js): while on, clicks measure instead of picking
   const handlers = useRef({});
   const pipeById = useRef(new Map());   // each pipeline's whole route by id (hover finds only the piece under the pointer)
   const pinnedPipe = useRef(null);      // the picked pipeline: stays highlighted when the pointer moves off
@@ -261,9 +263,11 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     const m = new maplibregl.Map({ container: box.current, style: BASEMAP_STYLE, bounds: WESTERN_CANADA, attributionControl: false,
                                    fadeDuration: 0, boxZoom: false, maxPitch: 0 });  // a flat map: never tilted
     // the map's controls together in the bottom-right corner (each added one sits above the last): the scale at the
-    // bottom, the zoom and compass buttons above it, the data credits' "i" on top
+    // bottom, the zoom and compass buttons above it, the ruler, the data credits' "i" on top
     m.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
     m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: false }), "bottom-right");
+    ruler.current = new RulerControl();
+    m.addControl(ruler.current, "bottom-right");
     m.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
     map.current = m;
     if (process.env.NODE_ENV === "development") window.__atlasMap = m;  // for browser checks in development only
@@ -497,6 +501,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     const overlapping = hit => (hit && (hit.kind === "well" || hit.kind === "facility") && hit.f.geometry.type === "Point"
       ? pointsAt(m.project(hit.f.geometry.coordinates)) : []);
     m.on("click", e => {
+      if (ruler.current?.active) return;
       if (handlers.current.drawing) {
         const pts = draft.current;
         const first = pts[0] && m.project(pts[0]);
@@ -527,6 +532,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       finish();
     });
     m.on("mousemove", e => {
+      if (ruler.current?.active) return tip.remove();
       if (handlers.current.drawing) {
         m.getCanvas().style.cursor = "crosshair";
         if (draft.current.length) drawDraft([e.lngLat.lng, e.lngLat.lat]);
@@ -698,8 +704,9 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
             [related]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
+    if (drawing && ruler.current?.active) ruler.current.toggle(false);
     if (drawing) m.doubleClickZoom.disable();
-    else m.doubleClickZoom.enable();
+    else if (!ruler.current?.active) m.doubleClickZoom.enable();
   }), [drawing]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // kept mounted while another page shows: back on Home, the map takes its size again
