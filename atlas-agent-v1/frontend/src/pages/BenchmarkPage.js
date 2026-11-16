@@ -88,9 +88,8 @@ export default function BenchmarkPage({ status, dataVersion }) {
              mean: formatWith(x.peer.mean, m.digits), max: formatWith(x.peer.max, m.digits), wells: x.peer.n.toLocaleString() };
   });
   const tally = q => cards.filter(c => c.quartile === q).length;
-  const rankedCount = cards.filter(c => c.quartile).length;
   const rail = [
-    { key: OVERVIEW, label: "Overview", group: null, value: `${tally(1) + tally(2)}/${rankedCount} top half`,
+    { key: OVERVIEW, label: "Overview", group: null, value: false,
       sub: [1, 2, 3, 4].map(q => `${QUARTILES[q].short} ${tally(q)}`).join(" · ") },
     ...(hasLeague ? [{ key: LEAGUE, label: "Ranking", group: null,
       value: me ? `#${me.rank}/${league.rows.length}` : `${league.rows.length} ops`,
@@ -343,7 +342,8 @@ export default function BenchmarkPage({ status, dataVersion }) {
 const PEER_HELP = "Horizontal wells in the target formation, field and spud years. Wells count for their current operator "
   + "(BCER renames wells when sold). Peers are anonymous unless Named; ranks need 5+ wells.";
 const TABLE_HELP = "Peer columns in performance order, as Rushmore: P10 = best 10% of peer wells. Quartile = where the "
-  + "operator's P50 falls among peer wells; rank needs 5+ wells.";
+  + "operator's P50 falls among peer wells; rank needs 5+ wells. Design = how the well was built (MD, length, stages, "
+  + "spacing, timing): compared, not ranked.";
 const LEAGUE_HELP = "Score = avg Pctl over the ranked metrics, per group and overall. Ops need 5+ wells on at least half "
   + "of them. Quartile = place in the table.";
 

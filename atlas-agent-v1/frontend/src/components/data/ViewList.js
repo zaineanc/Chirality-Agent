@@ -4,7 +4,7 @@ import { C, FONT_DISPLAY, R } from "../../styles/theme";
 
 // The Data overview's list of views (tabs): each with its headline figure, a line under it and, for a series, a small
 // trend. Picking one shows it in the stage beside the list. ↑ ↓ (or ← → on a phone, where the list is a row) move
-// between views. views: [{ key, label, value, sub, trend }]
+// between views. views: [{ key, label, value (false: no figure line), sub, trend }]
 export default function ViewList({ views, value, onChange, horizontal = false, controls = "data-stage", label = "Views" }) {
   const refs = useRef({});
   const onKey = e => {
@@ -28,7 +28,7 @@ export default function ViewList({ views, value, onChange, horizontal = false, c
             style={{ ...s.item, ...(horizontal ? s.itemRow : {}), ...(on ? s.itemOn : {}) }}>
             <span style={s.text}>
               <span style={{ ...s.label, ...(on ? { color: C.text } : {}) }}>{v.label}</span>
-              {!horizontal && <span style={s.value}>{v.value ?? "—"}</span>}
+              {!horizontal && v.value !== false && <span style={s.value}>{v.value ?? "—"}</span>}
               {!horizontal && v.sub && <span style={s.sub}>{v.sub}</span>}
             </span>
             {!horizontal && v.trend && <Sparkline values={v.trend} width={72} height={28} zero={false}
