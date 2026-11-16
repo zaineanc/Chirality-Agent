@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo } from "react";
 import Card from "../components/common/Card";
 import Figures from "../components/common/Figures";
 import OperatorSelect from "../components/common/OperatorSelect";
@@ -63,6 +63,13 @@ const GROUPS = [
 export default function IncidentsPage({ status, dataVersion }) {
   const { targets, target, setTarget, data, loading, error } = useTargetPage(status, "atlas.incidents.operator", getIncidents, dataVersion);
   const rows = useMemo(() => namedRows(data), [data]);
+  // the log is AER's (Alberta) only: just the operators with Alberta data (all of them while the provinces are unknown,
+  // a fresh database); a remembered pick without Alberta data goes back to All operators
+  const albertan = useMemo(() => (targets.some(t => t.provinces?.length)
+    ? targets.filter(t => (t.provinces || []).includes("AB")) : targets), [targets]);
+  useEffect(() => {
+    if (target && albertan.length && !albertan.some(t => t.name === target)) setTarget("");
+  }, [albertan, target]);  // eslint-disable-line react-hooks/exhaustive-deps
   const columns = useMemo(() => {
     if (!data) return [];
     const has = new Set(data.fields);
@@ -86,7 +93,7 @@ export default function IncidentsPage({ status, dataVersion }) {
   return (
     <div style={ui.page}>
       <PageHeader title="Incidents" sub={`AER releases${data?.retrieved_at ? ` · retrieved ${data.retrieved_at}` : ""}`}>
-        <OperatorSelect targets={targets} value={target} onChange={setTarget} all />
+        <OperatorSelect targets={albertan} value={target} onChange={setTarget} all />
       </PageHeader>
 
       {error && <div style={ui.alert}>{error}</div>}

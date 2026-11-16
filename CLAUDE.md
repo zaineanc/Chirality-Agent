@@ -162,6 +162,9 @@ need a `RUN_LABELS` entry.
   loads, anything the user said to keep).
 - Keep heavy imports lazy: no import may load the embedding model. The vector DB stays FAISS files.
 - **Frontend text stays lean**: no explanatory notes or ⓘ boxes; explain in the conversation.
+- **No data, no option** (user, 2026-11-16, app-wide): a tab, view, menu option, chip, chart or figure with no data for the
+  selected operator (or well, facility, selection) is left out, not shown empty or greyed. Decide on the operator's whole
+  history, never the chosen months (tabs must not jump with the range); lists cascade (operator → formations → fields → years).
 - Real-world cross-checks cite fetched sources or Atlas queries, never memory.
 
 ## Data and safety
@@ -246,6 +249,11 @@ need a `RUN_LABELS` entry.
   zone_prd 2007 on, read for this only); `/data/bc-benchmark` and the **Benchmarks** page (peer group = formation ×
   field × spud years; operators' medians and middle half, percentile, rank, learning curve, own wells; peers anonymous
   unless Named). Not yet in the real database: the next menu 3 update builds it (~23 s more for BCER).
+- 2026-11-16: **Benchmarks reworked**: peer-group line under the bar, an Overview scorecard (every metric: medians,
+  percentile among peer wells with ties counted half, ahead / in line / behind at P60 / P40, rank), searchable Formation and
+  Field (`components/benchmark/SearchSelect.js`), options cascade from the operator. **No data, no option** applied across
+  the app (Operator Data views `has`, chips, provinces; Home pickers, layers, panels, More details; Incidents; Acquisitions).
+  Empty tables made from an older definition are rebuilt at start (`db/migrate.py::_recreate_stale_empty_tables`).
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

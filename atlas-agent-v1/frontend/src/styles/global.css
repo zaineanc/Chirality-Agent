@@ -271,3 +271,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .source-row { grid-template-columns: auto minmax(0, 1.4fr) auto minmax(0, 1fr) minmax(0, 1fr); }
   .source-row .source-changed { grid-column-start: auto; }
 }
+
+/* Benchmarks scorecard rows (components/benchmark/Scorecard.js) */
+.bench-row:hover { background: #1d2838 !important; }
+.bench-row:focus-visible { outline: 2px solid #48b8c8; outline-offset: -2px; }

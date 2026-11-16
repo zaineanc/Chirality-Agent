@@ -35,8 +35,13 @@ function Dropdown({ label, text, active, children, title }) {
   );
 }
 
-export function OperatorPicker({ targets, value, onChange, max = 2, colours = [] }) {
-  const options = sortedTargets(targets).map(t => ({ value: t.name, label: t.name }));
+// `province`: only the operators with data there are listed (and those already picked, to untick them); every one
+// while the provinces are unknown (a fresh database)
+export function OperatorPicker({ targets, value, onChange, max = 2, colours = [], province = null }) {
+  const known = (targets || []).some(t => t.provinces?.length);
+  const options = sortedTargets(targets)
+    .filter(t => !province || !known || value.includes(t.name) || (t.provinces || []).includes(province))
+    .map(t => ({ value: t.name, label: t.name }));
   const full = value.length >= max;
   const toggle = name => {
     if (value.includes(name)) onChange(value.filter(n => n !== name));

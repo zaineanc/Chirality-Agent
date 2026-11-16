@@ -54,6 +54,13 @@ def _wells():
     return m, forms, legal, groups
 
 
+def _standing(percentile):
+    """Ahead of the peers at P60 or above, behind at P40 or below, else in line (None without a percentile)."""
+    if percentile is None:
+        return None
+    return "ahead" if percentile >= 60 else "behind" if percentile <= 40 else "in line"
+
+
 def _pct(values, q):
     return float(np.percentile(values, q)) if len(values) else None
 
@@ -67,21 +74,28 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
     the peers' well distribution (P10-P90), every operator's median and inter-quartile range (MIN_WELLS+ wells), the
     chosen one's percentile (100 x the share of peer wells it does better than, for a ranked metric; the share below it
     otherwise) and rank, a median per spud year (learning curve), and its own wells. Peers are named "Operator 1, 2..."
-    (by well count) unless `names`. `formation` must be one the chosen operator drilled (the list offered); it defaults to
-    its most common target formation."""
+    (by well count) unless `names`. Every option follows the chosen operator: `formation` must be one it drilled (else its
+    most common), `field` one it drilled in that formation; `years` is the span of its wells there, the default first
+    year DEFAULT_FIRST_YEAR unless it stopped drilling that formation before then."""
     m, forms, legal, groups = _wells()
     codes = set(codes)
-    first_year = int(first_year or DEFAULT_FIRST_YEAR)
-    last_year = int(last_year or date.today().year)
-    # the formations offered: every one the chosen operator drilled in the spud years (else in any year), with its wells
+    # every list follows the chosen operator: its formations (any year), then its spud years and fields in that one
     mine_all = m[m.operator_ba.isin(codes)]
-    in_years = mine_all[mine_all.year.between(first_year, last_year)]
-    formations = (in_years if in_years.target_formation.notna().any() else mine_all).target_formation.value_counts()
+    formations = mine_all.target_formation.value_counts()
     if formation not in formations.index:
         formation = formations.index[0] if len(formations) else "5000"
+    own_years = mine_all[mine_all.target_formation == formation].year.dropna()
+    span = [int(own_years.min()), int(own_years.max())] if len(own_years) else None
+    if first_year is None:  # from DEFAULT_FIRST_YEAR, never before its first spud year there or after its last
+        first_year = DEFAULT_FIRST_YEAR if not span else max(span[0], min(DEFAULT_FIRST_YEAR, span[1]))
+    first_year = int(first_year)
+    last_year = int(last_year or (span[1] if span else date.today().year))
     in_formation = m[m.target_formation == formation]
-    fields = in_formation[in_formation.year.between(first_year, last_year)].field_name.value_counts()
-    peers = in_formation[in_formation.year.between(first_year, last_year)]
+    in_years = in_formation[in_formation.year.between(first_year, last_year)]
+    fields = in_years[in_years.operator_ba.isin(codes)].field_name.value_counts()
+    if field and field not in fields.index:
+        field = None
+    peers = in_years
     if field:
         peers = peers[peers.field_name == field]
     mine = peers.operator_ba.isin(codes)
@@ -102,13 +116,17 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
         ops = [[c, int(by.size()[c]), _round(by.quantile(0.25)[c], digits), _round(by.median()[c], digits),
                 _round(by.quantile(0.75)[c], digits), c == group_name] for c in listed]
         ops.sort(key=lambda o: o[3], reverse=better == "high")
-        target = {"n": 0, "median": None, "p25": None, "p75": None, "percentile": None, "rank": None, "ranked": None}
+        target = {"n": 0, "median": None, "p25": None, "p75": None, "percentile": None, "rank": None, "ranked": None,
+                  "standing": None}
         own = values[values.company == group_name][key]
         if len(own):
             med = float(own.median())
-            beaten = (v > med).mean() if better == "low" else (v < med).mean()
+            # the share of peer wells it does better than, a level well counting half
+            beaten = ((v > med).mean() if better == "low" else (v < med).mean()) + (v == med).mean() / 2
+            percentile = int(round(100 * beaten)) if len(v) else None
             target.update(n=int(len(own)), median=_round(med, digits), p25=_round(own.quantile(0.25), digits),
-                          p75=_round(own.quantile(0.75), digits), percentile=int(round(100 * beaten)) if len(v) else None)
+                          p75=_round(own.quantile(0.75), digits), percentile=percentile,
+                          standing=_standing(percentile) if better else None)
             if better and group_name in listed:
                 target.update(rank=[o[0] for o in ops].index(group_name) + 1, ranked=len(ops))
         stats[key] = {"peer": peer, "target": target, "operators": ops}
@@ -122,15 +140,14 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
     columns = ["wa_num", "well_name", "spud_date", "pad_id", "field_name"] + [k for k, *_ in METRICS]
     rows = wells[columns].astype(object).where(wells[columns].notna(), None).values.tolist()
     rows = [r[:5] + [_round(v, d) for v, (_, _, _, _, d, _) in zip(r[5:], METRICS)] for r in rows]
-    counts = in_formation.year.between(first_year, last_year)
     return {
         "group": {"formation": formation, "formation_name": (forms.get(formation) or formation).title(), "field": field,
                   "first_year": first_year, "last_year": last_year, "wells": int(len(peers)),
                   "operators": int(peers.company.nunique()), "target_wells": int(mine.sum())},
         "formations": [[c, (forms.get(c) or c).title(), int(n)] for c, n in formations.items()],
         "fields": [[f_, int(n)] for f_, n in fields.items()],
-        "years": [int(m.year.min()), int(m.year.max())] if m.year.notna().any() else None,
-        "in_formation": int(counts.sum()),
+        "years": span,
+        "in_formation": int(len(in_years)),
         "metrics": [{"key": k, "label": l, "unit": u, "better": b, "digits": d, "group": g} for k, l, u, b, d, g in METRICS],
         "stats": stats, "trend": trend,
         "wells": {"fields": columns, "rows": rows},

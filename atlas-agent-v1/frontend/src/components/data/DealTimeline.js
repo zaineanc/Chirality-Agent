@@ -13,10 +13,13 @@ import { C, ui } from "../../styles/theme";
 const FROM = "2022-01";      // the volume data's first month
 const LARGEST = 8;           // moves marked when every operator is shown
 
+// the moves the timeline draws: real changes of hands (not internal or within the group) since FROM
+export const timelineMoves = moves => moves.filter(r => r.get("kind") !== "internal" && r.get("side") !== "Within the group"
+  && r.get("month") >= FROM);
+
 export default function DealTimeline({ target, moves, production }) {
   const [mark, setMark] = useState(null);  // "deals" | "all"; null = deals when there are any
-  const real = useMemo(() => moves.filter(r => r.get("kind") !== "internal" && r.get("side") !== "Within the group"
-    && r.get("month") >= FROM), [moves]);
+  const real = useMemo(() => timelineMoves(moves), [moves]);
   const months = useMemo(() => {
     if (target && production?.length) return production.map(r => r.month);
     const last = real.reduce((m, r) => (r.get("month") > m ? r.get("month") : m), FROM);
@@ -32,32 +35,43 @@ export default function DealTimeline({ target, moves, production }) {
   if (!months.length) return null;
   if (target) {
     const deals = dealMarks(real, months);
-    const showing = mark || (deals.length ? "deals" : "all");
+    const showing = mark === "deals" && !deals.length ? "all" : mark || (deals.length ? "deals" : "all");
     const marks = showing === "deals" ? deals : dealMarks(real, months, { min: 0 });
     const boe = (production || []).map(r => r.boe_per_day);
+    const producing = boe.some(v => v);
+    // only what has data: no production line without volumes, no Mark chips without a deal to choose, no facility
+    // columns or marks without a move in the chart's months
+    const moved = marks.length > 0;
+    if (!producing && !moved) return null;
     return (
       <div style={s.stack}>
         <div style={s.top}>
-          <Legend items={[{ label: "Production (average boe/day)", color: BLUE },
-                          { label: showing === "deals" ? "Deal (10+ facilities or a merger)" : "Facilities bought or sold",
-                            color: C.gold, dashed: true }]} />
-          <div style={s.chips} role="group" aria-label="Mark">
-            <span style={s.chipsLabel}>Mark</span>
-            {[["deals", "Deals (10+)"], ["all", "All moves"]].map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={showing === key} onClick={() => setMark(key)}
-                style={{ ...ui.chip, padding: "4px 11px", ...(showing === key ? ui.chipOn : {}) }}>{label}</button>
-            ))}
-          </div>
+          <Legend items={[...(producing ? [{ label: "Production (average boe/day)", color: BLUE }] : []),
+                          ...(moved ? [{ label: showing === "deals" ? "Deal (10+ facilities or a merger)" : "Facilities bought or sold",
+                                         color: C.gold, dashed: true }] : [])]} />
+          {deals.length > 0 && (
+            <div style={s.chips} role="group" aria-label="Mark">
+              <span style={s.chipsLabel}>Mark</span>
+              {[["deals", "Deals (10+)"], ["all", "All moves"]].map(([key, label]) => (
+                <button key={key} type="button" aria-pressed={showing === key} onClick={() => setMark(key)}
+                  style={{ ...ui.chip, padding: "4px 11px", ...(showing === key ? ui.chipOn : {}) }}>{label}</button>
+              ))}
+            </div>
+          )}
         </div>
-        {boe.length > 0 && (
+        {producing && (
           <TimeSeriesChart months={months} height={300} unit="average boe/day" formatValue={whole} formatEnd={compact}
             series={[{ key: "boe", label: "Production", color: BLUE, values: boe }]} marks={marks} />
         )}
-        <Legend items={[{ label: "Facilities bought", color: BLUE }, { label: "Facilities sold", color: ORANGE }]} />
-        <ColumnChart months={months} height={160} marks={marks} series={[
-          { key: "bought", label: "Facilities bought", color: BLUE, values: perMonth(r => r.get("side") !== "Sold") },
-          { key: "sold", label: "Facilities sold", color: ORANGE, values: perMonth(r => r.get("side") === "Sold"), down: true }]} />
-        <span style={s.note}>{marks.length} month{marks.length === 1 ? "" : "s"} marked since {monthLabel(FROM)}</span>
+        {moved && (
+          <>
+            <Legend items={[{ label: "Facilities bought", color: BLUE }, { label: "Facilities sold", color: ORANGE }]} />
+            <ColumnChart months={months} height={160} marks={marks} series={[
+              { key: "bought", label: "Facilities bought", color: BLUE, values: perMonth(r => r.get("side") !== "Sold") },
+              { key: "sold", label: "Facilities sold", color: ORANGE, values: perMonth(r => r.get("side") === "Sold"), down: true }]} />
+            <span style={s.note}>{marks.length} month{marks.length === 1 ? "" : "s"} marked since {monthLabel(FROM)}</span>
+          </>
+        )}
       </div>
     );
   }

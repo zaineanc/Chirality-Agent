@@ -47,7 +47,7 @@ def test_benchmark_percentile_rank_and_peer_distribution(bench):
     d = b["stats"]["days_per_well"]
     assert d["peer"]["n"] == 32 and d["peer"]["p50"] == 20
     assert (d["target"]["n"], d["target"]["median"]) == (5, 14)
-    assert d["target"]["percentile"] == 84, "better (fewer days) than 27 of 32 peer wells"
+    assert d["target"]["percentile"] == 86, "better (fewer days) than 27 of 32 peer wells, level with 1 (counts half)"
     assert (d["target"]["rank"], d["target"]["ranked"]) == (1, 6), "BC00070's 2 wells are too few to rank"
     labels = [o[0] for o in d["operators"]]
     assert labels[0] == "Northwind" and sorted(labels[1:]) == [f"Operator {k}" for k in range(1, 6)]
@@ -77,11 +77,29 @@ def test_benchmark_names_on_request_and_filters(bench):
     assert [f[0] for f in b["formations"]][:1] == ["5000"] and b["formations"][0][1] == "Montney"
 
 
-def test_benchmark_formations_are_the_operators_own(bench):
-    """Every formation the chosen operator drilled in the spud years, most wells first, with its own well count; one
-    only peers drilled is not offered, and asking for it falls back to the operator's most common."""
+def test_benchmark_options_follow_the_operator(bench):
+    """Formations: every one the chosen operator drilled (any year), most wells first, with its own well count; one only
+    peers drilled is not offered, and asking for it falls back to the operator's most common. Fields and spud years:
+    only where and when the operator drilled in that formation."""
     b = bench.benchmark({"BC00010"}, "Northwind", first_year=2019)
-    assert b["formations"] == [["5000", "Montney", 5], ["4000", "4000", 1]]
+    assert b["formations"] == [["5000", "Montney", 6], ["4000", "4000", 1]], "the 2018 Montney well counts too"
+    assert b["fields"] == [["NORTHERN MONTNEY", 5]], "its own wells in the field in these years"
+    assert b["years"] == [2018, 2023], "the years it drilled Montney wells"
     other = bench.benchmark({"BC00020"}, "Company 2", first_year=2019)
     assert [f[0] for f in other["formations"]] == ["5000", "6000"]
     assert bench.benchmark({"BC00010"}, "Northwind", formation="6000", first_year=2019)["group"]["formation"] == "5000"
+    assert bench.benchmark({"BC00010"}, "Northwind", formation="4000")["years"] == [2023, 2023]
+    plain = bench.benchmark({"BC00010"}, "Northwind")["group"]
+    assert (plain["first_year"], plain["last_year"]) == (2019, 2023), "from 2019 to its last Montney spud year"
+    late = bench.benchmark({"BC00010"}, "Northwind", formation="4000")["group"]
+    assert (late["first_year"], late["last_year"]) == (2023, 2023), "never before its first spud year there"
+
+
+def test_benchmark_standing_against_peers(bench):
+    """Ahead at P60 or above, behind at P40 or below, else in line; none for a design choice."""
+    s = bench.benchmark({"BC00010"}, "Northwind", first_year=2019)["stats"]
+    assert s["days_per_well"]["target"]["standing"] == "ahead", "P86"
+    assert s["boe_12"]["target"]["standing"] == "in line", "every well the same: better than none, worse than none"
+    assert s["treated_m"]["target"]["standing"] is None
+    slow = bench.benchmark({"BC00070"}, "Company 7", first_year=2019)["stats"]["days_per_well"]["target"]
+    assert slow["standing"] == "ahead" and slow["rank"] is None, "2 wells: compared, not ranked"

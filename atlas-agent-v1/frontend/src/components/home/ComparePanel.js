@@ -22,7 +22,7 @@ const share = (part, total) => (total > 0 ? (part / total) * 100 : null);
 export default function ComparePanel({ operators, picked = [], query, rate, dataVersion, picker, onMore }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  const [measure, setMeasure] = useState("boe");
+  const [chosenMeasure, setMeasure] = useState("boe");
   const [range, setRange] = useState("36");
   const key = JSON.stringify(query);
   const ready = operators.length === 2;
@@ -53,7 +53,9 @@ export default function ComparePanel({ operators, picked = [], query, rate, data
     const all = data.months.slice(0, last + 1);
     const count = RANGES.find(([k]) => k === range)[2];
     const from = count ? Math.max(0, all.length - count) : 0;
-    return { per, all, from, wells: data.groups.map(g => g.wells) };
+    // the measures either operator has any volume of, over all its months (Total always)
+    const has = new Set(MEASURES.map(([k]) => k).filter(k => k === "boe" || per.some(p => p.some(r => r[k] > 0))));
+    return { per, all, from, has, wells: data.groups.map(g => g.wells) };
   }, [data, range]);
 
   if (!ready) {
@@ -64,7 +66,8 @@ export default function ComparePanel({ operators, picked = [], query, rate, data
   }
   if (error) return <div style={s.stack}><div style={ui.alert}>{error}</div></div>;
   if (!view) return <div style={s.stack}><span style={ui.muted}>Loading…</span></div>;
-  const { per, all, from, wells } = view;
+  const { per, all, from, has, wells } = view;
+  const measure = has.has(chosenMeasure) ? chosenMeasure : "boe";  // a measure neither operator has falls back to Total
   if (!all.length) return <div style={s.stack}><span style={ui.muted}>No production from either operator's wells on the map.</span></div>;
 
   const months = all.slice(from);
@@ -97,8 +100,8 @@ export default function ComparePanel({ operators, picked = [], query, rate, data
     { label: "vs a year earlier", cells: figures.map(f => (f.year == null ? "—" : signedPct(f.year))),
       colours: figures.map(f => changeColor(f.year, measure !== "water")) },
     { label: "Range average", sub: unit, cells: figures.map(f => num(f.average)) },
-    { label: "Liquids share", sub: "of boe", cells: figures.map(f => pct(f.liquids)) },
-    { label: "Water cut", sub: "of liquids", cells: figures.map(f => pct(f.cut)) },
+    ...(has.has("liquids") ? [{ label: "Liquids share", sub: "of boe", cells: figures.map(f => pct(f.liquids)) }] : []),
+    ...(has.has("water") ? [{ label: "Water cut", sub: "of liquids", cells: figures.map(f => pct(f.cut)) }] : []),
     { label: "Wells on the map", sub: `reporting in ${monthLabel(all[end])}`,
       cells: figures.map(f => `${whole(f.wells)} · ${whole(f.reporting)}`) }
   ];
@@ -106,7 +109,8 @@ export default function ComparePanel({ operators, picked = [], query, rate, data
   return (
     <div style={s.stack}>
       {onMore && <button type="button" style={s.more} onClick={onMore}><Icon as={Maximize2} />More details</button>}
-      <Chips label="Show" options={MEASURES.map(([k, l]) => [k, l])} value={measure} onChange={setMeasure} />
+      {has.size > 1 && <Chips label="Show" options={MEASURES.filter(([k]) => has.has(k)).map(([k, l]) => [k, l])} value={measure}
+        onChange={setMeasure} />}
       <Chips label="Range" options={RANGES.map(([k, l]) => [k, l])} value={range} onChange={setRange} />
       <div style={s.legend}>
         {operators.map(o => (

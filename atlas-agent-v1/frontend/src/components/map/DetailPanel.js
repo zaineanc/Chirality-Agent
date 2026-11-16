@@ -67,8 +67,11 @@ function Links({ title, items, onOpen }) {
   );
 }
 
+// a series with no volume in any month (all zero or blank) is left out
+export const anyValue = values => (values || []).some(v => v != null && Number(v) !== 0);
+
 function Trend({ title, months, values, unit, digits = 0 }) {
-  if (!months?.length) return null;
+  if (!months?.length || !anyValue(values)) return null;
   const last = values[values.length - 1];
   return (
     <div style={s.block}>
@@ -113,7 +116,7 @@ function Facility({ d, onOpen, onClose, onMore }) {
     <Panel title={d.name || d.id} sub={`${d.id} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore}>
       <Rows rows={[["Type", d.type], ["Status", d.status],
                    ["Location", d.location ? `${d.location}${PRECISION[d.precision] ? `, ${PRECISION[d.precision]}` : ""}` : null]]} />
-      {gas.length > 0 && <Trend title="Gas produced" months={p.months} values={gas} unit="10³m³/month" />}
+      <Trend title="Gas produced" months={p.months} values={gas} unit="10³m³/month" />
       {p.flare_gas && <Trend title="Gas flared" months={p.months} values={p.flare_gas} unit="10³m³/month" digits={1} />}
       {d.operators?.length > 0 && (
         <div style={s.block}>

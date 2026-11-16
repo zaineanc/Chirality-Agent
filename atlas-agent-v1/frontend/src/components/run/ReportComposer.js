@@ -11,7 +11,8 @@ const REPORT = ACTIONS.find(a => a.kind === "report");
 const UPDATE_REPORT = ACTIONS.find(a => a.kind === "update_report");
 
 // Composing the next report, top to bottom: the operators it covers (one slot each, filled from the target list),
-// the province it covers (all, or one: a target with no data there is greyed out), where it goes (email and this run's
+// the province it covers (all, or one where a chosen operator has data; a target with no data in the province is left
+// out of the list), where it goes (email and this run's
 // recipients), and the two ways to write it (from the current data, or after an update). The picks and recipients last
 // until the page is reloaded; .env keeps the default recipients. operators: [{ name, provinces }]
 const PROVINCE_CHOICES = [[null, "All provinces"], ["AB", "Alberta"], ["SK", "Saskatchewan"], ["BC", "British Columbia"]];
@@ -26,11 +27,17 @@ export default function ReportComposer({
   const toggle = name => onChange(
     selected.includes(name) ? selected.filter(n => n !== name) : max === 1 ? [name]
       : selected.length < max ? [...selected, name] : selected);
-  const shown = sortedTargets(operators).filter(op => op.name.toLowerCase().includes(filter.toLowerCase()));  // A–Z
+  // the provinces each target has data in (unknown on a fresh database: then nothing is left out)
+  const known = operators.some(op => op.provinces?.length);
+  const hasIn = (op, p) => !known || !p || (op.provinces || []).includes(p);
+  const has = op => hasIn(op, province);
+  const shown = sortedTargets(operators).filter(op => has(op) && op.name.toLowerCase().includes(filter.toLowerCase()));  // A–Z
   const slots = Array.from({ length: max }, (_, i) => selected[i] || null);
   const canReport = selected.length > 0 && !running && !!status;
-  const has = op => !province || (op.provinces || []).includes(province);
-  const provinceName = PROVINCE_CHOICES.find(([key]) => key === province)?.[1];
+  // a province is offered when one of the chosen operators has data there (all of them while none is chosen)
+  const chosenOps = operators.filter(op => selected.includes(op.name));
+  const provinces = PROVINCE_CHOICES.filter(([key]) => key === province || !chosenOps.length
+    || chosenOps.some(op => hasIn(op, key)));
 
   return (
     <Card id={id} title="New report" style={{ ...s.card, ...(compact ? s.compact : {}), ...style }}
@@ -49,7 +56,7 @@ export default function ReportComposer({
 
       {onProvinceChange && (
         <div style={s.provinces} role="group" aria-label="Province">
-          {PROVINCE_CHOICES.map(([key, label]) => (
+          {provinces.map(([key, label]) => (
             <button key={label} type="button" aria-pressed={province === key} disabled={running}
               onClick={() => onProvinceChange(key)}
               style={{ ...ui.chip, padding: "4px 11px", ...(province === key ? ui.chipOn : {}) }}>{label}</button>
@@ -68,11 +75,9 @@ export default function ReportComposer({
         {shown.map(op => {
           const checked = selected.includes(op.name);
           const full = max > 1 && !checked && selected.length >= max;
-          const off = !has(op);  // no data in the chosen province
           return (
-            <button key={op.name} type="button" onClick={() => toggle(op.name)} disabled={full || off || running}
-              aria-pressed={checked} title={off ? `No ${provinceName} data` : undefined}
-              style={{ ...s.item, ...(checked ? s.itemOn : {}), ...(full || off ? s.itemFull : {}) }}>
+            <button key={op.name} type="button" onClick={() => toggle(op.name)} disabled={full || running}
+              aria-pressed={checked} style={{ ...s.item, ...(checked ? s.itemOn : {}), ...(full ? s.itemFull : {}) }}>
               <span style={s.itemName}>{op.name}</span>
             </button>
           );

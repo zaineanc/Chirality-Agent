@@ -83,8 +83,8 @@ export default function MoreDetails({ kind, detail, body, result, operators, onO
     return () => { current = false; };
   }, [kind, JSON.stringify(body)]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  const view = kind === "well" ? wellView(detail) : kind === "facility" ? facilityView(detail)
-    : extra.data ? (kind === "compare" ? compareView(extra.data, operators) : selectionView(result, extra.data)) : null;
+  const view = withData(kind === "well" ? wellView(detail) : kind === "facility" ? facilityView(detail)
+    : extra.data ? (kind === "compare" ? compareView(extra.data, operators) : selectionView(result, extra.data)) : null);
   const title = kind === "selection" ? "Selection" : kind === "compare" ? "Compare" : detail?.name || detail?.id;
   const sub = kind === "well" ? `${detail.label || `WA ${detail.id}`} · ${detail.operator_name || detail.operator || "No operator"}`
     : kind === "facility" ? `${detail.id} · ${detail.type || ""} · ${detail.operator_name || detail.operator || "No operator"}`
@@ -127,6 +127,16 @@ export default function MoreDetails({ kind, detail, body, result, operators, onO
     </div>,
     document.body
   );
+}
+
+// Only what has data: a chart with no volume in any month, a tile marked `hide` (a total of nothing) and a list section
+// with no rows (`size` 0) are left out, so a page whose lists are all empty has no tab
+const anyValue = values => (values || []).some(v => v != null && Number(v) !== 0);
+const hasData = chart => chart.series.some(x => anyValue(x.values));
+function withData(view) {
+  if (!view) return null;
+  return { ...view, charts: view.charts.filter(hasData), kpis: view.kpis.filter(k => !k.hide),
+           sections: view.sections.filter(sec => sec && sec.size !== 0) };
 }
 
 // The view's pages: Overview, Charts, then one page per `page` named by its sections (two side by side, stacked when
@@ -348,16 +358,19 @@ function wellView(d) {
                                                     water: p.water_m3, boe: p.boe_day }) : [];
   const boe = p.boe_day || [];
   const top = peak(boe, months);
+  const producing = anyValue(boe);
+  const liquids = (sum(p.oil_m3) + sum(p.cond_m3)) * BBL_PER_M3;
   return {
     kpis: [
       { key: "latest", label: months.length ? `Production · ${monthLabel(months[months.length - 1])}` : "Production",
-        value: boe.length ? num(boe[boe.length - 1], 1) : null, unit: "average boe/day" },
-      { key: "avg", label: "Last 12 months", value: num(d.boe_day_12m, 1), unit: "average boe/day" },
+        value: boe.length ? num(boe[boe.length - 1], 1) : null, unit: "average boe/day", hide: !producing },
+      { key: "avg", label: "Last 12 months", value: num(d.boe_day_12m, 1), unit: "average boe/day",
+        hide: !producing || d.boe_day_12m == null },
       { key: "peak", label: "Peak month", value: top ? num(top.value, 1) : null,
-        sub: top ? `boe/day · ${monthLabel(top.month)}` : null },
-      { key: "gas", label: "Gas since 2022", value: num(sum(p.gas_e3m3)), unit: "10³m³" },
-      { key: "liquids", label: "Oil + condensate since 2022", value: num((sum(p.oil_m3) + sum(p.cond_m3)) * BBL_PER_M3), unit: "bbl" },
-      { key: "water", label: "Water since 2022", value: num(sum(p.water_m3)), unit: "m³" }
+        sub: top ? `boe/day · ${monthLabel(top.month)}` : null, hide: !producing },
+      { key: "gas", label: "Gas since 2022", value: num(sum(p.gas_e3m3)), unit: "10³m³", hide: !sum(p.gas_e3m3) },
+      { key: "liquids", label: "Oil + condensate since 2022", value: num(liquids), unit: "bbl", hide: !liquids },
+      { key: "water", label: "Water since 2022", value: num(sum(p.water_m3)), unit: "m³", hide: !sum(p.water_m3) }
     ],
     charts,
     sections: [
@@ -367,9 +380,9 @@ function wellView(d) {
         ["Spud", d.spud_dates?.join(", ")], [d.dormant?.kind === "AB inactive" ? "Inactive since" : "Dormant since", d.dormant?.dormancy_date],
         ["Fractured", d.fracs ? `${d.fracs} operation${d.fracs > 1 ? "s" : ""} since 2022` : null],
         ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} /> },
-      { title: "Facilities at this site", page: "Nearby", render: onOpen => <List items={d.facilities.map(f => (
+      { title: "Facilities at this site", page: "Nearby", size: d.facilities.length, render: onOpen => <List items={d.facilities.map(f => (
         <button type="button" style={s.link} onClick={() => onOpen("facility", f.id)}>{f.name || f.id} ({f.id})</button>))} /> },
-      { title: "Incidents within 1 km", page: "Nearby", render: onOpen => <List items={d.incidents_nearby.map(i => (
+      { title: "Incidents within 1 km", page: "Nearby", size: d.incidents_nearby.length, render: onOpen => <List items={d.incidents_nearby.map(i => (
         <button type="button" style={s.link} onClick={() => onOpen("incident", i.id)}>
           {i.date} · {i.product || "Incident"} · {i.km} km</button>))} /> }
     ]
@@ -385,9 +398,10 @@ function facilityView(d) {
     charts.push(...prod);
     if (p.flare_gas || p.vent_gas) {
       const perDay = v => (v || months.map(() => 0)).map((x, i) => x / daysIn(months[i]));
+      // a line with nothing in any month (no venting reported, say) is left out
       charts.push({ key: "flare", label: "Flared and vented", unit: "average 10³m³/day", months, format: v => num(v, 2),
         series: [{ key: "flare", label: "Flared", color: BLUE, values: perDay(p.flare_gas) },
-                 { key: "vent", label: "Vented", color: ORANGE, values: perDay(p.vent_gas) }] });
+                 { key: "vent", label: "Vented", color: ORANGE, values: perDay(p.vent_gas) }].filter(x => anyValue(x.values)) });
     }
   }
   // operator changes on the chart: each period after the first starts with a new operator
@@ -400,18 +414,19 @@ function facilityView(d) {
   return {
     kpis: [
       { key: "gas", label: months.length ? `Gas · ${monthLabel(months[last])}` : "Gas",
-        value: gas.length ? num(gas[last] / daysIn(months[last]), 1) : null, unit: "average 10³m³/day" },
-      { key: "gasyear", label: "Gas vs a year earlier", change: { pct: gas.length > 12 ? pctChange(gas[last], gas[last - 12]) : null } },
-      { key: "flare", label: "Flared since 2022", value: num(sum(p.flare_gas), 1), unit: "10³m³" },
-      { key: "ops", label: "Operators", value: num(ops.length), sub: ops.length ? `since ${ops[0].start}` : null }
+        value: gas.length ? num(gas[last] / daysIn(months[last]), 1) : null, unit: "average 10³m³/day", hide: !anyValue(gas) },
+      { key: "gasyear", label: "Gas vs a year earlier", change: { pct: gas.length > 12 ? pctChange(gas[last], gas[last - 12]) : null },
+        hide: !anyValue(gas) },
+      { key: "flare", label: "Flared since 2022", value: num(sum(p.flare_gas), 1), unit: "10³m³", hide: !sum(p.flare_gas) },
+      { key: "ops", label: "Operators", value: num(ops.length), sub: ops.length ? `since ${ops[0].start}` : null, hide: !ops.length }
     ],
     charts, marks,
     sections: [
       { title: "Facility", render: () => <Rows rows={[["Type", d.type], ["Status", d.status], ["Location", d.location],
                                                       ["Location from", d.precision]]} /> },
-      { title: "Operator history", page: "History and wells", render: () => <List items={ops.slice().reverse().map(o => (
+      { title: "Operator history", page: "History and wells", size: ops.length, render: () => <List items={ops.slice().reverse().map(o => (
         <><span style={s.grow}>{o.name || o.operator}</span><span style={ui.muted}>{o.start}{o.end ? ` – ${o.end}` : " – now"}</span></>))} /> },
-      { title: "Wells at this site", page: "History and wells", render: onOpen => <List items={d.wells.map(w => (
+      { title: "Wells at this site", page: "History and wells", size: d.wells.length, render: onOpen => <List items={d.wells.map(w => (
         <button type="button" style={s.link} onClick={() => onOpen("well", w.id)}>{w.name || w.id} (WA {w.id})</button>))} /> }
     ]
   };
@@ -424,6 +439,8 @@ function selectionView(result, x) {
   const last = months.length - 1;
   const liquids = (m.oil_bbl_day[last] || 0) + (m.cond_bbl_day[last] || 0);
   const water = (m.water_m3_day[last] || 0) * BBL_PER_M3;
+  const producing = anyValue(m.boe_day);
+  const byStatus = STATUS.filter(([k]) => t.by_status?.[k]);
   const charts = months.length ? [
     { key: "boe", label: "Production", unit: "average boe/day", months, series: onlyOne([
       { key: "total", label: "Total", color: TOTAL, values: m.boe_day },
@@ -452,37 +469,37 @@ function selectionView(result, x) {
       .filter(Boolean).join(" · "),
     kpis: [
       { key: "boe", label: months.length ? `Production · ${monthLabel(months[last])}` : "Production",
-        value: num(m.boe_day[last]), unit: "average boe/day" },
+        value: num(m.boe_day[last]), unit: "average boe/day", hide: !producing },
       { key: "year", label: "vs a year earlier", change: { pct: last >= 12 ? pctChange(m.boe_day[last], m.boe_day[last - 12]) : null },
-        sub: last >= 12 ? `${num(m.boe_day[last - 12])} boe/day in ${monthLabel(months[last - 12])}` : null },
-      { key: "wells", label: "Wells", value: num(t.wells), sub: `${num(t.by_status?.producing || 0)} producing` },
+        sub: last >= 12 ? `${num(m.boe_day[last - 12])} boe/day in ${monthLabel(months[last - 12])}` : null, hide: !producing },
+      { key: "wells", label: "Wells", value: num(t.wells), sub: `${num(t.by_status?.producing || 0)} producing`, hide: !t.wells },
       { key: "cut", label: "Water cut", value: water + liquids > 0 ? `${((water / (water + liquids)) * 100).toFixed(0)}%` : null,
-        sub: "water ÷ (water + liquids)" },
-      { key: "inc", label: "Incidents, 5 years", value: num(t.incidents_5y) },
-      { key: "moves", label: "Operator changes since 2022", value: num(t.moves_since_2022) }
+        sub: "water ÷ (water + liquids)", hide: !(water + liquids > 0) },
+      { key: "inc", label: "Incidents, 5 years", value: num(t.incidents_5y), hide: !t.incidents_5y },
+      { key: "moves", label: "Operator changes since 2022", value: num(t.moves_since_2022), hide: !t.moves_since_2022 }
     ],
     charts, marks: [...byMonth.values()],
     sections: [
-      { title: "Operators, share of boe (last 12 months)", page: "Operators and formations", render: () => (
+      { title: "Operators, share of boe (last 12 months)", page: "Operators and formations", size: (result?.operators || []).length, render: () => (
         <Shares items={(result?.operators || []).map(([ba, name, share]) => ({ key: ba, label: name, share }))} />) },
-      { title: "Formations (last 12 months)", page: "Operators and formations", render: () => (
+      { title: "Formations (last 12 months)", page: "Operators and formations", size: x.formations.length, render: () => (
         <Shares empty="No formation recorded." items={x.formations.map(([name, share]) => ({ key: name, label: name, share }))} />) },
-      { title: "Largest wells", page: "Wells", render: onOpen => <List rowHeight={40} items={x.top_wells.map(([id, name, op, status, boe]) => (
+      { title: "Largest wells", page: "Wells", size: x.top_wells.length, render: onOpen => <List rowHeight={40} items={x.top_wells.map(([id, name, op, status, boe]) => (
         <><span style={s.stackCell}>
             <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name || id}</button>
             <span style={s.subLine}>{op} · {statusLabel[status] || status}</span>
           </span>
           <span style={s.value}>{num(boe, 1)} boe/day</span></>))} /> },
-      { title: "Wells by status", page: "Wells", render: () => <List items={STATUS.filter(([k]) => t.by_status?.[k]).map(([k, label, c]) => (
+      { title: "Wells by status", page: "Wells", size: byStatus.length, render: () => <List items={byStatus.map(([k, label, c]) => (
         <><span style={{ ...s.dot, background: c }} aria-hidden="true" /><span style={s.grow}>{label}</span>
           <span style={s.value}>{num(t.by_status[k])}</span></>))} /> },
-      { title: "Facilities by type", page: "Facilities and incidents", render: () => <List items={x.facilities_by_type.map(([type, n]) => (
+      { title: "Facilities by type", page: "Facilities and incidents", size: x.facilities_by_type.length, render: () => <List items={x.facilities_by_type.map(([type, n]) => (
         <><span style={s.grow}>{type}</span><span style={s.value}>{num(n)}</span></>))} /> },
-      { title: "Incidents (5 years)", page: "Facilities and incidents", render: onOpen => <List items={x.incidents.map(i => (
+      { title: "Incidents (5 years)", page: "Facilities and incidents", size: x.incidents.length, render: onOpen => <List items={x.incidents.map(i => (
         <><button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("incident", i.id)}>
           {i.date} · {i.product || "Incident"}</button>
           <span style={ui.muted}>{i.volume_m3 != null ? `${num(i.volume_m3, 1)} m³` : ""}</span></>))} /> },
-      { title: "Operator changes since 2022", page: "Operator changes", render: () => <List items={x.moves.slice().reverse().map(mv => (
+      { title: "Operator changes since 2022", page: "Operator changes", size: x.moves.length, render: () => <List items={x.moves.slice().reverse().map(mv => (
         <><span style={s.grow}>{mv.from_name || mv.from} → {mv.to_name || mv.to}</span>
           <span style={ui.muted}>{monthLabel(mv.month)} · {num(mv.facilities)}</span></>))} /> }
     ]
@@ -536,10 +553,14 @@ function compareView(x, operators) {
   const rows = [
     [`Production · ${at}`, "boe/day", f => num(f.latest)], ["vs a year earlier", null, f => change(f.year)],
     ["Last 12 months", "average boe/day", f => num(f.avg)], [`Per reporting well · ${at}`, "boe/day", f => num(f.perWell, 1)],
-    ["Liquids share", "of boe, last 12 months", f => pct(f.liquids)], ["Water cut", "of liquids, last 12 months", f => pct(f.cut)],
+    ...(ops.some(o => anyValue(o.m.oil_bbl_day) || anyValue(o.m.cond_bbl_day))
+      ? [["Liquids share", "of boe, last 12 months", f => pct(f.liquids)]] : []),
+    ...(ops.some(o => anyValue(o.m.water_m3_day)) ? [["Water cut", "of liquids, last 12 months", f => pct(f.cut)]] : []),
     ["Wells on the map", null, f => num(f.wells)], [`Wells reporting · ${at}`, null, f => num(f.reporting)]
   ];
-  const each = (title, page, render) => ops.map(o => ({ title: `${title} · ${o.name}`, page, render: onOpen => render(o, onOpen) }));
+  // one section per operator; `size` = its rows (an operator with none has no section there)
+  const each = (title, page, size, render) => ops.map(o => ({ title: `${title} · ${o.name}`, page, size: size(o),
+                                                              render: onOpen => render(o, onOpen) }));
   return {
     sub: `${ops.map(o => o.name).join(" and ")} · the wells the map shows`,
     kpis: ops.flatMap((o, k) => [
@@ -559,16 +580,16 @@ function compareView(x, operators) {
               {figures.map((fig, k) => <td key={k} style={{ ...s.compareTd, ...s.value }}>{f(fig)}</td>)}
             </tr>))}</tbody>
         </table>) },
-      ...each("Wells by status", "Wells by status", o => <List items={STATUS.filter(([k]) => o.d.by_status?.[k]).map(([k, label, c]) => (
+      ...each("Wells by status", "Wells by status", o => STATUS.filter(([k]) => o.d.by_status?.[k]).length, o => <List items={STATUS.filter(([k]) => o.d.by_status?.[k]).map(([k, label, c]) => (
         <><span style={{ ...s.dot, background: c }} aria-hidden="true" /><span style={s.grow}>{label}</span>
           <span style={s.value}>{num(o.d.by_status[k])}</span></>))} />),
-      ...each("Largest wells", "Largest wells", (o, onOpen) => <List rowHeight={40} items={(o.d.top_wells || []).map(([id, name, status, boe]) => (
+      ...each("Largest wells", "Largest wells", o => (o.d.top_wells || []).length, (o, onOpen) => <List rowHeight={40} items={(o.d.top_wells || []).map(([id, name, status, boe]) => (
         <><span style={s.stackCell}>
             <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name || id}</button>
             <span style={s.subLine}>{statusLabel[status] || status}</span>
           </span>
           <span style={s.value}>{num(boe, 1)} boe/day</span></>))} />),
-      ...each("Formations, last 12 months", "Formations", o => (
+      ...each("Formations, last 12 months", "Formations", o => (o.d.formations || []).length, o => (
         <Shares empty="No formation recorded." items={(o.d.formations || []).map(([name, share]) => ({ key: name, label: name, share }))} />))
     ]
   };

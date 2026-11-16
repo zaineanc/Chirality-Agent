@@ -1,6 +1,6 @@
 import React from "react";
 import Sparkline from "../data/Sparkline";
-import { Panel } from "./DetailPanel";
+import { Panel, anyValue } from "./DetailPanel";
 import { STATUS } from "../../constants/map";
 import { C, ui } from "../../styles/theme";
 import { Download, Table2, X } from "lucide-react";
@@ -28,15 +28,16 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
   if (!result) return <Panel title={title} sub={sub} onClose={close}><div style={ui.muted}>Loading…</div>{clearButton}</Panel>;
   const t = result.totals;
   const m = result.monthly;
+  const producing = anyValue(m.boe_day);  // any volume in any month: else no production figure or chart
   return (
     <Panel title={title} sub={sub} onClose={close} onMore={onMore}>
       <div style={{ ...s.figures, opacity: loading ? 0.5 : 1 }}>
-        <Figure label="Wells" value={num(t.wells)} />
-        <Figure label="Facilities" value={num(t.facilities)} />
-        <Figure label={`${unit} · ${result.latest_month}`} value={num(monthAtRate(t.boe_day_latest, result.latest_month, rate))} />
-        <Figure label="Inactive / dormant wells" value={num(t.dormant)} />
-        <Figure label="Incidents, 5 years" value={num(t.incidents_5y)} />
-        <Figure label="Operator changes since 2022" value={num(t.moves_since_2022)} />
+        {(t.wells > 0 || !t.facilities) && <Figure label="Wells" value={num(t.wells)} />}
+        {t.facilities > 0 && <Figure label="Facilities" value={num(t.facilities)} />}
+        {producing && <Figure label={`${unit} · ${result.latest_month}`} value={num(monthAtRate(t.boe_day_latest, result.latest_month, rate))} />}
+        {t.dormant > 0 && <Figure label="Inactive / dormant wells" value={num(t.dormant)} />}
+        {t.incidents_5y > 0 && <Figure label="Incidents, 5 years" value={num(t.incidents_5y)} />}
+        {t.moves_since_2022 > 0 && <Figure label="Operator changes since 2022" value={num(t.moves_since_2022)} />}
         {t.pipeline_km > 0 && <Figure label="Pipelines, km" value={num(t.pipeline_km, 1)} />}
       </div>
       {result.pipelines.length > 0 && (
@@ -58,7 +59,7 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
           ))}
         </div>
       )}
-      {m.months.length > 1 && (
+      {m.months.length > 1 && producing && (
         <div style={s.block}>
           <span style={ui.label}>Production, {unit}</span>
           <Sparkline values={m.boe_day.map((v, i) => monthAtRate(v, m.months[i], rate))} months={m.months} width={300} height={44}

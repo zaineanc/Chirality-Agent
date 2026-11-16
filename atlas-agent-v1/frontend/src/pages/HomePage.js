@@ -337,7 +337,13 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const stepNoun = pointType === "wells" ? "wells" : pointType === "facilities" ? "facilities" : "wells and facilities";
 
   // ---- the table (bottom drawer): the same filters' wells or facilities, 100 a page; a cell flies to its point
-  const tableKinds = useMemo(() => ["wells", "facilities"].filter(k => show[k]), [show.wells, show.facilities]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // a kind with no point under the filters gets no tab (both kept when neither has any: the table then says so)
+  const tableKinds = useMemo(() => {
+    const on = ["wells", "facilities"].filter(k => show[k]);
+    const raw = summary?.counts;
+    const has = raw ? on.filter(k => (raw[k] || 0) + (summary.unplaced?.[k] || 0) > 0) : on;
+    return has.length ? has : on;
+  }, [show.wells, show.facilities, summary]);  // eslint-disable-line react-hooks/exhaustive-deps
   const tableQuery = { target, statuses: shownStatuses, province: mapProvince, formation, field,
                        facility_statuses: shownFacilityStatuses };
   const goTo = (kind, id, lat, lon) => {
@@ -391,6 +397,23 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   }, [summary, statuses, facilityStatuses, pipelineStatuses]);
   const operatorColours = useMemo(() => Object.fromEntries(operators.flatMap(o => o.codes.map(c => [c, o.colour]))), [operators]);
   const noData = pickedTargets.length > 0 && summary && !summary.counts.wells && !summary.counts.facilities;
+  // Only what the operators picked have: the provinces with their wells or facilities (every one while none is picked,
+  // or while a formation or field is chosen, as the province counts then follow it too and a province left out would
+  // trap the choice; the current one always); the layers with any point for them (the map's own lines and grid
+  // always; every layer while none is picked: map-wide then)
+  const summaryNow = !!summary && (summary.target || []).join("|") === targetKey;  // not one for the operators before
+  const provinceHasData = code => !code || code === mapProvince || !summaryNow || !pickedTargets.length || !!formation
+    || !!field || !!summary.provinces?.[code];
+  useEffect(() => {  // the province picked has nothing of theirs: the first province that has some
+    if (!summaryNow || !pickedTargets.length || !mapProvince || formation || field || summary.provinces?.[mapProvince]) return;
+    const next = MAP_PROVINCES.find(([code]) => code && summary.provinces?.[code]);
+    if (next) setMapProvince(next[0]);
+  }, [summary]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const shownLayers = useMemo(() => {
+    const raw = summary?.counts;
+    if (!pickedTargets.length || !raw) return SHOWN_LAYERS;
+    return SHOWN_LAYERS.filter(k => raw[k] == null || raw[k] + (summary.unplaced?.[k] || 0) > 0);
+  }, [summary, pickedTargets.length]);
   // Compare: while two operators are picked, each one's wells as the map shows them (the same filters and layers)
   const comparing = pickedTargets.length === 2 && operators.length === 2;
   const compareQuery = { target: pickedTargets, statuses: [...statuses], province: mapProvince, formation, field,
@@ -540,6 +563,21 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     <StatusPanel status={status} statusError={statusError} running={running} job={job} onUpdate={() => start("update")}
       composer={composer} reportReady={reportReady} />
   );
+  // A status picker in Filters: only the groups the map has (count above 0; all while the counts load), none when it
+  // has none. The ticks of the groups left out stay as they are, and every group shown ticked = every group ticked.
+  const statusPicker = (label, groups, byGroup, chosen, setChosen) => {
+    const shown = byGroup && Object.keys(byGroup).length ? groups.filter(([k]) => byGroup[k] > 0) : groups;
+    if (!shown.length) return null;
+    const keys = shown.map(([k]) => k);
+    const hidden = [...chosen].filter(k => !keys.includes(k));
+    return (
+      <TickPicker label={label} plural="Statuses" value={[...chosen].filter(k => keys.includes(k))} least={1}
+        onChange={v => setChosen(new Set(v.length === keys.length ? groups.map(([k]) => k) : [...v, ...hidden]))}
+        options={shown.map(([key, l]) => ({ value: key, label: l, count: byGroup?.[key] || 0 }))} />
+    );
+  };
+  const facilityPicker = statusPicker("Facility status", FACILITY_STATUS, counts.facility_status, facilityStatuses, setFacilityStatuses);
+  const pipelinePicker = statusPicker("Pipeline status", PIPELINE_STATUS, counts.pipeline_status, pipelineStatuses, setPipelineStatuses);
   // The Filters panel: whose and where (operators, province, search), what is shown (layers, each one's statuses,
 // formation, field), then how
   // to work with them (select, step through the filtered points, clear filters); stacked for the side panel
@@ -552,26 +590,19 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       </div>
       <div style={s.field}><span style={ui.label}>Operators</span>
         <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators} max={MAP_TARGETS}
-          colours={OPERATOR_COLOURS} /></div>
+          colours={OPERATOR_COLOURS} province={mapProvince} /></div>
       <label style={s.field}><span style={ui.label}>Province</span>
         <select style={s.select} value={mapProvince || ""} aria-label="Province" onChange={e => setMapProvince(e.target.value || null)}>
-          {MAP_PROVINCES.map(([code, label]) => {
-            const empty = code && summary && !summary.provinces?.[code];  // the operator picked has nothing there
-            return <option key={label} value={code || ""}>{empty ? `${label} (no data)` : label}</option>;
-          })}
+          {MAP_PROVINCES.filter(([code]) => provinceHasData(code)).map(([code, label]) => (
+            <option key={label} value={code || ""}>{label}</option>
+          ))}
         </select></label>
-      {show.facilities && <div style={s.field}><span style={ui.label}>Facility status</span>
-        <TickPicker label="Facility status" plural="Statuses" value={[...facilityStatuses]} least={1}
-          onChange={v => setFacilityStatuses(new Set(v))}
-          options={FACILITY_STATUS.map(([key, label]) => ({ value: key, label, count: counts.facility_status[key] || 0 }))} /></div>}
-      {show.pipelines && <div style={s.field}><span style={ui.label}>Pipeline status</span>
-        <TickPicker label="Pipeline status" plural="Statuses" value={[...pipelineStatuses]} least={1}
-          onChange={v => setPipelineStatuses(new Set(v))}
-          options={PIPELINE_STATUS.map(([key, label]) => ({ value: key, label, count: counts.pipeline_status[key] || 0 }))} /></div>}
-      <div style={s.field}><span style={ui.label}>Formation</span>
-        <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} /></div>
-      <div style={s.field}><span style={ui.label}>Field</span>
-        <FieldPicker fields={summary?.fields} value={field} onChange={setField} /></div>
+      {show.facilities && facilityPicker && <div style={s.field}><span style={ui.label}>Facility status</span>{facilityPicker}</div>}
+      {show.pipelines && pipelinePicker && <div style={s.field}><span style={ui.label}>Pipeline status</span>{pipelinePicker}</div>}
+      {(!summary || summary.formations?.length > 0 || formation) && <div style={s.field}><span style={ui.label}>Formation</span>
+        <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} /></div>}
+      {(!summary || summary.fields?.length > 0 || field) && <div style={s.field}><span style={ui.label}>Field</span>
+        <FieldPicker fields={summary?.fields} value={field} onChange={setField} /></div>}
       <div style={s.field}><span style={ui.label}>Find a well or facility</span>
         <SearchBox target={target} province={mapProvince} preset={demoSearch} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} /></div>
       <div style={s.field}><span style={ui.label}>Select on the map</span>
@@ -616,7 +647,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     </div>
   );
   const layers = (
-    <LayerRail layers={SHOWN_LAYERS} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
+    <LayerRail layers={shownLayers} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
       onColourBy={c => { autoColour.current = false; setColourBy(c); }} statuses={statuses} onStatuses={setStatuses} operators={operators}
       basemap={basemap} onBasemap={setBasemap} floating facilityStatuses={facilityStatuses}
       onFacilityStatuses={setFacilityStatuses} pipelineStatuses={pipelineStatuses} onPipelineStatuses={setPipelineStatuses}
@@ -680,7 +711,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
                                           rate={rate} onMore={() => setMore("compare")}
                                           dataVersion={dataVersion} picker={
                                             <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators}
-                                              max={MAP_TARGETS} colours={OPERATOR_COLOURS} />} /> };
+                                              max={MAP_TARGETS} colours={OPERATOR_COLOURS} province={mapProvince} />} /> };
   const demoButton = { key: "demo", label: "Demo", icon: PlayCircle, lit: !!demo, onClick: onDemo };
 
   if (phone) {

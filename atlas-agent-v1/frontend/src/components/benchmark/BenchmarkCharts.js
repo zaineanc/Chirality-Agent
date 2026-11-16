@@ -51,7 +51,7 @@ const ticks = ({ lo, hi, step }) => Array.from({ length: Math.round((hi - lo) / 
 
 // Each operator's median (dot) and middle half (bar), best first; the peers' band and median behind them.
 //   rows: [[label, wells, p25, median, p75, isTarget]]; peer: { p25, p50, p75 }; format(value)
-export function OperatorRanges({ rows, peer, format, unit }) {
+export function OperatorRanges({ rows, peer, format, unit, better }) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState(null);
   const ROW = 30, LABEL = Math.min(190, width * 0.34), RIGHT = 70;
@@ -59,7 +59,7 @@ export function OperatorRanges({ rows, peer, format, unit }) {
   const scale = nice(Math.min(0, ...values), Math.max(...values));
   const plotW = Math.max(40, width - LABEL - RIGHT);
   const x = v => LABEL + ((v - scale.lo) / (scale.hi - scale.lo)) * plotW;
-  const height = rows.length * ROW + 26;
+  const height = rows.length * ROW + 44;
   return (
     <div ref={ref} style={{ position: "relative" }} onPointerLeave={() => setHover(null)}>
       {width > 0 && (
@@ -72,6 +72,8 @@ export function OperatorRanges({ rows, peer, format, unit }) {
             </g>
           ))}
           <line x1={x(peer.p50)} x2={x(peer.p50)} y1={0} y2={rows.length * ROW} stroke={TOTAL} strokeDasharray="4 3" />
+          {better && <text x={better === "high" ? LABEL + plotW : LABEL} y={rows.length * ROW + 36} fill={C.textSoft} fontSize="11.5"
+            fontWeight="600" textAnchor={better === "high" ? "end" : "start"}>{better === "high" ? "Better →" : "← Better"}</text>}
           {rows.map(([label, n, p25, med, p75, mine], i) => {
             const y = i * ROW + ROW / 2, colour = mine ? BLUE : PEER;
             return (

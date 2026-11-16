@@ -184,7 +184,8 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
                 wells };
   // one well: no flaring (facilities report it); one facility: every item view
   const builders = item ? ITEM_VIEWS.filter((_, k) => item.kind === "facility" || k < 3) : VIEWS;
-  const views = useMemo(() => (shown.length ? builders.map(build => build(ctx)) : []),
+  // a view the operator (or item) has nothing for in any month is left out
+  const views = useMemo(() => (shown.length ? builders.map(build => build(ctx)).filter(v => v.has !== false) : []),
     [rows, shown, rate, province, opts, areaList, areaRank, areasLoading, deals, exporting, target, wells, itemDetail]);  // eslint-disable-line react-hooks/exhaustive-deps
   const current = views.find(v => v.key === view) || views[0];
   const brushValues = useMemo(() => rows.map(r => perRate(boeOf(r), r.days, rate)), [rows, rate]);
@@ -246,13 +247,14 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
             </div>
           </div>
           {data && !item && (
-            // Every province Atlas covers is always listed; one the operator has no data in is greyed out
-            <div style={s.control}>
-              <span className="filter-label" style={ui.label}>Province</span>
-              <Chips options={["All", "AB", "SK", "BC"].map(p => [p, PROVINCES[p]])} value={province} onChange={setProvince}
-                disabled={["AB", "SK", "BC"].filter(p => !data.provinces.includes(p))}
-                disabledTitle={key => `No ${PROVINCES[key]} production data for this operator`} />
-            </div>
+            // Only the provinces the operator has data in (All only when there are several)
+            data.provinces.length > 1 && (
+              <div style={s.control}>
+                <span className="filter-label" style={ui.label}>Province</span>
+                <Chips options={["All", ...["AB", "SK", "BC"].filter(p => data.provinces.includes(p))].map(p => [p, PROVINCES[p]])}
+                  value={province} onChange={setProvince} />
+              </div>
+            )
           )}
           <div style={s.control}>
             <span className="filter-label" style={ui.label}>Rate</span>

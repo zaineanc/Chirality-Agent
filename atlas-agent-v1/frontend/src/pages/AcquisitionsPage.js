@@ -8,7 +8,7 @@ import DataTable, { fileName } from "../components/data/DataTable";
 import { namedRows } from "../utils/rows";
 import { monthLabel } from "../components/data/TimeSeriesChart";
 import { whole, signedPct } from "../components/data/units";
-import DealTimeline from "../components/data/DealTimeline";
+import DealTimeline, { timelineMoves } from "../components/data/DealTimeline";
 import { getAcquisitions, getProduction } from "../api/client";
 import { ui } from "../styles/theme";
 
@@ -82,6 +82,10 @@ export default function AcquisitionsPage({ status, dataVersion }) {
 
   const sum = data?.summary;
   const range = data?.range;
+  // only what has data: an operator with no moves gets one line instead of empty figures, charts and tables; the
+  // timeline only with a move it can draw or (a target's) production
+  const none = !!data && !moves.length;
+  const timeline = !target || timelineMoves(moves).length > 0 || (production || []).some(r => r.boe_per_day);
   const slug = target || "all_operators";
 
   if (!status) return <div style={ui.page}><div style={ui.muted}>Loading…</div></div>;
@@ -95,7 +99,7 @@ export default function AcquisitionsPage({ status, dataVersion }) {
 
       {error && <div style={ui.alert}>{error}</div>}
       {!data && loading && <div style={ui.muted}>Loading… (the first visit after an update takes about 20 seconds)</div>}
-      {sum && (
+      {sum && !none && (
         <Figures dim={loading} items={[
           { label: "Deals (10+ facilities)", value: whole(sum.deals), note: `${whole(sum.moves)} moves in all` },
           { label: "Facilities moved", value: whole(sum.facilities) },
@@ -106,25 +110,26 @@ export default function AcquisitionsPage({ status, dataVersion }) {
             note: sum.typical_change != null ? `typical ${pct(sum.typical_change)} · vs typical ${pct(sum.vs_typical)}` : null }]} />
       )}
 
-      {data && (
+      {data && none && <div style={{ ...ui.muted, opacity: loading ? 0.5 : 1 }}>No acquisitions or divestitures recorded.</div>}
+      {data && !none && (
         <div style={{ ...s.stack, opacity: loading ? 0.5 : 1 }}>
-          <Card title="Timeline" aside={data.group_name && <span style={ui.muted}>{data.group_name}</span>}>
-            <DealTimeline key={target} target={target} moves={moves} production={production} />
-          </Card>
+          {timeline && (
+            <Card title="Timeline" aside={data.group_name && <span style={ui.muted}>{data.group_name}</span>}>
+              <DealTimeline key={target} target={target} moves={moves} production={production} />
+            </Card>
+          )}
 
           <Card title="Moves" aside={data.group_name && <span style={ui.muted}>{data.group_name}</span>}>
-            {moves.length ? (
-              <DataTable key={target} columns={moveColumns} rows={moves} newestFirst collapsible={false} height={480}
-                file={fileName("acquisitions", slug)} />
-            ) : <div style={ui.muted}>No moves recorded.</div>}
+            <DataTable key={target} columns={moveColumns} rows={moves} newestFirst collapsible={false} height={480}
+              file={fileName("acquisitions", slug)} />
           </Card>
 
-          <Card title="By buyer">
-            {buyers.length ? (
+          {buyers.length > 0 && (
+            <Card title="By buyer">
               <DataTable key={target} columns={BUYER_COLUMNS} rows={buyers} collapsible={false} height={420}
                 file={fileName("acquisitions_by_buyer", slug)} />
-            ) : <div style={ui.muted}>No moves with production to compare.</div>}
-          </Card>
+            </Card>
+          )}
         </div>
       )}
     </div>

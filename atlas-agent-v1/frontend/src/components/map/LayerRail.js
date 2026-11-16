@@ -44,24 +44,28 @@ const monthLabel = label => label.replace(/[\d.]+/g, n => {
 const ofText = (n, all, noun) => (n === all ? `All ${noun}` : `${n} of ${all} ${noun}`);
 
 // A layer's statuses as tick boxes with their counts (each its own colour, or one for all); "Only" shows just that
-// one; at least one stays ticked; Show all ticks every one, Default brings back `all` (when given: the map's first ticks)
+// one; at least one shown stays ticked; Show all ticks every one, Default brings back `all` (when given: the map's
+// first ticks). A status with nothing on the map (count 0) is left out once the counts are in; its tick is kept.
 function StatusTicks({ groups, chosen, onChange, counts = {}, colour, label, all }) {
   const every = groups.map(([k]) => k);
+  const shown = Object.keys(counts).length ? groups.filter(([k]) => counts[k] > 0) : groups;
+  const keys = shown.map(([k]) => k);
   const toggle = key => {
     const next = new Set(chosen);
     if (next.has(key)) next.delete(key);
     else next.add(key);
-    if (next.size) onChange(next);
+    if (keys.some(k => next.has(k))) onChange(next);
   };
-  const same = list => chosen.size === list.length && list.every(k => chosen.has(k));
+  const same = list => keys.every(k => chosen.has(k) === list.includes(k));  // as far as the statuses shown go
+  if (!shown.length) return null;
   return (
     <div style={s.ticks} role="group" aria-label={label}>
-      {groups.map(([k, text, own]) => {
+      {shown.map(([k, text, own]) => {
         const on = chosen.has(k), c = own || colour, n = counts[k] || 0;
         return (
           <div key={k} className="tick-row" style={s.tickRow}>
             <button type="button" role="checkbox" aria-checked={on} onClick={() => toggle(k)}
-              style={{ ...s.tickButton, ...(on ? {} : s.tickOff), ...(n ? {} : s.empty) }}>
+              style={{ ...s.tickButton, ...(on ? {} : s.tickOff) }}>
               <span style={{ ...s.tick, ...(on ? { background: c, borderColor: c } : {}) }} aria-hidden="true">
                 {on && <Icon as={Check} size={10} />}
               </span>
@@ -330,7 +334,6 @@ const s = {
   tickButton: { display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0, fontSize: 13, color: C.textSoft,
                 background: "none", border: "none", padding: "4px 2px", fontFamily: "inherit", textAlign: "left", cursor: "pointer" },
   tickOff: { color: C.muted },
-  empty: { opacity: 0.6 },
   tick: { width: 14, height: 14, borderRadius: 4, borderWidth: 1.5, borderStyle: "solid", borderColor: C.muted, flex: "none",
           display: "flex", alignItems: "center", justifyContent: "center", color: "#0b0f14", boxSizing: "border-box" },
   only: { flex: "none", background: "none", border: "none", padding: "2px 4px", color: C.cyanText, fontFamily: "inherit",
