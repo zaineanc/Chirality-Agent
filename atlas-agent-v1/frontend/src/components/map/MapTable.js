@@ -15,12 +15,14 @@ import { C, R, ui } from "../../styles/theme";
 // its top edge to resize; on a phone it sits in its tab instead.
 const COLUMNS = {
   wells: [["label", "Well", "go"], ["name", "Name", "go"], ["operator_name", "Operator"], ["status", "Status"],
-          ["field", "Field"], ["formation", "Formation"], ["province", "Province"], ["boe_day", "boe/d", "number"],
-          ["location", "Location", "go"]],
+          ["spud", "Spud"], ["direction", "Dir."], ["fluid", "Fluid"], ["field", "Field"], ["formation", "Formation"],
+          ["pool", "Pool"], ["province", "Province"], ["boe_day", "boe/d", "number"], ["boe_12m", "12-mo boe", "number"],
+          ["inactive", "Inactive"], ["location", "Location", "go"]],
   facilities: [["id", "Facility", "go"], ["name", "Name", "go"], ["type", "Type"], ["operator_name", "Operator"],
                ["status", "Status"], ["province", "Province"], ["location", "Location", "go"]]
 };
 const NOUN = { wells: "wells", facilities: "facilities" };
+const LARGEST_FIRST = ["boe_day", "boe_12m", "spud"];   // the first click sorts these largest / latest first
 const STATUS_OF = Object.fromEntries(STATUS.map(([k, label, colour]) => [k, [label, colour]]));
 const WAIT = 200;  // ms after the view stops moving before asking again (only with "Only what's in view")
 
@@ -77,9 +79,9 @@ export default function MapTable({ kinds, query, view, onGo, picked, dataVersion
   const at = f => data.fields.indexOf(f);
   // a column blank on every row of the page is left out (Alberta's wells have no names; Saskatchewan's no fields)
   const columns = COLUMNS[kind].filter(([field], i) => i === 0 || !rows.length
-    || rows.some(r => r[at(field)] != null && r[at(field)] !== ""));
-  const clickSort = field => setSort(s => (!s || s.field !== field ? { field, desc: field === "boe_day" }
-    : s.desc === (field === "boe_day") ? { field, desc: !s.desc } : null));
+    || rows.some(r => r[at(field)] != null && r[at(field)] !== "" && !(field === "inactive" && !r[at(field)])));
+  const clickSort = field => setSort(s => (!s || s.field !== field ? { field, desc: LARGEST_FIRST.includes(field) }
+    : s.desc === LARGEST_FIRST.includes(field) ? { field, desc: !s.desc } : null));
   const go = row => onGo(kind === "wells" ? "well" : "facility", row[at("id")], row[at("lat")], row[at("lon")]);
   const first = data ? data.page * data.size + 1 : 0;
   const last = data ? Math.min(data.total, (data.page + 1) * data.size) : 0;
@@ -108,6 +110,8 @@ export default function MapTable({ kinds, query, view, onGo, picked, dataVersion
       const v = avgAtRate(value, rate);
       return v == null ? "" : v.toLocaleString(undefined, { maximumFractionDigits: rate === "month" ? 0 : 1 });
     }
+    if (field === "inactive") return value ? "Yes" : "";
+    if (field === "boe_12m") return value == null ? "" : Math.round(value).toLocaleString();
     if (role === "number") return value == null ? "" : value.toLocaleString(undefined, { maximumFractionDigits: 1 });
     if (role === "go" && value) {
       return <button type="button" style={s.go} onClick={() => go(row)} title="Show on the map">{value}</button>;
@@ -201,7 +205,7 @@ const s = {
   segmented: { display: "flex", padding: 2, borderRadius: R.control, background: C.raised },
   segment: { padding: "4px 10px", border: "none", borderRadius: 6, background: "none", color: C.textSoft, fontFamily: "inherit",
              fontSize: 13, cursor: "pointer" },
-  segmentOn: { background: C.cyanTint, color: C.cyanText, fontWeight: 600 },
+  segmentOn: { background: C.textSoft, color: C.ink, fontWeight: 600 },
   count: { fontSize: 13, color: C.muted, fontVariantNumeric: "tabular-nums" },
   error: { padding: "0 14px 6px", fontSize: 13, color: C.bad },
   body: { flex: 1, minHeight: 0, overflow: "auto", borderTop: `1px solid ${C.line}` },

@@ -342,7 +342,7 @@ const s = {
   segmented: { display: "flex", padding: 2, borderRadius: R.control, background: C.raised, margin: "2px 0 4px" },
   segment: { flex: 1, padding: "5px 6px", border: "none", borderRadius: 6, background: "none", color: C.textSoft,
              fontFamily: "inherit", fontSize: 13, cursor: "pointer" },
-  segmentOn: { background: C.cyanTint, color: C.cyanText, fontWeight: 600 },
+  segmentOn: { background: C.textSoft, color: C.ink, fontWeight: 600 },
   subToggle: { display: "flex", alignItems: "center", gap: 4, background: "none", border: "none", padding: "4px 0",
                color: C.textSoft, fontFamily: "inherit", fontSize: 12, cursor: "pointer", alignSelf: "flex-start" },
   keyRow: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, padding: "3px 0", minWidth: 0 },

@@ -10,9 +10,9 @@ import zipfile
 from datetime import date, timedelta
 import numpy as np
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import select, func, case
 from ...db import volume_store as VS
-from ...db import (get_engine, loads, well_locations, well_infrastructure, well_production, bc_completions, bc_well_injection,
+from ...db import (get_engine, loads, well_locations, well_infrastructure, bc_well_metrics, well_production, bc_completions, bc_well_injection,
                  facility_locations, facility_volumes, facility_operator_history, incident_events, bc_incidents,
                  inactive_well_events, business_associates, bc_codes, pipeline_segments, ab_pipelines, sk_pipelines,
                  sk_well_locations, sk_incidents, bc_pipelines)
@@ -825,6 +825,9 @@ TABLE_COLUMNS = {
               ("operator", "operator", "Operator code"), ("operator_name", None, "Operator"), ("status", "status", "Status"),
               ("field", "field", "Field"), ("formation", "formation", "Formation"), ("province", "province", "Province"),
               ("boe_day", "boe_day", "Production (average boe/day, last 12 months)"),
+              ("boe_12m", "boe_12m", "Production (boe, last 12 months)"), ("licence", "licence_number", "Licence"),
+              ("fluid", "fluid", "Fluid"), ("pool", "pool_name", "Pool"), ("spud", "@spud", "Spud date"),
+              ("direction", "@direction", "Direction"), ("inactive", "dormant", "Inactive"),
               ("location", "surface_location", "Surface location"), ("lat", "latitude", "Latitude"),
               ("lon", "longitude", "Longitude")],
     "facilities": [("id", "facility_id", "Facility"), ("name", "facility_name", "Name"), ("type", "facility_type", "Type"),
@@ -834,12 +837,45 @@ TABLE_COLUMNS = {
 TABLE_PAGE = 100
 
 
+_extra_lock = threading.Lock()
+
+
+def _well_extra(d):
+    """{(province, licence): (first spud date, direction)} for the table, read once per map data: from the well records
+    (any HORIZONTAL event makes the well horizontal), BC's well metrics where those are blank."""
+    with _extra_lock:
+        if "_well_extra" not in d:
+            with get_engine().connect() as conn:
+                w = well_infrastructure.c
+                spud = func.nullif(func.trim(w.spud_date), "")
+                way = func.upper(func.nullif(func.trim(w.drill_direction), ""))
+                first = pd.read_sql(select(w.province, w.licence_number, func.min(spud).label("spud"),
+                                           func.max(case((way == "HORIZONTAL", 1), else_=0)).label("hz"),
+                                           func.min(way).label("direction"))
+                                    .group_by(w.province, w.licence_number), conn)
+                bc = pd.read_sql(select(bc_well_metrics.c.wa_num, bc_well_metrics.c.spud_date, bc_well_metrics.c.horizontal), conn)
+            first["direction"] = first.direction.str.title().where(first.hz != 1, "Horizontal")
+            first = first.astype(object).where(first.notna(), None)
+            extra = dict(zip(zip(first.province, first.licence_number), zip(first.spud, first.direction)))
+            for r in bc.itertuples(index=False):
+                spud, direction = extra.get(("BC", r.wa_num), (None, None))
+                extra[("BC", r.wa_num)] = (spud or (r.spud_date or None),
+                                           direction or ("Horizontal" if r.horizontal == 1 else None))
+            d["_well_extra"] = extra
+        return d["_well_extra"]
+
+
 def _table_frame(d, kind, rows):
-    """The table's columns for those rows of a kind's cache (in that order)."""
+    """The table's columns for those rows of a kind's cache (in that order); "@" columns from _well_extra."""
     df = d[kind].iloc[rows]
     operator = "operator" if kind == "wells" else "operator_ba"
     names = {c: v[0] for c, v in d["operators"].items()}
-    return pd.DataFrame({name: (df[operator].map(names) if column is None else df[column]).values
+    extra = _well_extra(d) if kind == "wells" else {}
+    keys = list(zip(df.province, df.licence_number)) if kind == "wells" else []
+    looked = {"@spud": [extra.get(k, (None, None))[0] for k in keys],
+              "@direction": [extra.get(k, (None, None))[1] for k in keys]}
+    return pd.DataFrame({name: (df[operator].map(names).values if column is None else looked[column] if column in looked
+                                else df[column].values)
                          for name, column, _ in TABLE_COLUMNS[kind]})
 
 

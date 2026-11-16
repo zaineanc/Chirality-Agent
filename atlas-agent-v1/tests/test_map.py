@@ -738,3 +738,24 @@ def test_compare_details_per_operator(map_db):
     shown = map_db.compare([["BC00010"]], statuses=["producing"], details=True)["groups"][0]
     assert shown["by_status"] == {"producing": 1}
     assert "by_status" not in map_db.compare([["BC00010"]])["groups"][0], "only when asked"
+
+
+def test_map_table_has_licence_fluid_spud_direction_and_12_month_boe(map_db):
+    """The wells table also carries licence, fluid, pool, 12-month boe, inactive, spud date and direction: spud and direction
+    from the well records (any horizontal event makes the well horizontal), BC's well metrics where those are blank;
+    sortable like any column (blanks last)."""
+    from sqlalchemy import insert, update
+    from backend import db
+    with map_db.get_engine().begin() as conn:
+        conn.execute(update(db.well_infrastructure).where(db.well_infrastructure.c.licence_number == "00001")
+                     .values(spud_date="2021-05-01", drill_direction="HORIZONTAL"))
+        conn.execute(insert(db.bc_well_metrics), [dict(wa_num="00002", spud_date="2019-02-03", horizontal=1)])
+    map_db._cache.clear()
+    t = map_db.table("wells", sort="spud", desc=True)
+    f = t["fields"]
+    assert {"licence", "fluid", "pool", "boe_12m", "inactive", "spud", "direction"} <= set(f)
+    rows = {r[f.index("id")]: r for r in t["rows"]}
+    assert (rows["00001"][f.index("spud")], rows["00001"][f.index("direction")]) == ("2021-05-01", "Horizontal")
+    assert (rows["00002"][f.index("spud")], rows["00002"][f.index("direction")]) == ("2019-02-03", "Horizontal")
+    assert rows["00003"][f.index("spud")] is None
+    assert [r[f.index("id")] for r in t["rows"]] == ["00001", "00002", "00003"], "latest spud first, blank last"

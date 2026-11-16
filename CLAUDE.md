@@ -131,6 +131,9 @@ need a `RUN_LABELS` entry.
 - `components/` by feature, `hooks/`, `api/client.js` (every backend call; `API = ""` built, `:8000` in development),
   `constants/`, `utils/`, `demo/` (guided demo with anonymized names).
 - Styling: inline style objects; tokens in `styles/theme.js` (`C`, `FONT` IBM Plex Sans, `FONT_DISPLAY` Roboto
+- Look (user, 2026-11-16: "less AI generated"): square-ish corners (`R`: 4 controls/chips, 6 panels, 8 floating), no pills;
+  the picked chip/segment is inverted (light fill, dark text: `ui.chipOn`), never a cyan tint + outline; plain-text top nav, the
+  current page a gold rule along the bottom; gold only for the main action and that rule.
   Condensed, `R`, `ui`), hover/media rules in `styles/global.css`. No Tailwind or component kit. Icons lucide-react
   (`common/Icon.js`), toasts sonner, map MapLibre GL 4.7.1, 3D well view three.js on demand (`utils/lazyWithReload.js`).
 - Remembered choices: localStorage `atlas.*` keys, always in try/catch (`hooks/useRemembered.js`).

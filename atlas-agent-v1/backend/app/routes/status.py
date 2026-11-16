@@ -72,6 +72,11 @@ def _warm_pages(version=None):
         from ..pages.acquisitions import acquisitions
         from ..pages.map_data import layers
         run_warmup({"layers": layers, "incidents": incident_log, "acquisitions": acquisitions})
+        try:   # then, unseen, the Home table's spud dates and directions (~12 s), so its first sort doesn't wait
+            from ..pages.map_data import _data, _well_extra
+            _well_extra(_data())
+        except Exception as e:
+            print(f"[web] Map table extras not prepared: {e}")
     threading.Thread(target=warm, daemon=True).start()
 
 

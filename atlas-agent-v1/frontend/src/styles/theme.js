@@ -25,8 +25,8 @@ export const C = {
 export const FONT = "'IBM Plex Sans', 'Segoe UI', sans-serif";
 export const FONT_DISPLAY = "'Roboto Condensed', 'Arial Narrow', sans-serif";
 
-// Corners by what a thing is: floating panels over the map, panels, controls, chips
-export const R = { float: 14, panel: 12, control: 8, chip: 999 };
+// Corners by what a thing is: square-ish, like an instrument panel (2026-11-16: no pills, one radius doesn't fit all)
+export const R = { float: 8, panel: 6, control: 4, chip: 4 };
 
 // Styles shared by several components; each component keeps its own styles next to it
 export const ui = {
@@ -49,7 +49,7 @@ export const ui = {
     color: C.bad, padding: "10px 14px", fontSize: 14, marginTop: 8
   },
   input: {
-    background: C.raised, border: `1px solid transparent`, borderRadius: R.control, color: C.text, fontFamily: FONT,
+    background: C.raised, border: `1px solid ${C.line}`, borderRadius: R.control, color: C.text, fontFamily: FONT,
     fontSize: 14, padding: "7px 11px", minWidth: 220
   },
   // Buttons, link buttons and chips lay out an icon (components/common/Icon.js) and their text in a row
@@ -69,8 +69,9 @@ export const ui = {
   },
   chip: {
     display: "inline-flex", alignItems: "center", gap: 6,
-    background: C.raised, color: C.textSoft, border: "1px solid transparent", borderRadius: R.chip, padding: "5px 12px",
+    background: "transparent", color: C.textSoft, border: `1px solid ${C.line}`, borderRadius: R.chip, padding: "5px 12px",
     fontFamily: FONT, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap"
   },
-  chipOn: { background: C.cyanTint, color: C.cyanText, border: `1px solid rgba(72, 184, 200, 0.35)` }
+  // the picked chip / segment: inverted, like a pressed switch (not a tinted accent)
+  chipOn: { background: C.textSoft, color: C.ink, border: `1px solid ${C.textSoft}` }
 };

@@ -48,8 +48,9 @@ const s = {
     background: "transparent", border: "1px solid transparent", borderRadius: R.panel - 2, padding: "10px 12px",
     cursor: "pointer", fontFamily: "inherit", color: C.textSoft
   },
-  itemRow: { width: "auto", flex: "none", borderRadius: R.chip, padding: "7px 14px", background: C.raised },
-  itemOn: { background: C.raised, border: "1px solid rgba(72, 184, 200, 0.35)" },
+  itemRow: { width: "auto", flex: "none", borderRadius: R.chip, padding: "7px 14px", background: "transparent",
+             border: `1px solid ${C.line}` },
+  itemOn: { background: C.raised },
   text: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0 },
   label: { fontSize: 13, fontWeight: 600, color: C.textSoft, whiteSpace: "nowrap" },
   value: { fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 700, color: C.text, lineHeight: 1.15, whiteSpace: "nowrap",

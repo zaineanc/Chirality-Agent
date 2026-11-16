@@ -407,7 +407,7 @@ const s = {
   railRow: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto 8px", alignItems: "center", gap: 8, minHeight: 30,
              padding: "0 10px", background: "transparent", border: "1px solid transparent", borderRadius: R.control,
              fontFamily: "inherit", textAlign: "left", cursor: "pointer", color: C.textSoft },
-  railOn: { background: C.raised, border: "1px solid rgba(72, 184, 200, 0.35)" },
+  railOn: { background: C.raised },
   railLabel: { fontSize: 13, fontWeight: 600, color: C.textSoft, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   railValue: { fontSize: 13, color: C.text, fontVariantNumeric: "tabular-nums" },
   railMark: { width: 8, height: 8, borderRadius: 2 },

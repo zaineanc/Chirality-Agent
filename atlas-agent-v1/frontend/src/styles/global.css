@@ -103,7 +103,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
    lifts a pixel, a click presses in; the current page only brightens. (!important: their colours are set inline.) */
 .topnav-links a { transition: color 140ms ease, background-color 140ms ease, transform 140ms ease, filter 140ms ease; }
 .topnav-links a svg { transition: transform 140ms ease; }
-.topnav-links a:not([aria-current]):hover { color: #e8edf3 !important; background-color: rgba(29, 40, 56, 0.7) !important; }
+.topnav-links a:not([aria-current]):hover { color: #e8edf3 !important; }
 .topnav-links a:hover svg { transform: translateY(-1px); }
 .topnav-links a[aria-current]:hover { filter: brightness(1.15); }
 .topnav-links a:active { transform: scale(0.97); }

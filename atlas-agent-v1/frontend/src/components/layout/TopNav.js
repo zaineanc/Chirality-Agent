@@ -1,12 +1,8 @@
 import React, { useEffect, useRef } from "react";
 import { C, FONT_DISPLAY, R } from "../../styles/theme";
 import { PAGES } from "../../constants/pages";
-import { LogOut, Gauge, ArrowLeftRight, ChartLine, Database, FileDown, FileText, Map as MapIcon, TriangleAlert } from "lucide-react";
+import { LogOut } from "lucide-react";
 import Icon from "../common/Icon";
-
-// Each page's icon in the top bar (lucide-react)
-const NAV_ICONS = { home: MapIcon, benchmarks: Gauge, report: FileText, data: ChartLine, incidents: TriangleAlert, acquisitions: ArrowLeftRight, exports: FileDown,
-                    "source-info": Database };
 
 // The top bar: brand, one link per page (constants/pages.js) with an optional badge (e.g. "New" on Report), logo
 // account: the signed-in test account (mock sign-in): its organization and a sign-out button
@@ -36,7 +32,7 @@ export default function TopNav({ active, badges = {}, overMap = false, bell = nu
         {PAGES.map(page => (
           <a key={page.key} href={`#/${page.path}`} style={{ ...s.link, ...(page.key === active ? s.linkActive : {}) }}
             aria-current={page.key === active ? "page" : undefined}>
-            {NAV_ICONS[page.key] && <Icon as={NAV_ICONS[page.key]} />}{page.label}
+            {page.label}
             {badges[page.key] && <span style={s.navBadge}>{badges[page.key]}</span>}
           </a>
         ))}
@@ -69,12 +65,12 @@ const s = {
   brand: { display: "flex", alignItems: "baseline", gap: 8, alignSelf: "center" },
   logo: { fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 24, color: C.gold, letterSpacing: "0.06em", lineHeight: 1 },
   tagline: { fontSize: 13, color: C.muted },
-  nav: { display: "flex", alignItems: "center", gap: 2, flex: 1 },
+  nav: { display: "flex", alignItems: "stretch", gap: 4, flex: 1 },
   link: {
-    display: "flex", alignItems: "center", gap: 8, padding: "7px 12px", fontSize: 14, fontWeight: 500, color: C.muted,
-    borderRadius: R.control, textDecoration: "none", whiteSpace: "nowrap"
+    display: "flex", alignItems: "center", gap: 8, padding: "0 12px", fontSize: 14, fontWeight: 500, color: C.muted,
+    textDecoration: "none", whiteSpace: "nowrap"
   },
-  linkActive: { color: C.text, background: C.raised },
+  linkActive: { color: C.text, boxShadow: `inset 0 -2px 0 ${C.gold}` },   // the current page: a gold rule along the bottom
   navBadge: { fontSize: 11, fontWeight: 600, color: C.ink, background: C.gold, borderRadius: R.chip, padding: "1px 8px" },
   right: { display: "flex", alignItems: "center", gap: 16 },
   companyLogo: { height: 26, display: "block", opacity: 0.85 },
