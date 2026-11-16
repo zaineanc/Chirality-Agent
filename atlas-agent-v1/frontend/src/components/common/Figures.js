@@ -19,7 +19,7 @@ export default function Figures({ items, dim = false, size = 26 }) {
 
 const s = {
   row: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12, marginBottom: 20 },
-  cell: { display: "flex", flexDirection: "column", gap: 6, padding: "16px 18px", background: C.surface, borderRadius: 12 },
+  cell: { display: "flex", flexDirection: "column", gap: 6, padding: "16px 18px", background: C.surface, borderRadius: 6 },
   value: { fontFamily: FONT_DISPLAY, fontWeight: 700, color: C.text, fontVariantNumeric: "tabular-nums", lineHeight: 1.1 },
   note: { fontSize: 12, color: C.muted }
 };

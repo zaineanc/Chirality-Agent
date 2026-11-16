@@ -352,7 +352,7 @@ const s = {
   chips: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 },
   chipsLabel: { fontSize: 12, color: C.muted, marginRight: 2 },
   range: { fontSize: 12, color: C.textSoft, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
-  box: { flex: 1, minHeight: 380, overflowY: "auto", overflowX: "hidden", borderRadius: 10, background: C.bg },
+  box: { flex: 1, minHeight: 380, overflowY: "auto", overflowX: "hidden", borderRadius: 6, background: C.bg },
   svg: { display: "block", touchAction: "none" },
   legend: { display: "flex", flexWrap: "wrap", gap: "4px 14px" }
 };

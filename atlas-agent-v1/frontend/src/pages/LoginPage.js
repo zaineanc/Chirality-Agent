@@ -67,6 +67,6 @@ const s = {
              background: C.raised, border: "1px solid transparent", borderRadius: R.control, cursor: "pointer",
              fontFamily: "inherit", textAlign: "left" },
   org: { fontSize: 14, fontWeight: 600, color: C.text },
-  role: { fontSize: 12, color: C.cyanText, background: C.cyanTint, borderRadius: R.chip, padding: "2px 9px" },
+  role: { fontSize: 12, color: C.textSoft, border: `1px solid ${C.line}`, borderRadius: R.chip, padding: "1px 8px" },
   admin: { color: C.ink, background: C.gold }
 };

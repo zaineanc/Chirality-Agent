@@ -97,16 +97,16 @@ const s = {
   lastLine: { fontSize: 12, color: C.muted, fontFamily: "Consolas, Menlo, monospace", overflow: "hidden", textOverflow: "ellipsis",
               whiteSpace: "nowrap" },
   empty: { flex: 1, display: "flex", alignItems: "center", justifyContent: "center", minHeight: 120, ...ui.muted },
-  pill: { fontSize: 12, color: C.ink, background: C.gold, borderRadius: 999, padding: "2px 10px", fontWeight: 600 },
+  pill: { fontSize: 12, color: C.ink, background: C.gold, borderRadius: 4, padding: "2px 10px", fontWeight: 600 },
   pillDone: { background: C.good },
   pillFailed: { background: C.bad },
   openReport: { ...ui.button, alignSelf: "flex-start", marginTop: 14, textDecoration: "none" },
-  failures: { background: C.raised, borderLeft: `3px solid ${C.gold}`, borderRadius: 10,
+  failures: { background: C.raised, borderLeft: `3px solid ${C.gold}`, borderRadius: 6,
               padding: "10px 12px", marginBottom: 10 },
   failList: { margin: "0 0 10px", paddingLeft: 18, fontSize: 13, color: C.textSoft, lineHeight: 1.5 },
   // The log takes the card's remaining height (the card is as tall as the report card beside it)
   log: {
-    flex: "1 1 160px", minHeight: 160, background: C.bg, borderRadius: 10, color: C.textSoft,
+    flex: "1 1 160px", minHeight: 160, background: C.bg, borderRadius: 6, color: C.textSoft,
     fontFamily: "Consolas, Menlo, monospace", fontSize: 12, lineHeight: 1.5, padding: 12, margin: 0,
     overflowY: "auto", overflowX: "hidden", whiteSpace: "pre-wrap", overflowWrap: "anywhere"  // long URLs wrap too
   }

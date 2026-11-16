@@ -89,7 +89,7 @@ const s = {
              position: "sticky", left: 0, background: C.panel, zIndex: 1 },
   rowTop: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 },
   varName: { fontSize: 14, fontWeight: 700, color: C.text },
-  status: { fontSize: 12, fontWeight: 600, border: "1px solid", borderRadius: 10, padding: "1px 8px", whiteSpace: "nowrap" },
+  status: { fontSize: 12, fontWeight: 600, border: "1px solid", borderRadius: 6, padding: "1px 8px", whiteSpace: "nowrap" },
   cell: { textAlign: "center", borderBottom: `1px solid ${C.panelAlt}`, padding: 4 },
   lit: { background: "rgba(72, 184, 200, 0.08)" },
   litSolid: { background: "#1a2a36" },  // the same highlight, opaque, for the pinned column

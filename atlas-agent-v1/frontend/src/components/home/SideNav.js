@@ -60,7 +60,7 @@ const s = {
            borderRadius: R.chip, background: C.raised, color: C.textSoft, cursor: "pointer" },
   body: { flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden" },
   count: { minWidth: 16, height: 16, padding: "0 4px", fontSize: 10, fontWeight: 700, lineHeight: "16px",
-           background: C.cyan, color: C.ink },
+           background: C.textSoft, color: C.ink },
   litCount: { minWidth: 16, height: 16, padding: "0 4px", fontSize: 10, fontWeight: 700, lineHeight: "16px",
               background: C.gold, color: C.ink },
   dot: { width: 8, height: 8, background: C.gold }

@@ -89,7 +89,7 @@ const s = {
   row: { display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", borderRadius: 6, cursor: "pointer",
          fontSize: 13, color: C.textSoft },
   rowActive: { background: C.raised, color: C.text },
-  rowOn: { color: C.cyanText, fontWeight: 600 },
+  rowOn: { color: C.text, fontWeight: 700 },
   check: { margin: 0, flex: "none", pointerEvents: "none" },
   label: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   hint: { fontSize: 11, color: C.muted, background: C.surface, borderRadius: R.chip, padding: "1px 8px", whiteSpace: "nowrap" },

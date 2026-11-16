@@ -47,7 +47,7 @@ const s = {
   main: { flex: "1 1 420px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 },
   top: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px" },
   name: { margin: 0, fontSize: 16, fontWeight: 700, color: C.text, marginRight: 4 },
-  region: { fontSize: 11, color: C.textSoft, border: `1px solid ${C.border}`, borderRadius: 10, padding: "1px 8px" },
+  region: { fontSize: 11, color: C.textSoft, border: `1px solid ${C.border}`, borderRadius: 6, padding: "1px 8px" },
   fresh: { display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: C.muted },
   freshDot: { width: 7, height: 7, borderRadius: "50%", background: C.green },
   summary: { margin: 0, fontSize: 14, color: C.textSoft, lineHeight: 1.5 },

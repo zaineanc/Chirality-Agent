@@ -163,7 +163,7 @@ const s = {
   pill: { display: "flex", alignItems: "center", gap: 5, minWidth: 0, maxWidth: 150, padding: "1px 8px 1px 6px",
           borderRadius: R.chip, borderWidth: 1, borderStyle: "solid", background: C.raised, fontSize: 13 },
   dot: { width: 8, height: 8, borderRadius: "50%", flex: "none" },
-  buttonActive: { border: "1px solid rgba(72, 184, 200, 0.55)", color: C.cyanText },
+  buttonActive: { border: `1px solid ${C.textSoft}`, color: C.text },
   text: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   panel: { marginTop: 6, width: "100%", boxSizing: "border-box", padding: 8, background: C.raised,
            border: `1px solid ${C.line}`, borderRadius: R.control, display: "flex", flexDirection: "column", gap: 8,

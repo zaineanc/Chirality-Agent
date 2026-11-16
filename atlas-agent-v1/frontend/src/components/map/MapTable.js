@@ -218,7 +218,7 @@ const s = {
   td: { padding: "6px 10px", borderBottom: `1px solid ${C.line}`, color: C.textSoft, whiteSpace: "nowrap", maxWidth: 260,
         overflow: "hidden", textOverflow: "ellipsis" },
   num: { textAlign: "right", fontVariantNumeric: "tabular-nums", justifyContent: "flex-end" },
-  current: { background: C.cyanTint },
+  current: { background: C.raised },
   go: { border: "none", background: "none", padding: 0, color: C.cyanText, fontFamily: "inherit", fontSize: 13,
         cursor: "pointer", textAlign: "left", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" },
   status: { display: "inline-flex", alignItems: "center", gap: 6 },

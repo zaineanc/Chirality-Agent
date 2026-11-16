@@ -101,7 +101,7 @@ const s = {
   grid: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4 },
   month: { background: "transparent", border: "1px solid transparent", borderRadius: R.control, color: C.text,
            fontFamily: "inherit", fontSize: 13, padding: "7px 0", cursor: "pointer" },
-  inRange: { background: C.cyanTint, color: C.cyanText },
-  on: { background: C.cyan, color: C.ink, fontWeight: 700 },
+  inRange: { background: "rgba(211, 219, 228, 0.12)", color: C.text },
+  on: { background: C.textSoft, color: C.ink, fontWeight: 700 },
   off: { color: C.muted, opacity: 0.4, cursor: "default" }
 };

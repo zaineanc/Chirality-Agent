@@ -77,7 +77,7 @@ const s = {
   option: { display: "flex", justifyContent: "space-between", gap: 12, padding: "7px 10px", borderRadius: R.control - 2,
             fontSize: 13.5, color: C.textSoft, cursor: "pointer" },
   optionActive: { background: C.raised, color: C.text },
-  optionPicked: { color: C.cyanText, fontWeight: 600 },
+  optionPicked: { color: C.text, fontWeight: 700 },
   optionText: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   count: { color: C.muted, fontVariantNumeric: "tabular-nums", flex: "none" }
 };

@@ -6,7 +6,7 @@ const VARIANTS = {
   success: { color: C.good, background: "rgba(127, 217, 155, 0.15)", borderColor: "rgba(127, 217, 155, 0.3)" },
   destructive: { color: C.bad, background: "rgba(255, 154, 143, 0.15)", borderColor: "rgba(255, 154, 143, 0.3)" },
   warning: { color: C.gold, background: "rgba(255, 215, 87, 0.15)", borderColor: "rgba(255, 215, 87, 0.3)" },
-  accent: { color: C.cyanText, background: C.cyanTint, borderColor: "rgba(72, 184, 200, 0.3)" },
+  accent: { color: C.text, background: "transparent", borderColor: C.textSoft },
   secondary: { color: C.muted, background: C.raised, borderColor: C.line }
 };
 

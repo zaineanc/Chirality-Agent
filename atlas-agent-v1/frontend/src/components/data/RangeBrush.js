@@ -84,8 +84,8 @@ export default function RangeBrush({ months, values, from, to, onChange }) {
         <rect x={PAD} y={2} width={innerW} height={HEIGHT - 4} rx={8} fill={C.bg} />
         <path d={line} fill="none" stroke={C.muted} strokeWidth={1.25} opacity={0.7} />
         {/* the window: brighter, its line in the second colour, a handle at each end */}
-        <rect x={left} y={2} width={Math.max(2, right - left)} height={HEIGHT - 4} rx={6} fill={C.cyanTint}
-          stroke="rgba(72, 184, 200, 0.55)" style={{ cursor: dragMode ? "grabbing" : "grab" }} onPointerDown={down("move")} />
+        <rect x={left} y={2} width={Math.max(2, right - left)} height={HEIGHT - 4} rx={3} fill="rgba(211, 219, 228, 0.12)"
+          stroke={C.textSoft} style={{ cursor: dragMode ? "grabbing" : "grab" }} onPointerDown={down("move")} />
         <clipPath id="brush-window"><rect x={left} y={0} width={Math.max(2, right - left)} height={HEIGHT} /></clipPath>
         <path d={line} fill="none" stroke={C.cyan} strokeWidth={1.5} clipPath="url(#brush-window)" pointerEvents="none" />
         {[["start", left], ["end", right]].map(([mode, at]) => (
