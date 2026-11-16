@@ -62,7 +62,7 @@ function useHeight() {
 }
 
 // onShowOnMap({ targets, province, area }): open Home's map filtered to this operator (App)
-export default function DataPage({ status, dataVersion, onShowOnMap }) {
+export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget }) {
   const targets = useMemo(() => status?.target_operators || [], [status]);
   const phone = useMediaQuery(PHONE);
   const [target, setTarget] = useRemembered("atlas.data.operator", "");
@@ -103,6 +103,8 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
   useEffect(() => {  // start on the target list's first row (or the last pick, while it is still on the list)
     if (targets.length && !targets.some(t => t.name === target)) setTarget(targets[0].name);
   }, [targets, target]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // the guided demo shows the operator it runs as (after the check above, so it wins in the same pass)
+  useEffect(() => { if (demoTarget) setTarget(demoTarget); }, [demoTarget, targets]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!target) return;

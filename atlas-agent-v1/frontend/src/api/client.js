@@ -34,13 +34,13 @@ const notInDemo = () => { if (demoOn()) throw new Error(NOT_IN_DEMO); };
 
 // The demo's start: the map's operators, the target list and the demo well's operator, read as they are, so every later
 // answer can be anonymized (the target list's and the demo well's companies are blacked out in free text too)
-export async function prepareDemo(wellId) {
+export async function prepareDemo(wellId, keep = []) {
   const read = path => fetch(`${API}${path}`).then(r => (r.ok ? r.json() : {}));
   const [layers, status, well] = await Promise.all([read("/map/layers"), read("/status"),
                                                     read(`/map/detail?kind=well&id=${encodeURIComponent(wellId)}`)]);
   if (!layers.operators) throw new Error("the map's operators couldn't load");
   learn({ operators: layers.operators, targets: (status.target_operators || []).map(t => t.name),
-          protectedNames: [well.operator_name, well.group] });
+          protectedNames: [well.operator_name, well.group], keep });
 }
 
 const request = (path, options) => track(labelFor(path), call(path, options));

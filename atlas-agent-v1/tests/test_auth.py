@@ -17,7 +17,8 @@ def accounts_dir(tmp_path, monkeypatch):
 def _write_real(dir_):
     (dir_ / "demo_accounts.json").write_text(json.dumps([
         {"id": "admin", "name": "Admin", "role": "admin", "organization": "Chirality Research"},
-        {"id": "member", "name": "Member", "role": "member", "organization": "Example Energy Ltd.", "operator": "Example Energy Ltd."}]))
+        {"id": "member", "name": "Member", "role": "member", "organization": "Example Energy Ltd.", "operator": "Example Energy Ltd.",
+         "demo": True}]))
 
 
 def test_accounts_from_business_context_else_the_example(accounts_dir):
@@ -28,6 +29,8 @@ def test_accounts_from_business_context_else_the_example(accounts_dir):
     _write_real(accounts_dir)
     got = client.get("/auth/accounts").json()
     assert [a["id"] for a in got] == ["admin", "member"] and got[1]["operator"] == "Example Energy Ltd."
+    # the guided demo runs as the account marked demo
+    assert [a["id"] for a in got if a.get("demo")] == ["member"]
 
 
 def test_benchmark_needs_an_account_and_keeps_members_to_their_own_operator_anonymously(accounts_dir, monkeypatch):

@@ -3,7 +3,8 @@
 // `real` turns a made-up target name back into the real one for the requests the page sends. Company names are known from
 // the map's operator list ({code: [name, group]}) and the target list, both read once when the demo starts
 // (`learn`), and from name fields met later. Free text (facility names, comments) has the target list's and the demo
-// well's companies blacked out by their distinctive first word. Off outside the demo: answers pass unchanged.
+// well's companies blacked out by their distinctive first word. The demo account's own company (`keep`: the operator it
+// signs in as) keeps its real name and codes, as a member sees it. Off outside the demo: answers pass unchanged.
 
 const FIRST = ["Ashgrove", "Bramblecrest", "Cobalt Ridge", "Driftwood", "Elkhorn Bend", "Fernhollow", "Glacier Lake",
   "Halberd", "Ironbark", "Juniper Flats", "Kingfisher", "Larchmont", "Marrow Creek", "Northcote", "Oxbow", "Pinecliff",
@@ -21,6 +22,8 @@ const CODE_KEYS = /^(operator|operator_ba|operators|ba|ba_code|ba_codes|codes|me
 // fields whose text is a company name (learned when not known yet)
 const NAME_KEYS = /^(operator_name|group|group_name|licensee|licensee_name|holder|holder_name|holders|from_name|to_name|from_group|to_group|buyer|seller|company|target_name|target_names|report_operators|owner|owners)$/;
 const CODE_LIKE = /^([A-Z0-9]{4}|\d{5}|BC\d{5})$/;
+// values in a name field that are never a company: Benchmarks' metric groups (its metrics' `group`)
+const NOT_NAMES = new Set(["Drilling", "Completions", "Results"]);
 
 let on = false;
 let names = new Map();   // normalized real name → fake base
@@ -30,6 +33,7 @@ let codes = new Map();   // real code → fake code
 let words = new Map();   // distinctive word (upper case) → the fake's first word
 let whole = null;        // the protected companies' full names in free text: [pattern, { NAME (upper case): fake }]
 let guarded = new Map();  // a protected company's full name (upper case) → fake
+let kept = new Set();     // the kept company's distinctive words (upper case): any name carrying one stays real
 let next = 0;
 
 export const demoOn = () => on;
@@ -37,11 +41,13 @@ export function setDemo(value) {
   on = value;
   if (!value) {
     names = new Map(); fakes = new Map(); reals = new Map(); codes = new Map(); words = new Map(); next = 0;
-    whole = null; guarded = new Map();
+    whole = null; guarded = new Map(); kept = new Set();
   }
 }
 
 const normal = name => name.toUpperCase().replace(LEGAL, " ").replace(/[^A-Z0-9& ]/g, " ").replace(/\s+/g, " ").trim();
+const distinctive = name => normal(name).split(" ").find(w => w.length >= 3 && !GENERIC.has(w));
+const isKept = name => kept.size > 0 && normal(name).split(" ").some(w => kept.has(w));
 function base(key) {
   if (!names.has(key)) {
     const i = next++;
@@ -53,6 +59,7 @@ function base(key) {
 // A real company name → its fake (with "Ltd." when the real one has a legal ending), remembered both ways
 function fakeName(real) {
   if (fakes.has(real)) return fakes.get(real);
+  if (isKept(real)) return real;
   const key = normal(real);
   if (!key) return real;
   const fake = base(key) + (HAS_LEGAL.test(real.toUpperCase()) ? " Ltd." : "");
@@ -67,20 +74,24 @@ function fakeCode(real) {
 // a protected company (the target list's, the demo well's): its full name, and its distinctive first word, are blacked
 // out in free text
 function protect(real) {
+  if (isKept(real)) return;
   const fake = fakeName(real);
   [real, real.replace(LEGAL, "").replace(/[\s,]+$/, "")].filter(n => n.length >= 4).forEach(n => guarded.set(n.toUpperCase(), fake));
-  const word = normal(real).split(" ").find(w => w.length >= 3 && !GENERIC.has(w));
+  const word = distinctive(real);
   if (word) words.set(word, fake.split(" ")[0]);
 }
 
-// Reads what the demo needs before it starts: the map's operators ({code: [name, group]}) and the target list's names
-export function learn({ operators = {}, targets = [], protectedNames = [] }) {
+// Reads what the demo needs before it starts: the map's operators ({code: [name, group]}), the target list's names and
+// the company to keep real (`keep`: names)
+export function learn({ operators = {}, targets = [], protectedNames = [], keep = [] }) {
+  keep.filter(Boolean).forEach(name => { const w = distinctive(name); if (w) kept.add(w); });
   targets.forEach(t => protect(t));
   protectedNames.filter(Boolean).forEach(protect);
   const escape = t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const list = [...guarded.keys()].sort((a, b) => b.length - a.length);
   whole = list.length ? new RegExp(list.map(escape).join("|"), "gi") : null;
   Object.entries(operators).forEach(([code, [name, group] = []]) => {
+    if ((name && isKept(name)) || (group && isKept(group))) { codes.set(code, code); return; }  // the kept company's codes
     fakeCode(code);
     if (name) fakeName(name);
     if (group) fakeName(group);
@@ -100,7 +111,7 @@ function str(value, key) {
   if (fakes.has(value)) return fakes.get(value);
   if (codes.has(value) && (CODE_KEYS.test(key) || /[A-Z]/.test(value))) return codes.get(value);
   if (CODE_KEYS.test(key) && CODE_LIKE.test(value)) return fakeCode(value);
-  if (NAME_KEYS.test(key) && !CODE_LIKE.test(value) && /[A-Za-z]{2}/.test(value)) return fakeName(value);
+  if (NAME_KEYS.test(key) && !CODE_LIKE.test(value) && !NOT_NAMES.has(value) && /[A-Za-z]{2}/.test(value)) return fakeName(value);
   if (/\.(xlsx|xls|csv)$/i.test(value)) return "client_workbook.xlsx";  // file names carry the client's initials
   return scrub(value);
 }

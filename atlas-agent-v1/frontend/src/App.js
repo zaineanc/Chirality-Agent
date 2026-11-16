@@ -26,11 +26,23 @@ import { C, FONT } from "./styles/theme";
 import DemoTour from "./demo/DemoTour";
 import { STEPS, DEMO_LICENCE } from "./demo/steps";
 import { PAGES } from "./constants/pages";
-import { prepareDemo, setAccount } from "./api/client";
+import { getAccounts, getBcBenchmark, prepareDemo, setAccount } from "./api/client";
 import LoginPage from "./pages/LoginPage";
 import { AccountContext } from "./hooks/useAccount";
 import { setDemo } from "./demo/anonymize";
-const DEMO_WELL = `AB-${DEMO_LICENCE}`;  // the demo well's map id
+const DEMO_WELL = `AB-${DEMO_LICENCE}`;  // the example well's map id (client data: its 3D view)
+
+// The well the demo follows: the demo operator's BC benchmark well with the most metrics (the earliest spud first), as a
+// WA number (its map id); null when it has none
+async function demoWellOf(operator) {
+  const b = await getBcBenchmark({ target: operator }).catch(() => null);
+  if (!b?.wells?.rows?.length) return null;
+  const f = b.wells.fields, keys = b.metrics.map(m => m.key);
+  const rows = b.wells.rows.map(r => Object.fromEntries(f.map((k, i) => [k, r[i]])));
+  const filled = r => keys.filter(k => r[k] != null).length;
+  rows.sort((a, z) => filled(z) - filled(a) || String(a.spud_date || "").localeCompare(String(z.spud_date || "")));
+  return String(rows[0].wa_num);
+}
 
 const REPORT_KINDS = ["report", "update_report"];
 const UPDATE_KINDS = ["update", "update_report"];
@@ -38,19 +50,27 @@ const UPDATE_KINDS = ["update", "update_report"];
 // Page layout: the top navigation bar, the current page and the footer. The backend status and the running or last job live
 // here, so Home (which starts jobs) and the report page (which shows their result) share them.
 // Mock sign-in first (pages/LoginPage.js): nothing else loads until an account is picked; not kept across page loads
+// The guided demo runs as a member account (`demoAs`): the whole app acts as it until the demo ends.
 export default function App() {
   const [account, setAccountState] = useState(null);
+  const [demoAs, setDemoAs] = useState(null);
   const signIn = a => { setAccount(a.id); setAccountState(a); };
-  const signOut = () => { setAccount(null); setAccountState(null); window.location.hash = "#/"; };
+  const signOut = () => { setAccount(null); setDemoAs(null); setAccountState(null); window.location.hash = "#/"; };
+  const actAs = a => { setAccount((a || account).id); setDemoAs(a); };
   if (!account) return <LoginPage onSignIn={signIn} />;
-  return <AccountContext.Provider value={account}><AtlasApp account={account} onSignOut={signOut} /></AccountContext.Provider>;
+  const current = demoAs || account;
+  return (
+    <AccountContext.Provider value={current}>
+      <AtlasApp account={current} signedIn={account} onDemoAccount={actAs} onSignOut={signOut} />
+    </AccountContext.Provider>
+  );
 }
 
 // On Benchmarks a member sees only its own operator (its peers anonymous); every other page lists the whole target list
 const scopeStatus = (status, account) => (!status || account.role === "admin" ? status
   : { ...status, target_operators: (status.target_operators || []).filter(t => t.name === account.operator) });
 
-function AtlasApp({ account, onSignOut }) {
+function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   const page = usePage();
   // "Show on map" from another page: Home applies it (operator, province, area) and the address goes to Home
   const [mapRequest, setMapRequest] = useState(null);
@@ -65,9 +85,11 @@ function AtlasApp({ account, onSignOut }) {
   const loading = useLoading();  // the backend calls in progress, for the progress pill
   // The data's version (the last warm-up's): after an update the backend prepares the pages again, then every page,
   // the status and the update history reload, so nobody has to refresh the browser
-  // The guided demo (Demo at the bottom of Home's side navbar): { run, step }, null outside it. While it runs every
-  // company has a made-up name and code (demo/anonymize.js) and the data's version gains "demo", so every page loads
-  // again with the made-up names; its end loads them again with the real ones
+  // The guided demo (Demo at the bottom of Home's side navbar): { run, step, operator, well }, null outside it. It runs as
+  // a member: the signed-in member, or for the admin the account marked demo (business_context/demo_accounts.json), whose
+  // operator keeps its real name while every other company has a made-up name and code (demo/anonymize.js); it follows
+  // that operator's best-documented BC well (demoWellOf). The data's version gains "demo", so every page loads again with
+  // the made-up names; its end loads them again with the real ones, as the signed-in account
   const [demo, setDemoState] = useState(null);
   const [demoBusy, setDemoBusy] = useState(false);
   const startDemo = async () => {
@@ -75,12 +97,18 @@ function AtlasApp({ account, onSignOut }) {
     setDemoBusy(true);
     try {
       setDemo(false);
-      await prepareDemo(DEMO_WELL);
+      const as = signedIn.role === "member" ? signedIn
+        : await getAccounts().then(list => list.find(a => a.demo) || list.find(a => a.role === "member"));
+      if (!as?.operator) throw new Error("no member account to run it as");
+      onDemoAccount(as);
+      await prepareDemo(DEMO_WELL, [as.operator]);
       setDemo(true);
       await statusState.reload();
-      setDemoState(d => ({ run: (d?.run || 0) + 1, step: 0 }));
+      const well = await demoWellOf(as.operator);
+      setDemoState(d => ({ run: (d?.run || 0) + 1, step: 0, operator: as.operator, well }));
     } catch (e) {
       setDemo(false);
+      onDemoAccount(null);
       toast(`Demo failed: ${e.message}`);
     } finally {
       setDemoBusy(false);
@@ -89,6 +117,7 @@ function AtlasApp({ account, onSignOut }) {
   const exitDemo = () => {
     setDemo(false);
     setDemoState(null);
+    onDemoAccount(null);
     statusState.reload();
     window.location.hash = "#/";
   };
@@ -164,13 +193,15 @@ function AtlasApp({ account, onSignOut }) {
         {/* Kept mounted while hidden, so a running job's log and the chosen operators survive a visit to another page */}
         <div hidden={page !== "home"}>
           <ErrorBoundary><HomePage statusState={statusState} jobState={jobState} reportReady={!!lastReport} visible={page === "home"} dataVersion={dataVersion}
-            demo={demo ? { run: demo.run, step: demoStep } : null} onDemo={startDemo} mapRequest={mapRequest} /></ErrorBoundary>
+            demo={demo ? { run: demo.run, step: demoStep, operator: demo.operator, well: demo.well } : null} onDemo={startDemo}
+            mapRequest={mapRequest} /></ErrorBoundary>
         </div>
         {page !== "home" && (
           <ErrorBoundary key={page}>
             {page === "report" && <ReportPage report={demo ? null : lastReport} job={demo ? null : job} reportRunning={!demo && reportRunning} />}
-            {page === "data" && <DataPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} />}
-            {page === "benchmarks" && <BenchmarkPage status={benchStatus} dataVersion={dataVersion} account={account} />}
+            {page === "data" && <DataPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} demoTarget={demo?.operator} />}
+            {page === "benchmarks" && <BenchmarkPage status={benchStatus} dataVersion={dataVersion} account={account}
+              tour={demoStep?.bench ? { ...demoStep.bench, well: demoStep.bench.well ? demo.well || "" : "", at: demo.step } : null} />}
             {page === "incidents" && <IncidentsPage status={status} dataVersion={dataVersion} />}
             {page === "acquisitions" && <AcquisitionsPage status={status} dataVersion={dataVersion} />}
             {page === "exports" && <ExportsPage dataVersion={dataVersion} />}
@@ -179,7 +210,7 @@ function AtlasApp({ account, onSignOut }) {
         )}
       </main>
       {page !== "home" && !fixed && <Footer />}
-      {demo && <DemoTour step={demo.step} busy={demoBusy} onExit={exitDemo}
+      {demo && <DemoTour step={demo.step} busy={demoBusy} onExit={exitDemo} operator={demo.operator}
         onStep={n => setDemoState(d => (d ? { ...d, step: n } : d))} />}
       <LoadingScreen {...warmup} />
       {progress}

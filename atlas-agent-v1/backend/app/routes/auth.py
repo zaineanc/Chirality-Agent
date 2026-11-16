@@ -1,7 +1,7 @@
 # MOCK sign-in for the demo (not real authentication: no passwords, the account travels in a request header). The test
 # accounts live in business_context/demo_accounts.json (confidential: it names a target operator; git-ignored), else the
 # committed business_context/_example_demo_accounts.json. An account: { id, name, email, role: "admin" | "member",
-# organization, operator (a member's own target operator) }. A member sees only its own operator, peers anonymous; the
+# organization, operator (a member's own target operator), demo (true: the account the guided demo runs as) }. A member sees only its own operator, peers anonymous; the
 # admin sees everything. Real sign-in (OIDC, organizations, row-level security) replaces this.
 import json
 import os
@@ -42,5 +42,5 @@ def member_limits(account, target, names):
 @router.get("/auth/accounts")
 def list_accounts():
     """The test accounts to sign in with (the developer picks one)."""
-    keys = ("id", "name", "email", "role", "organization", "operator")
+    keys = ("id", "name", "email", "role", "organization", "operator", "demo")
     return [{k: a.get(k) for k in keys} for a in accounts()]

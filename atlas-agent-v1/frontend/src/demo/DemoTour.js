@@ -7,9 +7,10 @@ import { STEPS } from "./steps";
 
 // The guided demo's card: the step's title and text, Back / Next (→ ← keys), Play (moves on by itself every AUTO_MS) and
 // Exit (Esc, when no window is open). The part of the screen the step describes gets a gold ring. Sits above every window.
+// "{op}" in a step's text is the operator the demo runs as (never written into steps.js: the target list is confidential).
 const AUTO_MS = 9000;
 
-export default function DemoTour({ step, onStep, onExit, busy }) {
+export default function DemoTour({ step, onStep, onExit, busy, operator }) {
   const [playing, setPlaying] = useState(false);
   const [ring, setRing] = useState(null);
   const current = STEPS[step];
@@ -60,7 +61,7 @@ export default function DemoTour({ step, onStep, onExit, busy }) {
         </div>
         <div style={s.bar}><div style={{ ...s.fill, width: `${((step + 1) / STEPS.length) * 100}%` }} /></div>
         <h2 style={s.title}>{current.title}</h2>
-        {current.text.map(t => <p key={t} style={s.text}>{t}</p>)}
+        {current.text.map(t => <p key={t} style={s.text}>{t.replace(/\{op\}/g, operator || "Your company").replace(/\.\./g, ".")}</p>)}
         <div style={s.actions}>
           <button type="button" style={ui.chip} onClick={() => setPlaying(p => !p)} aria-pressed={playing}>
             <Icon as={playing ? Pause : Play} />{playing ? "Pause" : "Play"}</button>

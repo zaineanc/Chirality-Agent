@@ -237,7 +237,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                                   statuses, selected, shapes, drawing, flyTo, focus, onPick, onShape, onDrawCancel,
                                   visible = true, fitPadding = FIT_PADDING, basemap = "dark",
                                   related = [], pickedPipe = null, links = null, rate = "day",
-                                  names = { wells: true, facilities: true, pipelines: true }, altCodes = null }) {
+                                  names = { wells: true, facilities: true, pipelines: true }, altCodes = null, measure = null }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
@@ -708,6 +708,13 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     if (drawing) m.doubleClickZoom.disable();
     else if (!ruler.current?.active) m.doubleClickZoom.enable();
   }), [drawing]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // measure: a line for the ruler to show ([lon, lat] points; the guided demo), cleared when it goes back to null
+  const measured = useRef(false);
+  useEffect(() => whenReady(() => {
+    if (measure) { ruler.current?.show(measure); measured.current = true; }
+    else if (measured.current) { ruler.current?.toggle(false); measured.current = false; }
+  }), [JSON.stringify(measure)]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // kept mounted while another page shows: back on Home, the map takes its size again
   useEffect(() => { if (visible) map.current?.resize(); }, [visible]);

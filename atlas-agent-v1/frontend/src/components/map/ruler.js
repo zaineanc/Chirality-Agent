@@ -78,6 +78,15 @@ export default class RulerControl {
     this.draw(null);
   }
 
+  // a finished line through `points` ([lon, lat]), drawn as if clicked (the guided demo's Ruler step)
+  show(points) {
+    if (!this.map) return;
+    this.toggle(true);
+    this.points = points;
+    this.done = true;
+    this.draw(null);
+  }
+
   click(e) {
     if (!this.active) return;
     if (this.done) { this.points = []; this.done = false; }

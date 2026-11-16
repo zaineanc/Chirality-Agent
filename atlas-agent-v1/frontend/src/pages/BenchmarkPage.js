@@ -45,7 +45,8 @@ function useBox() {
   return [ref, box];
 }
 
-export default function BenchmarkPage({ status, dataVersion, account }) {
+// tour: the guided demo's step here ({ view, chart, well, guide: a Guide tab }), null outside the demo
+export default function BenchmarkPage({ status, dataVersion, account, tour = null }) {
   const member = account?.role !== "admin";   // a member's peers are always anonymous (the backend enforces it too)
   const phone = useMediaQuery(PHONE);
   const all = useMemo(() => status?.target_operators || [], [status]);
@@ -69,6 +70,15 @@ export default function BenchmarkPage({ status, dataVersion, account }) {
 
   const shown = targets.some(t => t.name === target) ? target : targets[0]?.name;
   useEffect(() => { setFormation(null); setField(""); setYears([null, null]); setWell(""); }, [shown]);
+  // the guided demo sets the whole view for its step: the view, chart, the well picked, the Guide open on a tab
+  useEffect(() => {
+    if (!tour) return;
+    setMetric(tour.view || OVERVIEW);
+    if (tour.chart) setChart(tour.chart);
+    setAsTable(false);
+    setWell(tour.well || "");
+    setGuide(tour.guide || false);
+  }, [tour?.at, shown]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!shown) return;
     let current = true;
@@ -281,7 +291,7 @@ export default function BenchmarkPage({ status, dataVersion, account }) {
         </div>
       </div>
 
-      {guide && data && <BenchmarkGuide metrics={data.metrics} onClose={closeGuide} />}
+      {guide && data && <BenchmarkGuide key={String(guide)} metrics={data.metrics} onClose={closeGuide} start={typeof guide === "string" ? guide : undefined} />}
       {error && <div style={{ ...ui.alert, margin: "10px 20px 0" }}>{error}</div>}
       {!data && loading && <div style={{ ...ui.muted, padding: 20 }}>Loading…</div>}
       {data && !metrics.length && <div style={{ ...ui.statusLine, padding: "14px 20px" }}>No Hz wells in this group.</div>}

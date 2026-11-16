@@ -71,12 +71,15 @@ const LINK_MIN_M = 25;  // a facility's wells closer than this get no link line 
 const metresApart = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180));
 
 const DEMO_BOX = { lat: 0.018, lon: 0.029 };  // the demo's selected area: about 4 km square around the demo well
+// the demo's Ruler step: two legs from the demo well, east then north (about 2 km each in the WCSB)
+const demoLegs = ({ lat, lon }) => [[lon, lat], [lon + 0.036, lat], [lon + 0.036, lat + 0.02]];
 const demoBox = ({ lat, lon }) => [[lon - DEMO_BOX.lon, lat - DEMO_BOX.lat], [lon + DEMO_BOX.lon, lat - DEMO_BOX.lat],
                                    [lon + DEMO_BOX.lon, lat + DEMO_BOX.lat], [lon - DEMO_BOX.lon, lat + DEMO_BOX.lat]];
 const FIRST_SHOW = { wells: true, facilities: FIRST_TYPE !== "wells", incidents: false, dormant: false, moves: false,
                      pipelines: false, borders: true, grid: false };
 
-// demo: the guided demo's run and current step ({ run, step }: steps.js), null outside it; onDemo starts it
+// demo: the guided demo's run, current step (steps.js), the operator it runs as and the WA number of that operator's well
+// it follows ({ run, step, operator, well }), null outside it; onDemo starts it
 // mapRequest: { targets, province, area, pick: { kind, id, lat, lon }, at } from another page's "Show on map" (applied
 // once per `at`)
 export default function HomePage({ statusState, jobState, reportReady, visible, dataVersion, demo, onDemo, mapRequest }) {
@@ -491,13 +494,18 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     downloadMapSelection(body).catch(e => setCombined(c => ({ ...c, error: e.message }))).finally(() => setExporting(false));
   };
 
-  // ---- the guided demo: its start resets the map to Alberta with no filters, then each step sets Home's whole state
-  // (panel, the demo well picked, a window, the selected area, the table, layers), so Back and Next work from any step;
-  // its end puts the map back as it opens
-  const [demoWell, setDemoWell] = useState(null);  // { kind, id, lat, lon } of licence DEMO_LICENCE
+  // ---- the guided demo: its start resets the map to the demo well's province with no filters, then each step sets
+  // Home's whole state (operators, panel, the well picked, a window, the selected area, the ruler, the table, layers), so
+  // Back and Next work from any step; its end puts the map back as it opens. It follows the demo operator's own well
+  // (demo.well); the 3D step uses the example well with client data (licence DEMO_LICENCE, its company anonymized).
+  const [demoWell, setDemoWell] = useState(null);        // { kind, id, lat, lon } of demo.well (BC, a WA number)
+  const [exampleWell, setExampleWell] = useState(null);  // the same for licence DEMO_LICENCE (AB)
   const [demoSearch, setDemoSearch] = useState(null);
   const [demoTab, setDemoTab] = useState(null);
+  const [demoMeasure, setDemoMeasure] = useState(null);
   const demoRun = demo?.run;
+  // the demo's operators: its own; for Compare, it and the first other BC operator on the target list
+  const demoPeer = demo ? targets.find(t => t.name !== demo.operator && (t.provinces || []).includes("BC"))?.name : null;
   const resetHome = province => {
     clearFilters();
     setMapProvince(province);
@@ -510,11 +518,17 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   };
   useEffect(() => {
     if (!demoRun) return undefined;
-    resetHome("AB");
+    resetHome(demo.well ? "BC" : "AB");
     setChosen(status?.report_operators ?? null);  // the report's operators, under their made-up names
     let current = true;
-    getMapSearch(DEMO_LICENCE, null, "AB").then(found => { if (current) setDemoWell(found.find(f => f.kind === "well") || null); })
-      .catch(e => setError(e.message));
+    const well = list => list.filter(f => f.kind === "well");
+    if (demo.well) {
+      getMapSearch(demo.well, null, "BC").then(found => {
+        if (current) setDemoWell(well(found).find(f => String(f.id) === demo.well) || well(found)[0] || null);
+      }).catch(e => setError(e.message));
+    } else setDemoWell(null);
+    getMapSearch(DEMO_LICENCE, null, "AB").then(found => { if (current) setExampleWell(well(found)[0] || null); })
+      .catch(() => {});
     return () => { current = false; };
   }, [demoRun]);  // eslint-disable-line react-hooks/exhaustive-deps
   const wasDemo = useRef(false);
@@ -525,21 +539,30 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       resetHome(FIRST_PROVINCE);
       setChosen(null);  // the real names again, once the status reloads
       setDemoSearch(null);
+      setDemoMeasure(null);
       setPanel("filters");
     }
   }, [!!demo]);  // eslint-disable-line react-hooks/exhaustive-deps
   const step = demo?.step;
   useEffect(() => {
-    if (!step?.home) return;
+    if (!step) return;
+    if (!step.home) { setMore(null); return; }  // another page's step: Home's windows (on the page's body) close
     const h = step.home;
+    // the operators: the demo operator's wells, or it and a peer (Compare); a change re-frames the map, so a fly waits for it
+    const wanted = [demo.operator, ...(h.operators === "compare" && demoPeer ? [demoPeer] : [])].filter(Boolean);
+    const reframe = wanted.join("|") !== targetKey;
+    pickOperators(wanted);  // always: the demo's start has just cleared them in the same pass
     openPanel(h.panel);
-    setDemoSearch(h.search && demoWell ? { text: DEMO_LICENCE, at: Date.now() } : null);
-    if (h.pick && demoWell) {
-      if (picked?.id !== demoWell.id) {
-        setFlyTo({ lat: demoWell.lat, lon: demoWell.lon });
-        setPicked({ kind: demoWell.kind, id: demoWell.id });
+    const pickWell = h.example ? exampleWell : demoWell;
+    setDemoSearch(h.search && demoWell ? { text: demo.well, at: Date.now() } : null);
+    if (h.pick && pickWell) {
+      if (picked?.id !== pickWell.id || reframe) {
+        const place = { lat: pickWell.lat, lon: pickWell.lon };
+        if (reframe) pendingFly.current = place; else setFlyTo(place);
+        setPicked({ kind: pickWell.kind, id: pickWell.id });
       }
     } else if (!h.pick) setPicked(null);
+    setDemoMeasure(h.ruler && demoWell ? demoLegs(demoWell) : null);
     setShapes(h.select && demoWell ? [demoBox(demoWell)] : []);
     setSelection(NO_SELECTION);
     setDrawing(false);
@@ -547,7 +570,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     setDemoTab(h.tab || null);
     if (h.table) { setShowSelection(n => n + 1); setTableOpen(true); } else setTableOpen(false);
     setShow(v => ({ ...v, pipelines: !!h.layers, incidents: !!h.layers }));
-  }, [step, demoWell]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [step, demoWell, exampleWell]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- the pieces, placed below for a wide screen or a phone
   const composer = targets.length > 0 && chosen ? (
@@ -660,7 +683,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       <MapView data={data} rate={rate} names={names || FIRST_NAMES} extent={summary?.extent} fitKey={`${mapProvince || "all"}|${targetKey}|${formation || ""}|${field || ""}|${demoRun || ""}`} onView={setView} pipelines={show.pipelines ? pipes.data : null}
         grid={grid}
         show={show} colourBy={colourBy}
-        operatorColours={operatorColours} altCodes={comparing ? operators[1].codes : null} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
+        operatorColours={operatorColours} altCodes={comparing ? operators[1].codes : null} measure={demoMeasure} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
         onDrawCancel={() => setDrawing(false)} visible={visible} basemap={basemap} related={related}
         pickedPipe={picked?.kind === "pipeline" ? picked.id : null} links={links}

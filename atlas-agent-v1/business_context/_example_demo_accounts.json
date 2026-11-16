@@ -12,6 +12,7 @@
     "email": "member@example.com",
     "role": "member",
     "organization": "Example Energy Ltd.",
-    "operator": "Example Energy Ltd."
+    "operator": "Example Energy Ltd.",
+    "demo": true
   }
 ]

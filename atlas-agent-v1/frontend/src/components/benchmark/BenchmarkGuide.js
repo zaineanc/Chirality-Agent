@@ -10,12 +10,12 @@ import { C, FONT_DISPLAY, R } from "../../styles/theme";
 // The Benchmarks guide (the bar's Guide button): the whole method in one popup, a page per topic. Every rule follows
 // backend/app/pages/bc_benchmark.py and the BCER source (bcer.py: PAD_M, CAMPAIGN_GAP_DAYS, the horizontal test, the
 // first producing months); change them together. Esc, the close button or a click outside closes it.
-//   metrics: the page's metric list [{ key, label, unit, better, group }]
+//   metrics: the page's metric list [{ key, label, unit, better, group }]; start: the tab to open on (a PAGES key)
 const CHART_NAMES = [["box", "Box"], ["histogram", "Histogram"], ["cross", "Cross-plot"], ["years", "History"],
                      ["wells", "Wells"], ["count", "Count"]];
 
-export default function BenchmarkGuide({ metrics, onClose }) {
-  const [page, setPage] = useState(PAGES[0].key);
+export default function BenchmarkGuide({ metrics, onClose, start }) {
+  const [page, setPage] = useState(PAGES.some(p => p.key === start) ? start : PAGES[0].key);
   const narrow = useMediaQuery("(max-width: 640px)");  // the metrics table stacks each formula under its name
   const box = useRef(null);
   useEffect(() => {

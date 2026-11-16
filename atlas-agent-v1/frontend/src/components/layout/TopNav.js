@@ -41,7 +41,7 @@ export default function TopNav({ active, badges = {}, overMap = false, bell = nu
       <div style={s.right}>
         {bell}
         {account && (
-          <span style={s.account} title={`${account.name} · ${account.email || ""}`}>
+          <span className="topnav-account" style={s.account} title={`${account.name} · ${account.email || ""}`}>
             <span className="topnav-org" style={s.org}>{account.organization}</span>
             {account.role === "admin" && <span className="topnav-org" style={s.admin}>Admin</span>}
             <button type="button" onClick={onSignOut} style={s.signOut} aria-label="Sign out" title="Sign out"><Icon as={LogOut} size={15} /></button>

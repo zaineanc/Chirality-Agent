@@ -295,6 +295,13 @@ need a `RUN_LABELS` entry.
   Then a **Guide** button (after Peers) opens `components/benchmark/BenchmarkGuide.js`: tabs Peers, Metrics (every
   formula), Scores (percentile, quartile, rank, P-values, Ranking, with worked examples), Views, Well, Data (BCER, pads,
   12-mo, gaps). All help text lives in `components/benchmark/help.js`: keep it in step with `bc_benchmark.py` / `bcer.py`.
+- 2026-11-16: **Guided demo from a member's view** (`demo/steps.js`, 28 steps): it runs as the account marked `"demo": true`
+  in `business_context/demo_accounts.json` (the admin switches to it; a member runs as itself; Finish switches back).
+  That operator keeps its real name and codes (`anonymize.learn({ keep })`), every other company is made up; "{op}" in a
+  step's text = its name (never write a target name into steps.js). It follows the operator's BC benchmark well with
+  the most metrics (`App.js demoWellOf`) and shows the ruler (`MapView measure`), Compare (own + a BC peer), the new
+  table columns, one 3D step on the anonymized AB client well, Benchmarks (Overview, Ranking, Box, History, one well,
+  Guide via BenchmarkPage `tour`) and Operators on its own operator. Checked: no other target name on any step.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use
