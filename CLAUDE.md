@@ -189,6 +189,11 @@ need a `RUN_LABELS` entry.
   Unrestricted Use Data Licence v2.0. GHGRP, grants = OGL-Canada. OpenFreeMap base map free; EOX Sentinel-2 satellite
   CC BY-NC-SA. Never automate SEDAR+, Indeed or LinkedIn.
 - **Hosting:** not Vercel; needs an always-on server with a disk and sign-in first. Not planned yet.
+- **Mock sign-in (2026-11-16, demo only, not security):** `pages/LoginPage.js` shows first (nothing loads until an
+  account is picked; not kept across reloads); accounts in `business_context/demo_accounts.json` (git-ignored: it names a
+  target operator; example `_example_demo_accounts.json`). Every call sends `X-Atlas-Account`; `routes/auth.py` refuses
+  `/data/bc-benchmark` without one (401), keeps a member to its own operator (403) and its peers anonymous. In the app a
+  member's operator lists show only its own operator (`scopeStatus` in `App.js`); other endpoints aren't limited yet.
 
 ## Current settings
 - `LLM_MODEL=minimax/minimax-m3.1-flash:free` (since 2026-10-21, not yet verified with a real report; last verified

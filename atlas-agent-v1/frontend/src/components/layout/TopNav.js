@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { C, FONT_DISPLAY, R } from "../../styles/theme";
 import { PAGES } from "../../constants/pages";
-import { Gauge, ArrowLeftRight, ChartLine, Database, FileDown, FileText, Map as MapIcon, TriangleAlert } from "lucide-react";
+import { LogOut, Gauge, ArrowLeftRight, ChartLine, Database, FileDown, FileText, Map as MapIcon, TriangleAlert } from "lucide-react";
 import Icon from "../common/Icon";
 
 // Each page's icon in the top bar (lucide-react)
@@ -9,7 +9,8 @@ const NAV_ICONS = { home: MapIcon, benchmarks: Gauge, report: FileText, data: Ch
                     "source-info": Database };
 
 // The top bar: brand, one link per page (constants/pages.js) with an optional badge (e.g. "New" on Report), logo
-export default function TopNav({ active, badges = {}, overMap = false, bell = null }) {
+// account: the signed-in test account (mock sign-in): its organization and a sign-out button
+export default function TopNav({ active, badges = {}, overMap = false, bell = null, account = null, onSignOut = null }) {
   useEffect(() => {  // when the tabs scroll sideways: keep the current one in view
     document.querySelector(".topnav-links [aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active]);
@@ -41,7 +42,16 @@ export default function TopNav({ active, badges = {}, overMap = false, bell = nu
         ))}
       </nav>
 
-      <div style={s.right}>{bell}</div>
+      <div style={s.right}>
+        {bell}
+        {account && (
+          <span style={s.account} title={`${account.name} · ${account.email || ""}`}>
+            <span className="topnav-org" style={s.org}>{account.organization}</span>
+            {account.role === "admin" && <span className="topnav-org" style={s.admin}>Admin</span>}
+            <button type="button" onClick={onSignOut} style={s.signOut} aria-label="Sign out" title="Sign out"><Icon as={LogOut} size={15} /></button>
+          </span>
+        )}
+      </div>
       <div className="topnav-logo" style={s.right}>
         <img src={`${process.env.PUBLIC_URL}/chirality-logo-white.gif`} alt="Chirality Research" style={s.companyLogo} />
       </div>
@@ -67,5 +77,11 @@ const s = {
   linkActive: { color: C.text, background: C.raised },
   navBadge: { fontSize: 11, fontWeight: 600, color: C.ink, background: C.gold, borderRadius: R.chip, padding: "1px 8px" },
   right: { display: "flex", alignItems: "center", gap: 16 },
-  companyLogo: { height: 26, display: "block", opacity: 0.85 }
+  companyLogo: { height: 26, display: "block", opacity: 0.85 },
+  account: { display: "inline-flex", alignItems: "center", gap: 8, padding: "4px 4px 4px 12px", background: C.raised,
+             borderRadius: R.chip, maxWidth: 260 },
+  org: { fontSize: 13, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+  admin: { fontSize: 11, fontWeight: 600, color: C.ink, background: C.gold, borderRadius: R.chip, padding: "1px 7px" },
+  signOut: { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, border: "none",
+             borderRadius: "50%", background: "transparent", color: C.muted, cursor: "pointer" }
 };

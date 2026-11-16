@@ -1,0 +1,72 @@
+import React, { useEffect, useState } from "react";
+import { getAccounts } from "../api/client";
+import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
+
+// MOCK sign-in (backend/app/routes/auth.py): the first thing Atlas shows. The form signs in a test account by its email
+// (no password check); the developer list below signs one in with a click. Real sign-in replaces both.
+export default function LoginPage({ onSignIn }) {
+  const [accounts, setAccounts] = useState(null);
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    getAccounts().then(setAccounts).catch(e => setError(e.message));
+  }, []);
+
+  const submit = e => {
+    e.preventDefault();
+    const hit = (accounts || []).find(a => a.email && a.email.toLowerCase() === email.trim().toLowerCase());
+    if (hit) onSignIn(hit); else setError("No account for that email.");
+  };
+
+  return (
+    <div style={s.page}>
+      <div style={s.card}>
+        <div style={s.brand}><span style={s.word}>ATLAS</span><span style={s.by}>by Chirality</span></div>
+        <form onSubmit={submit} style={s.form}>
+          <label style={s.field} htmlFor="login-email"><span style={ui.label}>Email</span>
+            <input id="login-email" type="email" autoComplete="username" value={email} style={s.input}
+              onChange={e => { setEmail(e.target.value); setError(null); }} />
+          </label>
+          <label style={s.field} htmlFor="login-password"><span style={ui.label}>Password</span>
+            <input id="login-password" type="password" autoComplete="current-password" style={s.input} />
+          </label>
+          {error && <div style={s.error}>{error}</div>}
+          <button type="submit" style={{ ...ui.button, width: "100%" }}>Sign in</button>
+        </form>
+
+        {accounts?.length > 0 && (
+          <div style={s.dev}>
+            <span style={ui.label}>Test accounts</span>
+            {accounts.map(a => (
+              <button key={a.id} type="button" className="bench-row" style={s.account} onClick={() => onSignIn(a)}>
+                <span style={s.org}>{a.organization}</span>
+                <span style={{ ...s.role, ...(a.role === "admin" ? s.admin : {}) }}>{a.role === "admin" ? "Admin" : "Member"}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const s = {
+  page: { minHeight: "100vh", display: "grid", placeItems: "center", background: C.bg, padding: "24px 16px", boxSizing: "border-box" },
+  card: { width: "min(380px, 100%)", background: C.surface, borderRadius: R.panel, padding: "28px 26px", display: "flex",
+          flexDirection: "column", gap: 22, boxShadow: "0 8px 30px rgba(0,0,0,0.35)" },
+  brand: { display: "flex", alignItems: "baseline", gap: 8 },
+  word: { fontFamily: FONT_DISPLAY, fontSize: 30, fontWeight: 700, color: C.gold, letterSpacing: "0.04em" },
+  by: { fontSize: 14, color: C.muted },
+  form: { display: "flex", flexDirection: "column", gap: 14 },
+  field: { display: "flex", flexDirection: "column", gap: 5 },
+  input: { ...ui.input, minWidth: 0, width: "100%", boxSizing: "border-box" },
+  error: { fontSize: 13, color: C.bad },
+  dev: { display: "flex", flexDirection: "column", gap: 6, paddingTop: 16, borderTop: `1px solid ${C.line}` },
+  account: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, width: "100%", padding: "10px 12px",
+             background: C.raised, border: "1px solid transparent", borderRadius: R.control, cursor: "pointer",
+             fontFamily: "inherit", textAlign: "left" },
+  org: { fontSize: 14, fontWeight: 600, color: C.text },
+  role: { fontSize: 12, color: C.cyanText, background: C.cyanTint, borderRadius: R.chip, padding: "2px 9px" },
+  admin: { color: C.ink, background: C.gold }
+};

@@ -60,9 +60,11 @@ def bc_benchmark(request: Request, target: str, formation: str | None = None, fi
     (target formation x field x spud years) on drilling, completion and first-year production metrics
     (pages/bc_benchmark.py); peers anonymized unless `names`; `well` (WA number) adds one of its wells against the other
     operators' wells."""
-    from ..pages.bc_benchmark import benchmark
+    from ..pages import bc_benchmark
+    from .auth import require_account, member_limits
+    names = member_limits(require_account(request), target, names)   # mock sign-in: members see their own, anonymously
     group_name, codes = _target_codes(target)
-    return _json(request, {"target": target, **benchmark(codes, group_name, formation or None, field or None, first_year,
+    return _json(request, {"target": target, **bc_benchmark.benchmark(codes, group_name, formation or None, field or None, first_year,
                                                          last_year, names, well or None)})
 
 

@@ -41,7 +41,8 @@ function useBox() {
   return [ref, box];
 }
 
-export default function BenchmarkPage({ status, dataVersion }) {
+export default function BenchmarkPage({ status, dataVersion, account }) {
+  const member = account?.role !== "admin";   // a member's peers are always anonymous (the backend enforces it too)
   const phone = useMediaQuery(PHONE);
   const all = useMemo(() => status?.target_operators || [], [status]);
   const targets = useMemo(() => all.filter(t => (t.provinces || []).includes("BC")), [all]);
@@ -67,7 +68,7 @@ export default function BenchmarkPage({ status, dataVersion }) {
     let current = true;
     setLoading(true);
     setError(null);
-    getBcBenchmark({ target: shown, formation, field, first_year: years[0], last_year: years[1], names, well })
+    getBcBenchmark({ target: shown, formation, field, first_year: years[0], last_year: years[1], names: names && !member, well })
       .then(d => { if (current) setData(d); })
       .catch(e => { if (current) setError(e.message); })
       .finally(() => { if (current) setLoading(false); });
@@ -260,7 +261,8 @@ export default function BenchmarkPage({ status, dataVersion }) {
           <div style={s.control}>
             <span className="filter-label" style={ui.label}>Peers</span>
             <span style={s.row}>
-              <Chips options={[[false, "Anonymous"], [true, "Named"]]} value={names} onChange={setNames} label="Peers" />
+              {member ? <span style={s.anon}>Anonymous</span>
+                : <Chips options={[[false, "Anonymous"], [true, "Named"]]} value={names} onChange={setNames} label="Peers" />}
               {g?.operators < 5 && <span style={{ color: C.gold, fontSize: 12.5 }}>&lt;5 ops</span>}
               <InfoTip label="About the peer group">{W ? WELL_HELP : PEER_HELP}</InfoTip>
             </span>
@@ -395,6 +397,7 @@ const s = {
               alignItems: "flex-end", boxSizing: "border-box" },
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   row: { display: "inline-flex", alignItems: "center", gap: 6 },
+  anon: { ...ui.chip, ...ui.chipOn, padding: "3px 10px", fontSize: 12.5, fontWeight: 600, cursor: "default" },
   select: { ...ui.input, minWidth: 0, padding: "6px 10px", cursor: "pointer", maxWidth: "100%" },
   body: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "12px 20px 14px", display: "grid",
           gridTemplateColumns: "232px minmax(0, 1fr)", gap: 14, boxSizing: "border-box", transition: "opacity 120ms" },

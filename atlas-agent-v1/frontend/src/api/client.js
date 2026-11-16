@@ -15,9 +15,14 @@ const LABELS = [
 ];
 const labelFor = path => LABELS.find(([prefix]) => path.startsWith(prefix))?.[1];
 
+// The signed-in test account (mock sign-in, pages/LoginPage.js): sent with every call; the backend limits a member's data
+let accountId = null;
+export const setAccount = id => { accountId = id; };
+const withAccount = options => (accountId ? { ...options, headers: { ...(options?.headers || {}), "X-Atlas-Account": accountId } } : options);
+
 // While the guided demo runs, every answer has its company names and BA codes made up (demo/anonymize.js)
 async function call(path, options) {
-  const res = await fetch(`${API}${path}`, options);
+  const res = await fetch(`${API}${path}`, withAccount(options));
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || `backend returned ${res.status}`);
   return anonymize(data);
@@ -39,6 +44,9 @@ export async function prepareDemo(wellId) {
 }
 
 const request = (path, options) => track(labelFor(path), call(path, options));
+
+// The mock sign-in's test accounts
+export const getAccounts = () => call("/auth/accounts");
 
 // Data age, free requests left, target list, operator summary, latest job
 export const getStatus = () => request("/status");

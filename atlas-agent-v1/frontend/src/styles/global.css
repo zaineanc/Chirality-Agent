@@ -275,3 +275,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* Benchmarks scorecard rows (components/benchmark/Scorecard.js) */
 .bench-row:hover { background: #1d2838 !important; }
 .bench-row:focus-visible { outline: 2px solid #48b8c8; outline-offset: -2px; }
+
+/* Phone: the top bar keeps only the sign-out button of the account badge (components/layout/TopNav.js) */
+@media (max-width: 860px) { .topnav-org { display: none; } }

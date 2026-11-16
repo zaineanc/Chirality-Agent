@@ -1,0 +1,17 @@
+[
+  {
+    "id": "admin",
+    "name": "Admin",
+    "email": "admin@example.com",
+    "role": "admin",
+    "organization": "Example Admin"
+  },
+  {
+    "id": "member",
+    "name": "Member",
+    "email": "member@example.com",
+    "role": "member",
+    "organization": "Example Energy Ltd.",
+    "operator": "Example Energy Ltd."
+  }
+]

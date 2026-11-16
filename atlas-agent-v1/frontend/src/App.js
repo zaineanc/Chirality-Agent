@@ -26,7 +26,8 @@ import { C, FONT } from "./styles/theme";
 import DemoTour from "./demo/DemoTour";
 import { STEPS, DEMO_LICENCE } from "./demo/steps";
 import { PAGES } from "./constants/pages";
-import { prepareDemo } from "./api/client";
+import { prepareDemo, setAccount } from "./api/client";
+import LoginPage from "./pages/LoginPage";
 import { setDemo } from "./demo/anonymize";
 const DEMO_WELL = `AB-${DEMO_LICENCE}`;  // the demo well's map id
 
@@ -35,7 +36,20 @@ const UPDATE_KINDS = ["update", "update_report"];
 
 // Page layout: the top navigation bar, the current page and the footer. The backend status and the running or last job live
 // here, so Home (which starts jobs) and the report page (which shows their result) share them.
+// Mock sign-in first (pages/LoginPage.js): nothing else loads until an account is picked; not kept across page loads
 export default function App() {
+  const [account, setAccountState] = useState(null);
+  const signIn = a => { setAccount(a.id); setAccountState(a); };
+  const signOut = () => { setAccount(null); setAccountState(null); window.location.hash = "#/"; };
+  if (!account) return <LoginPage onSignIn={signIn} />;
+  return <AtlasApp account={account} onSignOut={signOut} />;
+}
+
+// A member sees only its own operator in every operator list; the admin sees all
+const scopeStatus = (status, account) => (!status || account.role === "admin" ? status
+  : { ...status, target_operators: (status.target_operators || []).filter(t => t.name === account.operator) });
+
+function AtlasApp({ account, onSignOut }) {
   const page = usePage();
   // "Show on map" from another page: Home applies it (operator, province, area) and the address goes to Home
   const [mapRequest, setMapRequest] = useState(null);
@@ -84,6 +98,8 @@ export default function App() {
     if (window.location.hash.replace(/^#\/?/, "") !== path) window.location.hash = `#/${path}`;
   }, [demoStep]);
   const dataVersion = demo ? `${warmup.version}|demo${demo.run}` : warmup.version;
+  const status = React.useMemo(() => scopeStatus(statusState.status, account), [statusState.status, account]);
+  const scopedState = React.useMemo(() => ({ ...statusState, status }), [statusState, status]);
   // The Data overview and Sources fill the window and never scroll on a wide screen (their panels scroll inside); on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
   const fixed = (page === "data" || page === "source-info" || page === "benchmarks") && !phone;
@@ -142,22 +158,22 @@ export default function App() {
   return (
     <div style={fixed ? { ...s.shell, ...s.fixed } : s.shell}>
       <Toaster theme="dark" position="bottom-right" toastOptions={{ style: TOAST }} />
-      <TopNav active={page} badges={badges} overMap={page === "home"} bell={bell} />
+      <TopNav active={page} badges={badges} overMap={page === "home"} bell={bell} account={account} onSignOut={onSignOut} />
       <main style={fixed ? { ...s.main, ...s.mainFixed } : s.main}>
         {/* Kept mounted while hidden, so a running job's log and the chosen operators survive a visit to another page */}
         <div hidden={page !== "home"}>
-          <ErrorBoundary><HomePage statusState={statusState} jobState={jobState} reportReady={!!lastReport} visible={page === "home"} dataVersion={dataVersion}
+          <ErrorBoundary><HomePage statusState={scopedState} jobState={jobState} reportReady={!!lastReport} visible={page === "home"} dataVersion={dataVersion}
             demo={demo ? { run: demo.run, step: demoStep } : null} onDemo={startDemo} mapRequest={mapRequest} /></ErrorBoundary>
         </div>
         {page !== "home" && (
           <ErrorBoundary key={page}>
             {page === "report" && <ReportPage report={demo ? null : lastReport} job={demo ? null : job} reportRunning={!demo && reportRunning} />}
-            {page === "data" && <DataPage status={statusState.status} dataVersion={dataVersion} onShowOnMap={showOnMap} />}
-            {page === "benchmarks" && <BenchmarkPage status={statusState.status} dataVersion={dataVersion} />}
-            {page === "incidents" && <IncidentsPage status={statusState.status} dataVersion={dataVersion} />}
-            {page === "acquisitions" && <AcquisitionsPage status={statusState.status} dataVersion={dataVersion} />}
+            {page === "data" && <DataPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} />}
+            {page === "benchmarks" && <BenchmarkPage status={status} dataVersion={dataVersion} account={account} />}
+            {page === "incidents" && <IncidentsPage status={status} dataVersion={dataVersion} />}
+            {page === "acquisitions" && <AcquisitionsPage status={status} dataVersion={dataVersion} />}
             {page === "exports" && <ExportsPage dataVersion={dataVersion} />}
-            {page === "source-info" && <SourceInfo status={statusState.status} updates={updates} jobState={jobState} />}
+            {page === "source-info" && <SourceInfo status={status} updates={updates} jobState={jobState} />}
           </ErrorBoundary>
         )}
       </main>
