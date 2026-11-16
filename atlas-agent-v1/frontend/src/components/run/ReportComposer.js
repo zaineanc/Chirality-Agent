@@ -4,6 +4,7 @@ import Card from "../common/Card";
 import Button from "../common/Button";
 import { C, ui } from "../../styles/theme";
 import { ACTIONS } from "../../constants/actions";
+import useAccount, { isAdmin } from "../../hooks/useAccount";
 import { FileText, RefreshCw, RotateCcw, X } from "lucide-react";
 import Icon from "../common/Icon";
 
@@ -21,6 +22,7 @@ export default function ReportComposer({
   id, operators, defaults, selected, onChange, max, running, job, status, emailOn, onEmailChange, recipientsText,
   onRecipientsChange, onStart, error, style, compact = false, province = null, onProvinceChange
 }) {
+  const admin = isAdmin(useAccount());   // updates are the admin's (mock sign-in)
   const [filter, setFilter] = useState("");
   const configured = !!status?.email_configured;
   // With room for one operator, picking another replaces it; with more, picks fill up to `max`
@@ -105,12 +107,14 @@ export default function ReportComposer({
           </Button>
           <span style={s.cost}>{REPORT.cost}</span>
         </span>
-        <span style={s.action}>
-          <Button variant="secondary" disabled={!canReport} onClick={() => onStart("update_report")} style={s.secondary}>
-            <Icon as={RefreshCw} />{running && job?.kind === "update_report" ? "Running…" : "Update + Report"}
-          </Button>
-          <span style={s.cost}>{UPDATE_REPORT.cost}</span>
-        </span>
+        {admin && (
+          <span style={s.action}>
+            <Button variant="secondary" disabled={!canReport} onClick={() => onStart("update_report")} style={s.secondary}>
+              <Icon as={RefreshCw} />{running && job?.kind === "update_report" ? "Running…" : "Update + Report"}
+            </Button>
+            <span style={s.cost}>{UPDATE_REPORT.cost}</span>
+          </span>
+        )}
       </div>
       {error && <div style={{ ...ui.alert, marginTop: 10 }}>{error}</div>}
     </Card>

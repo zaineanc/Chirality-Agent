@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import useAccount, { isAdmin } from "../../hooks/useAccount";
 import { Check, ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
 import { startJob } from "../../api/client";
 import Badge from "../common/Badge";
@@ -115,7 +116,8 @@ export function UpdateHistory({ runs, loaded }) {
   );
 }
 
-export function UpdateSources({ sources, retry = [], jobState }) {
+export function UpdateSources({ sources, retry = [], jobState: given }) {
+  const jobState = isAdmin(useAccount()) ? given : null;   // updates are the admin's (mock sign-in): a member only reads
   const [ticked, setTicked] = useState(() => new Set());
   const [error, setError] = useState(null);
   const job = jobState?.job;

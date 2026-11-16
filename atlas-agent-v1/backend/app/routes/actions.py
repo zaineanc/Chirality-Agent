@@ -1,7 +1,7 @@
 # The menu's actions from the web app (update, report, update + report: menus 3, 4, 1), one at a time in
 # the background (backend/app/jobs.py), checked before they start; the last job; its error report.
 import re
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from .. import jobs
 from ...core import alerts
@@ -72,12 +72,18 @@ def email_error_report():
     return {"sent_to": alerts.ALERT_EMAIL, "failures": len(items)}
 
 
+UPDATES = ("update", "update_report")   # the jobs that write to the database: the admin's only (mock sign-in)
+
+
 @router.post("/jobs", status_code=202)
-def start_job(req: JobRequest):
+def start_job(req: JobRequest, request: Request):
     from ...report.run import REPORT_OPERATORS
     from ...report.evidence import pick_operators
+    from .auth import require_account
     if req.kind not in ACTIONS:
         raise HTTPException(status_code=400, detail=f"Unknown action '{req.kind}'")
+    if req.kind in UPDATES and require_account(request).get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only an admin can update the data")
     # Check the choices before starting, so a mistake is reported at once instead of after an update
     if req.operators or req.province:
         from ...report.evidence import load_report_operators

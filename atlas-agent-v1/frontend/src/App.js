@@ -28,6 +28,7 @@ import { STEPS, DEMO_LICENCE } from "./demo/steps";
 import { PAGES } from "./constants/pages";
 import { prepareDemo, setAccount } from "./api/client";
 import LoginPage from "./pages/LoginPage";
+import { AccountContext } from "./hooks/useAccount";
 import { setDemo } from "./demo/anonymize";
 const DEMO_WELL = `AB-${DEMO_LICENCE}`;  // the demo well's map id
 
@@ -42,10 +43,10 @@ export default function App() {
   const signIn = a => { setAccount(a.id); setAccountState(a); };
   const signOut = () => { setAccount(null); setAccountState(null); window.location.hash = "#/"; };
   if (!account) return <LoginPage onSignIn={signIn} />;
-  return <AtlasApp account={account} onSignOut={signOut} />;
+  return <AccountContext.Provider value={account}><AtlasApp account={account} onSignOut={signOut} /></AccountContext.Provider>;
 }
 
-// A member sees only its own operator in every operator list; the admin sees all
+// On Benchmarks a member sees only its own operator (its peers anonymous); every other page lists the whole target list
 const scopeStatus = (status, account) => (!status || account.role === "admin" ? status
   : { ...status, target_operators: (status.target_operators || []).filter(t => t.name === account.operator) });
 
@@ -98,8 +99,8 @@ function AtlasApp({ account, onSignOut }) {
     if (window.location.hash.replace(/^#\/?/, "") !== path) window.location.hash = `#/${path}`;
   }, [demoStep]);
   const dataVersion = demo ? `${warmup.version}|demo${demo.run}` : warmup.version;
-  const status = React.useMemo(() => scopeStatus(statusState.status, account), [statusState.status, account]);
-  const scopedState = React.useMemo(() => ({ ...statusState, status }), [statusState, status]);
+  const status = statusState.status;
+  const benchStatus = React.useMemo(() => scopeStatus(statusState.status, account), [statusState.status, account]);
   // The Data overview and Sources fill the window and never scroll on a wide screen (their panels scroll inside); on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
   const fixed = (page === "data" || page === "source-info" || page === "benchmarks") && !phone;
@@ -162,14 +163,14 @@ function AtlasApp({ account, onSignOut }) {
       <main style={fixed ? { ...s.main, ...s.mainFixed } : s.main}>
         {/* Kept mounted while hidden, so a running job's log and the chosen operators survive a visit to another page */}
         <div hidden={page !== "home"}>
-          <ErrorBoundary><HomePage statusState={scopedState} jobState={jobState} reportReady={!!lastReport} visible={page === "home"} dataVersion={dataVersion}
+          <ErrorBoundary><HomePage statusState={statusState} jobState={jobState} reportReady={!!lastReport} visible={page === "home"} dataVersion={dataVersion}
             demo={demo ? { run: demo.run, step: demoStep } : null} onDemo={startDemo} mapRequest={mapRequest} /></ErrorBoundary>
         </div>
         {page !== "home" && (
           <ErrorBoundary key={page}>
             {page === "report" && <ReportPage report={demo ? null : lastReport} job={demo ? null : job} reportRunning={!demo && reportRunning} />}
             {page === "data" && <DataPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} />}
-            {page === "benchmarks" && <BenchmarkPage status={status} dataVersion={dataVersion} account={account} />}
+            {page === "benchmarks" && <BenchmarkPage status={benchStatus} dataVersion={dataVersion} account={account} />}
             {page === "incidents" && <IncidentsPage status={status} dataVersion={dataVersion} />}
             {page === "acquisitions" && <AcquisitionsPage status={status} dataVersion={dataVersion} />}
             {page === "exports" && <ExportsPage dataVersion={dataVersion} />}

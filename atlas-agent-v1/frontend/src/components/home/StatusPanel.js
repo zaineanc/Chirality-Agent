@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import useAccount, { isAdmin } from "../../hooks/useAccount";
 import JobCard from "../run/JobCard";
 import ExportsCard from "../status/ExportsCard";
 import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
@@ -13,6 +14,7 @@ const monthName = ym => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}
 // Home's left panel, floating over the map: the data's age, today's free requests and the dataset in one row, the next
 // report, the running or last action (condensed; its log on demand), exports on demand, and the data's credit line.
 export default function StatusPanel({ status, statusError, running, job, onUpdate, composer, reportReady }) {
+  const account = useAccount();   // updates are the admin's (mock sign-in)
   const [exportsOpen, setExportsOpen] = useState(false);
   const parts = status ? status.data_note.replace(/^Data: /, "").split("; ") : [];
   const through = (parts.find(p => p.includes("volumetric")) || "").match(/to (\d{4}-\d{2})/)?.[1];
@@ -52,9 +54,11 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
         </div>
       )}
       <div style={s.quiet}>
-        <button type="button" style={{ ...s.quietBtn, ...ui.iconRow }} disabled={running || !status} onClick={onUpdate}>
-          <Icon as={RefreshCw} />{updating ? "Updating…" : "Update data"}
-        </button>
+        {isAdmin(account) && (
+          <button type="button" style={{ ...s.quietBtn, ...ui.iconRow }} disabled={running || !status} onClick={onUpdate}>
+            <Icon as={RefreshCw} />{updating ? "Updating…" : "Update data"}
+          </button>
+        )}
         <button type="button" style={{ ...s.quietBtn, ...ui.iconRow }} aria-expanded={exportsOpen} onClick={() => setExportsOpen(o => !o)}>
           <Icon as={Download} />{exportsOpen ? "Hide" : "Exports"}
         </button>

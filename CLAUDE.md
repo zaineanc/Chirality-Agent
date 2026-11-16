@@ -192,8 +192,9 @@ need a `RUN_LABELS` entry.
 - **Mock sign-in (2026-11-16, demo only, not security):** `pages/LoginPage.js` shows first (nothing loads until an
   account is picked; not kept across reloads); accounts in `business_context/demo_accounts.json` (git-ignored: it names a
   target operator; example `_example_demo_accounts.json`). Every call sends `X-Atlas-Account`; `routes/auth.py` refuses
-  `/data/bc-benchmark` without one (401), keeps a member to its own operator (403) and its peers anonymous. In the app a
-  member's operator lists show only its own operator (`scopeStatus` in `App.js`); other endpoints aren't limited yet.
+  `/data/bc-benchmark` without one (401), keeps a member to its own operator (403) and its peers anonymous; `POST /jobs`
+  update / update_report need the admin (403 for members). Members see the whole public target list everywhere except
+  Benchmarks (`scopeStatus` in `App.js`, Benchmarks only) and get no update controls (`hooks/useAccount.js`).
 
 ## Current settings
 - `LLM_MODEL=minimax/minimax-m3.1-flash:free` (since 2026-10-21, not yet verified with a real report; last verified

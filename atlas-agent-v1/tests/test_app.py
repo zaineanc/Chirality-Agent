@@ -78,7 +78,7 @@ def test_api_jobs_run_one_at_a_time(monkeypatch):
     monkeypatch.setitem(actions_routes.ACTIONS, "update", slow_action)
     client = TestClient(server.app)
     assert client.post("/jobs", json={"kind": "nope"}).status_code == 400
-    first = client.post("/jobs", json={"kind": "update"})
+    first = client.post("/jobs", json={"kind": "update"}, headers={"X-Atlas-Account": "admin"})  # updates: the admin's (routes/auth.py)
     assert first.status_code == 202 and first.json()["status"] == "running"
     assert client.post("/jobs", json={"kind": "report"}).status_code == 409, "a second action must not start"
     release.set()
@@ -203,8 +203,8 @@ def test_update_job_takes_sources(monkeypatch):
     asked = []
     monkeypatch.setattr(actions_routes, "_update_data", lambda sources=None: asked.append(sources) or {"failed": []})
     client = TestClient(server.app)
-    assert client.post("/jobs", json={"kind": "update", "email": False, "sources": ["nope"]}).status_code == 400
-    assert client.post("/jobs", json={"kind": "update", "email": False, "sources": ["bcer", "sk_energy"]}).status_code == 202
+    assert client.post("/jobs", json={"kind": "update", "email": False, "sources": ["nope"]}, headers={"X-Atlas-Account": "admin"}).status_code == 400
+    assert client.post("/jobs", json={"kind": "update", "email": False, "sources": ["bcer", "sk_energy"]}, headers={"X-Atlas-Account": "admin"}).status_code == 202
     for _ in range(50):
         if asked:
             break
