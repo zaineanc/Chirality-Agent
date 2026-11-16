@@ -67,14 +67,18 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
     the peers' well distribution (P10-P90), every operator's median and inter-quartile range (MIN_WELLS+ wells), the
     chosen one's percentile (100 x the share of peer wells it does better than, for a ranked metric; the share below it
     otherwise) and rank, a median per spud year (learning curve), and its own wells. Peers are named "Operator 1, 2..."
-    (by well count) unless `names`. `formation` defaults to the chosen operator's most common target formation."""
+    (by well count) unless `names`. `formation` must be one the chosen operator drilled (the list offered); it defaults to
+    its most common target formation."""
     m, forms, legal, groups = _wells()
     codes = set(codes)
-    mine_all = m[m.operator_ba.isin(codes)]
-    if not formation:
-        formation = mine_all.target_formation.mode().iloc[0] if mine_all.target_formation.notna().any() else "5000"
     first_year = int(first_year or DEFAULT_FIRST_YEAR)
     last_year = int(last_year or date.today().year)
+    # the formations offered: every one the chosen operator drilled in the spud years (else in any year), with its wells
+    mine_all = m[m.operator_ba.isin(codes)]
+    in_years = mine_all[mine_all.year.between(first_year, last_year)]
+    formations = (in_years if in_years.target_formation.notna().any() else mine_all).target_formation.value_counts()
+    if formation not in formations.index:
+        formation = formations.index[0] if len(formations) else "5000"
     in_formation = m[m.target_formation == formation]
     fields = in_formation[in_formation.year.between(first_year, last_year)].field_name.value_counts()
     peers = in_formation[in_formation.year.between(first_year, last_year)]
@@ -119,7 +123,6 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
     rows = wells[columns].astype(object).where(wells[columns].notna(), None).values.tolist()
     rows = [r[:5] + [_round(v, d) for v, (_, _, _, _, d, _) in zip(r[5:], METRICS)] for r in rows]
     counts = in_formation.year.between(first_year, last_year)
-    formations = m[m.year.between(first_year, last_year)].target_formation.value_counts().head(12)
     return {
         "group": {"formation": formation, "formation_name": (forms.get(formation) or formation).title(), "field": field,
                   "first_year": first_year, "last_year": last_year, "wells": int(len(peers)),

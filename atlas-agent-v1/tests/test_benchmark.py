@@ -31,6 +31,7 @@ def bench(tmp_path, monkeypatch):
     well("BC00070", 5)
     well("BC00010", 30, year="2018")
     well("BC00010", 30, formation="4000")
+    well("BC00020", 20, formation="6000")   # a formation only a peer drills
     with engine.begin() as conn:
         conn.execute(insert(db.bc_well_metrics), rows)
         conn.execute(insert(db.business_associates), [dict(ba_code=f"BC000{k}0", province="BC", legal_name=f"Company {k}")
@@ -74,3 +75,13 @@ def test_benchmark_names_on_request_and_filters(bench):
     other = bench.benchmark({"BC00010"}, "Northwind", formation="4000")
     assert other["group"]["wells"] == 1
     assert [f[0] for f in b["formations"]][:1] == ["5000"] and b["formations"][0][1] == "Montney"
+
+
+def test_benchmark_formations_are_the_operators_own(bench):
+    """Every formation the chosen operator drilled in the spud years, most wells first, with its own well count; one
+    only peers drilled is not offered, and asking for it falls back to the operator's most common."""
+    b = bench.benchmark({"BC00010"}, "Northwind", first_year=2019)
+    assert b["formations"] == [["5000", "Montney", 5], ["4000", "4000", 1]]
+    other = bench.benchmark({"BC00020"}, "Company 2", first_year=2019)
+    assert [f[0] for f in other["formations"]] == ["5000", "6000"]
+    assert bench.benchmark({"BC00010"}, "Northwind", formation="6000", first_year=2019)["group"]["formation"] == "5000"

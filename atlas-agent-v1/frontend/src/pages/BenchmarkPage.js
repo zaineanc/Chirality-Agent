@@ -101,7 +101,7 @@ export default function BenchmarkPage({ status, dataVersion }) {
       <div className="data-filters" style={s.bar} role="region" aria-label="Filters">
         <div style={s.barInner}>
           <OperatorSelect targets={targets} value={shown} onChange={setTarget} labelClassName="filter-label" />
-          <Select label="Formation" value={formation ?? g?.formation ?? ""} onChange={v => { setFormation(v); setField(""); }}
+          <Select label="Formation" value={g?.formation ?? formation ?? ""} onChange={v => { setFormation(v); setField(""); }}
             options={(data?.formations || []).map(([c, n, w]) => [c, `${n} (${w.toLocaleString()})`])} />
           <Select label="Field" value={field} onChange={setField}
             options={[["", "All fields"], ...(data?.fields || []).map(([f, w]) => [f, `${titleCase(f)} (${w.toLocaleString()})`])]} />
