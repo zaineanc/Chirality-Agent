@@ -25,7 +25,7 @@ export default function CoverageMatrix({ brief, sources }) {
       <table style={s.table}>
         <thead>
           <tr>
-            <th className="matrix-var" style={s.corner} rowSpan={2}>Brief variable</th>
+            <th className="matrix-var" style={s.corner} rowSpan={2}>Variable</th>
             {providers.map((p, i) => (
               <th key={p.name} colSpan={p.count} style={{ ...s.provider, ...(i ? s.groupStart : {}) }}>{p.name}</th>
             ))}

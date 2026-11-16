@@ -8,9 +8,9 @@ export function ago(iso, now = new Date()) {
     return hours <= 0 ? "just now" : `${hours} h ago`;
   }
   if (days === 1) return "yesterday";
-  if (days < 45) return `${days} days ago`;
-  if (days < 365) return `${Math.round(days / 30)} months ago`;
-  return `${(days / 365).toFixed(1)} years ago`;
+  if (days < 45) return `${days} d ago`;
+  if (days < 365) return `${Math.round(days / 30)} mo ago`;
+  return `${(days / 365).toFixed(1)} yr ago`;
 }
 
 export function when(iso) {
@@ -30,7 +30,7 @@ export function rhythm(days) {
 // for 1.5 × its rhythm), changed in the last update that ran it, or unchanged
 export function sourceState(s) {
   if (s.last_result === "failed") return { label: "Failed", variant: "destructive" };
-  if (!s.last_checked) return { label: "Not checked yet", variant: "accent" };
+  if (!s.last_checked) return { label: "Unchecked", variant: "accent" };
   if (s.overdue) return { label: "Overdue", variant: "warning" };
   if (s.last_result === "changed") return { label: "Updated", variant: "success" };
   return { label: "Unchanged", variant: "secondary" };

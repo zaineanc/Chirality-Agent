@@ -50,14 +50,13 @@ export default function ReportPage({ report, job, reportRunning }) {
       <div style={ui.page}>
         <Card title="Report">
           {reportRunning ? (
-            <div style={ui.statusLine}>The report is being written (started {shortDateTime(job.started_at)}). It opens here when
-              it's done; Home shows its progress.</div>
+            <div style={ui.statusLine}>Writing… (started {shortDateTime(job.started_at)})</div>
           ) : job?.status === "failed" && ["report", "update_report"].includes(job.kind) ? (
-            <div style={ui.alert}>The last report stopped: {job.error_code ? `[${job.error_code}] ` : ""}{job.error}</div>
+            <div style={ui.alert}>Last report failed: {job.error_code ? `[${job.error_code}] ` : ""}{job.error}</div>
           ) : (
-            <div style={ui.statusLine}>No report yet. Choose operators and write one on Home.</div>
+            <div style={ui.statusLine}>No report yet.</div>
           )}
-          <a href="#/" style={s.linkButton}>Go to Home</a>
+          <a href="#/" style={s.linkButton}>Open Home</a>
         </Card>
       </div>
     );
@@ -79,28 +78,27 @@ export default function ReportPage({ report, job, reportRunning }) {
       <div className="no-print"><SectionNav sections={nav} /></div>
       <div style={ui.page}>
         <header style={s.header}>
-          <div style={ui.label}>Operator report</div>
-          <h1 style={s.title}>{operators.length ? operators.join(" · ") : "Operator report"}
-            {PROVINCE_NAMES[result.province] ? ` · ${PROVINCE_NAMES[result.province]} only` : ""}</h1>
+          <h1 style={s.title}>{operators.length ? operators.join(" · ") : "Report"}
+            {PROVINCE_NAMES[result.province] ? ` · ${PROVINCE_NAMES[result.province]}` : ""}</h1>
           <div style={s.meta}>
             <span>Finished {shortDateTime(report.finished_at || report.started_at)}</span>
             <span>{result.emailed ? `Emailed to ${(result.recipients || []).join(", ")}` : "Not emailed"}</span>
           </div>
           {result.data_note && <div style={s.dataNote}>{result.data_note}</div>}
-          {reportRunning && <div style={ui.warning}>A new report is being written; it replaces this one when it's done.</div>}
+          {reportRunning && <div style={ui.warning}>New report in progress; it will replace this one.</div>}
           <div className="no-print" style={s.actions}>
-            <Button variant="secondary" onClick={() => window.print()}><Icon as={Printer} />Print or save as PDF</Button>
+            <Button variant="secondary" onClick={() => window.print()}><Icon as={Printer} />Print / PDF</Button>
           </div>
         </header>
 
         {result.summary && (
           <Card id="report-summary" title="Summary"
-            info="Written by the LLM in one request from evidence Atlas computed: numbers come from the data, not the model, and every fact is cited to its source (listed at the end).">
+            info="LLM-written in 1 request from evidence Atlas computed: every number from the data, every fact cited.">
             <div style={s.summary}><Markdown>{result.summary}</Markdown></div>
           </Card>
         )}
         {result.table?.length > 0 && (
-          <Card id="report-operators" title="Operators" info="The key numbers per operator; columns with no evidence for any operator are hidden.">
+          <Card id="report-operators" title="Operators" info="Columns with no evidence for any operator are hidden.">
             <OperatorTable rows={result.table} />
           </Card>
         )}
@@ -108,7 +106,7 @@ export default function ReportPage({ report, job, reportRunning }) {
           <Card key={sec.id} id={sec.id} title={sec.title}><Markdown>{sec.body}</Markdown></Card>
         ))}
         {hasSources && (
-          <Card id="report-sources" title="Sources" info="Every source the report cites, with the date it was retrieved.">
+          <Card id="report-sources" title="Sources" info="Every cited source, with its retrieval date.">
             <SourcesList sources={result.sources} />
           </Card>
         )}

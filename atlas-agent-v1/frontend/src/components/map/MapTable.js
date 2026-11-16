@@ -15,8 +15,8 @@ import { C, R, ui } from "../../styles/theme";
 // its top edge to resize; on a phone it sits in its tab instead.
 const COLUMNS = {
   wells: [["label", "Well", "go"], ["name", "Name", "go"], ["operator_name", "Operator"], ["status", "Status"],
-          ["field", "Field"], ["formation", "Formation"], ["province", "Province"], ["boe_day", "boe/day", "number"],
-          ["location", "Surface location", "go"]],
+          ["field", "Field"], ["formation", "Formation"], ["province", "Province"], ["boe_day", "boe/d", "number"],
+          ["location", "Location", "go"]],
   facilities: [["id", "Facility", "go"], ["name", "Name", "go"], ["type", "Type"], ["operator_name", "Operator"],
                ["status", "Status"], ["province", "Province"], ["location", "Location", "go"]]
 };
@@ -131,7 +131,7 @@ export default function MapTable({ kinds, query, view, onGo, picked, dataVersion
           </div>
         )}
         <div style={s.segmented} role="group" aria-label="Rows">
-          {[["all", "All filtered"], ["view", "In view"], ...(selected ? [["selection", "Selection"]] : [])].map(([k, label]) => (
+          {[["all", "All"], ["view", "In view"], ...(selected ? [["selection", "Selection"]] : [])].map(([k, label]) => (
             <button key={k} type="button" aria-pressed={scope === k} onClick={() => setScope(k)}
               style={{ ...s.segment, ...(scope === k ? s.segmentOn : {}) }}>{label}</button>
           ))}
@@ -145,7 +145,7 @@ export default function MapTable({ kinds, query, view, onGo, picked, dataVersion
           <Icon as={ChevronDown} />Hide</button>}
       </div>
       {error && <div style={s.error} role="alert">{error}</div>}
-      {!kinds.length ? <div style={s.empty}>Switch on Wells or Facilities to list them</div> : (
+      {!kinds.length ? <div style={s.empty}>Turn on Wells or Facilities.</div> : (
         <div ref={body} style={s.body}>
           <table style={s.table}>
             <thead>
@@ -156,7 +156,7 @@ export default function MapTable({ kinds, query, view, onGo, picked, dataVersion
                     <th key={field} style={{ ...s.th, ...(role === "number" ? s.num : {}) }}
                       aria-sort={on ? (sort.desc ? "descending" : "ascending") : "none"}>
                       <button type="button" style={s.sort} onClick={() => clickSort(field)}>
-                        {field === "boe_day" ? (rate === "month" ? "Avg boe/month" : "Avg boe/day") : label}
+                        {field === "boe_day" ? (rate === "month" ? "boe/mo" : "boe/d") : label}
                         {on && <Icon as={sort.desc ? ArrowDown : ArrowUp} size={12} />}
                       </button>
                     </th>
@@ -178,14 +178,14 @@ export default function MapTable({ kinds, query, view, onGo, picked, dataVersion
               })}
             </tbody>
           </table>
-          {data && !rows.length && <div style={s.empty}>No {noun} match the filters</div>}
+          {data && !rows.length && <div style={s.empty}>No {noun} match.</div>}
         </div>
       )}
       {data && data.total > data.size && (
         <div style={s.pager}>
           <button type="button" style={s.page} disabled={data.page === 0} onClick={() => setPage(0)} aria-label="First page"><Icon as={ChevronsLeft} size={15} /></button>
           <button type="button" style={s.page} disabled={data.page === 0} onClick={() => setPage(data.page - 1)} aria-label="Previous page"><Icon as={ChevronLeft} size={15} /></button>
-          <span style={s.pageText}>{first.toLocaleString()}–{last.toLocaleString()} of {data.total.toLocaleString()} · page {(data.page + 1).toLocaleString()} of {data.pages.toLocaleString()}</span>
+          <span style={s.pageText}>{first.toLocaleString()}–{last.toLocaleString()} of {data.total.toLocaleString()} · p. {(data.page + 1).toLocaleString()}/{data.pages.toLocaleString()}</span>
           <button type="button" style={s.page} disabled={data.page >= data.pages - 1} onClick={() => setPage(data.page + 1)} aria-label="Next page"><Icon as={ChevronRight} size={15} /></button>
           <button type="button" style={s.page} disabled={data.page >= data.pages - 1} onClick={() => setPage(data.pages - 1)} aria-label="Last page"><Icon as={ChevronsRight} size={15} /></button>
         </div>

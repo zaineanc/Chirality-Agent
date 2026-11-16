@@ -197,7 +197,7 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
               <PickList options={kind.options} multi selected={draft.values} onToggle={toggle} onSetMany={setMany} autoFocus
                 placeholder={`Search ${column.label.toLowerCase()}`} label={`${column.label} values`} />
             ) : (
-              <input style={s.input} aria-label="Contains" value={draft.text || ""} autoFocus placeholder="Text to find"
+              <input style={s.input} aria-label="Contains" value={draft.text || ""} autoFocus placeholder="Text"
                 onChange={e => set({ text: e.target.value })} />
             )}
           </div>
@@ -205,7 +205,7 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
       </div>
 
       <div style={s.buttons}>
-        {initial && <button type="button" style={{ ...ui.linkBtn, marginRight: "auto" }} onClick={onRemove}><Icon as={Trash2} />Remove filter</button>}
+        {initial && <button type="button" style={{ ...ui.linkBtn, marginRight: "auto" }} onClick={onRemove}><Icon as={Trash2} />Remove</button>}
         <button type="button" style={ui.linkBtn} onClick={onCancel}><Icon as={X} />Cancel</button>
         <Button type="submit" style={s.apply} disabled={!ready}><Icon as={Check} />{initial ? "Update" : "Apply"}</Button>
       </div>

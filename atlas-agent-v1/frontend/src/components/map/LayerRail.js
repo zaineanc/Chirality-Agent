@@ -22,15 +22,15 @@ export const LAYERS = [
   ["incidents", "Incidents", { background: INCIDENT_COLOUR, borderRadius: "50%", border: "1.5px solid #fff",
     color: "#fff", fontSize: 9, fontWeight: 700, lineHeight: 1, display: "inline-flex", alignItems: "center",
     justifyContent: "center", boxSizing: "border-box", width: 12, height: 12, text: "!" }],
-  ["dormant", "Inactive / dormant wells", { border: `2px solid ${DORMANT_COLOUR}`, borderRadius: "50%" }],
-  ["moves", "Operator changes", { border: `2px solid ${MOVE_COLOUR}`, borderRadius: "50%" }],
+  ["dormant", "Inactive/dormant", { border: `2px solid ${DORMANT_COLOUR}`, borderRadius: "50%" }],
+  ["moves", "Op. changes", { border: `2px solid ${MOVE_COLOUR}`, borderRadius: "50%" }],
   ["pipelines", "Pipelines", { height: 3, background: PIPELINE_COLOUR, alignSelf: "center", width: 14 }],
-  ["borders", "Province borders", { height: 2, background: BORDER_COLOUR, alignSelf: "center", width: 14 }],
-  ["grid", "Township grid", { border: `1px solid ${GRID_COLOUR}`, background: `linear-gradient(${GRID_COLOUR}, ${GRID_COLOUR}) center / 1px 100% no-repeat` }]
+  ["borders", "Borders", { height: 2, background: BORDER_COLOUR, alignSelf: "center", width: 14 }],
+  ["grid", "Grid", { border: `1px solid ${GRID_COLOUR}`, background: `linear-gradient(${GRID_COLOUR}, ${GRID_COLOUR}) center / 1px 100% no-repeat` }]
 ];
-const GROUPS = [["points", "Wells and facilities", ["wells", "facilities"]],
+const GROUPS = [["points", "Wells/fac.", ["wells", "facilities"]],
                 ["activity", "Activity", ["incidents", "dormant", "moves"]],
-                ["lines", "Lines and areas", ["pipelines", "borders", "grid"]]];
+                ["lines", "Lines", ["pipelines", "borders", "grid"]]];
 const WITH_OPTIONS = ["wells", "facilities", "pipelines"];
 const NAME_LAYERS = [["wells", "Wells"], ["facilities", "Facilities"], ["pipelines", "Pipelines"]];
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
@@ -41,7 +41,7 @@ const monthLabel = label => label.replace(/[\d.]+/g, n => {
   const p = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 1);
   return (Math.round(v / p) * p).toLocaleString();
 });
-const ofText = (n, all, noun) => (n === all ? `All ${noun}` : `${n} of ${all} ${noun}`);
+const ofText = (n, all, noun) => (n === all ? `All ${noun}` : `${n}/${all} ${noun}`);
 
 // A layer's statuses as tick boxes with their counts (each its own colour, or one for all); "Only" shows just that
 // one; at least one shown stays ticked; Show all ticks every one, Default brings back `all` (when given: the map's
@@ -140,7 +140,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
                   <span style={s.name} title={label}>{label}</span>
                 </div>
               ))}
-              {colourBy === "production" && <span style={s.unit}>{rate === "month" ? "Average boe/month" : "Average boe/day"}, last 12 months</span>}
+              {colourBy === "production" && <span style={s.unit}>{rate === "month" ? "boe/mo" : "boe/d"}, 12-mo avg</span>}
             </div>
           )}
         </>
@@ -151,7 +151,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
         {facilityStatuses && <StatusTicks groups={FACILITY_STATUS} chosen={facilityStatuses} onChange={onFacilityStatuses}
           counts={counts.facility_status} colour={FACILITY_COLOUR} label="Facility statuses" />}
         <button type="button" style={s.subToggle} aria-expanded={kindsOpen} onClick={() => setKindsOpen(o => !o)}>
-          <Icon as={kindsOpen ? ChevronDown : ChevronRight} size={13} />Marker key ({FACILITY_KINDS.length} kinds)
+          <Icon as={kindsOpen ? ChevronDown : ChevronRight} size={13} />Markers ({FACILITY_KINDS.length})
         </button>
         {kindsOpen && (
           <div style={s.kinds}>
@@ -217,10 +217,10 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
   return (
     <aside className={floating ? undefined : "map-rail"} style={floating ? s.floating : s.rail} aria-label="Map layers">
       <div style={s.top}>
-        <span style={s.topText}>{shown.length} of {layers.length} layers on</span>
+        <span style={s.topText}>{shown.length}/{layers.length} on</span>
         <span style={s.topActions}>
           {onReset && <button type="button" style={{ ...s.topButton, ...(atDefault ? s.topOff : {}) }} onClick={onReset}
-            disabled={atDefault}><Icon as={RotateCcw} size={13} />Reset to defaults</button>}
+            disabled={atDefault}><Icon as={RotateCcw} size={13} />Defaults</button>}
           {shown.length > 0 && <button type="button" style={s.topButton} onClick={() => setMany(layers, false)}>
             <Icon as={EyeOff} size={13} />Hide all</button>}
         </span>
@@ -244,7 +244,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
               <button type="button" style={s.groupButton} aria-expanded={!isFolded} onClick={() => flip(folded, setFolded, id)}>
                 <Icon as={isFolded ? ChevronRight : ChevronDown} size={14} />
                 <span>{title}</span>
-                <span style={s.groupCount}>{onCount} of {mine.length} on</span>
+                <span style={s.groupCount}>{onCount}/{mine.length} on</span>
               </button>
               <button type="button" style={s.link} onClick={() => setMany(mine, onCount < mine.length)}>
                 {onCount < mine.length ? "Show all" : "Hide all"}</button>
@@ -255,7 +255,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
       })}
       {onNames && (
         <section style={s.group} aria-label="Operator names">
-          <div style={s.groupHead}><span style={{ ...s.groupButton, cursor: "default" }}>Operator names</span>
+          <div style={s.groupHead}><span style={{ ...s.groupButton, cursor: "default" }}>Names</span>
             <span style={s.groupCount}>zoomed in</span></div>
           <div style={{ ...s.ticks, padding: "0 6px" }} role="group" aria-label="Operator names on">
             {NAME_LAYERS.map(([k, label]) => {

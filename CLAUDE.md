@@ -165,8 +165,11 @@ need a `RUN_LABELS` entry.
 - **No data, no option** (user, 2026-11-16, app-wide): a tab, view, menu option, chip, chart or figure with no data for the
   selected operator (or well, facility, selection) is left out, not shown empty or greyed. Decide on the operator's whole
   history, never the chosen months (tabs must not jump with the range); lists cascade (operator → formations → fields → years).
-- **One-word labels** for filters, chips, tabs and pages (Ranking, History, Wells, League, Years), and **nothing obvious
+- **One-word labels** for filters, chips, tabs and pages (Ranking, History, Wells, Years), and **nothing obvious
   to oil and gas operators** (no "higher is better", boe definition, water-cut formula): users are operators (user, 2026-11-16).
+- **No obvious statements** (user, 2026-11-16): never restate what the page, tab or control already implies (no
+  "X against its peers" title on Benchmarks; titles are the view's name). Labels concise with standard abbreviations (P50,
+  Pctl, Q1, boe/d, YoY, MoM, Hz, ops, 12-mo); anything that needs explaining goes in an InfoTip (`common/InfoTip.js`).
 - Real-world cross-checks cite fetched sources or Atlas queries, never memory.
 
 ## Data and safety
@@ -258,7 +261,16 @@ need a `RUN_LABELS` entry.
   Empty tables made from an older definition are rebuilt at start (`db/migrate.py::_recreate_stale_empty_tables`).
   Then **one ranking language: quartiles of the peer wells** (Q1 best, `components/benchmark/quartiles.js`): every operator's
   percentile and quartile per metric, quartile zones on every chart, wells coloured by quartile, yearly peer band, and a
-  **League** (operators with 5+ wells on half the ranked metrics; score = average percentile; quartile = place in the table).
+  **Ranking** view (operators with 5+ wells on half the ranked metrics; score = average percentile; quartile = place in the table).
+  Then **modelled on Rushmore Reviews** (SPR / DPR brochures): Overview = Rushmore's metrics table (own P50, quartile, rank;
+  peer P10-P90 in performance order with P10 = best, min, mean, max, wells); quartiles worded top / 2nd / 3rd / bottom;
+  charts Box (P10-P90 by operator), Histogram, Cross-plot (any two metrics), History, Wells, Count; Days/1000 m and Frac
+  days added. Cost, NPT, proppant, fluid and time-depth aren't public: the JIP's fields.
+- 2026-11-16: **Concise UI text** across every page but Benchmarks: one-word tabs and labels, the shared abbreviations
+  (boe/d, boe/mo, MoM, YoY, Avg, WC, SOR, Prod., Inj., Fac., Op., 12-mo, 5-yr, Lic.), rate units `x/d` / `x/mo`
+  (`units.js unitFor`, `utils/rate.js rateUnit`; MoreDetails' per-day test is now `/\/d$/`), top nav "Operators",
+  Sources prose in `constants/sources.js` cut (URLs, `fresh`, keys unchanged), demo steps shortened. Caveats moved to
+  InfoTips (active wells, the daily rate, how to select). Checked: eslint on every changed file.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

@@ -24,10 +24,10 @@ export const GAS = [["C1", "#ff8a7a"], ["C2", "#f2b14c"], ["C3", "#e8e36b"], ["C
 export const SHOW = { Good: "#7fd99b", Fair: "#ffd757", Poor: "#8a98aa" };
 const TRACKS = [["Formation", 132], ["MD (m)", 64], ["Lithology", 96], ["Gamma ray", 170], ["ROP", 100],
                 ["Total gas", 120], ["C1–C5", 170], ["Porosity · show", 92]];
-export const WINDOWS = [["all", "Whole log"], [500, "500 m"], [200, "200 m"], [100, "100 m"], [50, "50 m"]];
+export const WINDOWS = [["all", "All"], [500, "500 m"], [200, "200 m"], [100, "100 m"], [50, "50 m"]];
 const HEAD = 46;
 export const num = (v, d = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: d }));
-const LAYOUTS = [["lateral", "Horizontal view"], ["vertical", "Vertical view"]];
+const LAYOUTS = [["lateral", "Horizontal"], ["vertical", "Vertical"]];
 
 // The readout's fields at measured depth `at` (null = off the log): always the same ones in fixed-width slots, so the
 // values change in place without moving the rest. Curves from the nearest sample.
@@ -83,7 +83,7 @@ export default function WellLogView({ id, path, formations, colours, hidden }) {
   const intervals = useMemo(() => (data ? stageIntervals(data) : []), [data]);
   const focus = useMemo(() => stageFocus(intervals, picked), [intervals, picked]);
   if (error) return <div style={ui.alert}>{error}</div>;
-  if (!data) return <div style={ui.muted}>Loading the log…</div>;
+  if (!data) return <div style={ui.muted}>Loading…</div>;
   const controls = (
     <>
       <label style={s.chips}>
@@ -310,14 +310,14 @@ function VerticalLog({ data, path, controls, stages: chosen }) {
       <div style={s.legend}>
         {codes.filter(c => LITH[c]).map(c => <Key key={c} colour={LITH[c][1]} label={LITH[c][0]} box />)}
         <Key colour="#7fd99b" label="Gamma ray" />
-        <Key colour="#e8c547" label={`Sand shading (GR < ${GR_CUTOFF} API)`} box />
+        <Key colour="#e8c547" label={`Sand (GR < ${GR_CUTOFF} API)`} box />
         <Key colour="#e8edf3" label="ROP" />
         <Key colour="#ff8a7a" label="Total gas" />
         {GAS.map(([k, colour]) => <Key key={k} colour={colour} label={k} />)}
         <Key colour="#48b8c8" label="Visual porosity" box />
         {Object.entries(SHOW).map(([k, colour]) => <Key key={k} colour={colour} label={`${k} show`} box />)}
         <Key colour={C.gold} label="Formation top" />
-        <Key colour="#48b8c8" label="Frac stage top" />
+        <Key colour="#48b8c8" label="Stage top" />
       </div>
     </div>
   );

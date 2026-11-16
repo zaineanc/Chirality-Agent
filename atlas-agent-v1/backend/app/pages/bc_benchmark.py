@@ -16,13 +16,15 @@ METRICS = [
     # labels short, in the app's abbreviations (12-mo = the first 12 producing months)
     ("days_per_well", "Days/well", "days", "low", 1, "Drilling"),
     ("metres_per_day", "Drill rate", "m/day", "high", 0, "Drilling"),
+    ("days_per_1000m", "Days/1000 m", "days", "low", 2, "Drilling"),
     ("td_m", "MD", "m", None, 0, "Drilling"),
     ("treated_m", "Treated length", "m", None, 0, "Completions"),
     ("frac_stages", "Stages", "stages", None, 0, "Completions"),
     ("stage_spacing", "Stage spacing", "m", None, 0, "Completions"),
     ("stages_per_day", "Stages/day", "stages/day", "high", 1, "Completions"),
     ("rr_to_frac", "RR to frac", "days", None, 0, "Completions"),
-    ("boe_12_per_100m", "12-mo boe/100 m", "boe", "high", 1, "Results"),
+    ("frac_days", "Frac days", "days", None, 0, "Completions"),
+    ("boe_12_per_100m", "12-mo boe/100 m", "boe", "high", 0, "Results"),
     ("boe_12", "12-mo boe", "boe", "high", 0, "Results"),
     ("water_per_boe_12", "12-mo water/boe", "m³/boe", "low", 3, "Results"),
 ]
@@ -51,6 +53,8 @@ def _wells():
         boe_12=boe.where(boe > 0), boe_12_per_100m=(boe / treated * 100).where(boe > 0),
         water_per_boe_12=(f("water_12") / boe).where(boe > 0))
     m["metres_per_day"] = m.td_m / m.days_per_well
+    m["days_per_1000m"] = m.days_per_well / m.td_m.where(m.td_m > 0) * 1000
+    m["frac_days"] = frac_days.where(frac_days > 0)
     m["well_name"] = m.wa_num.map(names)
     return m, forms, legal, groups
 
@@ -98,6 +102,35 @@ def _league(stats, wells_by_company, group_name):
     return {"groups": groups, "metrics": len(ranked), "rows": rows}
 
 
+HIST_BINS = 20
+
+
+def _histogram(values, own):
+    """The peer wells (and the chosen operator's) in HIST_BINS equal bins between their P1 and P99 (the tails fold into
+    the end bins)."""
+    if not len(values):
+        return {"edges": [], "peer": [], "own": []}
+    lo, hi = float(np.percentile(values, 1)), float(np.percentile(values, 99))
+    if hi <= lo:
+        hi = lo + 1
+    edges = np.linspace(lo, hi, HIST_BINS + 1)
+    count = lambda x: np.histogram(np.clip(x, lo, hi), bins=edges)[0].astype(int).tolist()
+    return {"edges": [round(float(e), 4) for e in edges], "peer": count(values), "own": count(own) if len(own) else [0] * HIST_BINS}
+
+
+def _points(peers, group_name):
+    """Every peer well for cross-plots: [operator index, the chosen operator's, each metric (None where missing)]."""
+    names = list(dict.fromkeys([group_name] + peers.company.tolist()))
+    index = {n: k for k, n in enumerate(names)}
+    keys = [k for k, *_ in METRICS]
+    digits = {k: d for k, _, _, _, d, _ in METRICS}
+    rows = []
+    for rec in peers[["company"] + keys].itertuples(index=False):
+        values = [None if pd.isna(x) else _round(x, digits[k] + 1) for k, x in zip(keys, rec[1:])]
+        rows.append([index[rec[0]], rec[0] == group_name, *values])
+    return {"operators": names, "fields": keys, "rows": rows}
+
+
 def _pct(values, q):
     return float(np.percentile(values, q)) if len(values) else None
 
@@ -143,19 +176,26 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
     label[group_name] = group_name
     peers = peers.assign(company=company.map(label))
 
-    stats, trend = {}, {}
+    stats, trend, histograms = {}, {}, {}
     for key, _, _, better, digits, _ in METRICS:
         values = peers[["company", "year", key]].dropna()
         v = values[key].values
-        peer = {"n": int(len(v)), **{f"p{q}": _round(_pct(v, q), digits) for q in (10, 25, 50, 75, 90)}}
+        peer = {"n": int(len(v)), **{f"p{q}": _round(_pct(v, q), digits) for q in (10, 25, 50, 75, 90)},
+                "min": _round(v.min(), digits) if len(v) else None, "mean": _round(v.mean(), digits) if len(v) else None,
+                "max": _round(v.max(), digits) if len(v) else None}
+        # Rushmore's table order: P10 = the best tenth (the high end when higher is better)
+        flip = better == "high"
+        peer["perf"] = {f"p{q}": peer[f"p{100 - q if flip else q}"] for q in (10, 25, 50, 75, 90)}
         by = values.groupby("company")[key]
         listed = by.size()[lambda s: s >= MIN_WELLS].index
-        # [name, wells, P25, median, P75, is the chosen one, percentile among peer wells, quartile (ranked metrics)]
+        # [name, wells, P25, median, P75, is the chosen one, percentile among peer wells, quartile (ranked metrics),
+        #  P10, P90 (box whiskers)]
         ops = []
         for c in listed:
             placed = _placed(float(by.median()[c]), v, better) if better else None
             ops.append([c, int(by.size()[c]), _round(by.quantile(0.25)[c], digits), _round(by.median()[c], digits),
-                        _round(by.quantile(0.75)[c], digits), c == group_name, placed, _quartile(placed)])
+                        _round(by.quantile(0.75)[c], digits), c == group_name, placed, _quartile(placed),
+                        _round(by.quantile(0.1)[c], digits), _round(by.quantile(0.9)[c], digits)])
         ops.sort(key=lambda o: o[3], reverse=better == "high")
         target = {"n": 0, "median": None, "p25": None, "p75": None, "percentile": None, "rank": None, "ranked": None,
                   "quartile": None}
@@ -169,6 +209,7 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
             if better and group_name in listed:
                 target.update(rank=[o[0] for o in ops].index(group_name) + 1, ranked=len(ops))
         stats[key] = {"peer": peer, "target": target, "operators": ops}
+        histograms[key] = _histogram(v, values[values.company == group_name][key].values)
         years = sorted(int(y) for y in values.year.unique())
         yearly = values.groupby("year")[key]
         own_yearly = values[values.company == group_name].groupby("year")[key].median()
@@ -191,5 +232,7 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
         "in_formation": int(len(in_years)),
         "metrics": [{"key": k, "label": l, "unit": u, "better": b, "digits": d, "group": g} for k, l, u, b, d, g in METRICS],
         "stats": stats, "trend": trend, "league": _league(stats, peers.company.value_counts(), group_name),
+        "histograms": histograms, "points": _points(peers, group_name),
+        "counts": [[c, int(n), c == group_name] for c, n in peers.company.value_counts().items()],
         "wells": {"fields": columns, "rows": rows},
     }

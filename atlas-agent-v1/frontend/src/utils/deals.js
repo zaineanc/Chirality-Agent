@@ -17,9 +17,9 @@ export function dealMarks(moves, months, { min = DEAL_FACILITIES } = {}) {
     if (i == null) continue;
     const seller = r.get("from_name") || r.get("from_ba"), buyer = r.get("to_name") || r.get("to_ba");
     const merger = kind === "merger" ? " (merger)" : "";
-    const text = side === "Sold" ? `Sold ${whole(n)} facilities to ${buyer}${merger}`
-      : side ? `Bought ${whole(n)} facilities from ${seller}${merger}`
-      : `${seller} → ${buyer}: ${whole(n)} facilities${merger}`;
+    const text = side === "Sold" ? `Sold ${whole(n)} fac. to ${buyer}${merger}`
+      : side ? `Bought ${whole(n)} fac. from ${seller}${merger}`
+      : `${seller} → ${buyer}: ${whole(n)} fac.${merger}`;
     const mark = byMonth.get(i) || { i, kind: "sell", deals: [] };
     if (side !== "Sold") mark.kind = side ? "buy" : "change";
     mark.deals.push([n, text]);
@@ -28,7 +28,7 @@ export function dealMarks(moves, months, { min = DEAL_FACILITIES } = {}) {
   return [...byMonth.values()].map(m => {
     const deals = m.deals.sort((a, b) => b[0] - a[0]);
     const lines = deals.slice(0, MAX_LINES).map(d => d[1]);
-    if (deals.length > MAX_LINES) lines.push(`and ${deals.length - MAX_LINES} more`);
+    if (deals.length > MAX_LINES) lines.push(`+${deals.length - MAX_LINES} more`);
     return { i: m.i, kind: m.kind, lines };
   });
 }

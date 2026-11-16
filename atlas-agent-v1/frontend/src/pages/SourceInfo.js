@@ -38,23 +38,23 @@ export default function SourceInfo({ status, updates = { runs: [], sources: [], 
   const counts = Object.fromEntries(Object.keys(STATUS).map(k => [k, BRIEF.filter(v => v.status === k).length]));
   const states = updates.sources.map(sourceState);
   const failed = states.filter(st => st.label === "Failed").length;
-  const unchecked = states.filter(st => st.label === "Not checked yet").length;
+  const unchecked = states.filter(st => st.label === "Unchecked").length;
   const latest = updates.runs[0];
 
   const sections = [
-    { key: "update", label: "Update sources", value: `${updates.sources.length || "—"} sources`,
+    { key: "update", label: "Update", value: `${updates.sources.length || "—"} sources`,
       sub: [failed && `${failed} failed`, unchecked && `${unchecked} not checked`].filter(Boolean).join(" · ") || "All checked",
       render: () => <UpdateSources sources={updates.sources} retry={updates.retry} jobState={jobState} /> },
-    { key: "history", label: "Update history", value: latest ? ago(latest.finished_at) : "—",
-      sub: latest ? `${latest.changed} updated${latest.failed ? ` · ${latest.failed} failed` : ""}` : "No update yet",
+    { key: "history", label: "History", value: latest ? ago(latest.finished_at) : "—",
+      sub: latest ? `${latest.changed} updated${latest.failed ? ` · ${latest.failed} failed` : ""}` : "None yet",
       render: () => <UpdateHistory runs={updates.runs} loaded={updates.loaded} /> },
     { key: "sources", label: "Sources", value: `${SOURCES.length} sources`, sub: `${PROVIDERS.length} providers`,
       controls: (
         <>
           <Select label="Provider" value={provider} onChange={setProvider}
-            options={[["All", "All providers"], ...PROVIDERS.map(p => [p, `${p} (${SOURCES.filter(x => x.provider === p).length})`])]} />
+            options={[["All", "All"], ...PROVIDERS.map(p => [p, `${p} (${SOURCES.filter(x => x.provider === p).length})`])]} />
           <Select label="Province" value={region} onChange={setRegion}
-            options={[["All", "All provinces"], ...REGIONS.map(r => [r, `${r} (${SOURCES.filter(x => x.regions.includes(r)).length})`])]} />
+            options={[["All", "All"], ...REGIONS.map(r => [r, `${r} (${SOURCES.filter(x => x.regions.includes(r)).length})`])]} />
         </>
       ),
       render: () => (
@@ -67,16 +67,16 @@ export default function SourceInfo({ status, updates = { runs: [], sources: [], 
               ))}
             </section>
           ))}
-          {shown.length === 0 && <div style={ui.muted}>No source matches these filters.</div>}
+          {shown.length === 0 && <div style={ui.muted}>No match.</div>}
         </>
       ) },
-    { key: "brief", label: "Coverage of the brief", value: `${counts.covered} of ${BRIEF.length} covered`,
+    { key: "brief", label: "Brief", value: `${counts.covered}/${BRIEF.length} covered`,
       sub: Object.keys(STATUS).filter(k => k !== "covered" && counts[k]).map(k => `${counts[k]} ${STATUS[k].label.toLowerCase()}`).join(" · "),
       bar: counts,
       render: () => <CoverageMatrix brief={BRIEF} sources={ORDERED} /> },
-    { key: "production", label: "Production numbers", value: "What they cover",
+    { key: "production", label: "Production", value: "Scope",
       render: () => <CoverageNote open /> },
-    { key: "gaps", label: "Not in the data yet", value: `${NOT_COVERED.length} variables`,
+    { key: "gaps", label: "Gaps", value: `${NOT_COVERED.length} variables`,
       render: () => (
         <ul style={st.gaps}>
           {NOT_COVERED.map(gap => (

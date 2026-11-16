@@ -2,11 +2,8 @@ import React from "react";
 import { C, R } from "../../styles/theme";
 import { QUARTILES } from "./quartiles";
 
-// The Benchmarks overview and league table, in the page's one ranking language (components/benchmark/quartiles.js).
-// Scorecard: every metric the operator has wells for, one row each, grouped (Drilling, Completions, Results): its median,
-// the peers', where it sits among the peer wells on a Q4 → Q1 strip (right is always better), its quartile and rank.
-// A row opens that metric.
-//   rows: [{ key, label, group, unit, better, mine, peer, percentile, quartile, rank, ranked }]
+// The Benchmarks overview (the metrics table) and the ranking table, in the page's one ranking language
+// (components/benchmark/quartiles.js).
 
 export function QuartileTag({ q, long = false }) {
   if (!q) return <span style={s.mutedCell}>Design</span>;
@@ -18,18 +15,23 @@ export function QuartileTag({ q, long = false }) {
   );
 }
 
-export default function Scorecard({ rows, operator, onOpen, phone }) {
+// Rushmore's metrics table: one row per metric (grouped Drilling, Completions, Results): the operator's P50, quartile and
+// rank, then the peer wells' P10 / P25 / P50 / P75 / P90 in performance order (P10 = the best tenth), min, mean, max and
+// wells. A row opens that metric.
+//   rows: [{ key, label, group, unit, mine, quartile, rank, ranked, perf: [p10..p90], min, mean, max, wells }]
+const PEER_COLS = ["P10", "P25", "P50", "P75", "P90", "Min", "Mean", "Max", "Wells"];
+
+export default function MetricsTable({ rows, operator, onOpen, phone }) {
   const groups = [...new Set(rows.map(r => r.group))];
   return (
-    <div style={s.wrap} role="table" aria-label={`${operator} against peers, every metric`}>
+    <div style={s.tableWrap} role="table" aria-label={`${operator}: metrics`}>
       {!phone && (
-        <div role="row" style={{ ...s.row, ...s.head }}>
+        <div role="row" style={{ ...s.mrow, ...s.head }}>
           <span role="columnheader">Metric</span>
-          <span role="columnheader" style={s.num}>P50</span>
-          <span role="columnheader" style={s.num}>Peer P50</span>
-          <span role="columnheader"><Scale /></span>
-          <span role="columnheader">Q</span>
+          <span role="columnheader" style={s.num}>Own</span>
+          <span role="columnheader">Quartile</span>
           <span role="columnheader" style={s.num}>Rank</span>
+          {PEER_COLS.map(c => <span key={c} role="columnheader" style={{ ...s.num, ...(c === "P10" ? s.split : {}) }}>{c}</span>)}
         </div>
       )}
       {groups.map(group => (
@@ -39,24 +41,25 @@ export default function Scorecard({ rows, operator, onOpen, phone }) {
             const rank = r.rank ? `${r.rank}/${r.ranked}` : "—";
             return (
               <button key={r.key} type="button" role="row" onClick={() => onOpen(r.key)} className="bench-row"
-                style={phone ? s.card : { ...s.row, ...s.body }} aria-label={`Open ${r.label}`}>
+                style={phone ? s.card : { ...s.mrow, ...s.body }} aria-label={`Open ${r.label}`}>
                 {phone ? (
                   <>
                     <span style={s.cardTop}><span style={s.metric}>{r.label}</span><QuartileTag q={r.quartile} /></span>
                     <span style={s.cardFigures}>
                       <span><b style={s.figure}>{r.mine}</b> <span style={s.unit}>{r.unit}</span></span>
-                      <span style={s.mutedCell}>Peer P50 {r.peer}{r.rank ? ` · #${rank}` : ""}</span>
+                      <span style={s.mutedCell}>Peer P50 {r.perf[2]}{r.rank ? ` · #${rank}` : ""}</span>
                     </span>
-                    <Strip value={r.percentile} quartile={r.quartile} />
                   </>
                 ) : (
                   <>
                     <span role="cell" style={s.metric}>{r.label}<span style={s.unit}> {r.unit}</span></span>
                     <span role="cell" style={{ ...s.num, ...s.figure }}>{r.mine}</span>
-                    <span role="cell" style={{ ...s.num, color: C.textSoft }}>{r.peer}</span>
-                    <span role="cell"><Strip value={r.percentile} quartile={r.quartile} /></span>
                     <span role="cell"><QuartileTag q={r.quartile} /></span>
                     <span role="cell" style={{ ...s.num, color: C.textSoft }}>{rank}</span>
+                    {[...r.perf, r.min, r.mean, r.max, r.wells].map((v, k) => (
+                      <span key={PEER_COLS[k]} role="cell" style={{ ...s.num, color: k === 2 ? C.text : C.textSoft,
+                                                                     ...(k === 0 ? s.split : {}) }}>{v}</span>
+                    ))}
                   </>
                 )}
               </button>
@@ -65,31 +68,6 @@ export default function Scorecard({ rows, operator, onOpen, phone }) {
         </div>
       ))}
     </div>
-  );
-}
-
-// The strip's key: its four quarters, worst on the left
-function Scale() {
-  return (
-    <span style={s.scale} aria-label="Among peer wells: Q4 (worst) to Q1 (best)">
-      {[4, 3, 2, 1].map(q => <span key={q} style={{ ...s.scaleCell, color: QUARTILES[q].colour }}>{QUARTILES[q].short}</span>)}
-    </span>
-  );
-}
-
-// Where the operator's median sits among the peer wells: four tinted quarters (Q4 → Q1; for a design choice, plain), a
-// dot at its percentile
-function Strip({ value, quartile }) {
-  if (value == null) return <span style={s.mutedCell}>—</span>;
-  const colour = quartile ? QUARTILES[quartile].colour : C.muted;
-  return (
-    <span style={s.strip} title={`P${value}`}>
-      {[4, 3, 2, 1].map((q, k) => (
-        <span key={q} style={{ ...s.quarter, left: `${k * 25}%`, background: quartile ? QUARTILES[q].tint.replace(/[\d.]+\)$/, "0.22)") : C.raised }} />
-      ))}
-      <span style={{ ...s.dot, left: `${value}%`, background: colour }} />
-      <span style={s.stripLabel}>P{value}</span>
-    </span>
   );
 }
 
@@ -131,8 +109,12 @@ export function LeagueTable({ league, phone, name }) {
 }
 
 const COLUMNS = "minmax(180px, 1.6fr) 100px 100px minmax(170px, 1.4fr) 70px 70px";
+const MCOLS = "minmax(170px, 1.8fr) 76px 92px 56px repeat(9, minmax(52px, 1fr))";
 const s = {
   wrap: { display: "flex", flexDirection: "column", gap: 6 },
+  tableWrap: { display: "flex", flexDirection: "column", gap: 6, overflowX: "auto" },
+  mrow: { display: "grid", gridTemplateColumns: MCOLS, gap: 10, alignItems: "center", padding: "0 12px", minWidth: 940 },
+  split: { borderLeft: `1px solid ${C.line}`, paddingLeft: 10 },
   row: { display: "grid", gridTemplateColumns: COLUMNS, gap: 14, alignItems: "center", padding: "0 12px" },
   head: { fontSize: 12, color: C.muted, paddingBottom: 2 },
   body: { width: "100%", minHeight: 44, background: "transparent", border: "none", borderRadius: R.control, textAlign: "left",

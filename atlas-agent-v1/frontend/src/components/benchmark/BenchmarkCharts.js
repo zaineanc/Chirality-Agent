@@ -52,14 +52,14 @@ const nice = (lo, hi) => {
 const ticks = ({ lo, hi, step }) => Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, k) => lo + k * step);
 const quartileLine = q => (q ? QUARTILES[q].short : null);
 
-// Each operator's median (dot) and middle half (bar), ranked best first, numbered for a ranked metric; the quartile
-// zones (or the peers' band) and median behind them.
-//   rows: [[label, wells, p25, median, p75, isTarget, percentile, quartile]]; peer: { p25, p50, p75 }; better
+// Rushmore's box chart by group: each operator's P10-P90 (whiskers), P25-P75 (box) and median (bar), ranked best first,
+// numbered for a ranked metric; the quartile zones (or the peers' band) and the peers' median behind them.
+//   rows: [[label, wells, p25, median, p75, isTarget, percentile, quartile, p10, p90]]; peer: { p25, p50, p75 }; better
 export function OperatorRanges({ rows, peer, format, unit, better, name }) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState(null);
   const ROW = 30, TOP = better ? 22 : 4, LABEL = Math.min(210, width * 0.36), RIGHT = 70, NUM = better ? 26 : 0;
-  const values = rows.flatMap(r => [r[2], r[4]]).concat([peer.p25, peer.p75]).filter(v => v != null);
+  const values = rows.flatMap(r => [r[8] ?? r[2], r[9] ?? r[4]]).concat([peer.p25, peer.p75]).filter(v => v != null);
   const scale = nice(Math.min(0, ...values), Math.max(...values));
   const plotW = Math.max(40, width - LABEL - RIGHT);
   const x = v => LABEL + ((Math.max(scale.lo, Math.min(scale.hi, v)) - scale.lo) / (scale.hi - scale.lo)) * plotW;
@@ -84,12 +84,12 @@ export function OperatorRanges({ rows, peer, format, unit, better, name }) {
             </g>
           ))}
           <line x1={x(peer.p50)} x2={x(peer.p50)} y1={TOP} y2={bottom} stroke={TOTAL} strokeDasharray="4 3" />
-          {rows.map(([raw, n, p25, med, p75, mine, pct, q], i) => {
+          {rows.map(([raw, n, p25, med, p75, mine, pct, q, p10, p90], i) => {
             const label = mine && name ? name : raw;  // the chosen operator as the picker names it
             const y = TOP + i * ROW + ROW / 2, colour = mine ? BLUE : PEER;
             return (
               <g key={label} onPointerMove={e => setHover({ x: e.clientX, y: e.clientY, lines: [
-                better ? `${i + 1}. ${label}` : label, `P50 ${format(med)} ${unit}`, `P25–P75 ${format(p25)} – ${format(p75)}`,
+                better ? `${i + 1}. ${label}` : label, `P50 ${format(med)} ${unit}`, `P25–P75 ${format(p25)} – ${format(p75)}`, `P10–P90 ${format(p10)} – ${format(p90)}`,
                 ...(q ? [`P${pct} · ${QUARTILES[q].short}`] : []), `${n} wells`] })}>
                 <rect x={0} y={TOP + i * ROW} width={width} height={ROW}
                   fill={hover?.lines[0].endsWith(label) ? "rgba(255,255,255,0.03)" : mine ? "rgba(57,135,229,0.08)" : "transparent"} />
@@ -97,9 +97,12 @@ export function OperatorRanges({ rows, peer, format, unit, better, name }) {
                   style={{ fontVariantNumeric: "tabular-nums" }}>{i + 1}</text>}
                 <text x={LABEL - 10} y={y + 4} fill={mine ? C.text : C.textSoft} fontSize="12.5" fontWeight={mine ? 700 : 400}
                   textAnchor="end">{fit(label, LABEL - 14 - NUM, mine ? 8.4 : 7.2)}</text>
-                <line x1={x(p25)} x2={x(p75)} y1={y} y2={y} stroke={colour} strokeWidth="4" strokeLinecap="round" opacity="0.55" />
-                <circle cx={x(med)} cy={y} r="5" fill={colour} stroke={C.surface} strokeWidth="2" />
-                <text x={x(Math.max(p75, med)) + 10} y={y + 4} fill={mine ? C.text : C.muted} fontSize="12"
+                {p10 != null && <line x1={x(p10)} x2={x(p90)} y1={y} y2={y} stroke={colour} strokeWidth="1.5" />}
+                {p10 != null && [p10, p90].map((v, k) => <line key={k} x1={x(v)} x2={x(v)} y1={y - 5} y2={y + 5} stroke={colour} strokeWidth="1.5" />)}
+                <rect x={x(p25)} y={y - 8} width={Math.max(2, x(p75) - x(p25))} height={16} rx="2" fill={colour}
+                  fillOpacity={mine ? 0.55 : 0.35} stroke={colour} strokeWidth="1" />
+                <line x1={x(med)} x2={x(med)} y1={y - 9} y2={y + 9} stroke={mine ? C.text : C.textSoft} strokeWidth="2.5" />
+                <text x={x(Math.max(p90 ?? p75, med)) + 10} y={y + 4} fill={mine ? C.text : C.muted} fontSize="12"
                   fontWeight={mine ? 700 : 400}>{format(med)}{q && <tspan fill={QUARTILES[q].colour} fontWeight="700">{`  ${QUARTILES[q].short}`}</tspan>}</text>
               </g>
             );
@@ -203,6 +206,139 @@ export function WellBars({ wells, peer, format, unit, better, height = 260 }) {
         </svg>
       )}
       <Card at={hover} />
+    </div>
+  );
+}
+
+// Rushmore's histogram: the peer wells in bins (each bar in its quartile's colour for a ranked metric), the chosen
+// operator's wells as narrower blue bars on the same scale, the peers' median dashed
+//   edges: bin edges; peerCounts, ownCounts: wells per bin; peer: { p25, p50, p75 }; better
+export function Histogram({ edges, peerCounts, ownCounts, peer, better, format, unit, name, height = 260 }) {
+  const [ref, width] = useWidth();
+  const [hover, setHover] = useState(null);
+  const M = { top: 10, right: 16, bottom: 30, left: 44 };
+  if (!edges?.length) return <div ref={ref} />;
+  const yScale = nice(0, Math.max(1, ...peerCounts));
+  const w = Math.max(60, width - M.left - M.right), h = height - M.top - M.bottom;
+  const lo = edges[0], hi = edges[edges.length - 1];
+  const x = v => M.left + ((v - lo) / (hi - lo || 1)) * w;
+  const y = v => M.top + h - (v / yScale.hi) * h;
+  const slot = w / peerCounts.length;
+  const xt = ticks(nice(lo, hi)).filter(v => v >= lo && v <= hi);
+  return (
+    <div ref={ref} style={{ position: "relative" }} onPointerLeave={() => setHover(null)}>
+      {width > 0 && (
+        <svg width={width} height={height} role="img" aria-label={`Peer wells by ${unit}`}>
+          {ticks(yScale).map(t => (
+            <g key={t}>
+              <line x1={M.left} x2={M.left + w} y1={y(t)} y2={y(t)} stroke={GRID} />
+              <text x={M.left - 8} y={y(t) + 4} fill={C.muted} fontSize="11" textAnchor="end">{t}</text>
+            </g>
+          ))}
+          {xt.map(v => <text key={v} x={x(v)} y={height - 10} fill={C.muted} fontSize="11" textAnchor="middle">{format(v)}</text>)}
+          {peerCounts.map((n, i) => {
+            const mid = (edges[i] + edges[i + 1]) / 2, q = quartileOf(mid, peer, better);
+            const bx = M.left + i * slot;
+            return (
+              <g key={i} onPointerMove={e => setHover({ i, x: e.clientX, y: e.clientY, lines: [
+                `${format(edges[i])} – ${format(edges[i + 1])} ${unit}`, `Peers: ${n} wells`, `${name}: ${ownCounts[i]} wells`,
+                quartileLine(q)].filter(Boolean) })}>
+                <rect x={bx} y={M.top} width={slot} height={h} fill={hover?.i === i ? "rgba(255,255,255,0.04)" : "transparent"} />
+                <rect x={bx + 1} y={y(n)} width={Math.max(1, slot - 2)} height={Math.max(0, y(0) - y(n))} rx="2"
+                  fill={q ? QUARTILES[q].colour : PEER} fillOpacity="0.55" />
+                {ownCounts[i] > 0 && <rect x={bx + slot * 0.3} y={y(ownCounts[i])} width={Math.max(1, slot * 0.4)}
+                  height={Math.max(1, y(0) - y(ownCounts[i]))} rx="2" fill={BLUE} />}
+              </g>
+            );
+          })}
+          {peer.p50 != null && <line x1={x(peer.p50)} x2={x(peer.p50)} y1={M.top} y2={M.top + h} stroke={TOTAL} strokeDasharray="5 4" />}
+          <line x1={M.left} x2={M.left + w} y1={y(0)} y2={y(0)} stroke={C.muted} />
+        </svg>
+      )}
+      <Card at={hover} />
+    </div>
+  );
+}
+
+// Rushmore's cross-plot: every peer well on two metrics (grey), the chosen operator's (blue), and the P50s of the peers
+// (grey dashed) and of the operator (blue dashed) on each axis
+//   points: [{ key, x, y, mine, label }]; xMeta / yMeta: { label, unit, format }; medians: { peerX, peerY, ownX, ownY }
+export function CrossPlot({ points, xMeta, yMeta, medians, height = 320 }) {
+  const [ref, width] = useWidth();
+  const [hover, setHover] = useState(null);
+  const M = { top: 12, right: 16, bottom: 40, left: 60 };
+  const shown = points.filter(p => p.x != null && p.y != null);
+  if (!shown.length) return <div ref={ref} />;
+  const xs = nice(Math.min(...shown.map(p => p.x)), Math.max(...shown.map(p => p.x)));
+  const ys = nice(Math.min(0, ...shown.map(p => p.y)), Math.max(...shown.map(p => p.y)));
+  const w = Math.max(60, width - M.left - M.right), h = height - M.top - M.bottom;
+  const x = v => M.left + ((v - xs.lo) / (xs.hi - xs.lo)) * w;
+  const y = v => M.top + h - ((v - ys.lo) / (ys.hi - ys.lo)) * h;
+  const order = [...shown.filter(p => !p.mine), ...shown.filter(p => p.mine)];  // own wells drawn on top
+  const nearest = e => {
+    const r = e.currentTarget.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    let best = null, dist = 144;  // within 12 px
+    for (const p of order) {
+      const d = (x(p.x) - px) ** 2 + (y(p.y) - py) ** 2;
+      if (d < dist) { dist = d; best = p; }
+    }
+    setHover(best && { key: best.key, x: e.clientX, y: e.clientY, lines: [best.label,
+      `${xMeta.label}: ${xMeta.format(best.x)} ${xMeta.unit}`, `${yMeta.label}: ${yMeta.format(best.y)} ${yMeta.unit}`] });
+  };
+  const med = (v, axis, colour) => (v == null ? null : axis === "x"
+    ? <line x1={x(v)} x2={x(v)} y1={M.top} y2={M.top + h} stroke={colour} strokeDasharray="5 4" />
+    : <line x1={M.left} x2={M.left + w} y1={y(v)} y2={y(v)} stroke={colour} strokeDasharray="5 4" />);
+  return (
+    <div ref={ref} style={{ position: "relative" }} onPointerLeave={() => setHover(null)}>
+      {width > 0 && (
+        <svg width={width} height={height} role="img" aria-label={`${yMeta.label} against ${xMeta.label}, every peer well`}
+          onPointerMove={nearest}>
+          {ticks(ys).map(t => (
+            <g key={`y${t}`}>
+              <line x1={M.left} x2={M.left + w} y1={y(t)} y2={y(t)} stroke={GRID} />
+              <text x={M.left - 8} y={y(t) + 4} fill={C.muted} fontSize="11" textAnchor="end">{yMeta.format(t)}</text>
+            </g>
+          ))}
+          {ticks(xs).map(t => <text key={`x${t}`} x={x(t)} y={M.top + h + 16} fill={C.muted} fontSize="11" textAnchor="middle">{xMeta.format(t)}</text>)}
+          <text x={M.left + w} y={height - 4} fill={C.textSoft} fontSize="11.5" textAnchor="end">{xMeta.label} ({xMeta.unit})</text>
+          {med(medians.peerX, "x", TOTAL)}{med(medians.peerY, "y", TOTAL)}
+          {med(medians.ownX, "x", BLUE)}{med(medians.ownY, "y", BLUE)}
+          {order.map(p => (
+            <circle key={p.key} cx={x(p.x)} cy={y(p.y)} r={p.mine ? 3.5 : 2.5} fill={p.mine ? BLUE : PEER}
+              fillOpacity={p.mine ? 0.9 : 0.45} stroke={hover?.key === p.key ? C.text : "none"} />
+          ))}
+        </svg>
+      )}
+      <Card at={hover} />
+    </div>
+  );
+}
+
+// Rushmore's well-count bars: wells per operator in the peer group, most first, the chosen operator in blue
+//   rows: [[label, wells, isTarget]]
+export function CountBars({ rows, name }) {
+  const [ref, width] = useWidth();
+  const ROW = 26, LABEL = Math.min(210, width * 0.36), RIGHT = 56;
+  const top = Math.max(1, ...rows.map(r => r[1]));
+  const plotW = Math.max(40, width - LABEL - RIGHT);
+  return (
+    <div ref={ref}>
+      {width > 0 && (
+        <svg width={width} height={rows.length * ROW + 6} role="img" aria-label="Wells per operator">
+          {rows.map(([raw, n, mine], i) => {
+            const label = mine && name ? name : raw, y = i * ROW + ROW / 2;
+            return (
+              <g key={raw}>
+                <text x={LABEL - 10} y={y + 4} fill={mine ? C.text : C.textSoft} fontSize="12.5" fontWeight={mine ? 700 : 400}
+                  textAnchor="end">{fit(label, LABEL - 14, mine ? 8.4 : 7.2)}</text>
+                <rect x={LABEL} y={y - 8} width={Math.max(2, (n / top) * plotW)} height={16} rx="2" fill={mine ? BLUE : PEER} />
+                <text x={LABEL + (n / top) * plotW + 8} y={y + 4} fill={mine ? C.text : C.muted} fontSize="12"
+                  fontWeight={mine ? 700 : 400}>{n.toLocaleString()}</text>
+              </g>
+            );
+          })}
+        </svg>
+      )}
     </div>
   );
 }

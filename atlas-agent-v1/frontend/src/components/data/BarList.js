@@ -40,7 +40,7 @@ export default function BarList({ items, color, formatValue, unit }) {
           <div style={s.cardTitle}>{at.label}</div>
           <div style={s.cardValue}>{formatValue(at.value)} {unit} · {(at.share * 100).toFixed(1)}% of production</div>
           {[].concat(at.detail || []).filter(Boolean).map(line => <div key={line} style={s.cardLine}>{line}</div>)}
-          {at.onClick && <div style={s.cardHint}>Click to show it on the map</div>}
+          {at.onClick && <div style={s.cardHint}>Show on map</div>}
         </div>
       )}
     </div>

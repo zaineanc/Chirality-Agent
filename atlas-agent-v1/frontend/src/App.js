@@ -66,7 +66,7 @@ export default function App() {
       setDemoState(d => ({ run: (d?.run || 0) + 1, step: 0 }));
     } catch (e) {
       setDemo(false);
-      toast(`The demo couldn't start: ${e.message}`);
+      toast(`Demo failed: ${e.message}`);
     } finally {
       setDemoBusy(false);
     }
@@ -121,7 +121,7 @@ export default function App() {
     if (firstRun.current === undefined) { firstRun.current = latestRun?.run_id || null; return; }
     if (latestRun && latestRun.run_id !== firstRun.current) {
       firstRun.current = latestRun.run_id;
-      toast(latestRun.failed ? `Update finished with ${latestRun.failed} failure${latestRun.failed > 1 ? "s" : ""}` : "Update finished",
+      toast(latestRun.failed ? `Update: ${latestRun.failed} failed` : "Update done",
             { description: latestRun.lines.slice(0, 2).join(" · "),
               action: { label: "Details", onClick: () => { window.location.hash = "#/sources"; } } });
     }
@@ -175,7 +175,7 @@ function Refreshing({ warmup }) {
   const steps = warmup?.steps || [];
   const finished = steps.filter(st => st.state === "done" || st.state === "error").length;
   const running = steps.some(st => st.state === "running") ? 0.5 : 0;
-  return <LoadProgress key="refreshing" variant="floating" delay={0} label="New data: preparing the pages"
+  return <LoadProgress key="refreshing" variant="floating" delay={0} label="Loading new data"
     steps={steps.map(st => ({ label: st.label, state: st.state }))} share={steps.length ? (finished + running) / steps.length : null} />;
 }
 

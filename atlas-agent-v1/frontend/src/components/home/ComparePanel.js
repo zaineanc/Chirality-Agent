@@ -14,8 +14,8 @@ import { C, ui } from "../../styles/theme";
 //   operators: [{ name, colour, shape }] (two, or [] while fewer are picked); query: the map's filters
 //   ({ target, statuses, province, formation, field, layers }); rate: "day" | "month"; picker: the operator picker
 //   shown while fewer than two are picked (the same operators as Filters); onMore: opens the More details window
-const MEASURES = [["boe", "Total (boe)", "boe"], ["liquids", "Liquids", "bbl"], ["gas", "Gas", "10³m³"], ["water", "Water", "m³"]];
-const RANGES = [["12", "1 year", 12], ["36", "3 years", 36], ["all", "All", null]];
+const MEASURES = [["boe", "Total", "boe"], ["liquids", "Liquids", "bbl"], ["gas", "Gas", "10³m³"], ["water", "Water", "m³"]];
+const RANGES = [["12", "1-yr", 12], ["36", "3-yr", 36], ["all", "All", null]];
 const daysIn = m => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
 const share = (part, total) => (total > 0 ? (part / total) * 100 : null);
 
@@ -60,19 +60,18 @@ export default function ComparePanel({ operators, picked = [], query, rate, data
 
   if (!ready) {
     // what's missing: every operator is on the map (none picked), or one more is needed; the same picks as Filters
-    const ask = picked.length === 1 ? `Pick one more operator to compare with ${picked[0].replace(/\.$/, "")}.`
-      : "Pick two operators to compare. The map shows every operator until you do.";
+    const ask = picked.length === 1 ? `Pick one more operator.` : "Pick two operators.";
     return <div style={s.stack}><span style={ui.muted}>{ask}</span>{picker}</div>;
   }
   if (error) return <div style={s.stack}><div style={ui.alert}>{error}</div></div>;
   if (!view) return <div style={s.stack}><span style={ui.muted}>Loading…</span></div>;
   const { per, all, from, has, wells } = view;
   const measure = has.has(chosenMeasure) ? chosenMeasure : "boe";  // a measure neither operator has falls back to Total
-  if (!all.length) return <div style={s.stack}><span style={ui.muted}>No production from either operator's wells on the map.</span></div>;
+  if (!all.length) return <div style={s.stack}><span style={ui.muted}>No prod. from either on the map.</span></div>;
 
   const months = all.slice(from);
   const [, , unitBase] = MEASURES.find(([k]) => k === measure);
-  const unit = rate === "day" ? `average ${unitBase}/day` : `${unitBase}/month`;
+  const unit = rate === "day" ? `${unitBase}/d` : `${unitBase}/mo`;
   const scaled = (v, i) => (v == null ? null : rate === "day" ? v : v * daysIn(all[i]));
   const at = (o, i, k = measure) => scaled(per[o][i][k], i);
   const lines = operators.map((op, o) => ({ key: op.name, label: op.name, color: op.colour,
@@ -97,12 +96,12 @@ export default function ComparePanel({ operators, picked = [], query, rate, data
   const num = v => (v == null ? "—" : whole(v));
   const rows = [
     { label: monthLabel(all[end]), sub: unit, cells: figures.map(f => num(f.latest)) },
-    { label: "vs a year earlier", cells: figures.map(f => (f.year == null ? "—" : signedPct(f.year))),
+    { label: "YoY", cells: figures.map(f => (f.year == null ? "—" : signedPct(f.year))),
       colours: figures.map(f => changeColor(f.year, measure !== "water")) },
-    { label: "Range average", sub: unit, cells: figures.map(f => num(f.average)) },
-    ...(has.has("liquids") ? [{ label: "Liquids share", sub: "of boe", cells: figures.map(f => pct(f.liquids)) }] : []),
-    ...(has.has("water") ? [{ label: "Water cut", sub: "of liquids", cells: figures.map(f => pct(f.cut)) }] : []),
-    { label: "Wells on the map", sub: `reporting in ${monthLabel(all[end])}`,
+    { label: "Avg", sub: unit, cells: figures.map(f => num(f.average)) },
+    ...(has.has("liquids") ? [{ label: "Liquids", sub: "% of boe", cells: figures.map(f => pct(f.liquids)) }] : []),
+    ...(has.has("water") ? [{ label: "WC", sub: null, cells: figures.map(f => pct(f.cut)) }] : []),
+    { label: "Wells · reporting", sub: monthLabel(all[end]),
       cells: figures.map(f => `${whole(f.wells)} · ${whole(f.reporting)}`) }
   ];
 
@@ -133,7 +132,7 @@ export default function ComparePanel({ operators, picked = [], query, rate, data
           ))}
         </tbody>
       </table>
-      <span style={s.note}>{monthLabel(months[0])} – {monthLabel(all[end])} · the wells the map shows</span>
+      <span style={s.note}>{monthLabel(months[0])} – {monthLabel(all[end])} · map wells</span>
     </div>
   );
 }

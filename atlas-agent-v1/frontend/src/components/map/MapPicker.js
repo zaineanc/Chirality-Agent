@@ -57,14 +57,14 @@ export function OperatorPicker({ targets, value, onChange, max = 2, colours = []
         </span>
       ))}
     </span>
-  ) : "All operators";
+  ) : "All";
   return (
     <Dropdown label="Operators" text={text} active={value.length > 0} title={value.join(" and ") || undefined}>
       {() => (
         <>
           <div style={s.head}>
-            <span style={ui.label}>Up to {max} operators{value.length ? ` · ${value.length} picked` : ""}</span>
-            {value.length > 0 && <button type="button" style={ui.linkBtn} onClick={() => onChange([])}><Icon as={X} />All operators</button>}
+            <span style={ui.label}>Max {max}{value.length ? ` · ${value.length} picked` : ""}</span>
+            {value.length > 0 && <button type="button" style={ui.linkBtn} onClick={() => onChange([])}><Icon as={X} />Clear</button>}
           </div>
           <PickList multi options={options.map(o => (full && !value.includes(o.value) ? { ...o, hint: `max ${max}` } : o))}
             selected={value} onToggle={toggle} placeholder="Search operators" autoFocus label="Operators" />
@@ -84,7 +84,7 @@ function WellListPicker({ label, plural, items, value, onChange, show = n => n }
         <>
           <div style={s.head}>
             <span style={ui.label}>{options.length.toLocaleString()} {lower} · wells</span>
-            {value && <button type="button" style={ui.linkBtn} onClick={() => { onChange(null); close(); }}><Icon as={X} />All {lower}</button>}
+            {value && <button type="button" style={ui.linkBtn} onClick={() => { onChange(null); close(); }}><Icon as={X} />Clear</button>}
           </div>
           <PickList options={options} value={value} onPick={v => { onChange(v); close(); }} placeholder={`Search ${lower}`}
             autoFocus label={plural} />
@@ -117,14 +117,14 @@ export function TickPicker({ label, plural, options, value, onChange, least = 0,
   };
   const text = isAll && !all ? `All ${plural.toLowerCase()}`
     : !ticked.length ? `No ${plural.toLowerCase()}`
-    : ticked.length <= 2 ? ticked.map(o => o.label).join(", ") : `${ticked.length} of ${options.length} ${plural.toLowerCase()}`;
+    : ticked.length <= 2 ? ticked.map(o => o.label).join(", ") : `${ticked.length}/${options.length} ${plural.toLowerCase()}`;
   return (
     <Dropdown label={label} text={text} active={!isAll} title={ticked.map(o => o.label).join(", ") || undefined}>
       {() => (
         <>
           <div style={s.head}>
-            <span style={ui.label}>{ticked.length} of {options.length} ticked</span>
-            {!isAll && <button type="button" style={ui.linkBtn} onClick={() => onChange(everything)}><Icon as={X} />{all ? "Reset" : `All ${plural.toLowerCase()}`}</button>}
+            <span style={ui.label}>{ticked.length}/{options.length} ticked</span>
+            {!isAll && <button type="button" style={ui.linkBtn} onClick={() => onChange(everything)}><Icon as={X} />{all ? "Defaults" : "Show all"}</button>}
           </div>
           <PickList multi options={options} selected={value} onToggle={toggle} placeholder={`Search ${plural.toLowerCase()}`}
             label={plural} height={220} />

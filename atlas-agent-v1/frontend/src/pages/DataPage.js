@@ -29,21 +29,21 @@ import InfoTip from "../components/common/InfoTip";
 // own months from /map/detail); "Show on map" then opens that point on Home.
 // Every measure per day or per month. Petrinex reports monthly totals only, so per day is the month's average daily
 // rate (its total ÷ its days, so months compare evenly), not a daily reading
-const RATES = [["day", "Per day (average)"], ["month", "Per month (total)"]];
+const RATES = [["day", "Daily"], ["month", "Monthly"]];
 // Range presets: how many of the latest months to show (null = all)
-const RANGES = [["all", "All", null], ["36", "3 years", 36], ["24", "2 years", 24], ["12", "1 year", 12], ["6", "6 months", 6]];
+const RANGES = [["all", "All", null], ["36", "3-yr", 36], ["24", "2-yr", 24], ["12", "1-yr", 12], ["6", "6-mo", 6]];
 const OPTIONS = { measure: "production", compare: "value", deals: "on", water: "volumes", flaring: "volumes", activity: "drilling" };
 const PHONE = "(max-width: 860px)";
 // The search's formats (what /map/search matches: any part of a name, licence, code or location, 2 characters or more)
 const code = text => <span style={{ whiteSpace: "nowrap" }}>{text}</span>;
 const SEARCH_HELP = (
   <>
-    This operator's wells and facilities: type 2 or more characters of a name, number, code or location.
-    <span style={{ display: "block", marginTop: 6 }}>Well licence: AB 7 digits ({code("0461198")}), SK 6 characters
-      ({code("08D121")}), BC WA number, 5 digits ({code("22164")})</span>
-    <span style={{ display: "block" }}>Facility code: {code("ABBT0047051")}, {code("SKBT0038138")}, {code("BC00025491")}</span>
+    This operator's wells and fac.: 2+ characters of a name, number, code or location.
+    <span style={{ display: "block", marginTop: 6 }}>Lic.: AB 7 digits ({code("0461198")}), SK 6 ({code("08D121")}),
+      BC WA 5 digits ({code("22164")})</span>
+    <span style={{ display: "block" }}>Fac.: {code("ABBT0047051")}, {code("SKBT0038138")}, {code("BC00025491")}</span>
     <span style={{ display: "block" }}>Location: {code("06-10-050-21W5")} (AB, SK), {code("02-08-082-19")} or
-      {" "}{code("B-A077-J/094-H-06")} (BC), with the zeros</span>
+      {" "}{code("B-A077-J/094-H-06")} (BC), with zeros</span>
   </>
 );
 const PHONE_CHART = 320;
@@ -216,8 +216,8 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
 
   if (!status) return <div style={ui.page}><div style={ui.muted}>Loading…</div></div>;
   if (!targets.length) {
-    return <div style={ui.page}><Card title="Operator Data"><div style={ui.statusLine}>No target list yet: add
-      business_context/target_operators.csv (see its README).</div></Card></div>;
+    return <div style={ui.page}><Card title="Operators"><div style={ui.statusLine}>No target list: add
+      business_context/target_operators.csv.</div></Card></div>;
   }
 
   const group = data?.group_name && data.group_name.toUpperCase() !== target.toUpperCase() ? `${data.group_name} · ` : "";
@@ -236,7 +236,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
         <div style={s.barInner}>
           <OperatorSelect targets={targets} value={target} onChange={setTarget} labelClassName="filter-label" />
           <div style={s.control}>
-            <span className="filter-label" style={ui.label}>Well or facility</span>
+            <span className="filter-label" style={ui.label}>Search</span>
             <div style={s.search}>
               <SearchBox key={`${target}|${searchKey}`} target={target ? [target] : null} onChoose={setItem} />
               <InfoTip label="How to search">{SEARCH_HELP}</InfoTip>
@@ -258,7 +258,10 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
           )}
           <div style={s.control}>
             <span className="filter-label" style={ui.label}>Rate</span>
-            <Chips options={RATES} value={rate} onChange={setRate} />
+            <div style={s.rate}>
+              <Chips options={RATES} value={rate} onChange={setRate} />
+              <InfoTip label="About the rate">Petrinex reports monthly totals: daily = month total ÷ days in month.</InfoTip>
+            </div>
           </div>
           <div style={s.who}>
             {onShowOnMap && (
@@ -283,11 +286,11 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
       {item && itemDetail && !shown.length && (
         <div style={s.noProduction}>
           <StatTiles tiles={itemTiles(itemDetail)} />
-          <div style={ui.statusLine}>No production reported for {itemName}.</div>
+          <div style={ui.statusLine}>No prod. for {itemName}.</div>
         </div>
       )}
       {!item && data && !shown.length && (
-        <div style={{ ...ui.statusLine, padding: 24 }}>No data{province === "All" ? "" : ` in ${PROVINCES[province]}`} for this operator.</div>
+        <div style={{ ...ui.statusLine, padding: 24 }}>No data{province === "All" ? "" : ` in ${PROVINCES[province]}`}.</div>
       )}
 
       {current && (
@@ -305,8 +308,8 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
               ) : <div style={s.whoText}>{group}{codes} BA code{codes === 1 ? "" : "s"}</div>}
               <ViewList views={views.map(v => ({ key: v.key, label: v.label, ...v.rail }))} value={current.key}
                 onChange={setView} />
-              <a href="#/sources" style={s.credit}>Data: Petrinex (© Government of Alberta), AER, BC Energy Regulator,
-                Government of Canada</a>
+              <a href="#/sources" style={s.credit}>Data: Petrinex (© Government of Alberta), AER, BCER,
+                Gov. of Canada</a>
             </aside>
           )}
 
@@ -358,7 +361,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap }) {
                 onChange={(first, last) => setRange(first === 0 && last === rows.length - 1 ? { preset: "all" }
                   : { first: rows[first].month, last: rows[last].month })} />
               <span style={s.rangeText}>{monthLabel(months[0])} – {monthLabel(months[months.length - 1])}
-                <span style={s.rangeCount}> · {months.length} months</span></span>
+                <span style={s.rangeCount}> · {months.length} mo</span></span>
             </div>
           </section>
         </div>
@@ -401,6 +404,7 @@ const s = {
   itemName: { fontSize: 14, fontWeight: 600, color: C.text, overflowWrap: "anywhere" },
   itemSub: { fontSize: 12, lineHeight: 1.5, color: C.muted },
   search: { display: "flex", alignItems: "center", gap: 6, width: 300, maxWidth: "100%" },
+  rate: { display: "flex", alignItems: "center", gap: 6 },
   clearItem: { display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, flex: "none",
                border: `1px solid ${C.line}`, borderRadius: R.chip, background: C.raised, color: C.textSoft, cursor: "pointer" },
   exportButton: { padding: "6px 12px" },

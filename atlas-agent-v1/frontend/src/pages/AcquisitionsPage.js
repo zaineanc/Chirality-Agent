@@ -26,11 +26,11 @@ const col = (key, label, format, digits) => ({ key, label, value: r => r.get(key
 // Columns in groups (the table's header band; Columns shows or hides a group)
 const grouped = groups => groups.flatMap(([group, cols]) => cols.map(c => ({ ...c, group })));
 // The production comparison, in both tables; `before` names the first column (a move's "Before", a buyer's "Taken on")
-const production = before => ["Production, 6 months before vs after", [
-  col("boe_d_before", `${before} (avg boe/day)`, avg),
-  col("boe_d_after", "After (avg boe/day)", avg),
+const production = before => ["Prod., 6-mo before vs after", [
+  col("boe_d_before", `${before} (boe/d)`, avg),
+  col("boe_d_after", "After (boe/d)", avg),
   col("change", "Change", pct, 2),
-  col("typical_change", "Typical change", pct, 2),
+  col("typical_change", "Typical", pct, 2),
   col("vs_typical", "vs typical", pct, 2)]];
 
 const MOVE_COLUMNS = grouped([
@@ -41,11 +41,11 @@ const MOVE_COLUMNS = grouped([
     { key: "province", label: "Province", value: r => PROVINCES[r.get("province")] || r.get("province") }]],
   ["Seller", [
     col("from_name", "Seller"),
-    col("from_ba", "Code")]],
+    col("from_ba", "BA")]],
   ["Buyer", [
     col("to_name", "Buyer"),
-    col("to_ba", "Code"),
-    col("to_group", "Company group")]],
+    col("to_ba", "BA"),
+    col("to_group", "Group")]],
   ["Facilities", [
     col("facilities", "Moved", whole, 0),
     col("producing", "Producing", whole, 0),
@@ -92,25 +92,25 @@ export default function AcquisitionsPage({ status, dataVersion }) {
 
   return (
     <div style={ui.page}>
-      <PageHeader title="Acquisitions" sub={`Petrinex facility operator history${range
-        ? ` · production compared for moves ${monthLabel(range.compared_from)} – ${monthLabel(range.compared_to)}` : ""}`}>
+      <PageHeader title="Acquisitions" sub={`Petrinex${range
+        ? ` · prod. compared ${monthLabel(range.compared_from)} – ${monthLabel(range.compared_to)}` : ""}`}>
         <OperatorSelect targets={targets} value={target} onChange={setTarget} all />
       </PageHeader>
 
       {error && <div style={ui.alert}>{error}</div>}
-      {!data && loading && <div style={ui.muted}>Loading… (the first visit after an update takes about 20 seconds)</div>}
+      {!data && loading && <div style={ui.muted}>Loading… (~20 s after an update)</div>}
       {sum && !none && (
         <Figures dim={loading} items={[
-          { label: "Deals (10+ facilities)", value: whole(sum.deals), note: `${whole(sum.moves)} moves in all` },
-          { label: "Facilities moved", value: whole(sum.facilities) },
-          { label: "Mergers", value: whole(sum.mergers), note: sum.latest_deal ? `latest deal ${monthLabel(sum.latest_deal)}` : null },
-          { label: target ? "Production taken on" : "Production moved", value: sum.boe_d_before != null ? whole(sum.boe_d_before) : null,
-            note: "avg boe/day, 6 months before" },
-          { label: "After the move", value: sum.change != null ? pct(sum.change) : null,
+          { label: "Deals (10+ fac.)", value: whole(sum.deals), note: `${whole(sum.moves)} moves` },
+          { label: "Fac. moved", value: whole(sum.facilities) },
+          { label: "Mergers", value: whole(sum.mergers), note: sum.latest_deal ? `latest ${monthLabel(sum.latest_deal)}` : null },
+          { label: target ? "Prod. taken on" : "Prod. moved", value: sum.boe_d_before != null ? whole(sum.boe_d_before) : null,
+            note: "boe/d, 6-mo before" },
+          { label: "After", value: sum.change != null ? pct(sum.change) : null,
             note: sum.typical_change != null ? `typical ${pct(sum.typical_change)} · vs typical ${pct(sum.vs_typical)}` : null }]} />
       )}
 
-      {data && none && <div style={{ ...ui.muted, opacity: loading ? 0.5 : 1 }}>No acquisitions or divestitures recorded.</div>}
+      {data && none && <div style={{ ...ui.muted, opacity: loading ? 0.5 : 1 }}>No moves recorded.</div>}
       {data && !none && (
         <div style={{ ...s.stack, opacity: loading ? 0.5 : 1 }}>
           {timeline && (

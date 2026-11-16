@@ -57,10 +57,10 @@ export default function UpdatesBell({ latest, unseen, onOpen }) {
             <>
               <div style={s.when}>Update finished {when(latest.finished_at)}</div>
               <WhatsNewLines lines={latest.lines} limit={6} />
-              <a href="#/sources" className="bell-link" style={s.link} onClick={() => setAt(null)}>Sources and update history</a>
+              <a href="#/sources" className="bell-link" style={s.link} onClick={() => setAt(null)}>Update history</a>
             </>
           ) : (
-            <div style={s.empty}>No update recorded yet. Run Update data on Home.</div>
+            <div style={s.empty}>No update yet.</div>
           )}
         </div>,
         document.body

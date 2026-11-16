@@ -41,11 +41,11 @@ export default function ExportsCard({ id, status, compact = false }) {
 
   return (
     <Card id={id} title={compact ? undefined : "Exports"} style={compact ? { background: "transparent", padding: 0 } : undefined}>
-      {!summary && <div style={ui.muted}>{status ? "Nothing to export yet" : "…"}</div>}
+      {!summary && <div style={ui.muted}>{status ? "Nothing yet" : "…"}</div>}
       {summary && (
         <div style={s.panels}>
           <section style={s.panel}>
-            <div style={s.title}>Full dataset</div>
+            <div style={s.title}>Dataset</div>
             <div style={s.sub}>{count(summary.rows)} operators · {count(companies?.rows)} companies</div>
             <div style={s.actions}>
               {summaryButton("operator", summary, "Operators")}
@@ -63,7 +63,7 @@ export default function ExportsCard({ id, status, compact = false }) {
           </section>
 
           <section style={s.panel}>
-            <div style={s.title}>Monthly series</div>
+            <div style={s.title}>Monthly</div>
             <div style={s.sub}>{hasTargets ? "Since Jan 2022" : "No target list"}</div>
             <div style={s.actions}>
               <select style={s.select} value={monthlyTarget} disabled={!hasTargets || !!exporting}
@@ -76,8 +76,8 @@ export default function ExportsCard({ id, status, compact = false }) {
           </section>
 
           <section style={s.panel}>
-            <div style={s.title}>Every operator, monthly</div>
-            <div style={s.sub}>One CSV · Since Jan 2022</div>
+            <div style={s.title}>All ops, monthly</div>
+            <div style={s.sub}>CSV · since Jan 2022</div>
             <div style={s.actions}>
               {button("operator_monthly", "Download", true, downloadOperatorMonthly)}
             </div>

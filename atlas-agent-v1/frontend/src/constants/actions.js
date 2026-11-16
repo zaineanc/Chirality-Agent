@@ -1,11 +1,11 @@
 // The menu's actions in main.py, as the backend's /jobs kinds
 export const ACTIONS = [
   { kind: "update", menu: "Menu 3", title: "Update data", cost: "No requests", sendsReport: false,
-    description: "Downloads the latest Petrinex, AER, GHGRP and grants data and rebuilds the summaries. A source that fails keeps its previous data." },
+    description: "Latest Petrinex, AER, GHGRP and grants data; rebuilds summaries. A failed source keeps its old data." },
   { kind: "report", menu: "Menu 4", title: "Report", cost: "1 request", sendsReport: true,
-    description: "Writes the report on the chosen operators from the data already downloaded." },
+    description: "Report on the chosen operators from stored data." },
   { kind: "update_report", menu: "Menu 1", title: "Update + Report", cost: "1 request", sendsReport: true,
-    description: "Updates the data first, then writes the report." },
+    description: "Update, then report." },
 ];
 
 export const ACTION_TITLES = Object.fromEntries(ACTIONS.map(a => [a.kind, a.title]));

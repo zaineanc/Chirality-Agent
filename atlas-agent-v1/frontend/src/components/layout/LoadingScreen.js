@@ -35,8 +35,8 @@ export default function LoadingScreen({ phase, warmup, waited, first }) {
           <div style={s.track} aria-hidden="true"><div style={{ ...s.bar, width: `${Math.round(share * 100)}%` }} /></div>
           {phase === "starting" ? (
             <div style={s.line}>
-              {waited > SLOW_START ? "The backend isn't answering on port 8000: start it with python main.py, option 2."
-                : "Starting the backend…"}
+              {waited > SLOW_START ? "No backend on :8000. Run python main.py, option 2."
+                : "Starting…"}
             </div>
           ) : (
             <ul style={s.steps}>

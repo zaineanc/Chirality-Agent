@@ -321,10 +321,10 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
       </div>
       <div style={s.legend}>
         {codes.filter(c => LITH[c]).map(c => <Key key={c} colour={LITH[c][1]} label={LITH[c][0]} box />)}
-        <Key colour={C.muted} label="Well path (in its formation's colour)" />
-        <Key colour={C.muted} label="Formation top where entered (dashed)" />
+        <Key colour={C.muted} label="Well path (formation colour)" />
+        <Key colour={C.muted} label="Formation entry (dashed)" />
         <Key colour="#7fd99b" label="Gamma ray" />
-        <Key colour="#e8c547" label={`Sand shading (GR < ${GR_CUTOFF} API)`} box />
+        <Key colour="#e8c547" label={`Sand (GR < ${GR_CUTOFF} API)`} box />
         <Key colour="#e8edf3" label="ROP" />
         <Key colour="#ff8a7a" label="Total gas" />
         {GAS.map(([k, colour]) => <Key key={k} colour={colour} label={k} />)}

@@ -40,7 +40,7 @@ export const WESTERN_CANADA = [[-139.1, 48.2], [-101.3, 60.1]];
 // 20.9) plus neutral greys for the states that matter less
 export const STATUS = [
   ["producing", "Producing", "#3987e5"],
-  ["injection", "Injection / disposal", "#199e70"],
+  ["injection", "Inj./disposal", "#199e70"],
   ["suspended", "Suspended", "#d95926"],
   ["abandoned", "Abandoned", "#6e6e6e"],
   ["other", "Other", "#a8a8a8"]
@@ -49,10 +49,10 @@ export const STATUS = [
 // Production (average boe/day over the last 12 months): one blue ramp, darker = less (validated ordinal on the dark map)
 export const PRODUCTION = [
   [0, "None", "#4a4a4a"],
-  [0.1, "Under 10", "#184f95"],
+  [0.1, "<10", "#184f95"],
   [10, "10–50", "#3987e5"],
   [50, "50–200", "#86b6ef"],
-  [200, "200 or more", "#cde2fb"]
+  [200, "200+", "#cde2fb"]
 ];
 
 // Colour by operator: the three operators with most wells shown get the validated hues, the rest are "Other"
@@ -69,17 +69,17 @@ export const markStyle = (shape, colour, size) => (shape === "diamond"
 // Facility and pipeline statuses as the map's filters group them (backend/app/pages/map_data.py has the raw values)
 export const FACILITY_STATUS = [
   ["active", "Active"],
-  ["planned", "Planned or under construction"],
-  ["suspended", "Suspended or inactive"],
-  ["closed", "Closed (abandoned, removed, reclaimed)"],
-  ["unknown", "Status not stated"]
+  ["planned", "Planned/constr."],
+  ["suspended", "Suspended/inactive"],
+  ["closed", "Closed/abandoned"],
+  ["unknown", "Not stated"]
 ];
 export const PIPELINE_STATUS = [
   ["in_service", "In service"],
-  ["planned", "Planned or under construction"],
-  ["discontinued", "Discontinued or deactivated"],
-  ["abandoned", "Abandoned or removed"],
-  ["other", "Other or not stated"]
+  ["planned", "Planned/constr."],
+  ["discontinued", "Discontinued"],
+  ["abandoned", "Abandoned/removed"],
+  ["other", "Other"]
 ];
 
 export const FACILITY_COLOUR = "#FFD757";   // gold squares (Atlas's accent; a different shape from wells)

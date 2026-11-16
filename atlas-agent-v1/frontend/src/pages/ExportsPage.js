@@ -27,7 +27,7 @@ export default function ExportsPage({ dataVersion }) {
   return (
     <div style={ui.page}>
       <PageHeader title="Exports"
-        sub={index ? `Built ${when(index.built_at)} · data through ${monthName(index.data_through)}` : null} />
+        sub={index ? `Built ${when(index.built_at)} · data to ${monthName(index.data_through)}` : null} />
       {error && <div style={ui.alert}>{error}</div>}
       {!index && !error && <div style={ui.muted}>Loading…</div>}
       {groups.map(([group, rows]) => (
@@ -48,7 +48,7 @@ export default function ExportsPage({ dataVersion }) {
                       <Icon as={open === key ? ChevronDown : ChevronRight} />{e.columns.length} columns
                     </button>
                     <a href={exportUrl(key)} style={{ ...ui.button, ...s.download }} download>
-                      <Icon as={Download} />Download CSV
+                      <Icon as={Download} />Download
                     </a>
                   </div>
                 </div>

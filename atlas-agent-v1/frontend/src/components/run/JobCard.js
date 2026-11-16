@@ -35,7 +35,7 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style, 
   if (!job) {
     return (
       <Card id={id} title="Activity" style={{ ...s.card, ...style }}>
-        <div style={s.empty}>No action yet</div>
+        <div style={s.empty}>None yet</div>
       </Card>
     );
   }
@@ -69,7 +69,7 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style, 
           </ul>
           {alertConfigured && (
             <Button variant="secondary" disabled={sending || !!sent} onClick={emailReport}>
-              <Icon as={Mail} />{sending ? "Sending…" : "Email error report"}
+              <Icon as={Mail} />{sending ? "Sending…" : "Email errors"}
             </Button>
           )}
           {sent && <div style={{ ...ui.muted, marginTop: 6 }}>{sent}</div>}
@@ -78,7 +78,7 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style, 
       {compact && !logOpen && <div style={s.lastLine}>{job.log[job.log.length - 1] || "Starting…"}</div>}
       {compact && (
         <button type="button" style={{ ...ui.linkBtn, alignSelf: "flex-start", marginTop: 6 }} onClick={() => setLogOpen(o => !o)}>
-          <Icon as={ScrollText} />{logOpen ? "Hide log" : "Show log"}
+          <Icon as={ScrollText} />{logOpen ? "Hide log" : "Log"}
         </button>
       )}
       {(!compact || logOpen) && (
@@ -86,7 +86,7 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style, 
           {job.log.join("\n") || "Starting…"}
         </pre>
       )}
-      {reportReady && <a href="#/report" style={s.openReport}>Open the report</a>}
+      {reportReady && <a href="#/report" style={s.openReport}>Open report</a>}
     </Card>
   );
 }

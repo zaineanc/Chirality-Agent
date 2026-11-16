@@ -22,7 +22,7 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
   const close = inNav ? null : onClear;
   const clearButton = inNav && (
     <button type="button" style={{ ...ui.button, ...ui.buttonSecondary, marginTop: 8 }} onClick={onClear}>
-      <Icon as={X} />Clear selection</button>
+      <Icon as={X} />Clear</button>
   );
   if (error) return <Panel title={title} sub={sub} onClose={close}><div style={ui.alert}>{error}</div>{clearButton}</Panel>;
   if (!result) return <Panel title={title} sub={sub} onClose={close}><div style={ui.muted}>Loading…</div>{clearButton}</Panel>;
@@ -35,14 +35,14 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
         {(t.wells > 0 || !t.facilities) && <Figure label="Wells" value={num(t.wells)} />}
         {t.facilities > 0 && <Figure label="Facilities" value={num(t.facilities)} />}
         {producing && <Figure label={`${unit} · ${result.latest_month}`} value={num(monthAtRate(t.boe_day_latest, result.latest_month, rate))} />}
-        {t.dormant > 0 && <Figure label="Inactive / dormant wells" value={num(t.dormant)} />}
-        {t.incidents_5y > 0 && <Figure label="Incidents, 5 years" value={num(t.incidents_5y)} />}
-        {t.moves_since_2022 > 0 && <Figure label="Operator changes since 2022" value={num(t.moves_since_2022)} />}
-        {t.pipeline_km > 0 && <Figure label="Pipelines, km" value={num(t.pipeline_km, 1)} />}
+        {t.dormant > 0 && <Figure label="Inactive/dormant" value={num(t.dormant)} />}
+        {t.incidents_5y > 0 && <Figure label="Incidents 5-yr" value={num(t.incidents_5y)} />}
+        {t.moves_since_2022 > 0 && <Figure label="Op. changes" value={num(t.moves_since_2022)} />}
+        {t.pipeline_km > 0 && <Figure label="Pipeline km" value={num(t.pipeline_km, 1)} />}
       </div>
       {result.pipelines.length > 0 && (
         <div style={s.block}>
-          <span style={ui.label}>Pipelines by type, km</span>
+          <span style={ui.label}>Pipeline km by type</span>
           {result.pipelines.map(([kind, km]) => (
             <div key={kind} style={s.row}><span style={s.name}>{kind}</span><span style={s.value}>{num(km, 1)}</span></div>
           ))}
@@ -61,14 +61,14 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
       )}
       {m.months.length > 1 && producing && (
         <div style={s.block}>
-          <span style={ui.label}>Production, {unit}</span>
+          <span style={ui.label}>Prod. ({unit})</span>
           <Sparkline values={m.boe_day.map((v, i) => monthAtRate(v, m.months[i], rate))} months={m.months} width={300} height={44}
             format={v => `${num(v)} ${unit}`} />
         </div>
       )}
       {result.operators.length > 0 && (
         <div style={s.block}>
-          <span style={ui.label}>Operators, share of boe (last 12 months)</span>
+          <span style={ui.label}>Ops · boe share, 12-mo</span>
           {result.operators.slice(0, 8).map(([ba, name, share]) => (
             <div key={ba} style={s.share}>
               <div style={s.row}><span style={s.name}>{name}</span><span style={s.value}>{(share * 100).toFixed(1)}%</span></div>
@@ -90,7 +90,7 @@ export default function SelectionPanel({ result, loading, error, counts, onExpor
         </div>
       )}
       <button type="button" style={{ ...ui.button, ...ui.buttonSecondary, ...(exporting ? ui.buttonDisabled : {}) }}
-        disabled={exporting} onClick={onExport}><Icon as={Download} />{exporting ? "Exporting…" : "Export selection (CSV)"}</button>
+        disabled={exporting} onClick={onExport}><Icon as={Download} />{exporting ? "Exporting…" : "Export CSV"}</button>
       {onTable && <button type="button" style={{ ...ui.button, ...ui.buttonSecondary, marginTop: 8 }} onClick={onTable}>
         <Icon as={Table2} />Show in table</button>}
       {clearButton}

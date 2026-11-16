@@ -135,7 +135,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
       {collapsible && (
         <div style={s.bar}>
           <button type="button" style={ui.linkBtn} onClick={() => setOpen(v => !v)} aria-expanded={open}>
-            <Icon as={Table2} />{open ? "Hide table" : "Show as table"}
+            <Icon as={Table2} />{open ? "Hide table" : "Table"}
           </button>
         </div>
       )}
@@ -164,7 +164,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
             ))}
             <span style={s.count}>
               {narrowed ? `${kept.length.toLocaleString()} of ${rows.length.toLocaleString()} rows` : `${rows.length.toLocaleString()} rows`}
-              {narrowed && <button type="button" style={ui.linkBtn} onClick={clearAll}><Icon as={X} />Clear all</button>}
+              {narrowed && <button type="button" style={ui.linkBtn} onClick={clearAll}><Icon as={X} />Clear</button>}
             </span>
           </div>
           {editing === "columns" && (

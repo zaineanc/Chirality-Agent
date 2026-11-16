@@ -15,7 +15,7 @@ const UPDATE_REPORT = ACTIONS.find(a => a.kind === "update_report");
 // out of the list), where it goes (email and this run's
 // recipients), and the two ways to write it (from the current data, or after an update). The picks and recipients last
 // until the page is reloaded; .env keeps the default recipients. operators: [{ name, provinces }]
-const PROVINCE_CHOICES = [[null, "All provinces"], ["AB", "Alberta"], ["SK", "Saskatchewan"], ["BC", "British Columbia"]];
+const PROVINCE_CHOICES = [[null, "All"], ["AB", "Alberta"], ["SK", "Saskatchewan"], ["BC", "British Columbia"]];
 
 export default function ReportComposer({
   id, operators, defaults, selected, onChange, max, running, job, status, emailOn, onEmailChange, recipientsText,
@@ -68,7 +68,7 @@ export default function ReportComposer({
         <input style={{ ...ui.input, flex: 1, minWidth: 0 }} placeholder="Search operators"
           value={filter} aria-label="Search the target list" onChange={e => setFilter(e.target.value)} />
         <button type="button" style={ui.linkBtn} disabled={running}
-          onClick={() => onChange(defaults.filter(n => has(operators.find(op => op.name === n) || {})))}><Icon as={RotateCcw} />Default</button>
+          onClick={() => onChange(defaults.filter(n => has(operators.find(op => op.name === n) || {})))}><Icon as={RotateCcw} />Defaults</button>
         <button type="button" style={ui.linkBtn} onClick={() => onChange([])} disabled={running}><Icon as={X} />Clear</button>
       </div>
       <div style={{ ...s.list, ...(compact ? { height: 124 } : {}) }} role="group" aria-label="Target operators">

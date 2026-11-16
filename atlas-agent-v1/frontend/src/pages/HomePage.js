@@ -21,6 +21,7 @@ import { DEMO_LICENCE } from "../demo/steps";
 import SideNav from "../components/home/SideNav";
 import lazyWithReload from "../utils/lazyWithReload";
 import Icon from "../components/common/Icon";
+import InfoTip from "../components/common/InfoTip";
 
 // Home: the map of British Columbia, Alberta and Saskatchewan filling the window. Left: the side navbar, an icon rail with
 // one panel open at a time (Filters: operators, province, type, formation, field, search, selection tools, the stepper;
@@ -36,7 +37,7 @@ const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "p
 const POINT_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];  // asked for per view
 const VIEW_WAIT = 200;  // ms after the map stops before asking for the points in its view
 // The map's provinces: one at a time (each regulator's data in one view, and fewer points to draw), BC first on opening
-const MAP_PROVINCES = [["BC", "British Columbia"], ["AB", "Alberta"], ["SK", "Saskatchewan"], [null, "All provinces"]];
+const MAP_PROVINCES = [["BC", "British Columbia"], ["AB", "Alberta"], ["SK", "Saskatchewan"], [null, "All"]];
 const FIRST_PROVINCE = "BC";
 const MAP_TARGETS = 2;  // operators shown on the map at once
 // pipelines sent for a view: zoomed out (a province or more) the longest few thousand, the trunk lines, else up to 10,000
@@ -334,7 +335,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       setPicked({ kind: d.item.kind, id: d.item.id });
     }).catch(e => { setStepping(v => ({ ...v, busy: false })); setError(e.message); });
   };
-  const stepNoun = pointType === "wells" ? "wells" : pointType === "facilities" ? "facilities" : "wells and facilities";
+  const stepNoun = pointType === "wells" ? "wells" : pointType === "facilities" ? "facilities" : "wells/fac.";
 
   // ---- the table (bottom drawer): the same filters' wells or facilities, 100 a page; a cell flies to its point
   // a kind with no point under the filters gets no tab (both kept when neither has any: the table then says so)
@@ -584,9 +585,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const filtersPanel = (
     <div style={s.stack}>
       <div style={s.resetRow}>
-        <span style={ui.muted}>{activeFilters ? `${activeFilters} filter${activeFilters > 1 ? "s" : ""} changed` : "Default filters"}</span>
+        <span style={ui.muted}>{activeFilters ? `${activeFilters} changed` : "No changes"}</span>
         <button type="button" onClick={clearFilters} disabled={!filtered} style={{ ...ui.chip, ...(filtered ? {} : s.off) }}>
-          <Icon as={RotateCcw} />Reset to defaults</button>
+          <Icon as={RotateCcw} />Defaults</button>
       </div>
       <div style={s.field}><span style={ui.label}>Operators</span>
         <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators} max={MAP_TARGETS}
@@ -597,23 +598,23 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
             <option key={label} value={code || ""}>{label}</option>
           ))}
         </select></label>
-      {show.facilities && facilityPicker && <div style={s.field}><span style={ui.label}>Facility status</span>{facilityPicker}</div>}
-      {show.pipelines && pipelinePicker && <div style={s.field}><span style={ui.label}>Pipeline status</span>{pipelinePicker}</div>}
+      {show.facilities && facilityPicker && <div style={s.field}><span style={ui.label}>Facilities</span>{facilityPicker}</div>}
+      {show.pipelines && pipelinePicker && <div style={s.field}><span style={ui.label}>Pipelines</span>{pipelinePicker}</div>}
       {(!summary || summary.formations?.length > 0 || formation) && <div style={s.field}><span style={ui.label}>Formation</span>
         <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} /></div>}
       {(!summary || summary.fields?.length > 0 || field) && <div style={s.field}><span style={ui.label}>Field</span>
         <FieldPicker fields={summary?.fields} value={field} onChange={setField} /></div>}
-      <div style={s.field}><span style={ui.label}>Find a well or facility</span>
+      <div style={s.field}><span style={ui.label}>Search</span>
         <SearchBox target={target} province={mapProvince} preset={demoSearch} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} /></div>
-      <div style={s.field}><span style={ui.label}>Select on the map</span>
+      <div style={s.field}><span style={ui.label}>Select</span>
         <div style={s.tools} role="group" aria-label="Select">
           <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
             style={{ ...ui.chip, ...(!drawing ? ui.chipOn : {}) }}><Icon as={MousePointer2} />Click</button>
           <button type="button" aria-pressed={drawing} onClick={() => setDrawing(true)}
-            style={{ ...ui.chip, ...(drawing ? ui.chipOn : {}) }}><Icon as={Lasso} />Select area</button>
+            style={{ ...ui.chip, ...(drawing ? ui.chipOn : {}) }}><Icon as={Lasso} />Draw area</button>
           {(selecting || drawing) && <button type="button" onClick={clear} style={ui.chip}><Icon as={X} />Clear</button>}
         </div></div>
-      <div style={s.field}><span style={ui.label}>Step through the filtered points</span>
+      <div style={s.field}><span style={ui.label}>Step through</span>
         <div style={s.tools} role="group" aria-label="Filters">
           <StepThrough total={stepping.key === stepKey ? stepping.total : 0} at={stepping.key === stepKey ? stepping.at : null}
             noun={stepNoun} busy={stepping.busy} onStep={stepBy} />
@@ -629,7 +630,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       on3d={detail.data?.kind === "well" && wells3d.has(picked.id) ? () => setMore("well3d") : null} />
   ) : (
     <div style={s.stack}>
-      <span style={ui.muted}>Select a well, facility, incident or pipeline on the map to see its details.</span>
+      <span style={ui.muted}>No point picked.</span>
     </div>
   );
   // the selection's combined numbers: the side navbar's Selection panel (how to make one while there is none)
@@ -641,9 +642,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       onTable={() => { setShowSelection(n => n + 1); if (phone) setSheet("table"); else setTableOpen(true); }} />
   ) : (
     <div style={s.stack}>
-      <span style={ui.muted}>Draw an area around wells and facilities, or Shift+click points, to see their combined numbers.</span>
+      <span style={{ ...ui.muted, ...ui.iconRow }}>No selection.<InfoTip label="How to select">Draw an area, or Shift+click points.</InfoTip></span>
       <button type="button" style={{ ...ui.chip, alignSelf: "flex-start" }} onClick={() => setDrawing(true)} aria-pressed={drawing}>
-        <Icon as={Lasso} />Select area</button>
+        <Icon as={Lasso} />Draw area</button>
     </div>
   );
   const layers = (
@@ -667,10 +668,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
                                    right: 24 }} />
       {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{mapProvince ? ` in ${MAP_PROVINCES.find(([c]) => c === mapProvince)[1]}` : ""}</div>}
       {show.pipelines && pipes.data?.partial && (
-        <div className="home-note">The {pipes.data.features.length.toLocaleString()} longest of {pipes.data.total.toLocaleString()} pipelines in view: zoom in for every one</div>
+        <div className="home-note">Longest {pipes.data.features.length.toLocaleString()} of {pipes.data.total.toLocaleString()} pipelines · zoom in for all</div>
       )}
       {error && <div className="home-note home-note-error">{error}</div>}
-      {!error && show.pipelines && pipeError && <div className="home-note home-note-error">Pipelines couldn't load: {pipeError}</div>}
+      {!error && show.pipelines && pipeError && <div className="home-note home-note-error">Pipelines failed: {pipeError}</div>}
     </>
   );
 
@@ -704,7 +705,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       badge: shapes.length || (selectedPoints ? true : 0) },
     // a picked point's details: lit, with a dot, while a point is picked
     { key: "details", label: "Details", icon: Info, lit: !!picked, badge: !!picked },
-    { key: "report", label: "Report and status", icon: FileText, badge: running }
+    { key: "report", label: "Report", icon: FileText, badge: running }
   ];
   const panels = { filters: filtersPanel, layers, details: side, selection: selectionPanel, report: statusPanel,
                    compare: <ComparePanel operators={comparing ? operators : []} picked={pickedTargets} query={compareQuery}

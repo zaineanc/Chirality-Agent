@@ -11,19 +11,18 @@ export default function CoverageNote({ open: startOpen = false }) {
   return (
     <section style={s.box} aria-label="What these production numbers cover">
       <div style={s.head}>
-        <span style={s.title}>What these numbers cover</span>
         <ul style={s.summary}>
           {PRODUCTION_COVERAGE.summary.map(line => <li key={line} style={s.summaryItem}>{line}</li>)}
         </ul>
         <button type="button" style={{ ...ui.linkBtn, marginLeft: "auto" }} onClick={() => setOpen(v => !v)} aria-expanded={open}>
-          <Icon as={open ? ChevronDown : ChevronRight} />{open ? "Hide details" : "Details and sources"}
+          <Icon as={open ? ChevronDown : ChevronRight} />{open ? "Hide" : "Details"}
         </button>
       </div>
       {open && (
         <div style={s.columns}>
           <Column title="Included" items={PRODUCTION_COVERAGE.included} />
           <Column title="Not included" items={PRODUCTION_COVERAGE.excluded} />
-          <Column title="How to read them" items={PRODUCTION_COVERAGE.reading} />
+          <Column title="Reading" items={PRODUCTION_COVERAGE.reading} />
         </div>
       )}
     </section>

@@ -31,17 +31,17 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
 
   return (
     <div style={s.panel}>
-      {statusError && <div style={{ ...ui.alert, marginTop: 0 }}>Can't reach the backend ({statusError}). Start it with menu option 2, then refresh.</div>}
+      {statusError && <div style={{ ...ui.alert, marginTop: 0 }}>Backend unreachable ({statusError}). Run menu 2, then refresh.</div>}
       <div style={s.figures}>
-        <Figure label="Data" value={status ? (through ? monthName(through) : "None yet") : "…"}
-          note={warnings.length ? <span style={{ color: C.gold }} title={warnings.join("\n")}>Needs an update</span>
+        <Figure label="Data" value={status ? (through ? monthName(through) : "None") : "…"}
+          note={warnings.length ? <span style={{ color: C.gold }} title={warnings.join("\n")}>Update due</span>
             : notes.length ? (
               <span style={s.lag}>
-                <InfoTip label="Why the latest month isn't complete">{notes.join(" ")}</InfoTip>
+                <InfoTip label="Why the latest month is partial">{notes.join(" ")}</InfoTip>
               </span>
             ) : null}
           dot={!status ? C.muted : warnings.length ? C.gold : C.good} />
-        <Figure label="Free requests" value={requests ? <>{requests.remaining}<span style={s.of}>/{requests.limit}</span></> : "…"}
+        <Figure label="Requests" value={requests ? <>{requests.remaining}<span style={s.of}>/{requests.limit}</span></> : "…"}
           note={requests ? `Resets ${resetTime()}` : null} />
         <Figure label="Operators" value={summary ? summary.rows.toLocaleString() : "…"} />
       </div>
@@ -53,10 +53,10 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
       )}
       <div style={s.quiet}>
         <button type="button" style={{ ...s.quietBtn, ...ui.iconRow }} disabled={running || !status} onClick={onUpdate}>
-          <Icon as={RefreshCw} />{updating ? "Updating data…" : "Update data"}
+          <Icon as={RefreshCw} />{updating ? "Updating…" : "Update data"}
         </button>
         <button type="button" style={{ ...s.quietBtn, ...ui.iconRow }} aria-expanded={exportsOpen} onClick={() => setExportsOpen(o => !o)}>
-          <Icon as={Download} />{exportsOpen ? "Hide exports" : "Exports"}
+          <Icon as={Download} />{exportsOpen ? "Hide" : "Exports"}
         </button>
       </div>
       {exportsOpen && <ExportsCard status={status} compact />}
@@ -66,7 +66,7 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
       {composer}
       {job && !running && <><div style={s.rule} />{jobCard}</>}
 
-      <a href="#/sources" style={s.credit}>Data: Petrinex (© Government of Alberta), AER, BC Energy Regulator, Government of Saskatchewan, Government of Canada</a>
+      <a href="#/sources" style={s.credit}>Data: Petrinex (© Government of Alberta), AER, BCER, Gov. of SK, Gov. of Canada</a>
     </div>
   );
 }

@@ -193,7 +193,7 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function hereText(items) {
   const wells = items.filter(i => i.kind === "well").length, facilities = items.length - wells;
   return [wells && plural(wells, "well", "wells"), facilities && plural(facilities, "facility", "facilities")]
-    .filter(Boolean).join(" and ");
+    .filter(Boolean).join(" + ");
 }
 function pointChooser(items, onChoose) {
   const box = document.createElement("div");
@@ -212,7 +212,7 @@ function pointChooser(items, onChoose) {
     sub.className = "map-chooser-sub";
     sub.textContent = (kind === "well"
       ? ["Well", p.name ? p.label : null, STATUS_NAME[p.status] || p.status,
-         p.boe_day ? `${Math.round(p.boe_day).toLocaleString()} avg boe/day` : null]
+         p.boe_day ? `${Math.round(p.boe_day).toLocaleString()} boe/d` : null]
       : ["Facility", p.name ? id : null, p.type, p.status]).filter(Boolean).join(" · ");
     row.append(name, sub);
     row.addEventListener("click", () => onChoose(kind, id));
@@ -549,13 +549,13 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       if (!hit) return tip.remove();
       const p = hit.f.properties;
       const here = overlapping(hit);
-      const choose = here.length > 1 ? `${hereText(here)} here, click to choose · ` : "";
+      const choose = here.length > 1 ? `${hereText(here)} · click to choose · ` : "";
       const line = hit.kind === "pipeline"
         ? `${p.type || "Pipeline"} · ${p.operator_name || ""} · ${((p.length_m || 0) / 1000).toFixed(1)} km${PIPELINE_IN_SERVICE.includes(p.status) ? "" : ` · ${p.status}`}`
         : hit.kind === "incident" ? `${p.date || ""} · ${p.product || "Incident"}`
         : hit.f.layer.id === "moves" ? `${p.month}: ${p.from} → ${p.to}`
         : hit.kind === "facility" ? `${choose}${p.name || p._id} · ${p.type || ""}`
-        : `${choose}${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(avgAtRate(p.boe_day, rateNow.current)).toLocaleString()} ${rateNow.current === "month" ? "boe/month, average of the last 12 months" : "average boe/day, last 12 months"}` : ""}`;
+        : `${choose}${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(avgAtRate(p.boe_day, rateNow.current)).toLocaleString()} ${rateNow.current === "month" ? "boe/mo" : "boe/d"} (12-mo avg)` : ""}`;
       tip.setLngLat(hit.f.geometry.type === "Point" ? hit.f.geometry.coordinates : e.lngLat).setText(line).addTo(m);  // a line: at the pointer
     });
     m.getCanvas().addEventListener("mouseleave", () => {

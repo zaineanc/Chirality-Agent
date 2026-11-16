@@ -28,35 +28,35 @@ const GROUPS = [
   ["Licensee", [
     ["licensee_name", "Licensee"],
     ["ba_code", "BA code"],
-    ["group_name", "Company group"]]],
+    ["group_name", "Group"]]],
   ["Cause", [
-    ["cause_category", "Cause category"],
+    ["cause_category", "Category"],
     ["cause_type", "Cause"],
-    ["failure_type", "Failure type"]]],
-  ["Substance and volume", [
+    ["failure_type", "Failure"]]],
+  ["Substance", [
     ["substance", "Substance"],
     ["released_m3", "Released (m³)", volume("volume_released", "m3"), units, "volume_released"],
     ["released_e3m3", "Released (10³m³)", volume("volume_released", "103m3"), units, "volume_released"],
     ["recovered_m3", "Recovered (m³)", volume("volume_recovered", "m3"), units, "volume_recovered"],
     ["recovered_e3m3", "Recovered (10³m³)", volume("volume_recovered", "103m3"), units, "volume_recovered"],
-    ["other_substances", "Other substances"]]],
+    ["other_substances", "Other"]]],
   ["Where", [
     ["location", "Location"],
     ["field_centre", "Field centre"],
     ["jurisdiction", "Jurisdiction"],
-    ["licence_number", "Licence"],
-    ["licence_type", "Licence type"]]],
+    ["licence_number", "Lic."],
+    ["licence_type", "Lic. type"]]],
   ["Impact", [
     ["injuries", "Injuries", null, count],
     ["fatalities", "Fatalities", null, count],
     ["sensitive_area", "Sensitive area"],
     ["release_offsite", "Off-site"],
-    ["environment_affected", "Environment affected"],
-    ["area_affected", "Area affected"],
-    ["public_affected", "Public affected"],
-    ["wildlife_affected", "Wildlife / livestock"]]],
+    ["environment_affected", "Environment"],
+    ["area_affected", "Area"],
+    ["public_affected", "Public"],
+    ["wildlife_affected", "Wildlife/livestock"]]],
   ["Follow-up", [
-    ["cleanup_date", "Cleanup date"],
+    ["cleanup_date", "Cleanup"],
     ["complete_date", "Completed"]]]
 ];
 
@@ -100,15 +100,15 @@ export default function IncidentsPage({ status, dataVersion }) {
       {figures && (
         <Figures dim={loading} items={[
           { label: "Releases", value: count(figures.releases) },
-          { label: "In the last 12 months", value: count(figures.lastYear), note: `to ${figures.latest}` },
+          { label: "Last 12-mo", value: count(figures.lastYear), note: `to ${figures.latest}` },
           { label: "Licensees", value: count(figures.licensees) },
-          { label: "Recorded since", value: figures.first.slice(0, 4) }]} />
+          { label: "Since", value: figures.first.slice(0, 4) }]} />
       )}
       {data && !data.detailed && (
-        <div style={ui.warning}>Location, licence and impact columns appear after the next Update data.</div>
+        <div style={ui.warning}>Location, lic. and impact columns: after next update.</div>
       )}
 
-      <Card title="Release log" aside={data?.group_name && <span style={ui.muted}>{data.group_name}</span>}>
+      <Card title="Releases" aside={data?.group_name && <span style={ui.muted}>{data.group_name}</span>}>
         {!data && loading ? <div style={ui.muted}>Loading…</div>
           : data && !rows.length ? <div style={ui.muted}>No releases recorded.</div>
             : data && (

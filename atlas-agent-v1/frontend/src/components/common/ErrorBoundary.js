@@ -24,7 +24,7 @@ export default class ErrorBoundary extends React.Component {
     return (
       <div style={ui.page}>
         <div style={ui.alert}>
-          This page hit an error and stopped: {String(this.state.error.message || this.state.error)}.{" "}
+          Error: {String(this.state.error.message || this.state.error)}.{" "}
           <button type="button" style={ui.linkBtn} onClick={() => this.setState({ error: null })}><Icon as={RotateCcw} />Try again</button>
         </div>
       </div>

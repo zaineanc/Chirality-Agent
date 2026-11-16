@@ -390,7 +390,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
                 <div style={s.chips}>
                   <button type="button" onClick={() => setLayers(v => !v)} aria-pressed={layers}
                     style={{ ...ui.chip, ...(layers ? ui.chipOn : {}) }}><Icon as={Layers} />Layers</button>
-                  <button type="button" style={ui.chip} onClick={() => resetView.current?.()}><Icon as={RotateCcw} />Reset view</button>
+                  <button type="button" style={ui.chip} onClick={() => resetView.current?.()}><Icon as={RotateCcw} />Reset</button>
                 </div>
               </div>
               <div style={s.tools}>
@@ -427,7 +427,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
                     {kept.map(st => <option key={st.zone} value={st.zone}>Stage {st.zone} · {shortDate(st.date)} {st.start || ""}</option>)}
                   </select>
                   <select style={s.select} aria-label="Pumping day" value={stageDay} onChange={e => setStageDay(e.target.value)}>
-                    <option value="">Every day</option>
+                    <option value="">All days</option>
                     {days.map(d => <option key={d} value={d}>{shortDate(d)} ({data.stages.filter(st => st.date === d).length})</option>)}
                   </select>
                   <select style={s.select} aria-label="From stage" value={stageFrom ?? ""} onChange={e => setStageFrom(e.target.value === "" ? null : +e.target.value)}>
@@ -468,7 +468,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
               </div>
               <div style={s.legend}>
                 {range && <Scale label={`Lateral: ${data.log.labels[curve]}`} lo={range[0]} hi={range[1]} />}
-                {props.length > 0 && <Scale label="Stages: proppant pumped (t)" lo={Math.min(...props)} hi={Math.max(...props)} />}
+                {props.length > 0 && <Scale label="Proppant (t)" lo={Math.min(...props)} hi={Math.max(...props)} />}
                 <span style={s.legendItem}><span style={{ ...s.dot, background: "none", border: `2px solid ${C.textSoft}` }} />Formation top, in its formation's colour</span>
                 {colourMode === "rock" && [...Object.entries(LITH).filter(([k]) => data.formations.some(f => f.rock?.code === k)),
                                            ...(data.formations.some(f => !f.rock?.code) ? [["", ["Not described", NOT_DESCRIBED]]] : [])]
@@ -477,13 +477,13 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
             </div>}
             {(tab === "3d" || tab === "section") && <aside style={narrow ? s.sideNarrow : s.side}>
               <dl style={s.rows}>
-                {[["Total depth", `${num(data.td_md)} m MD`], ["Deepest", `${num(data.max_tvd)} m TVD`],
-                  ["Horizontal reach", `${num(reach)} m`], ["Frac stages", num(data.stages.length)],
-                  ["Proppant pumped", `${num(proppant)} t`], ["Drilling losses", `${num(data.losses.reduce((a, l) => a + (l.volume_m3 || 0), 0), 1)} m³`]]
+                {[["TD", `${num(data.td_md)} m MD`], ["Max TVD", `${num(data.max_tvd)} m`],
+                  ["Reach", `${num(reach)} m`], ["Stages", num(data.stages.length)],
+                  ["Proppant", `${num(proppant)} t`], ["Losses", `${num(data.losses.reduce((a, l) => a + (l.volume_m3 || 0), 0), 1)} m³`]]
                   .map(([k, v]) => <React.Fragment key={k}><dt style={s.dt}>{k}</dt><dd style={s.dd}>{v}</dd></React.Fragment>)}
               </dl>
               <div style={s.listHead}>
-                <h3 style={s.sectionTitle}>Formations (top, m MD)</h3>
+                <h3 style={s.sectionTitle}>Formation tops (m MD)</h3>
                 <span style={s.chips}>
                   <button type="button" style={s.mini} onClick={() => setHiddenF(new Set())} disabled={!hiddenF.size}>All</button>
                   <button type="button" style={s.mini} onClick={() => setHiddenF(new Set(data.formations.map(f => f.name)))}
@@ -528,7 +528,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
 }
 
 const TABS = [["3d", "3D"], ["log", "Log"], ["section", "Section"], ["data", "Data"]];
-const PHASES = [["all", "Whole well"], ["drilling", "Drilling"], ["completion", "Completion"]];
+const PHASES = [["all", "All"], ["drilling", "Drilling"], ["completion", "Completion"]];
 const DATE = d => new Date(`${d}T12:00:00`);
 const shortDate = d => (d ? DATE(d).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
 const longDate = d => (d ? DATE(d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");

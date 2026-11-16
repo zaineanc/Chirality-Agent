@@ -8,7 +8,7 @@ import { C, R, ui } from "../../styles/theme";
 // a month (↑ ↓ a row), Enter picks, Esc closes (without closing the panel around it).
 //   value / options / rangeFrom / rangeTo: "YYYY-MM"; options = the months that can be picked
 const NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const labelOf = m => (m ? `${NAMES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}` : "Choose a month");
+const labelOf = m => (m ? `${NAMES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}` : "Month");
 const ym = (y, i) => `${y}-${String(i + 1).padStart(2, "0")}`;
 
 export default function MonthPicker({ value, options, onChange, label, rangeFrom, rangeTo }) {

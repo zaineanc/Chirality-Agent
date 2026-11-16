@@ -26,7 +26,7 @@ export default function OperatorSelect({ targets, value, onChange, all = false, 
       <span style={s.row}>
         {arrow(-1, "Previous operator")}
         <select style={s.select} value={value} onChange={e => onChange(e.target.value)} aria-label="Operator">
-          {all && <option value="">All operators</option>}
+          {all && <option value="">All</option>}
           {names.filter(Boolean).map(n => <option key={n} value={n}>{n}</option>)}
         </select>
         {arrow(1, "Next operator")}

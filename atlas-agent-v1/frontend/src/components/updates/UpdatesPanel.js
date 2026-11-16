@@ -55,7 +55,7 @@ function UpdateLog({ job, scope }) {
   const ended = job.finished_at ? new Date(job.finished_at).getTime() : now;
   const failed = job.status === "failed" || (job.failures || []).length > 0;
   const state = running ? { label: "Running", variant: "accent" }
-    : failed ? { label: job.status === "failed" ? "Stopped" : `Finished with ${job.failures.length} failure${job.failures.length > 1 ? "s" : ""}`, variant: "destructive" }
+    : failed ? { label: job.status === "failed" ? "Stopped" : `${job.failures.length} failed`, variant: "destructive" }
     : { label: "Finished", variant: "success" };
   return (
     <div style={st.log} aria-label="Update log">
@@ -69,7 +69,7 @@ function UpdateLog({ job, scope }) {
         <span style={{ ...st.small, ...st.truncate }} title={scope}>{scope}</span>
         <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)}
           style={{ ...st.link, fontSize: 12, marginLeft: "auto" }}>
-          {open ? "Hide log" : "Show log"}
+          {open ? "Hide log" : "Log"}
         </button>
       </div>
       {open && (
@@ -91,7 +91,7 @@ export function UpdateHistory({ runs, loaded }) {
           <span style={{ fontSize: 14, fontWeight: 600, color: C.text }}>What's new</span>
           {latest && <Counts run={latest} />}
           <span style={{ ...st.small, marginLeft: "auto" }}>
-            {latest ? `Finished ${when(latest.finished_at)} (${ago(latest.finished_at)})` : loaded ? "No update recorded yet" : "Loading…"}
+            {latest ? `Finished ${when(latest.finished_at)} (${ago(latest.finished_at)})` : loaded ? "No update yet" : "Loading…"}
           </span>
         </div>
         {latest && <WhatsNewLines lines={latest.lines} />}
@@ -127,7 +127,7 @@ export function UpdateSources({ sources, retry = [], jobState }) {
   const start = keys => {
     setError(null);
     // no keys = every source (the same as Home's Update data and menu 3)
-    const text = keys ? keys.map(label).join(", ") : "Every source";
+    const text = keys ? keys.map(label).join(", ") : "All sources";
     startJob({ kind: "update", email: false, sources: keys || null })
       .then(j => { jobState.setJob(j); setScope({ started_at: j.started_at, text }); })
       .catch(e => setError(e.message));
@@ -137,7 +137,7 @@ export function UpdateSources({ sources, retry = [], jobState }) {
   const logScope = !logJob ? null
     : scope && scope.started_at === logJob.started_at ? scope.text
     : logJob.result?.sources ? logJob.result.sources.map(label).join(", ")
-    : logJob.kind === "update_report" ? "Every source, then the report" : "Every source";
+    : logJob.kind === "update_report" ? "All sources + report" : "All sources";
   const tick = key => setTicked(t => { const n = new Set(t); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   return (
     <div style={{ ...st.column, gap: 12 }}>
@@ -146,7 +146,7 @@ export function UpdateSources({ sources, retry = [], jobState }) {
           <button type="button" style={button(true, busy || !retry.length)}
             disabled={busy || !retry.length} onClick={() => start(retry)}
             title={retry.length ? retry.map(label).join(", ") : undefined}>
-            <RefreshCw size={14} aria-hidden="true" />Update failed and unchecked ({retry.length})
+            <RefreshCw size={14} aria-hidden="true" />Update failed/unchecked ({retry.length})
           </button>
           <button type="button" style={button(false, busy || !ticked.size)}
             disabled={busy || !ticked.size} onClick={() => start(sources.filter(s => ticked.has(s.source)).map(s => s.source))}>
@@ -158,11 +158,11 @@ export function UpdateSources({ sources, retry = [], jobState }) {
           </button>
           {ticked.size > 0 && !busy && (
             <button type="button" style={{ ...st.link, fontSize: 14, padding: 4 }}
-              onClick={() => setTicked(new Set())}>Clear selection</button>
+              onClick={() => setTicked(new Set())}>Clear</button>
           )}
           {busy && (
             <span style={{ fontSize: 14, color: C.muted }} role="status">
-              {updating ? "Updating…" : "Another action is running"}
+              {updating ? "Updating…" : "Busy"}
             </span>
           )}
           {error && <span style={{ fontSize: 14, color: C.bad }} role="alert">{error}</span>}

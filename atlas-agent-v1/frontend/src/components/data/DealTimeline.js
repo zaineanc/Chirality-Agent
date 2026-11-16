@@ -46,13 +46,13 @@ export default function DealTimeline({ target, moves, production }) {
     return (
       <div style={s.stack}>
         <div style={s.top}>
-          <Legend items={[...(producing ? [{ label: "Production (average boe/day)", color: BLUE }] : []),
-                          ...(moved ? [{ label: showing === "deals" ? "Deal (10+ facilities or a merger)" : "Facilities bought or sold",
+          <Legend items={[...(producing ? [{ label: "Prod. (boe/d)", color: BLUE }] : []),
+                          ...(moved ? [{ label: showing === "deals" ? "Deal (10+ fac. or merger)" : "Fac. bought/sold",
                                          color: C.gold, dashed: true }] : [])]} />
           {deals.length > 0 && (
             <div style={s.chips} role="group" aria-label="Mark">
               <span style={s.chipsLabel}>Mark</span>
-              {[["deals", "Deals (10+)"], ["all", "All moves"]].map(([key, label]) => (
+              {[["deals", "Deals"], ["all", "All"]].map(([key, label]) => (
                 <button key={key} type="button" aria-pressed={showing === key} onClick={() => setMark(key)}
                   style={{ ...ui.chip, padding: "4px 11px", ...(showing === key ? ui.chipOn : {}) }}>{label}</button>
               ))}
@@ -60,16 +60,16 @@ export default function DealTimeline({ target, moves, production }) {
           )}
         </div>
         {producing && (
-          <TimeSeriesChart months={months} height={300} unit="average boe/day" formatValue={whole} formatEnd={compact}
-            series={[{ key: "boe", label: "Production", color: BLUE, values: boe }]} marks={marks} />
+          <TimeSeriesChart months={months} height={300} unit="boe/d" formatValue={whole} formatEnd={compact}
+            series={[{ key: "boe", label: "Prod.", color: BLUE, values: boe }]} marks={marks} />
         )}
         {moved && (
           <>
-            <Legend items={[{ label: "Facilities bought", color: BLUE }, { label: "Facilities sold", color: ORANGE }]} />
+            <Legend items={[{ label: "Fac. bought", color: BLUE }, { label: "Fac. sold", color: ORANGE }]} />
             <ColumnChart months={months} height={160} marks={marks} series={[
-              { key: "bought", label: "Facilities bought", color: BLUE, values: perMonth(r => r.get("side") !== "Sold") },
-              { key: "sold", label: "Facilities sold", color: ORANGE, values: perMonth(r => r.get("side") === "Sold"), down: true }]} />
-            <span style={s.note}>{marks.length} month{marks.length === 1 ? "" : "s"} marked since {monthLabel(FROM)}</span>
+              { key: "bought", label: "Fac. bought", color: BLUE, values: perMonth(r => r.get("side") !== "Sold") },
+              { key: "sold", label: "Fac. sold", color: ORANGE, values: perMonth(r => r.get("side") === "Sold"), down: true }]} />
+            <span style={s.note}>{marks.length} mo marked since {monthLabel(FROM)}</span>
           </>
         )}
       </div>
@@ -78,8 +78,8 @@ export default function DealTimeline({ target, moves, production }) {
   const largest = [...real].sort((a, b) => b.get("facilities") - a.get("facilities")).slice(0, LARGEST);
   return (
     <div style={s.stack}>
-      <Legend items={[{ label: "Asset transfers (facilities)", color: BLUE }, { label: "Mergers (facilities)", color: ORANGE },
-                      { label: `The ${LARGEST} largest moves`, color: C.gold, dashed: true }]} />
+      <Legend items={[{ label: "Asset transfers (fac.)", color: BLUE }, { label: "Mergers (fac.)", color: ORANGE },
+                      { label: `Top ${LARGEST} moves`, color: C.gold, dashed: true }]} />
       <ColumnChart months={months} height={300} marks={dealMarks(largest, months, { min: 0 })} series={[
         { key: "asset", label: "Asset transfers", color: BLUE, values: perMonth(r => r.get("kind") === "asset transfer") },
         { key: "merger", label: "Mergers", color: ORANGE, values: perMonth(r => r.get("kind") === "merger") }]} />

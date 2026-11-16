@@ -3,7 +3,7 @@
 // from). `path` is the part after "#/" in the address ("" = Home, the page the app opens on).
 export const PAGES = [
   { key: "home", label: "Home", path: "" },
-  { key: "data", label: "Operator Data", path: "data" },
+  { key: "data", label: "Operators", path: "data" },
   { key: "benchmarks", label: "Benchmarks", path: "benchmarks" },
   { key: "acquisitions", label: "Acquisitions", path: "acquisitions" },
   { key: "incidents", label: "Incidents", path: "incidents" },

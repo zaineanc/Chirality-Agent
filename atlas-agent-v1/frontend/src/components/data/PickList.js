@@ -49,7 +49,7 @@ export default function PickList({ options, multi = false, selected = [], value,
           {/* only when every match is in the list (else it would tick just the ones drawn) */}
           {matches.length > 0 && matches.length <= limit ? (
             <button type="button" style={ui.linkBtn} onClick={() => onSetMany(drawn.map(o => o.value), !allShownTicked)}>
-              {allShownTicked ? "Untick" : "Tick"} {needle ? "the matches" : "all"} ({drawn.length.toLocaleString()})
+              {allShownTicked ? "Untick" : "Tick"} {needle ? "matches" : "all"} ({drawn.length.toLocaleString()})
             </button>
           ) : <span />}
           {selected.length > 0 && <span style={s.count}>{selected.length.toLocaleString()} ticked</span>}

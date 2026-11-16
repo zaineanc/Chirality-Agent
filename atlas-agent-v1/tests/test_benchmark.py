@@ -63,7 +63,7 @@ def test_benchmark_derived_metrics_and_context(bench):
     assert s["rr_to_frac"]["target"]["median"] == 42, "rig release 03-20 to first frac 05-01"
     boe = 6000 * 35.3147 / 6 + 100 * 6.2898
     assert s["boe_12"]["target"]["median"] == round(boe)
-    assert s["boe_12_per_100m"]["target"]["median"] == round(boe / 20, 1)
+    assert s["boe_12_per_100m"]["target"]["median"] == round(boe / 20)
     assert s["treated_m"]["target"]["rank"] is None, "a design choice: shown, never ranked"
 
 
@@ -106,7 +106,7 @@ def test_benchmark_quartiles_for_every_operator(bench):
     first, other = s["days_per_well"]["operators"][0], s["days_per_well"]["operators"][1]
     assert (first[0], first[6], first[7]) == ("Northwind", 86, 1)
     assert (other[3], other[6], other[7]) == (20, 39, 3), "20 days: better than none, level with 25 of 32"
-    assert s["treated_m"]["operators"][0][6:] == [None, None]
+    assert s["treated_m"]["operators"][0][6:8] == [None, None]
     slow = bench.benchmark({"BC00070"}, "Company 7", first_year=2019)["stats"]["days_per_well"]["target"]
     assert slow["quartile"] == 1 and slow["rank"] is None, "2 wells: placed, not ranked"
 
@@ -121,9 +121,40 @@ def test_benchmark_league_table(bench):
     medians: per group (Drilling, Completions, Results) and overall; ranked best first, level scores sharing a rank;
     the quartile is the operator's place in the table (the top quarter of the operators = 1)."""
     lt = bench.benchmark({"BC00010"}, "Northwind", first_year=2019)["league"]
-    assert lt["groups"] == ["Drilling", "Completions", "Results"] and lt["metrics"] == 6
+    assert lt["groups"] == ["Drilling", "Completions", "Results"] and lt["metrics"] == 7
     top = lt["rows"][0]
-    assert top == {"operator": "Northwind", "wells": 5, "mine": True, "scores": [86, 50, 50], "overall": 62,
-                   "quartile": 1, "rank": 1, "metrics": 6}
-    assert [r["rank"] for r in lt["rows"]] == [1, 2, 2, 2, 2, 2], "five operators level at 46"
-    assert lt["rows"][1]["overall"] == 46 and lt["rows"][1]["quartile"] == 1, "rank 2 of 6: still the top quarter"
+    assert top == {"operator": "Northwind", "wells": 5, "mine": True, "scores": [86, 50, 50], "overall": 65,
+                   "quartile": 1, "rank": 1, "metrics": 7}
+    assert [r["rank"] for r in lt["rows"]] == [1, 2, 2, 2, 2, 2], "five operators level at 45"
+    assert lt["rows"][1]["overall"] == 45 and lt["rows"][1]["quartile"] == 1, "rank 2 of 6: still the top quarter"
+
+
+def test_benchmark_rushmore_metrics_table(bench):
+    """Rushmore's metrics table per metric: P10 / P25 / P50 / P75 / P90 in performance order (P10 = the best tenth: low
+    values for a lower-is-better metric, high ones for higher-is-better; plain value order for a design choice), with min,
+    mean, max and wells; days per 1,000 m and frac days added."""
+    s = bench.benchmark({"BC00010"}, "Northwind", first_year=2019)["stats"]
+    d = s["days_per_well"]["peer"]
+    assert (d["min"], d["max"], d["n"]) == (5, 20, 32) and d["mean"] == round((70 + 25 * 20 + 10) / 32, 1)
+    assert d["perf"]["p10"] <= d["perf"]["p90"], "lower is better: P10 the low end"
+    m = s["metres_per_day"]["peer"]
+    assert m["perf"]["p10"] >= m["perf"]["p90"] and m["p25"] <= m["p75"], "higher is better: P10 the high end"
+    assert s["days_per_1000m"]["target"]["median"] == 2.8, "14 days over 5,000 m"
+    assert s["frac_days"]["target"]["median"] == 10 and s["frac_days"]["target"]["quartile"] is None
+
+
+def test_benchmark_operator_boxes_histogram_points_and_counts(bench):
+    """Each listed operator also carries its P10 and P90 (box whiskers, value order); a histogram of the peer wells with
+    the operator's own; every peer well as a point for cross-plots (operator index, own or not, every metric); wells per
+    operator, most first."""
+    b = bench.benchmark({"BC00010"}, "Northwind", first_year=2019)
+    own = b["stats"]["days_per_well"]["operators"][0]
+    assert own[0] == "Northwind" and own[8] <= own[2] <= own[4] <= own[9]
+    h = b["histograms"]["days_per_well"]
+    assert sum(h["peer"]) == 32 and sum(h["own"]) == 5 and len(h["edges"]) == len(h["peer"]) + 1
+    pts = b["points"]
+    assert len(pts["rows"]) == 32 and pts["fields"][:2] == ["days_per_well", "metres_per_day"]
+    mine = [r for r in pts["rows"] if pts["operators"][r[0]] == "Northwind"]
+    assert len(mine) == 5 and all(r[1] for r in mine)
+    assert b["counts"][0] == ["Operator 1", 5, False] or b["counts"][0][1] == 5
+    assert ["Northwind", 5, True] in b["counts"] and sum(c[1] for c in b["counts"]) == 32

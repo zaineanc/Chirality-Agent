@@ -3,8 +3,8 @@ import OperatorSelect from "../components/common/OperatorSelect";
 import ViewList from "../components/data/ViewList";
 import StatTiles from "../components/data/StatTiles";
 import DataTable, { fileName } from "../components/data/DataTable";
-import { OperatorRanges, YearLines, WellBars } from "../components/benchmark/BenchmarkCharts";
-import Scorecard, { LeagueTable } from "../components/benchmark/Scorecard";
+import { OperatorRanges, YearLines, WellBars, Histogram, CrossPlot, CountBars } from "../components/benchmark/BenchmarkCharts";
+import MetricsTable, { LeagueTable } from "../components/benchmark/Scorecard";
 import { QUARTILES } from "../components/benchmark/quartiles";
 import SearchSelect from "../components/benchmark/SearchSelect";
 import InfoTip from "../components/common/InfoTip";
@@ -18,13 +18,17 @@ import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
 // The comparison reads in three steps:
 //   1. the peer group (the bar): the operator, then its formations, its fields there and its spud years (every list only
 //      offers what the operator drilled), peers anonymous or named; the line under the bar says who it is compared with;
-//   2. the overview (Scorecard): every metric at once: its median, the peers', where it sits among peer wells, its
-//      quartile and rank; the league table ranks every operator on all the ranked metrics together;
-// One ranking language throughout: quartiles of the peer wells (components/benchmark/quartiles.js), Q1 the best.
-//   3. one metric (the rail): its tiles, then where it ranks among operators, how it moved by spud year, or its wells.
+//   2. the overview (Rushmore's metrics table): every metric at once: the operator's P50, quartile and rank, then the
+//      peer wells' P10-P90 in performance order, min, mean, max, wells; the Ranking view ranks every operator on all the
+//      ranked metrics together;
+//   3. one metric (the rail): its tiles, then Rushmore's charts: box by operator, histogram, cross-plot against any
+//      other metric, history by spud year, the operator's wells, and wells per operator.
+// One ranking language throughout: Rushmore's top / 2nd / 3rd / bottom quartile (components/benchmark/quartiles.js).
 // A metric, chart or option with no data for the operator is left out (the app's rule).
 const OVERVIEW = "overview", LEAGUE = "league";
-const CHARTS = [["operators", "Ranking"], ["years", "History"], ["wells", "Wells"]];  // one word each (user's rule)
+const CHARTS = [["box", "Box"], ["histogram", "Histogram"], ["cross", "Cross-plot"], ["years", "History"], ["wells", "Wells"],
+                ["count", "Count"]];  // one word each (user's rule)
+const PERF = ["p10", "p25", "p50", "p75", "p90"];
 const PHONE = "(max-width: 860px)";
 
 export default function BenchmarkPage({ status, dataVersion }) {
@@ -33,7 +37,8 @@ export default function BenchmarkPage({ status, dataVersion }) {
   const targets = useMemo(() => all.filter(t => (t.provinces || []).includes("BC")), [all]);
   const [target, setTarget] = useRemembered("atlas.data.operator", "");
   const [metric, setMetric] = useRemembered("atlas.bench.view", OVERVIEW);
-  const [chart, setChart] = useRemembered("atlas.bench.chart", "operators");
+  const [chart, setChart] = useRemembered("atlas.bench.chart", "box");
+  const [xKey, setXKey] = useRemembered("atlas.bench.x", "treated_m");  // the cross-plot's other metric
   const [asTable, setAsTable] = useState(false);
   const [formation, setFormation] = useState(null);  // null = the operator's own most common one
   const [field, setField] = useState("");
@@ -78,18 +83,20 @@ export default function BenchmarkPage({ status, dataVersion }) {
     const x = data.stats[m.key];
     return { key: m.key, label: m.label, group: m.group, unit: m.unit, better: m.better, n: x.target.n,
              mine: formatWith(x.target.median, m.digits), peer: formatWith(x.peer.p50, m.digits),
-             percentile: x.target.percentile, quartile: x.target.quartile, rank: x.target.rank, ranked: x.target.ranked };
+             percentile: x.target.percentile, quartile: x.target.quartile, rank: x.target.rank, ranked: x.target.ranked,
+             perf: PERF.map(k => formatWith(x.peer.perf[k], m.digits)), min: formatWith(x.peer.min, m.digits),
+             mean: formatWith(x.peer.mean, m.digits), max: formatWith(x.peer.max, m.digits), wells: x.peer.n.toLocaleString() };
   });
   const tally = q => cards.filter(c => c.quartile === q).length;
   const rankedCount = cards.filter(c => c.quartile).length;
   const rail = [
     { key: OVERVIEW, label: "Overview", group: null, value: `${tally(1) + tally(2)}/${rankedCount} top half`,
       sub: [1, 2, 3, 4].map(q => `${QUARTILES[q].short} ${tally(q)}`).join(" · ") },
-    ...(hasLeague ? [{ key: LEAGUE, label: "League", group: null,
+    ...(hasLeague ? [{ key: LEAGUE, label: "Ranking", group: null,
       value: me ? `#${me.rank}/${league.rows.length}` : `${league.rows.length} ops`,
-      sub: me ? `${QUARTILES[me.quartile].short} · P${me.overall}` : null }] : []),
+      sub: me ? `${QUARTILES[me.quartile].name} · score ${me.overall}` : null }] : []),
     ...cards.map(c => ({ key: c.key, label: c.label, group: c.group, value: `${c.mine} ${c.unit}`,
-                         sub: c.quartile ? `${QUARTILES[c.quartile].short} · P${c.percentile}${c.rank ? ` · #${c.rank}/${c.ranked}` : ""}`
+                         sub: c.quartile ? `${QUARTILES[c.quartile].name}${c.rank ? ` · #${c.rank}/${c.ranked}` : ""}`
                            : `Peer P50 ${c.peer}`,
                          trend: data.trend[c.key].target.filter(v => v != null).length > 1 ? data.trend[c.key].target : null }))
   ];
@@ -101,21 +108,43 @@ export default function BenchmarkPage({ status, dataVersion }) {
   }) : [];
   // the charts with something to draw for this metric
   const trend = meta && data.trend[meta.key];
-  const charts = !meta ? [] : CHARTS.filter(([key]) => key === "operators" ? stat.operators.length >= 2
+  const hist = meta && data.histograms[meta.key];
+  const charts = !meta ? [] : CHARTS.filter(([key]) => key === "box" ? stat.operators.length >= 2
+    : key === "histogram" ? hist.edges.length > 0 && peer.n >= 5
+    : key === "cross" ? metrics.length >= 2
     : key === "years" ? trend.years.length >= 2 && trend.target.some(v => v != null)
+    : key === "count" ? data.counts.length >= 2
     : wells.some(w => w.value != null));
   const view = charts.some(([key]) => key === chart) ? chart : charts[0]?.[0];
+  // the cross-plot: this metric (y) against another the operator has (x); every peer well a point
+  const xMetas = metrics.filter(m => m.key !== meta?.key);
+  const xMeta = xMetas.find(m => m.key === xKey) || xMetas[0];
+  const points = view === "cross" && xMeta ? data.points.rows.map((r, i) => {
+    const at = k => r[2 + data.points.fields.indexOf(k)];
+    return { key: i, x: at(xMeta.key), y: at(meta.key), mine: r[1], label: r[1] ? shown : data.points.operators[r[0]] };
+  }) : [];
 
-  const comparedTo = t?.percentile == null ? "—" : `P${t.percentile}`;
   const tiles = stat ? [
     { key: "mine", label: "P50", value: format(t.median), sub: `${meta.unit} · ${t.n.toLocaleString()} wells` },
     { key: "peer", label: "Peer P50", value: format(peer.p50), sub: `${meta.unit} · ${peer.n.toLocaleString()} wells` },
-    { key: "pct", label: "Pctl", value: comparedTo, sub: meta.better && t.quartile ? QUARTILES[t.quartile].short : null },
-    ...(meta.better ? [{ key: "rank", label: "Rank", value: t.rank ? `${t.rank}/${t.ranked}` : "—",
-                         sub: t.rank ? null : "<5 wells" }] : [])
+    ...(meta.better ? [{ key: "q", label: "Quartile", value: t.quartile ? QUARTILES[t.quartile].name : "—", text: true },
+                       { key: "rank", label: "Rank", value: t.rank ? `${t.rank}/${t.ranked}` : "—", sub: t.rank ? null : "<5 wells" }]
+      : [{ key: "range", label: "Peer P10–P90", value: `${format(peer.p10)}–${format(peer.p90)}`, sub: meta.unit }])
   ] : [];
 
-  const table = !stat ? null : view === "wells" ? {
+  const table = !stat ? null : view === "histogram" ? {
+    rows: hist.peer.map((n, i) => ({ lo: hist.edges[i], hi: hist.edges[i + 1], peer: n, own: hist.own[i] })),
+    file: fileName(shown, "bc_histogram", meta.key),
+    columns: [{ key: "lo", label: `From (${meta.unit})`, value: r => r.lo, format }, { key: "hi", label: `To (${meta.unit})`, value: r => r.hi, format },
+              { key: "peer", label: "Peer wells", value: r => r.peer, digits: 0 }, { key: "own", label: "Own wells", value: r => r.own, digits: 0 }]
+  } : view === "cross" ? {
+    rows: points.filter(p => p.x != null && p.y != null), file: fileName(shown, "bc_crossplot", `${xMeta.key}_${meta.key}`),
+    columns: [{ key: "op", label: "Operator", value: r => r.label }, { key: "x", label: `${xMeta.label} (${xMeta.unit})`, value: r => r.x },
+              { key: "y", label: `${meta.label} (${meta.unit})`, value: r => r.y }]
+  } : view === "count" ? {
+    rows: data.counts, file: fileName(shown, "bc_well_count", "all"),
+    columns: [{ key: "op", label: "Operator", value: r => (r[2] ? shown : r[0]) }, { key: "n", label: "Wells", value: r => r[1], digits: 0 }]
+  } : view === "wells" ? {
     rows: wells.map(w => w.row), file: fileName(shown, "bc_wells", meta.key),
     columns: [{ key: "well", label: "Well", value: r => r.well_name || r.wa_num },
               { key: "wa", label: "WA", value: r => r.wa_num }, { key: "spud", label: "Spud", value: r => r.spud_date },
@@ -134,16 +163,19 @@ export default function BenchmarkPage({ status, dataVersion }) {
               { key: "op", label: "Operator", value: o => (o[5] ? shown : o[0]) }, { key: "n", label: "Wells", value: o => o[1], digits: 0 },
               { key: "p25", label: `P25 (${meta.unit})`, value: o => o[2], format }, { key: "med", label: `P50 (${meta.unit})`, value: o => o[3], format },
               { key: "p75", label: `P75 (${meta.unit})`, value: o => o[4], format },
+              { key: "p10", label: `P10 (${meta.unit})`, value: o => o[8], format }, { key: "p90", label: `P90 (${meta.unit})`, value: o => o[9], format },
               ...(meta.better ? [{ key: "pct", label: "Pctl", value: o => o[6], digits: 0 },
                                  { key: "q", label: "Q", value: o => (o[7] ? QUARTILES[o[7]].short : "") }] : [])]
   };
   const scoreTable = {
     rows: cards, file: fileName(shown, "bc_scorecard", "all"),
     columns: [{ key: "group", label: "Group", value: c => c.group }, { key: "metric", label: "Metric", value: c => `${c.label} (${c.unit})` },
-              { key: "mine", label: "P50", value: c => c.mine }, { key: "peer", label: "Peer P50", value: c => c.peer },
-              { key: "pct", label: "Pctl", value: c => c.percentile, digits: 0 },
-              { key: "quartile", label: "Q", value: c => (c.quartile ? QUARTILES[c.quartile].short : "Design") },
-              { key: "rank", label: "Rank", value: c => (c.rank ? `${c.rank}/${c.ranked}` : "") }]
+              { key: "mine", label: "Own P50", value: c => c.mine },
+              { key: "quartile", label: "Quartile", value: c => (c.quartile ? QUARTILES[c.quartile].name : "Design") },
+              { key: "rank", label: "Rank", value: c => (c.rank ? `${c.rank}/${c.ranked}` : "") },
+              ...PERF.map((k, i) => ({ key: k, label: k.toUpperCase(), value: c => c.perf[i] })),
+              { key: "min", label: "Min", value: c => c.min }, { key: "mean", label: "Mean", value: c => c.mean },
+              { key: "max", label: "Max", value: c => c.max }, { key: "wells", label: "Wells", value: c => c.wells }]
   };
 
   const leagueTable = hasLeague && {
@@ -229,20 +261,27 @@ export default function BenchmarkPage({ status, dataVersion }) {
             </aside>
           )}
 
-          <section id="bench-stage" role="tabpanel" aria-label={meta ? meta.label : mode === LEAGUE ? "League" : "Overview"} style={s.stage}>
+          <section id="bench-stage" role="tabpanel" aria-label={meta ? meta.label : mode === LEAGUE ? "Ranking" : "Overview"} style={s.stage}>
             <div style={s.stageHead}>
               <div style={{ minWidth: 0 }}>
-                <h1 style={s.title}>{meta ? meta.label : mode === LEAGUE ? "League" : `${shown} vs peers`}</h1>
+                <h1 style={s.title}>{meta ? meta.label : mode === LEAGUE ? "Ranking" : "Overview"}</h1>
                 <span style={ui.muted}>
                   {meta ? meta.unit
-                    : mode === LEAGUE ? <>Score = avg Pctl, {league.metrics} metrics <InfoTip label="About the league">{LEAGUE_HELP}</InfoTip></>
-                    : null}
+                    : mode === LEAGUE ? <InfoTip label="About the ranking">{LEAGUE_HELP}</InfoTip>
+                    : <InfoTip label="About the table">{TABLE_HELP}</InfoTip>}
                 </span>
               </div>
               <div style={s.headRight}>
                 {!overview && charts.length > 1 && <Chips options={charts} value={view} onChange={setChart} label="Chart" />}
+                {view === "cross" && meta && !asTable && (
+                  <label style={s.xPick}><span style={ui.label}>X</span>
+                    <select style={s.select} value={xMeta.key} onChange={e => setXKey(e.target.value)} aria-label="X axis">
+                      {xMetas.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+                    </select>
+                  </label>
+                )}
                 {(!meta || charts.length > 0) && (
-                  <Chips options={[[false, meta || mode === LEAGUE ? "Chart" : "Scorecard"], [true, "Table"]]}
+                  <Chips options={[[false, meta || mode === LEAGUE ? "Chart" : "Summary"], [true, "Table"]]}
                     value={asTable} onChange={setAsTable} label="Show as" />
                 )}
               </div>
@@ -255,17 +294,18 @@ export default function BenchmarkPage({ status, dataVersion }) {
             ) : overview ? (
               asTable ? <DataTable key="scorecard" collapsible={false} columns={scoreTable.columns} rows={scoreTable.rows}
                 file={scoreTable.file} height={420} />
-                : <Scorecard rows={cards} operator={shown} onOpen={setMetric} phone={phone} />
+                : <MetricsTable rows={cards} operator={shown} onOpen={setMetric} phone={phone} />
             ) : (
               <>
                 <StatTiles tiles={tiles} />
                 {view && !asTable && (
                   <div style={s.legend}>
                     <span style={s.legendItem}><span style={{ ...s.key, background: "#3987e5" }} />{shown}</span>
-                    {view === "operators" && <span style={s.legendItem}><span style={{ ...s.key, background: "#6b7686" }} />Other ops</span>}
-                    <span style={s.legendItem}><span style={s.dash} />Peer P50</span>
-                    {(view === "years" || !meta.better) && <span style={s.legendItem}><span style={s.band} />Peer P25–P75</span>}
-                    {view !== "years" && meta.better && [1, 2, 3, 4].map(q => (
+                    {["box", "count", "cross"].includes(view) && <span style={s.legendItem}><span style={{ ...s.key, background: "#6b7686" }} />
+                      {view === "cross" ? "Peer wells" : "Other ops"}</span>}
+                    {view !== "count" && <span style={s.legendItem}><span style={s.dash} />{view === "cross" ? "P50" : "Peer P50"}</span>}
+                    {(view === "years" || (!meta.better && ["box", "wells"].includes(view))) && <span style={s.legendItem}><span style={s.band} />Peer P25–P75</span>}
+                    {["box", "histogram", "wells"].includes(view) && meta.better && [1, 2, 3, 4].map(q => (
                       <span key={q} style={s.legendItem}><span style={{ ...s.swatch, background: QUARTILES[q].colour }} />
                         {QUARTILES[q].short}</span>))}
                   </div>
@@ -274,11 +314,18 @@ export default function BenchmarkPage({ status, dataVersion }) {
                   <div style={s.canvas}>
                     {asTable ? <DataTable key={`${view}${meta.key}`} collapsible={false} columns={table.columns} rows={table.rows}
                       file={table.file} height={420} />
-                      : view === "operators" ? <OperatorRanges rows={stat.operators} peer={peer} format={format} unit={meta.unit} name={shown}
+                      : view === "box" ? <OperatorRanges rows={stat.operators} peer={peer} format={format} unit={meta.unit} name={shown}
                         better={meta.better} />
                       : view === "years" ? <YearLines years={trend.years} target={trend.target} peer={trend.peer} format={format}
                         peerLow={trend.peer_p25} peerHigh={trend.peer_p75}
                         unit={meta.unit} label={shown} />
+                      : view === "histogram" ? <Histogram edges={hist.edges} peerCounts={hist.peer} ownCounts={hist.own} peer={peer}
+                        better={meta.better} format={format} unit={meta.unit} name={shown} />
+                      : view === "cross" ? <CrossPlot points={points} height={phone ? 280 : 360}
+                        xMeta={{ label: xMeta.label, unit: xMeta.unit, format: v => formatWith(v, xMeta.digits) }}
+                        yMeta={{ label: meta.label, unit: meta.unit, format }}
+                        medians={{ peerX: data.stats[xMeta.key].peer.p50, peerY: peer.p50, ownX: data.stats[xMeta.key].target.median, ownY: t.median }} />
+                      : view === "count" ? <CountBars rows={data.counts} name={shown} />
                       : <WellBars wells={wells} peer={peer} format={format} unit={meta.unit} better={meta.better} />}
                   </div>
                 )}
@@ -295,8 +342,10 @@ export default function BenchmarkPage({ status, dataVersion }) {
 // The info tips: what isn't obvious from the page (how Atlas builds the comparison)
 const PEER_HELP = "Horizontal wells in the target formation, field and spud years. Wells count for their current operator "
   + "(BCER renames wells when sold). Peers are anonymous unless Named; ranks need 5+ wells.";
-const LEAGUE_HELP = "Each operator's percentile on every ranked metric, averaged per group and overall. Needs 5+ wells on at "
-  + "least half the ranked metrics. Q = place in the table (top quarter = Q1).";
+const TABLE_HELP = "Peer columns in performance order, as Rushmore: P10 = best 10% of peer wells. Quartile = where the "
+  + "operator's P50 falls among peer wells; rank needs 5+ wells.";
+const LEAGUE_HELP = "Score = avg Pctl over the ranked metrics, per group and overall. Ops need 5+ wells on at least half "
+  + "of them. Quartile = place in the table.";
 
 const formatWith = (v, digits) => (v == null ? "—" : Number(v).toLocaleString(undefined, {
   minimumFractionDigits: digits > 2 ? digits : 0, maximumFractionDigits: digits }));
@@ -343,6 +392,7 @@ const s = {
   dash: { width: 16, height: 0, borderTop: "2px dashed #d3dbe4", flex: "none" },
   band: { width: 16, height: 10, background: "rgba(211, 219, 228, 0.16)", flex: "none" },
   swatch: { width: 10, height: 10, borderRadius: 2, flex: "none" },
+  xPick: { display: "inline-flex", alignItems: "center", gap: 6 },
   canvas: { minHeight: 200, minWidth: 0 },
   note: { fontSize: 12, color: C.muted, paddingTop: 10, borderTop: `1px solid ${C.line}` }
 };
