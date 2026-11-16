@@ -21,14 +21,14 @@ export function QuartileTag({ q, long = false }) {
 //   rows: [{ key, label, group, unit, mine, quartile, rank, ranked, perf: [p10..p90], min, mean, max, wells }]
 const PEER_COLS = ["P10", "P25", "P50", "P75", "P90", "Min", "Mean", "Max", "Wells"];
 
-export default function MetricsTable({ rows, operator, onOpen, phone }) {
+export default function MetricsTable({ rows, operator, onOpen, phone, ownLabel = "Own" }) {
   const groups = [...new Set(rows.map(r => r.group))];
   return (
     <div style={s.tableWrap} role="table" aria-label={`${operator}: metrics`}>
       {!phone && (
         <div role="row" style={{ ...s.mrow, ...s.head }}>
           <span role="columnheader">Metric</span>
-          <span role="columnheader" style={s.num}>Own</span>
+          <span role="columnheader" style={s.num}>{ownLabel}</span>
           <span role="columnheader">Quartile</span>
           <span role="columnheader" style={s.num}>Rank</span>
           {PEER_COLS.map(c => <span key={c} role="columnheader" style={{ ...s.num, ...(c === "P10" ? s.split : {}) }}>{c}</span>)}
@@ -109,18 +109,18 @@ export function LeagueTable({ league, phone, name }) {
 }
 
 const COLUMNS = "minmax(180px, 1.6fr) 100px 100px minmax(170px, 1.4fr) 70px 70px";
-const MCOLS = "minmax(170px, 1.8fr) 76px 92px 56px repeat(9, minmax(52px, 1fr))";
+const MCOLS = "minmax(150px, 1.7fr) 64px 84px 86px repeat(9, minmax(48px, 1fr))";
 const s = {
   wrap: { display: "flex", flexDirection: "column", gap: 6 },
   tableWrap: { display: "flex", flexDirection: "column", gap: 6, overflowX: "auto" },
-  mrow: { display: "grid", gridTemplateColumns: MCOLS, gap: 10, alignItems: "center", padding: "0 12px", minWidth: 940 },
+  mrow: { display: "grid", gridTemplateColumns: MCOLS, gap: 8, alignItems: "center", padding: "0 10px", minWidth: 840 },
   split: { borderLeft: `1px solid ${C.line}`, paddingLeft: 10 },
   row: { display: "grid", gridTemplateColumns: COLUMNS, gap: 14, alignItems: "center", padding: "0 12px" },
   head: { fontSize: 12, color: C.muted, paddingBottom: 2 },
-  body: { width: "100%", minHeight: 44, background: "transparent", border: "none", borderRadius: R.control, textAlign: "left",
+  body: { width: "100%", minHeight: 31, background: "transparent", border: "none", borderRadius: R.control, textAlign: "left",
           fontFamily: "inherit", fontSize: 13.5, color: C.text, cursor: "pointer" },
   group: { display: "flex", flexDirection: "column", gap: 2 },
-  groupHead: { fontSize: 12, fontWeight: 600, color: C.muted, padding: "10px 12px 4px", borderTop: `1px solid ${C.line}` },
+  groupHead: { fontSize: 11.5, fontWeight: 600, color: C.muted, padding: "5px 12px 1px", borderTop: `1px solid ${C.line}` },
   metric: { fontWeight: 600, color: C.text, minWidth: 0 },
   unit: { fontWeight: 400, fontSize: 12, color: C.muted },
   num: { textAlign: "right", fontVariantNumeric: "tabular-nums" },
@@ -140,7 +140,7 @@ const s = {
           border: "none", borderRadius: R.control + 2, padding: "10px 12px", fontFamily: "inherit", color: C.text, cursor: "pointer" },
   cardTop: { display: "flex", justifyContent: "space-between", gap: 10, fontSize: 13.5 },
   cardFigures: { display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline", fontSize: 13.5 },
-  leagueRow: { minHeight: 40, fontSize: 13.5, color: C.text, borderRadius: R.control },
+  leagueRow: { minHeight: 32, fontSize: 13.5, color: C.text, borderRadius: R.control },
   mine: { background: "rgba(57,135,229,0.14)" },
   scoreCell: { display: "flex", alignItems: "center", gap: 10 },
   scoreTrack: { flex: 1, height: 8, background: C.raised, borderRadius: 4, overflow: "hidden" },

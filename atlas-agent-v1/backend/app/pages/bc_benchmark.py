@@ -118,16 +118,42 @@ def _histogram(values, own):
     return {"edges": [round(float(e), 4) for e in edges], "peer": count(values), "own": count(own) if len(own) else [0] * HIST_BINS}
 
 
+def _single_well(peers, mine, wa_num):
+    """One of the chosen operator's wells in the peer group, placed among the OTHER operators' wells (anonymous): per
+    metric its value, percentile (as _placed), quartile and rank among them (ranked metrics), and their P50."""
+    if not wa_num:
+        return None
+    hit = peers[mine & (peers.wa_num == wa_num)]
+    if hit.empty:
+        return None
+    row, others = hit.iloc[0], peers[~mine]
+    metrics = {}
+    for key, _, _, better, digits, _ in METRICS:
+        value, v = row[key], others[key].dropna().values
+        if pd.isna(value):
+            continue
+        value = float(value)
+        pct = _placed(value, v, better)
+        ahead = int((v < value).sum() if better == "low" else (v > value).sum()) if better else None
+        metrics[key] = {"value": _round(value, digits), "percentile": pct, "quartile": _quartile(pct) if better else None,
+                        "rank": ahead + 1 if better else None, "of": int(len(v)) + 1,
+                        "peer_p50": _round(_pct(v, 50), digits)}
+    return {"wa_num": wa_num, "name": row.get("well_name"), "spud_date": row.get("spud_date"),
+            "field": row.get("field_name"), "peers": int(len(others)), "metrics": metrics}
+
+
 def _points(peers, group_name):
-    """Every peer well for cross-plots: [operator index, the chosen operator's, each metric (None where missing)]."""
+    """Every peer well for cross-plots: [operator index, the chosen operator's, each metric (None where missing), its WA
+    number (the chosen operator's wells only: peers stay anonymous)]."""
     names = list(dict.fromkeys([group_name] + peers.company.tolist()))
     index = {n: k for k, n in enumerate(names)}
     keys = [k for k, *_ in METRICS]
     digits = {k: d for k, _, _, _, d, _ in METRICS}
     rows = []
-    for rec in peers[["company"] + keys].itertuples(index=False):
-        values = [None if pd.isna(x) else _round(x, digits[k] + 1) for k, x in zip(keys, rec[1:])]
-        rows.append([index[rec[0]], rec[0] == group_name, *values])
+    for rec in peers[["company", "wa_num"] + keys].itertuples(index=False):
+        values = [None if pd.isna(x) else _round(x, digits[k] + 1) for k, x in zip(keys, rec[2:])]
+        own = rec[0] == group_name
+        rows.append([index[rec[0]], own, *values, rec[1] if own else None])
     return {"operators": names, "fields": keys, "rows": rows}
 
 
@@ -139,7 +165,7 @@ def _round(v, digits):
     return None if v is None or pd.isna(v) else (round(float(v)) if digits == 0 else round(float(v), digits))
 
 
-def benchmark(codes, group_name, formation=None, field=None, first_year=None, last_year=None, names=False):
+def benchmark(codes, group_name, formation=None, field=None, first_year=None, last_year=None, names=False, well=None):
     """The chosen operator (`codes`: its company group's BA codes, named `group_name`) against its peers: for each metric
     the peers' well distribution (P10-P90), every operator's median and inter-quartile range (MIN_WELLS+ wells), the
     chosen one's percentile (100 x the share of peer wells it does better than, for a ranked metric; the share below it
@@ -232,7 +258,7 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
         "in_formation": int(len(in_years)),
         "metrics": [{"key": k, "label": l, "unit": u, "better": b, "digits": d, "group": g} for k, l, u, b, d, g in METRICS],
         "stats": stats, "trend": trend, "league": _league(stats, peers.company.value_counts(), group_name),
-        "histograms": histograms, "points": _points(peers, group_name),
+        "histograms": histograms, "points": _points(peers, group_name), "well": _single_well(peers, mine, well),
         "counts": [[c, int(n), c == group_name] for c, n in peers.company.value_counts().items()],
         "wells": {"fields": columns, "rows": rows},
     }

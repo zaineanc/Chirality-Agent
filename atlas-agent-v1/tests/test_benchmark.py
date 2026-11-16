@@ -158,3 +158,21 @@ def test_benchmark_operator_boxes_histogram_points_and_counts(bench):
     assert len(mine) == 5 and all(r[1] for r in mine)
     assert b["counts"][0] == ["Operator 1", 5, False] or b["counts"][0][1] == 5
     assert ["Northwind", 5, True] in b["counts"] and sum(c[1] for c in b["counts"]) == 32
+
+
+def test_benchmark_single_well_against_other_operators(bench):
+    """One of the operator's wells placed among the other operators' wells in the peer group (anonymous): its value,
+    percentile (a level well counting half), quartile, rank among them and their P50, per metric. A well not in the
+    group (or another operator's) gives none. Cross-plot points carry the WA only for the operator's own wells."""
+    b = bench.benchmark({"BC00010"}, "Northwind", first_year=2019, well="00001")
+    w = b["well"]
+    assert w["wa_num"] == "00001" and w["peers"] == 27, "the other operators' 27 wells"
+    d = w["metrics"]["days_per_well"]
+    assert (d["value"], d["percentile"], d["quartile"]) == (10, 93, 1), "10 days: better than the 25 at 20, not the 2 at 5"
+    assert (d["rank"], d["of"], d["peer_p50"]) == (3, 28, 20)
+    assert w["metrics"]["treated_m"]["quartile"] is None and w["metrics"]["treated_m"]["rank"] is None
+    assert bench.benchmark({"BC00010"}, "Northwind", first_year=2019, well="00006")["well"] is None, "BC00020's well"
+    assert bench.benchmark({"BC00010"}, "Northwind", first_year=2019)["well"] is None
+    rows = b["points"]["rows"]
+    assert {r[-1] for r in rows if r[1]} == {"00001", "00002", "00003", "00004", "00005"}
+    assert {r[-1] for r in rows if not r[1]} == {None}

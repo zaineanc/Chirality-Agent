@@ -105,8 +105,8 @@ export const getProduction = target => request(`/data/production?target=${encode
 
 // The same target's production by area (field, pool or township-range) per month, compact: { areas, rows }
 // The Benchmarks page: an operator's BC horizontal wells against a peer group
-export const getBcBenchmark = ({ target, formation, field, first_year, last_year, names }) =>
-  request(`/data/bc-benchmark?${query({ target, formation, field, first_year, last_year, names: names ? 1 : null })}`);
+export const getBcBenchmark = ({ target, formation, field, first_year, last_year, names, well }) =>
+  request(`/data/bc-benchmark?${query({ target, formation, field, first_year, last_year, names: names ? 1 : null, well })}`);
 export const getAreas = target => request(`/data/areas?target=${encodeURIComponent(real(target))}`);
 
 // AER releases for the Incidents page: every operator, or one target's company group (target = its name).

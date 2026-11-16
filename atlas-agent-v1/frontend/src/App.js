@@ -86,7 +86,7 @@ export default function App() {
   const dataVersion = demo ? `${warmup.version}|demo${demo.run}` : warmup.version;
   // The Data overview and Sources fill the window and never scroll on a wide screen (their panels scroll inside); on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
-  const fixed = (page === "data" || page === "source-info") && !phone;
+  const fixed = (page === "data" || page === "source-info" || page === "benchmarks") && !phone;
   const [lastReport, setLastReport] = useState(null);  // {job's started_at, finished_at, result}: kept across later jobs
   const [seen, setSeen] = useState(null);              // the report the user last opened (its started_at)
 

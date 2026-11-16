@@ -55,14 +55,15 @@ def acquisition_moves(request: Request, target: str | None = None):
 
 @router.get("/data/bc-benchmark")
 def bc_benchmark(request: Request, target: str, formation: str | None = None, field: str | None = None,
-                 first_year: int | None = None, last_year: int | None = None, names: bool = False):
+                 first_year: int | None = None, last_year: int | None = None, names: bool = False, well: str | None = None):
     """The Benchmarks page: a target-list operator's (whole company group's) BC horizontal wells against a peer group
     (target formation x field x spud years) on drilling, completion and first-year production metrics
-    (pages/bc_benchmark.py); peers anonymized unless `names`."""
+    (pages/bc_benchmark.py); peers anonymized unless `names`; `well` (WA number) adds one of its wells against the other
+    operators' wells."""
     from ..pages.bc_benchmark import benchmark
     group_name, codes = _target_codes(target)
     return _json(request, {"target": target, **benchmark(codes, group_name, formation or None, field or None, first_year,
-                                                         last_year, names)})
+                                                         last_year, names, well or None)})
 
 
 _area_cache = {}

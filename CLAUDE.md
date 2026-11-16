@@ -266,6 +266,9 @@ need a `RUN_LABELS` entry.
   peer P10-P90 in performance order with P10 = best, min, mean, max, wells); quartiles worded top / 2nd / 3rd / bottom;
   charts Box (P10-P90 by operator), Histogram, Cross-plot (any two metrics), History, Wells, Count; Days/1000 m and Frac
   days added. Cost, NPT, proppant, fluid and time-depth aren't public: the JIP's fields.
+  Then **one screen, no scroll** on desktop (App's `fixed` layout; compact rail of name · value · quartile mark; one row of
+  figures; the chart fills the stage) and **single-well benchmark**: the Well menu (the operator's wells in the group) puts
+  every figure, table and chart on that well against the OTHER operators' wells (`well=` → `_single_well`).
 - 2026-11-16: **Concise UI text** across every page but Benchmarks: one-word tabs and labels, the shared abbreviations
   (boe/d, boe/mo, MoM, YoY, Avg, WC, SOR, Prod., Inj., Fac., Op., 12-mo, 5-yr, Lic.), rate units `x/d` / `x/mo`
   (`units.js unitFor`, `utils/rate.js rateUnit`; MoreDetails' per-day test is now `/\/d$/`), top nav "Operators",
