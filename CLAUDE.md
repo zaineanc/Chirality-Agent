@@ -165,6 +165,8 @@ need a `RUN_LABELS` entry.
 - **No data, no option** (user, 2026-11-16, app-wide): a tab, view, menu option, chip, chart or figure with no data for the
   selected operator (or well, facility, selection) is left out, not shown empty or greyed. Decide on the operator's whole
   history, never the chosen months (tabs must not jump with the range); lists cascade (operator → formations → fields → years).
+- **One-word labels** for filters, chips, tabs and pages (Ranking, History, Wells, League, Years), and **nothing obvious
+  to oil and gas operators** (no "higher is better", boe definition, water-cut formula): users are operators (user, 2026-11-16).
 - Real-world cross-checks cite fetched sources or Atlas queries, never memory.
 
 ## Data and safety
@@ -254,6 +256,9 @@ need a `RUN_LABELS` entry.
   Field (`components/benchmark/SearchSelect.js`), options cascade from the operator. **No data, no option** applied across
   the app (Operator Data views `has`, chips, provinces; Home pickers, layers, panels, More details; Incidents; Acquisitions).
   Empty tables made from an older definition are rebuilt at start (`db/migrate.py::_recreate_stale_empty_tables`).
+  Then **one ranking language: quartiles of the peer wells** (Q1 best, `components/benchmark/quartiles.js`): every operator's
+  percentile and quartile per metric, quartile zones on every chart, wells coloured by quartile, yearly peer band, and a
+  **League** (operators with 5+ wells on half the ranked metrics; score = average percentile; quartile = place in the table).
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

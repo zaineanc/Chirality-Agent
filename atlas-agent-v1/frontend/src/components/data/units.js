@@ -33,7 +33,7 @@ export const rangeRate = (total, rows, rate) => {
   if (!rows.length) return null;
   return rate === "day" ? total / rows.reduce((sum, r) => sum + r.days, 0) : total / rows.length;
 };
-export const unitFor = (unit, rate) => (rate === "day" ? `average ${unit}/day` : `${unit}/month`);
+export const unitFor = (unit, rate) => (rate === "day" ? `${unit}/d` : `${unit}/mo`);
 
 // A change's colour: green when it moves in the operator's favour, red when against (upIsGood says which way is good
 // for the measure: more production is good, more water to handle is bad); grey when it rounds to no change. Always

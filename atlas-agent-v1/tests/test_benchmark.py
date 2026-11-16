@@ -51,7 +51,7 @@ def test_benchmark_percentile_rank_and_peer_distribution(bench):
     assert (d["target"]["rank"], d["target"]["ranked"]) == (1, 6), "BC00070's 2 wells are too few to rank"
     labels = [o[0] for o in d["operators"]]
     assert labels[0] == "Northwind" and sorted(labels[1:]) == [f"Operator {k}" for k in range(1, 6)]
-    assert b["trend"]["days_per_well"] == {"years": [2023], "target": [14], "peer": [20]}
+    assert b["trend"]["days_per_well"] == {"years": [2023], "target": [14], "peer": [20], "peer_p25": [20], "peer_p75": [20]}
     assert len(b["wells"]["rows"]) == 5
 
 
@@ -95,11 +95,35 @@ def test_benchmark_options_follow_the_operator(bench):
     assert (late["first_year"], late["last_year"]) == (2023, 2023), "never before its first spud year there"
 
 
-def test_benchmark_standing_against_peers(bench):
-    """Ahead at P60 or above, behind at P40 or below, else in line; none for a design choice."""
+def test_benchmark_quartiles_for_every_operator(bench):
+    """One ranking language: an operator's median placed among the peer wells (percentile, a level well counting half)
+    gives its quartile (1 = best quarter: P75+, 2 = P50-75, 3 = P25-50, 4 = below P25), for the chosen operator and every
+    listed one; none for a design choice. The operators come best first with their percentile and quartile."""
     s = bench.benchmark({"BC00010"}, "Northwind", first_year=2019)["stats"]
-    assert s["days_per_well"]["target"]["standing"] == "ahead", "P86"
-    assert s["boe_12"]["target"]["standing"] == "in line", "every well the same: better than none, worse than none"
-    assert s["treated_m"]["target"]["standing"] is None
+    assert s["days_per_well"]["target"]["quartile"] == 1, "P86"
+    assert s["boe_12"]["target"]["quartile"] == 2, "every well the same: P50"
+    assert s["treated_m"]["target"]["quartile"] is None
+    first, other = s["days_per_well"]["operators"][0], s["days_per_well"]["operators"][1]
+    assert (first[0], first[6], first[7]) == ("Northwind", 86, 1)
+    assert (other[3], other[6], other[7]) == (20, 39, 3), "20 days: better than none, level with 25 of 32"
+    assert s["treated_m"]["operators"][0][6:] == [None, None]
     slow = bench.benchmark({"BC00070"}, "Company 7", first_year=2019)["stats"]["days_per_well"]["target"]
-    assert slow["standing"] == "ahead" and slow["rank"] is None, "2 wells: compared, not ranked"
+    assert slow["quartile"] == 1 and slow["rank"] is None, "2 wells: placed, not ranked"
+
+
+def test_benchmark_trend_has_the_peers_middle_half(bench):
+    t = bench.benchmark({"BC00010"}, "Northwind", first_year=2019)["trend"]["days_per_well"]
+    assert (t["peer_p25"], t["peer"], t["peer_p75"]) == ([20], [20], [20])
+
+
+def test_benchmark_league_table(bench):
+    """Every operator listed (5+ wells) on at least half the ranked metrics, scored by the average percentile of its
+    medians: per group (Drilling, Completions, Results) and overall; ranked best first, level scores sharing a rank;
+    the quartile is the operator's place in the table (the top quarter of the operators = 1)."""
+    lt = bench.benchmark({"BC00010"}, "Northwind", first_year=2019)["league"]
+    assert lt["groups"] == ["Drilling", "Completions", "Results"] and lt["metrics"] == 6
+    top = lt["rows"][0]
+    assert top == {"operator": "Northwind", "wells": 5, "mine": True, "scores": [86, 50, 50], "overall": 62,
+                   "quartile": 1, "rank": 1, "metrics": 6}
+    assert [r["rank"] for r in lt["rows"]] == [1, 2, 2, 2, 2, 2], "five operators level at 46"
+    assert lt["rows"][1]["overall"] == 46 and lt["rows"][1]["quartile"] == 1, "rank 2 of 6: still the top quarter"

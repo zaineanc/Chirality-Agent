@@ -13,17 +13,18 @@ MIN_WELLS = 5          # an operator is listed and ranked with this many wells w
 DEFAULT_FIRST_YEAR = 2019  # bottom-hole coordinates and today's pad drilling start about then
 # key, label, unit, better ("low" / "high"; None = a design choice, shown but never ranked), digits, group
 METRICS = [
-    ("days_per_well", "Drilling days per well", "days", "low", 1, "Drilling"),
-    ("metres_per_day", "Metres per drilling day", "m/day", "high", 0, "Drilling"),
-    ("td_m", "Measured depth", "m", None, 0, "Drilling"),
+    # labels short, in the app's abbreviations (12-mo = the first 12 producing months)
+    ("days_per_well", "Days/well", "days", "low", 1, "Drilling"),
+    ("metres_per_day", "Drill rate", "m/day", "high", 0, "Drilling"),
+    ("td_m", "MD", "m", None, 0, "Drilling"),
     ("treated_m", "Treated length", "m", None, 0, "Completions"),
-    ("frac_stages", "Frac stages", "stages", None, 0, "Completions"),
+    ("frac_stages", "Stages", "stages", None, 0, "Completions"),
     ("stage_spacing", "Stage spacing", "m", None, 0, "Completions"),
-    ("stages_per_day", "Stages per frac day", "stages/day", "high", 1, "Completions"),
-    ("rr_to_frac", "Rig release to frac", "days", None, 0, "Completions"),
-    ("boe_12_per_100m", "First-year production per 100 m", "boe", "high", 1, "Results"),
-    ("boe_12", "First-year production", "boe", "high", 0, "Results"),
-    ("water_per_boe_12", "First-year water per boe", "m³/boe", "low", 3, "Results"),
+    ("stages_per_day", "Stages/day", "stages/day", "high", 1, "Completions"),
+    ("rr_to_frac", "RR to frac", "days", None, 0, "Completions"),
+    ("boe_12_per_100m", "12-mo boe/100 m", "boe", "high", 1, "Results"),
+    ("boe_12", "12-mo boe", "boe", "high", 0, "Results"),
+    ("water_per_boe_12", "12-mo water/boe", "m³/boe", "low", 3, "Results"),
 ]
 
 
@@ -54,11 +55,47 @@ def _wells():
     return m, forms, legal, groups
 
 
-def _standing(percentile):
-    """Ahead of the peers at P60 or above, behind at P40 or below, else in line (None without a percentile)."""
+def _placed(med, values, better):
+    """Where a median sits among the peer wells: 100 x the share it does better than (for a design choice: the share
+    below it), a level well counting half."""
+    if not len(values):
+        return None
+    beaten = (values > med).mean() if better == "low" else (values < med).mean()
+    return int(round(100 * (beaten + (values == med).mean() / 2)))
+
+
+def _quartile(percentile):
+    """1 = the best quarter of the peer wells (P75 and up), 2 = P50-75, 3 = P25-50, 4 = below P25."""
     if percentile is None:
         return None
-    return "ahead" if percentile >= 60 else "behind" if percentile <= 40 else "in line"
+    return 1 if percentile >= 75 else 2 if percentile >= 50 else 3 if percentile >= 25 else 4
+
+
+def _league(stats, wells_by_company, group_name):
+    """The operators ranked on every ranked metric together: each listed (MIN_WELLS+ wells) on at least half of them,
+    scored by the average percentile of its medians, per metric group and overall; best first, level scores sharing a
+    rank (1, 2, 2, 4). Its quartile is its place in the table (the top quarter of the operators = 1): averages of
+    percentiles crowd round P50, so a quartile of the score would put most operators in the middle two."""
+    ranked = [(key, group) for key, _, _, better, _, group in METRICS if better]
+    groups = list(dict.fromkeys(group for _, group in ranked))
+    marks = {}
+    for key, group in ranked:
+        for op in stats[key]["operators"]:
+            marks.setdefault(op[0], []).append((group, op[6]))
+    rows = []
+    for company, got in marks.items():
+        if len(got) * 2 < len(ranked):
+            continue
+        scores = [[p for g, p in got if g == group] for group in groups]
+        overall = int(round(sum(p for _, p in got) / len(got)))
+        rows.append({"operator": company, "wells": int(wells_by_company.get(company, 0)), "mine": company == group_name,
+                     "scores": [int(round(sum(s) / len(s))) if s else None for s in scores], "overall": overall,
+                     "metrics": len(got)})
+    rows.sort(key=lambda r: (-r["overall"], not r["mine"], r["operator"]))
+    for k, r in enumerate(rows):
+        r["rank"] = rows[k - 1]["rank"] if k and r["overall"] == rows[k - 1]["overall"] else k + 1
+        r["quartile"] = min(4, (r["rank"] - 1) * 4 // len(rows) + 1)
+    return {"groups": groups, "metrics": len(ranked), "rows": rows}
 
 
 def _pct(values, q):
@@ -113,20 +150,22 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
         peer = {"n": int(len(v)), **{f"p{q}": _round(_pct(v, q), digits) for q in (10, 25, 50, 75, 90)}}
         by = values.groupby("company")[key]
         listed = by.size()[lambda s: s >= MIN_WELLS].index
-        ops = [[c, int(by.size()[c]), _round(by.quantile(0.25)[c], digits), _round(by.median()[c], digits),
-                _round(by.quantile(0.75)[c], digits), c == group_name] for c in listed]
+        # [name, wells, P25, median, P75, is the chosen one, percentile among peer wells, quartile (ranked metrics)]
+        ops = []
+        for c in listed:
+            placed = _placed(float(by.median()[c]), v, better) if better else None
+            ops.append([c, int(by.size()[c]), _round(by.quantile(0.25)[c], digits), _round(by.median()[c], digits),
+                        _round(by.quantile(0.75)[c], digits), c == group_name, placed, _quartile(placed)])
         ops.sort(key=lambda o: o[3], reverse=better == "high")
         target = {"n": 0, "median": None, "p25": None, "p75": None, "percentile": None, "rank": None, "ranked": None,
-                  "standing": None}
+                  "quartile": None}
         own = values[values.company == group_name][key]
         if len(own):
             med = float(own.median())
-            # the share of peer wells it does better than, a level well counting half
-            beaten = ((v > med).mean() if better == "low" else (v < med).mean()) + (v == med).mean() / 2
-            percentile = int(round(100 * beaten)) if len(v) else None
+            percentile = _placed(med, v, better)
             target.update(n=int(len(own)), median=_round(med, digits), p25=_round(own.quantile(0.25), digits),
                           p75=_round(own.quantile(0.75), digits), percentile=percentile,
-                          standing=_standing(percentile) if better else None)
+                          quartile=_quartile(percentile) if better else None)
             if better and group_name in listed:
                 target.update(rank=[o[0] for o in ops].index(group_name) + 1, ranked=len(ops))
         stats[key] = {"peer": peer, "target": target, "operators": ops}
@@ -134,6 +173,8 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
         yearly = values.groupby("year")[key]
         own_yearly = values[values.company == group_name].groupby("year")[key].median()
         trend[key] = {"years": years, "peer": [_round(yearly.median()[y], digits) for y in years],
+                      "peer_p25": [_round(yearly.quantile(0.25)[y], digits) for y in years],
+                      "peer_p75": [_round(yearly.quantile(0.75)[y], digits) for y in years],
                       "target": [_round(own_yearly.get(y), digits) for y in years]}
 
     wells = peers[mine].sort_values("spud_date")
@@ -149,6 +190,6 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
         "years": span,
         "in_formation": int(len(in_years)),
         "metrics": [{"key": k, "label": l, "unit": u, "better": b, "digits": d, "group": g} for k, l, u, b, d, g in METRICS],
-        "stats": stats, "trend": trend,
+        "stats": stats, "trend": trend, "league": _league(stats, peers.company.value_counts(), group_name),
         "wells": {"fields": columns, "rows": rows},
     }

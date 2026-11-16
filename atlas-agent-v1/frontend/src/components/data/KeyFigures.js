@@ -15,10 +15,10 @@ export default function KeyFigures({ columns, rows }) {
         <thead>
           <tr>
             <th style={{ ...s.th, textAlign: "left" }} />
-            <th style={s.th}>{columns.latest}{columns.preliminary && <span style={s.badge}>preliminary</span>}</th>
-            <th style={s.th}>vs last month</th>
-            <th style={s.th}>vs a year earlier</th>
-            <th style={s.th}>Range average</th>
+            <th style={s.th}>{columns.latest}{columns.preliminary && <span style={s.badge}>prelim.</span>}</th>
+            <th style={s.th}>MoM</th>
+            <th style={s.th}>YoY</th>
+            <th style={s.th}>Avg</th>
             <th style={{ ...s.th, textAlign: "left" }}>Trend</th>
           </tr>
         </thead>

@@ -474,7 +474,7 @@ function selectionView(result, x) {
         sub: last >= 12 ? `${num(m.boe_day[last - 12])} boe/day in ${monthLabel(months[last - 12])}` : null, hide: !producing },
       { key: "wells", label: "Wells", value: num(t.wells), sub: `${num(t.by_status?.producing || 0)} producing`, hide: !t.wells },
       { key: "cut", label: "Water cut", value: water + liquids > 0 ? `${((water / (water + liquids)) * 100).toFixed(0)}%` : null,
-        sub: "water ÷ (water + liquids)", hide: !(water + liquids > 0) },
+        hide: !(water + liquids > 0) },
       { key: "inc", label: "Incidents, 5 years", value: num(t.incidents_5y), hide: !t.incidents_5y },
       { key: "moves", label: "Operator changes since 2022", value: num(t.moves_since_2022), hide: !t.moves_since_2022 }
     ],
