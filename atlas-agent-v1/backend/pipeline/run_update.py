@@ -14,6 +14,7 @@ from .step3_conformed.conformed import build_conformed_safely
 from .step2_companies.company_candidates import write_candidates
 from ..app.pages.map_data import prepare as prepare_map
 from ..db import optimize as optimize_database
+from ..db.health import check_database as check_health, summary_lines as health_lines
 from ..documents.embeddings import get_model
 from ..documents.registry import SOURCES
 from ..documents.vector_store import save_db, load_db, remove_db
@@ -137,7 +138,7 @@ def _picked(keys):
 def _step_count(keys):
     """How many steps update_all_sources will take (for the progress display)."""
     documents, provinces, aer, pipeline = _picked(keys)
-    return len(documents) + len(provinces) + (aer is None or bool(aer)) + (pipeline is None or bool(pipeline)) + 8  # company groups, conformed tables, gold tables, monthly series, exports, map, link suggestions, statistics
+    return len(documents) + len(provinces) + (aer is None or bool(aer)) + (pipeline is None or bool(pipeline)) + 9  # company groups, conformed tables, gold tables, monthly series, exports, map, link suggestions, statistics, health
 
 
 def _update_all(keys, steps):
@@ -238,6 +239,21 @@ def _update_all(keys, steps):
         print(f"[database] Statistics refreshed ({optimize_database():.0f} s)")
     except Exception as e:
         print(f"[database] Statistics not refreshed [{alerts.record('db_statistics', e).code}]: {e}")
+    steps.advance()
+    # Then the database's health check on what is now stored (db/health.py; kept in quality_checks): a failure (a broken
+    # file, a table emptied, unreadable volume files, too little disk) is a failure of the update; warnings are printed
+    steps.item("Database health")
+    try:
+        report = check_health()
+        for line in health_lines(report):
+            print(line)
+        if report["status"] == "fail":
+            bad = "; ".join(f"{c['check']}: {c['detail'] or c['value']}" for c in report["checks"] if c["status"] == "fail")
+            alerts.record("db_health", alerts.AtlasError("E302", bad or "a health check failed"))
+            failed.append("db_health")
+    except Exception as e:
+        print(f"[health] Not checked [{alerts.record('db_health', e).code}]: {e}")
+        failed.append("db_health")
     steps.advance()
     if failed:
         print(f"Update finished with failures: {', '.join(failed)} (codes and what to do at the end of the run)")

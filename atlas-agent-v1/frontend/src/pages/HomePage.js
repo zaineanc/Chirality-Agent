@@ -262,9 +262,12 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     }
     setMapTargets(names);
   };
-  // "Show on map" from Operator Data: that operator and province, every other filter cleared; an area becomes the Field
-  // filter when the map knows a field by that name (Petrinex / BCER fields; Saskatchewan pools and townships aren't)
+  // "Show on map" from Operator Data or Benchmarks: that operator and province, every other filter cleared; an area becomes
+  // the Field filter when the map knows a field by that name (Petrinex / BCER fields; Saskatchewan pools and townships
+  // aren't); a formation (Benchmarks) becomes the Formation filter once the map lists the operator's formations, then the
+  // field from that formation's list
   const pendingField = useRef(null);
+  const pendingFormation = useRef(null);
   const pendingFly = useRef(null);  // a picked point's place, flown to once the map has framed its operator
   const fieldNamed = (fields, name) => (fields || []).find(([f]) => String(f).toLowerCase() === String(name).toLowerCase())?.[0];
   useEffect(() => {
@@ -274,28 +277,47 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     pickOperators(targets);
     setMapProvince(province);
     setFormation(null);
-    setField(same && mapRequest.area ? fieldNamed(summary?.fields, mapRequest.area) || null : null);
-    pendingField.current = same ? null : mapRequest.area || null;  // else: once the map's list for them arrives
+    pendingFormation.current = mapRequest.formation || null;
+    if (mapRequest.formation) {  // the formation first; the field waits for the formation's own list
+      setField(null);
+      pendingField.current = mapRequest.area || null;
+      if (same) resolveFormation(summary);  // nothing else changes: the map's list is already here
+    } else {
+      setField(same && mapRequest.area ? fieldNamed(summary?.fields, mapRequest.area) || null : null);
+      pendingField.current = same ? null : mapRequest.area || null;  // else: once the map's list for them arrives
+    }
     const p = mapRequest.pick;  // a well or facility opened in Operator Data: picked, flown to, its Details open
     if (p) {
       setPicked({ kind: p.kind, id: p.id });
       // the map frames the operator once its summary arrives: fly after that, or now when nothing changes
       const place = p.lat != null && p.lon != null ? { lat: p.lat, lon: p.lon, zoomIn: true } : null;
-      if (same && !formation && !field) setFlyTo(place);
+      if (same && !formation && !field && !mapRequest.formation) setFlyTo(place);
       else pendingFly.current = place;
       openPanel("details");
     } else if (!phone) setPanel("filters");
   }, [mapRequest?.at]);  // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!summary || !pendingFly.current) return;
+  useEffect(() => {  // after the formation and field asked for are set: each re-frames the map
+    if (!summary || !pendingFly.current || pendingFormation.current || pendingField.current) return;
     setFlyTo(pendingFly.current);
     pendingFly.current = null;
   }, [summary]);
+  // the formation asked for, from the map's list for the operators shown (an unknown one leaves every formation)
+  // a fly that waited for the filters, now: when nothing more will re-frame the map (a name the map doesn't list)
+  const flyNow = () => { if (pendingFly.current) { setFlyTo(pendingFly.current); pendingFly.current = null; } };
+  const resolveFormation = list => {
+    if (!pendingFormation.current || !list) return;
+    const match = fieldNamed(list.formations, pendingFormation.current);
+    pendingFormation.current = null;
+    if (match) setFormation(match);
+    else if (!pendingField.current) flyNow();
+  };
+  useEffect(() => { resolveFormation(summary); }, [summary]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!pendingField.current || !summary) return;
+    if (!pendingField.current || !summary || pendingFormation.current) return;
     const match = fieldNamed(summary.fields, pendingField.current);
     pendingField.current = null;
     if (match) setField(match);
+    else flyNow();
   }, [summary]);  // eslint-disable-line react-hooks/exhaustive-deps
   const clearFilters = () => {
     pickOperators([]);

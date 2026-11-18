@@ -200,7 +200,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
           <ErrorBoundary key={page}>
             {page === "report" && <ReportPage report={demo ? null : lastReport} job={demo ? null : job} reportRunning={!demo && reportRunning} />}
             {page === "data" && <DataPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} demoTarget={demo?.operator} />}
-            {page === "benchmarks" && <BenchmarkPage status={benchStatus} dataVersion={dataVersion} account={account}
+            {page === "benchmarks" && <BenchmarkPage status={benchStatus} dataVersion={dataVersion} account={account} onShowOnMap={showOnMap}
               tour={demoStep?.bench ? { ...demoStep.bench, well: demoStep.bench.well ? demo.well || "" : "", at: demo.step } : null} />}
             {page === "incidents" && <IncidentsPage status={status} dataVersion={dataVersion} />}
             {page === "acquisitions" && <AcquisitionsPage status={status} dataVersion={dataVersion} />}

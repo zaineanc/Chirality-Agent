@@ -101,7 +101,7 @@ Run everything from `atlas-agent-v1/` (`python main.py`; scripts importing `back
 **Terminal menu (`main.py`)**: 1 update + report · 2 the app (builds `frontend/build` when stale, one uvicorn on
 :8000) · 3 update data · 4 report · 5 CSV exports · 6 check the database connection · 7 list tables · 8 monthly
 series to the export database · 9 update then 8 · 10 update only failed / unchecked sources · 11 developer mode
-(backend :8000 with reload + React dev server :3000) · 12 move volumes to Parquet · 13 copy them back. Every choice
+(backend :8000 with reload + React dev server :3000) · 12 move volumes to Parquet · 13 copy them back · 14 database health. Every choice
 asks `Continue? [y/n]` (pipe it: `printf '7\ny\n' | python main.py`). `LOCKED` options take the shared run lock and
 need a `RUN_LABELS` entry.
 
@@ -302,6 +302,15 @@ need a `RUN_LABELS` entry.
   the most metrics (`App.js demoWellOf`) and shows the ruler (`MapView measure`), Compare (own + a BC peer), the new
   table columns, one 3D step on the anonymized AB client well, Benchmarks (Overview, Ranking, Box, History, one well,
   Guide via BenchmarkPage `tour`) and Operators on its own operator. Checked: no other target name on any step.
+- 2026-11-18: **Database health check** (`backend/db/health.py`): the update's last step and menu 14 (read only).
+  Integrity (quick_check), unused space, WAL size, free disk, missing / empty / leftover tables, tables that shrank since
+  the last check (20 %+ and 1,000+ rows = warn, emptied = fail), every Parquet file readable, overdue / failed sources.
+  The update stores results and every table's rows in `quality_checks` (source `db_health`); a fail = update failure
+  `db_health` (E302). First scan of the real DB (snapshot 2026-11-18): healthy; only warning = the 6 `bc_title*` tables.
+- 2026-11-18: **Benchmarks → Map** (after Guide): Home's map with the bar's operator, BC, formation and field (no
+  spud-year filter on Home) and the picked well opened. Member: own operator only; admin: a menu adds the peer group
+  (every operator). Home's `mapRequest` takes `formation` (resolved by name from the map's list, then the field; the
+  fly waits for both).
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

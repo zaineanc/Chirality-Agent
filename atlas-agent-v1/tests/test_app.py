@@ -149,9 +149,18 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
     from backend.pipeline import update_log
     monkeypatch.setattr(update_log, "start", lambda engine, sources=None: None)   # no update log written to the real database
     monkeypatch.setattr(build_db, "write_candidates", lambda: (calls.append("candidates"), ("x", 0))[1])
+    healthy = {"status": "pass", "checks": []}
+    monkeypatch.setattr(build_db, "check_health", lambda: calls.append("health") or healthy)   # nor its health check
     assert build_db.update_all_sources(keys=["nothing"]) == []
-    assert calls == ["companies", "summary", "monthly", "exports", "map", "candidates", "stats"], \
-        "the exports, then the map's cache, from what's stored; the planner's statistics last"
+    assert calls == ["companies", "summary", "monthly", "exports", "map", "candidates", "stats", "health"], \
+        "the exports, then the map's cache, from what's stored; the planner's statistics, then the health check last"
+    # a database that fails its health check is a failure of the update; a warning isn't
+    monkeypatch.setattr(build_db, "check_health", lambda: {"status": "fail", "checks": [
+        {"check": "integrity", "status": "fail", "value": "", "detail": "page 3 broken"}]})
+    assert build_db.update_all_sources(keys=["nothing"]) == ["db_health"]
+    monkeypatch.setattr(build_db, "check_health", lambda: {"status": "warn", "checks": []})
+    assert build_db.update_all_sources(keys=["nothing"]) == []
+    monkeypatch.setattr(build_db, "check_health", lambda: healthy)
 
     def fail():
         raise ValueError("boom")
@@ -177,6 +186,7 @@ def test_update_runs_only_the_sources_named(monkeypatch):
     monkeypatch.setattr(build_db, "build_conformed_safely", lambda: calls.append("conformed") or True)
     monkeypatch.setattr(build_db, "prepare_map", lambda: (False, 0.1))   # never the real database's map cache
     monkeypatch.setattr(build_db, "optimize_database", lambda: 0.1)        # nor its statistics
+    monkeypatch.setattr(build_db, "check_health", lambda: {"status": "pass", "checks": []})   # nor its health check
     monkeypatch.setattr(build_db, "write_candidates", lambda: ("x", 0))
     monkeypatch.setattr(build_db, "update_source", lambda source: calls.append(f"document {source.key}"))
     monkeypatch.setattr(build_db, "update_volumetric", lambda province: calls.append(f"volumes {province}") and [])

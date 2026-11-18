@@ -10,10 +10,10 @@ import { PEER_HELP, WELL_HELP, TABLE_HELP, LEAGUE_HELP, METRIC_HELP, scoreHelp, 
 import InfoTip from "../components/common/InfoTip";
 import Icon from "../components/common/Icon";
 import BenchmarkGuide from "../components/benchmark/BenchmarkGuide";
-import { BookOpen } from "lucide-react";
+import { BookOpen, MapPin } from "lucide-react";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
-import { getBcBenchmark } from "../api/client";
+import { getBcBenchmark, getMapSearch } from "../api/client";
 import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
 
 // Benchmarks (Rushmore-style, docs/research/2026-11-13-bc-drilling-completions-benchmark.md; every number from
@@ -46,7 +46,10 @@ function useBox() {
 }
 
 // tour: the guided demo's step here ({ view, chart, well, guide: a Guide tab }), null outside the demo
-export default function BenchmarkPage({ status, dataVersion, account, tour = null }) {
+// onShowOnMap({ targets, province, formation, area, pick }): Home's map with the bar's filters (App). What it may show
+// follows what the account sees by name: the operator's own wells (and the picked well) for everyone; the whole peer
+// group (every operator in the formation and field) for the admin only, so an anonymous peer is never pointed out.
+export default function BenchmarkPage({ status, dataVersion, account, tour = null, onShowOnMap }) {
   const member = account?.role !== "admin";   // a member's peers are always anonymous (the backend enforces it too)
   const phone = useMediaQuery(PHONE);
   const all = useMemo(() => status?.target_operators || [], [status]);
@@ -214,6 +217,19 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   };
   const tableFor = mode === LEAGUE ? leagueTable : mode === OVERVIEW ? overviewTable : table;
 
+  // Show on map: the bar's operator, BC, formation and field (Home has no spud-year filter), the picked well opened
+  const showOnMap = async which => {
+    const base = { province: "BC", formation: titleCase(g.formation_name || ""), area: g.field || null };
+    if (which === "peers" && !member) return onShowOnMap({ ...base, targets: [] });
+    let pick = null;
+    if (well) {
+      const found = await getMapSearch(String(well), [shown], "BC").catch(() => []);
+      const hit = found.find(f => f.kind === "well" && String(f.id) === String(well));
+      if (hit) pick = { kind: "well", id: hit.id, lat: hit.lat, lon: hit.lon };
+    }
+    return onShowOnMap({ ...base, targets: [shown], pick });
+  };
+
   const span = data?.years;
   const yearOptions = span ? Array.from({ length: span[1] - span[0] + 1 }, (_, k) => span[0] + k) : [];
   const fieldTotal = (data?.fields || []).reduce((n, f) => n + f[1], 0);
@@ -250,11 +266,11 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
       <div className="data-filters bench-filters" style={s.bar} role="region" aria-label="Peer group">
         <div style={s.barInner}>
           <OperatorSelect targets={targets} value={shown} onChange={setTarget} labelClassName="filter-label" />
-          <SearchSelect label="Formation" value={g?.formation ?? formation} width={150}
+          <SearchSelect label="Formation" value={g?.formation ?? formation} width={140}
             options={(data?.formations || []).map(([c, n, w]) => [c, n, w])}
             onChange={v => { setFormation(v); setField(""); setYears([null, null]); setWell(""); }} />
           {(data?.fields || []).length > 1 && (
-            <SearchSelect label="Field" value={g?.field ?? ""} width={150}
+            <SearchSelect label="Field" value={g?.field ?? ""} width={140}
               options={[["", "All", fieldTotal], ...data.fields.map(([f, w]) => [f, titleCase(f), w])]}
               onChange={v => { setField(v); setWell(""); }} />
           )}
@@ -275,7 +291,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
             </div>
           )}
           {ownWells.length > 0 && (
-            <SearchSelect label="Well" value={well} width={190}
+            <SearchSelect label="Well" value={well} width={160}
               options={[["", "All", ownWells.length], ...ownWells.map(w => [w.key, `${w.key} · ${w.label}`, null])]} onChange={setWell} />
           )}
           <div className="bench-wide" style={s.control}>
@@ -286,6 +302,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
               {g?.operators < 5 && <span style={{ color: C.gold, fontSize: 12.5 }}>&lt;5 ops</span>}
               <InfoTip label="About the peer group">{W ? WELL_HELP : PEER_HELP}</InfoTip>
               {data && <button type="button" style={s.guide} onClick={() => setGuide(true)}><Icon as={BookOpen} />Guide</button>}
+              {data && g && onShowOnMap && <MapButton peers={!member} name={shown} onPick={showOnMap} />}
             </span>
           </div>
         </div>
@@ -408,6 +425,33 @@ function Help({ parts }) {
   );
 }
 
+// Map: the operator's wells on Home's map; for the admin a choice of the operator or the whole peer group
+function MapButton({ peers, name, onPick }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = e => { if (!box.current?.contains(e.target)) setOpen(false); };
+    const key = e => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", key); };
+  }, [open]);
+  const go = which => { setOpen(false); onPick(which); };
+  return (
+    <span ref={box} style={s.mapWrap}>
+      <button type="button" style={s.guide} aria-haspopup={peers ? "menu" : undefined} aria-expanded={peers ? open : undefined}
+        title="Show on map" onClick={() => (peers ? setOpen(o => !o) : go("own"))}><Icon as={MapPin} />Map</button>
+      {open && (
+        <span role="menu" style={s.mapMenu}>
+          <button type="button" role="menuitem" style={s.mapItem} className="bench-row" onClick={() => go("own")}>{name}</button>
+          <button type="button" role="menuitem" style={s.mapItem} className="bench-row" onClick={() => go("peers")}>Peer group</button>
+        </span>
+      )}
+    </span>
+  );
+}
+
 function Chips({ options, value, onChange, label, scroll = false }) {
   return (
     <div style={scroll ? s.chipsScroll : s.chips} role="group" aria-label={label}>
@@ -428,6 +472,12 @@ const s = {
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   row: { display: "inline-flex", alignItems: "center", gap: 6 },
   guide: { ...ui.chip, padding: "3px 10px", fontSize: 12.5, marginLeft: 6 },
+  mapWrap: { position: "relative", display: "inline-flex" },
+  mapMenu: { position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 40, minWidth: 180, padding: 4, display: "flex",
+             flexDirection: "column", background: C.header, border: `1px solid ${C.border}`, borderRadius: R.control,
+             boxShadow: "0 6px 18px rgba(0,0,0,0.4)" },
+  mapItem: { background: "none", border: "none", borderRadius: R.control - 2, padding: "7px 10px", textAlign: "left",
+             color: C.textSoft, fontFamily: "inherit", fontSize: 13.5, cursor: "pointer", whiteSpace: "nowrap" },
   anon: { ...ui.chip, ...ui.chipOn, padding: "3px 10px", fontSize: 12.5, fontWeight: 600, cursor: "default" },
   select: { ...ui.input, minWidth: 0, padding: "6px 10px", cursor: "pointer", maxWidth: "100%" },
   body: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "12px 20px 14px", display: "grid",

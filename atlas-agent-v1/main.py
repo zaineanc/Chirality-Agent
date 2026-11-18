@@ -41,6 +41,8 @@ OPTIONS = {
     "13": ("Copy the Parquet volume files into the database (the way back, or after switching to a company server)",
            "Copies the Parquet volume files into the database set in .env, checks every month, then Atlas reads the "
            "database. The files are kept."),
+    "14": ("Check the database's health: integrity, space, tables, volume files, overdue sources (changes nothing)",
+           "Runs the health checks every update ends with and prints them. Reads only."),
 }
 MENU = "\nAtlas by Chirality — Oil & Gas E&P Tool\n" + "".join(f"  {k}  {label}\n" for k, (label, _) in OPTIONS.items())
 
@@ -179,6 +181,9 @@ def run(choice):
         case "13":
             from backend.db.volume_migration import move_to_database
             move_to_database()
+        case "14":
+            from backend.db.health import print_health
+            print_health()
         case _:
             print("Not a valid input.")
 
