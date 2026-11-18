@@ -1,3 +1,5 @@
+import { BOE_D } from "../../utils/rate";
+
 // Conversions, colours and number formats shared by the Data overview and its panels (the same factors as the
 // backend's summaries and reports: one place, so the page can't drift from them)
 export const BBL_PER_M3 = 6.2898;            // 1 m³ = 6.2898 barrels
@@ -33,7 +35,7 @@ export const rangeRate = (total, rows, rate) => {
   if (!rows.length) return null;
   return rate === "day" ? total / rows.reduce((sum, r) => sum + r.days, 0) : total / rows.length;
 };
-export const unitFor = (unit, rate) => (rate === "day" ? `${unit}/d` : `${unit}/mo`);
+export const unitFor = (unit, rate) => (rate === "day" ? (unit === "boe" ? BOE_D : `${unit}/d`) : `${unit}/mo`);
 
 // A change's colour: green when it moves in the operator's favour, red when against (upIsGood says which way is good
 // for the measure: more production is good, more water to handle is bad); grey when it rounds to no change. Always

@@ -8,6 +8,7 @@ import { BLUE, AQUA, ORANGE, TOTAL, BBL_PER_M3, BOE_PER_E3M3, whole, compact, pc
 import { STATUS, markStyle } from "../../constants/map";
 import { postMapSelectionDetails, postMapCompare } from "../../api/client";
 import { DEAL_FACILITIES } from "../../utils/deals";
+import { BOE_D } from "../../utils/rate";
 import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
 import { ChevronLeft, ChevronRight, RotateCcw, X } from "lucide-react";
 import Icon from "../common/Icon";
@@ -32,7 +33,7 @@ const RATES = [["day", "Daily"], ["month", "Monthly"]];
 const perDay = chart => /\/d$/.test(chart.unit || "");
 function atRate(chart, rate) {
   if (!chart || rate !== "month" || !perDay(chart)) return chart;
-  return { ...chart, unit: chart.unit.replace(/\/d$/, "/mo"),
+  return { ...chart, unit: chart.unit.replace(/^avg /, "").replace(/\/d$/, "/mo"),
            series: chart.series.map(x => ({ ...x, values: x.values.map((v, i) => (v == null ? null : v * daysIn(chart.months[i]))) })) };
 }
 function RateSwitch({ chart, rate, onRate }) {
@@ -275,7 +276,7 @@ function productionCharts({ months, oil = [], cond = [], gas = [], water = [], b
   const perDay = (v, f = 1) => v.map((x, i) => (x == null ? null : (x * f) / daysIn(months[i])));
   const any = v => v.some(x => x > 0);
   const total = boe || months.map((m, i) => ((oil[i] || 0) + (cond[i] || 0)) * BBL_PER_M3 / daysIn(m) + (gas[i] || 0) * BOE_PER_E3M3 / daysIn(m));
-  const charts = [{ key: "boe", label: "Production", unit: "boe/d", months, series: onlyOne([
+  const charts = [{ key: "boe", label: "Production", unit: BOE_D, months, series: onlyOne([
     { key: "total", label: "Total", color: TOTAL, values: total },
     ...(any(oil) ? [{ key: "oil", label: "Oil", color: BLUE, values: perDay(oil, BBL_PER_M3) }] : []),
     ...(any(cond) ? [{ key: "cond", label: "Condensate", color: AQUA, values: perDay(cond, BBL_PER_M3) }] : []),
@@ -363,11 +364,11 @@ function wellView(d) {
   return {
     kpis: [
       { key: "latest", label: months.length ? `Prod. · ${monthLabel(months[months.length - 1])}` : "Prod.",
-        value: boe.length ? num(boe[boe.length - 1], 1) : null, unit: "boe/d", hide: !producing },
-      { key: "avg", label: "12-mo avg", value: num(d.boe_day_12m, 1), unit: "boe/d",
+        value: boe.length ? num(boe[boe.length - 1], 1) : null, unit: BOE_D, hide: !producing },
+      { key: "avg", label: "12-mo", value: num(d.boe_day_12m, 1), unit: BOE_D,
         hide: !producing || d.boe_day_12m == null },
       { key: "peak", label: "Peak", value: top ? num(top.value, 1) : null,
-        sub: top ? `boe/d · ${monthLabel(top.month)}` : null, hide: !producing },
+        sub: top ? `${BOE_D} · ${monthLabel(top.month)}` : null, hide: !producing },
       { key: "gas", label: "Gas since 2022", value: num(sum(p.gas_e3m3)), unit: "10³m³", hide: !sum(p.gas_e3m3) },
       { key: "liquids", label: "Oil+cond. since 2022", value: num(liquids), unit: "bbl", hide: !liquids },
       { key: "water", label: "Water since 2022", value: num(sum(p.water_m3)), unit: "m³", hide: !sum(p.water_m3) }
@@ -442,7 +443,7 @@ function selectionView(result, x) {
   const producing = anyValue(m.boe_day);
   const byStatus = STATUS.filter(([k]) => t.by_status?.[k]);
   const charts = months.length ? [
-    { key: "boe", label: "Production", unit: "boe/d", months, series: onlyOne([
+    { key: "boe", label: "Production", unit: BOE_D, months, series: onlyOne([
       { key: "total", label: "Total", color: TOTAL, values: m.boe_day },
       { key: "oil", label: "Oil", color: BLUE, values: m.oil_bbl_day },
       { key: "cond", label: "Condensate", color: AQUA, values: m.cond_bbl_day },
@@ -469,9 +470,9 @@ function selectionView(result, x) {
       .filter(Boolean).join(" · "),
     kpis: [
       { key: "boe", label: months.length ? `Prod. · ${monthLabel(months[last])}` : "Prod.",
-        value: num(m.boe_day[last]), unit: "boe/d", hide: !producing },
+        value: num(m.boe_day[last]), unit: BOE_D, hide: !producing },
       { key: "year", label: "YoY", change: { pct: last >= 12 ? pctChange(m.boe_day[last], m.boe_day[last - 12]) : null },
-        sub: last >= 12 ? `${num(m.boe_day[last - 12])} boe/d · ${monthLabel(months[last - 12])}` : null, hide: !producing },
+        sub: last >= 12 ? `${num(m.boe_day[last - 12])} ${BOE_D} · ${monthLabel(months[last - 12])}` : null, hide: !producing },
       { key: "wells", label: "Wells", value: num(t.wells), sub: `${num(t.by_status?.producing || 0)} producing`, hide: !t.wells },
       { key: "cut", label: "WC", value: water + liquids > 0 ? `${((water / (water + liquids)) * 100).toFixed(0)}%` : null,
         hide: !(water + liquids > 0) },
@@ -489,7 +490,7 @@ function selectionView(result, x) {
             <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name || id}</button>
             <span style={s.subLine}>{op} · {statusLabel[status] || status}</span>
           </span>
-          <span style={s.value}>{num(boe, 1)} boe/d</span></>))} /> },
+          <span style={s.value}>{num(boe, 1)} {BOE_D}</span></>))} /> },
       { title: "Wells by status", page: "Wells", size: byStatus.length, render: () => <List items={byStatus.map(([k, label, c]) => (
         <><span style={{ ...s.dot, background: c }} aria-hidden="true" /><span style={s.grow}>{label}</span>
           <span style={s.value}>{num(t.by_status[k])}</span></>))} /> },
@@ -521,8 +522,8 @@ function compareView(x, operators) {
   const both = f => ops.map(o => line(o, f(o.m)));
   const perWell = m => m.boe_day.map((v, i) => (m.wells_reporting[i] ? v / m.wells_reporting[i] : null));
   const charts = months.length ? [
-    { key: "boe", label: "Production", unit: "boe/d", months, series: both(m => m.boe_day) },
-    { key: "perwell", label: "Per well", unit: "boe/d", months, format: v => num(v, 1), series: both(perWell) },
+    { key: "boe", label: "Production", unit: BOE_D, months, series: both(m => m.boe_day) },
+    { key: "perwell", label: "Per well", unit: BOE_D, months, format: v => num(v, 1), series: both(perWell) },
     { key: "liquids", label: "Liquids", unit: "bbl/d", months,
       series: both(m => m.oil_bbl_day.map((v, i) => v + m.cond_bbl_day[i])) },
     { key: "gas", label: "Gas", unit: "10³m³/d", months, format: v => num(v, 1), series: both(m => m.gas_e3m3_day) },
@@ -551,8 +552,8 @@ function compareView(x, operators) {
   const change = v => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
   const at = last >= 0 ? monthLabel(months[last]) : "";
   const rows = [
-    [`Prod. · ${at}`, "boe/d", f => num(f.latest)], ["YoY", null, f => change(f.year)],
-    ["12-mo avg", "boe/d", f => num(f.avg)], [`Per well · ${at}`, "boe/d", f => num(f.perWell, 1)],
+    [`Prod. · ${at}`, BOE_D, f => num(f.latest)], ["YoY", null, f => change(f.year)],
+    ["12-mo", BOE_D, f => num(f.avg)], [`Per well · ${at}`, BOE_D, f => num(f.perWell, 1)],
     ...(ops.some(o => anyValue(o.m.oil_bbl_day) || anyValue(o.m.cond_bbl_day))
       ? [["Liquids", "% of boe, 12-mo", f => pct(f.liquids)]] : []),
     ...(ops.some(o => anyValue(o.m.water_m3_day)) ? [["WC", "12-mo", f => pct(f.cut)]] : []),
@@ -564,7 +565,7 @@ function compareView(x, operators) {
   return {
     sub: `${ops.map(o => o.name).join(" vs ")} · map wells`,
     kpis: ops.flatMap((o, k) => [
-      { key: `boe${k}`, label: `${o.name} · ${at}`, value: num(figures[k].latest), unit: "boe/d" },
+      { key: `boe${k}`, label: `${o.name} · ${at}`, value: num(figures[k].latest), unit: BOE_D },
       { key: `year${k}`, label: "YoY", change: { pct: figures[k].year } }
     ]),
     charts,
@@ -588,7 +589,7 @@ function compareView(x, operators) {
             <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name || id}</button>
             <span style={s.subLine}>{statusLabel[status] || status}</span>
           </span>
-          <span style={s.value}>{num(boe, 1)} boe/d</span></>))} />),
+          <span style={s.value}>{num(boe, 1)} {BOE_D}</span></>))} />),
       ...each("Formations, 12-mo", "Formations", o => (o.d.formations || []).length, o => (
         <Shares empty="No formation." items={(o.d.formations || []).map(([name, share]) => ({ key: name, label: name, share }))} />))
     ]
@@ -600,7 +601,7 @@ function operatorChart(ops, m) {
   const colours = [BLUE, AQUA, ORANGE];
   const top = ops.slice(0, 3);
   const other = m.boe_day.map((v, i) => Math.max(0, v - top.reduce((t, o) => t + o.boe_day[i], 0)));
-  return { key: "operators", label: "By operator", unit: "boe/d", months: m.months, series: [
+  return { key: "operators", label: "By operator", unit: BOE_D, months: m.months, series: [
     ...top.map((o, k) => ({ key: o.operator, label: o.name, color: colours[k], values: o.boe_day })),
     ...(other.some(v => v > 0.5) ? [{ key: "other", label: "Other", color: TOTAL, values: other }] : [])] };
 }

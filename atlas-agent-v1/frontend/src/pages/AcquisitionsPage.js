@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { BOE_D } from "../utils/rate";
 import Card from "../components/common/Card";
 import Figures from "../components/common/Figures";
 import OperatorSelect from "../components/common/OperatorSelect";
@@ -27,8 +28,8 @@ const col = (key, label, format, digits) => ({ key, label, value: r => r.get(key
 const grouped = groups => groups.flatMap(([group, cols]) => cols.map(c => ({ ...c, group })));
 // The production comparison, in both tables; `before` names the first column (a move's "Before", a buyer's "Taken on")
 const production = before => ["Prod., 6-mo before vs after", [
-  col("boe_d_before", `${before} (boe/d)`, avg),
-  col("boe_d_after", "After (boe/d)", avg),
+  col("boe_d_before", `${before} (${BOE_D})`, avg),
+  col("boe_d_after", `After (${BOE_D})`, avg),
   col("change", "Change", pct, 2),
   col("typical_change", "Typical", pct, 2),
   col("vs_typical", "vs typical", pct, 2)]];
@@ -105,7 +106,7 @@ export default function AcquisitionsPage({ status, dataVersion }) {
           { label: "Fac. moved", value: whole(sum.facilities) },
           { label: "Mergers", value: whole(sum.mergers), note: sum.latest_deal ? `latest ${monthLabel(sum.latest_deal)}` : null },
           { label: target ? "Prod. taken on" : "Prod. moved", value: sum.boe_d_before != null ? whole(sum.boe_d_before) : null,
-            note: "boe/d, 6-mo before" },
+            note: `${BOE_D}, 6-mo before` },
           { label: "After", value: sum.change != null ? pct(sum.change) : null,
             note: sum.typical_change != null ? `typical ${pct(sum.typical_change)} · vs typical ${pct(sum.vs_typical)}` : null }]} />
       )}

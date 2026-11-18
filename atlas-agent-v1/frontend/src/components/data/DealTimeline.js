@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { BOE_D } from "../../utils/rate";
 import TimeSeriesChart, { monthLabel } from "./TimeSeriesChart";
 import ColumnChart from "./ColumnChart";
 import { dealMarks, monthsBetween } from "../../utils/deals";
@@ -46,7 +47,7 @@ export default function DealTimeline({ target, moves, production }) {
     return (
       <div style={s.stack}>
         <div style={s.top}>
-          <Legend items={[...(producing ? [{ label: "Prod. (boe/d)", color: BLUE }] : []),
+          <Legend items={[...(producing ? [{ label: `Prod. (${BOE_D})`, color: BLUE }] : []),
                           ...(moved ? [{ label: showing === "deals" ? "Deal (10+ fac. or merger)" : "Fac. bought/sold",
                                          color: C.gold, dashed: true }] : [])]} />
           {deals.length > 0 && (
@@ -60,7 +61,7 @@ export default function DealTimeline({ target, moves, production }) {
           )}
         </div>
         {producing && (
-          <TimeSeriesChart months={months} height={300} unit="boe/d" formatValue={whole} formatEnd={compact}
+          <TimeSeriesChart months={months} height={300} unit={BOE_D} formatValue={whole} formatEnd={compact}
             series={[{ key: "boe", label: "Prod.", color: BLUE, values: boe }]} marks={marks} />
         )}
         {moved && (

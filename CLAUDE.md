@@ -174,6 +174,9 @@ need a `RUN_LABELS` entry.
   "X against its peers" title on Benchmarks; titles are the view's name). Labels concise with standard abbreviations (P50,
   Pctl, Q1, boe/d, YoY, MoM, Hz, ops, 12-mo); anything that needs explaining goes in an InfoTip (`common/InfoTip.js`).
 - Real-world cross-checks cite fetched sources or Atlas queries, never memory.
+- **boe/d is always labelled "avg boe/d"** (user, 2026-11-18): every daily rate is an average (a month's volume ÷ its
+  days, or a 12-month average). One constant, `BOE_D` in `utils/rate.js` (also `rateUnit` / `unitFor`); a month's
+  total stays "boe/mo" (MoreDetails' `atRate` drops "avg"). Report evidence text is unchanged.
 
 ## Data and safety
 - **Git ignores every new `*.csv` and `*.md` except `README.md`** (user, 2026-11-13): briefs, designs, research notes,

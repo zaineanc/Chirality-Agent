@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { namedRows } from "../../utils/rows";
 import { facilityKind } from "../../constants/facilityKinds";
 import { addFacilityIcons } from "../../utils/facilityIcons";
-import { avgAtRate } from "../../utils/rate";
+import { avgAtRate, BOE_D } from "../../utils/rate";
 import RulerControl from "./ruler";
 import {
   BASEMAP_STYLE, WESTERN_CANADA, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
@@ -213,7 +213,7 @@ function pointChooser(items, onChoose) {
     sub.className = "map-chooser-sub";
     sub.textContent = (kind === "well"
       ? ["Well", p.name ? p.label : null, STATUS_NAME[p.status] || p.status,
-         p.boe_day ? `${Math.round(p.boe_day).toLocaleString()} boe/d` : null]
+         p.boe_day ? `${Math.round(p.boe_day).toLocaleString()} ${BOE_D}` : null]
       : ["Facility", p.name ? id : null, p.type, p.status]).filter(Boolean).join(" · ");
     row.append(name, sub);
     row.addEventListener("click", () => onChoose(kind, id));
@@ -561,7 +561,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
         : hit.kind === "incident" ? `${p.date || ""} · ${p.product || "Incident"}`
         : hit.f.layer.id === "moves" ? `${p.month}: ${p.from} → ${p.to}`
         : hit.kind === "facility" ? `${choose}${p.name || p._id} · ${p.type || ""}`
-        : `${choose}${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(avgAtRate(p.boe_day, rateNow.current)).toLocaleString()} ${rateNow.current === "month" ? "boe/mo" : "boe/d"} (12-mo avg)` : ""}`;
+        : `${choose}${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(avgAtRate(p.boe_day, rateNow.current)).toLocaleString()} ${rateNow.current === "month" ? "boe/mo (12-mo avg)" : `${BOE_D} (12-mo)`}` : ""}`;
       tip.setLngLat(hit.f.geometry.type === "Point" ? hit.f.geometry.coordinates : e.lngLat).setText(line).addTo(m);  // a line: at the pointer
     });
     m.getCanvas().addEventListener("mouseleave", () => {

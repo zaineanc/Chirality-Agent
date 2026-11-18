@@ -10,5 +10,8 @@ export const avgAtRate = (perDay, rate) => (perDay == null ? null : rate === "mo
 // one month's average daily rate at the rate picked
 export const monthAtRate = (perDay, month, rate) => (perDay == null || !month ? perDay
   : rate === "month" ? perDay * daysIn(month) : perDay);
-// "boe/d" (a month's or a 12-month average day) / "boe/mo"
-export const rateUnit = (rate, unit = "boe") => (rate === "month" ? `${unit}/mo` : `${unit}/d`);
+// boe a day is always an average (a month's volume ÷ its days, or a 12-month average): every label says so (user,
+// 2026-11-18). A month's total (boe/mo) is not.
+export const BOE_D = "avg boe/d";
+// "avg boe/d" (a month's or a 12-month average day) / "boe/mo"
+export const rateUnit = (rate, unit = "boe") => (rate === "month" ? `${unit}/mo` : unit === "boe" ? BOE_D : `${unit}/d`);

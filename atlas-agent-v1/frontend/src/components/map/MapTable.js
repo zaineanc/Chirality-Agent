@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { BOE_D } from "../../utils/rate";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Download, Table2 } from "lucide-react";
 import { getMapTable, downloadMapTable, postMapTable, downloadMapTableSelection } from "../../api/client";
 import { STATUS } from "../../constants/map";
@@ -16,7 +17,7 @@ import { C, R, ui } from "../../styles/theme";
 const COLUMNS = {
   wells: [["label", "Well", "go"], ["name", "Name", "go"], ["operator_name", "Operator"], ["status", "Status"],
           ["spud", "Spud"], ["direction", "Dir."], ["fluid", "Fluid"], ["field", "Field"], ["formation", "Formation"],
-          ["pool", "Pool"], ["province", "Province"], ["boe_day", "boe/d", "number"], ["boe_12m", "12-mo boe", "number"],
+          ["pool", "Pool"], ["province", "Province"], ["boe_day", BOE_D, "number"], ["boe_12m", "12-mo boe", "number"],
           ["inactive", "Inactive"], ["location", "Location", "go"]],
   facilities: [["id", "Facility", "go"], ["name", "Name", "go"], ["type", "Type"], ["operator_name", "Operator"],
                ["status", "Status"], ["province", "Province"], ["location", "Location", "go"]]
@@ -160,7 +161,7 @@ export default function MapTable({ kinds, query, view, onGo, picked, dataVersion
                     <th key={field} style={{ ...s.th, ...(role === "number" ? s.num : {}) }}
                       aria-sort={on ? (sort.desc ? "descending" : "ascending") : "none"}>
                       <button type="button" style={s.sort} onClick={() => clickSort(field)}>
-                        {field === "boe_day" ? (rate === "month" ? "boe/mo" : "boe/d") : label}
+                        {field === "boe_day" ? (rate === "month" ? "boe/mo" : BOE_D) : label}
                         {on && <Icon as={sort.desc ? ArrowDown : ArrowUp} size={12} />}
                       </button>
                     </th>

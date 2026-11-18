@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { BOE_D } from "../../utils/rate";
 import { markStyle } from "../../constants/map";
 import { Check, ChevronDown, ChevronRight, EyeOff, RotateCcw } from "lucide-react";
 import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR, PIPELINE_COLOUR, GRID_COLOUR, BORDER_COLOUR,
@@ -140,7 +141,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
                   <span style={s.name} title={label}>{label}</span>
                 </div>
               ))}
-              {colourBy === "production" && <span style={s.unit}>{rate === "month" ? "boe/mo" : "boe/d"}, 12-mo avg</span>}
+              {colourBy === "production" && <span style={s.unit}>{rate === "month" ? "boe/mo, 12-mo avg" : `${BOE_D}, 12-mo`}</span>}
             </div>
           )}
         </>
