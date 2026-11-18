@@ -118,6 +118,6 @@ const s = {
   name: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   value: { color: C.text, fontVariantNumeric: "tabular-nums" },
   share: { display: "flex", flexDirection: "column", gap: 2 },
-  track: { height: 4, background: C.header },
-  bar: { height: 4, background: C.gold }
+  track: { height: 4, background: C.surface },
+  bar: { height: 4, background: C.subject }
 };

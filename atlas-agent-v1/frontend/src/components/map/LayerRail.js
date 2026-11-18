@@ -264,7 +264,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
               return (
                 <button key={k} type="button" role="checkbox" aria-checked={on} onClick={() => onNames({ ...names, [k]: !on })}
                   style={{ ...s.tickButton, ...(on ? {} : s.tickOff) }}>
-                  <span style={{ ...s.tick, ...(on ? { background: C.cyan, borderColor: C.cyan } : {}) }} aria-hidden="true">
+                  <span style={{ ...s.tick, ...(on ? { background: C.text, borderColor: C.text } : {}) }} aria-hidden="true">
                     {on && <Icon as={Check} size={10} />}
                   </span>
                   <span style={s.name}>{label}</span>
@@ -285,12 +285,12 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
 }
 
 const s = {
-  rail: { display: "flex", flexDirection: "column", gap: 12, padding: 14, background: C.panel, borderRight: `1px solid ${C.border}`,
+  rail: { display: "flex", flexDirection: "column", gap: 12, padding: 14, background: C.surface, borderRight: `1px solid ${C.line}`,
           overflowY: "auto" },
   floating: { display: "flex", flexDirection: "column", gap: 12, padding: "4px 10px 14px", minWidth: 0 },
   // stays in view while the panel scrolls (short screens), on the panel's own colour
   top: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "4px 6px", minHeight: 30,
-         position: "sticky", top: 0, zIndex: 1, background: "#171f2b", margin: "-4px -10px 0", paddingLeft: 16, paddingRight: 16,
+         position: "sticky", top: 0, zIndex: 1, background: C.surface, margin: "-4px -10px 0", paddingLeft: 16, paddingRight: 16,
          borderBottom: `1px solid ${C.line}` },
   topText: { fontSize: 13, color: C.muted, whiteSpace: "nowrap" },
   topActions: { display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "flex-end" },
@@ -304,10 +304,10 @@ const s = {
   groupButton: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, background: "none", border: "none", padding: "4px",
                  color: C.textSoft, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" },
   groupCount: { fontSize: 12, fontWeight: 400, color: C.muted, whiteSpace: "nowrap" },
-  link: { background: "none", border: "none", padding: "2px 4px", color: C.cyanText, fontFamily: "inherit", fontSize: 12,
+  link: { background: "none", border: "none", padding: "2px 4px", color: C.link, fontFamily: "inherit", fontSize: 12,
           cursor: "pointer", whiteSpace: "nowrap", alignSelf: "flex-start" },
   layer: { display: "flex", flexDirection: "column", borderRadius: R.control, minWidth: 0 },
-  layerOpen: { background: "rgba(29, 40, 56, 0.55)", paddingBottom: 6 },
+  layerOpen: { background: C.hover, paddingBottom: 6 },
   rowLine: { display: "flex", alignItems: "stretch", minWidth: 0 },
   row: { display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0, padding: "7px 6px", background: "none", border: "none",
          borderRadius: R.control, color: C.text, fontFamily: "inherit", fontSize: 14, textAlign: "left", cursor: "pointer" },
@@ -325,7 +325,7 @@ const s = {
   trackOn: { background: C.textSoft, borderColor: C.textSoft },
   knob: { position: "absolute", top: 2, left: 2, width: 10, height: 10, borderRadius: "50%", background: C.muted,
           transition: "left 120ms ease" },
-  knobOn: { left: 14, background: C.ink },
+  knobOn: { left: 14, background: C.onInk },
   chevron: { width: 26, flex: "none", display: "flex", alignItems: "center", justifyContent: "center", background: "none",
              border: "none", borderRadius: R.control, color: C.muted, cursor: "pointer", padding: 0 },
   chevronGap: { width: 26, flex: "none" },
@@ -337,13 +337,13 @@ const s = {
   tickOff: { color: C.muted },
   tick: { width: 14, height: 14, borderRadius: 4, borderWidth: 1.5, borderStyle: "solid", borderColor: C.muted, flex: "none",
           display: "flex", alignItems: "center", justifyContent: "center", color: "#0b0f14", boxSizing: "border-box" },
-  only: { flex: "none", background: "none", border: "none", padding: "2px 4px", color: C.cyanText, fontFamily: "inherit",
+  only: { flex: "none", background: "none", border: "none", padding: "2px 4px", color: C.link, fontFamily: "inherit",
           fontSize: 12, cursor: "pointer" },
   tickLinks: { display: "flex", gap: 8 },
   segmented: { display: "flex", padding: 2, borderRadius: R.control, background: C.raised, margin: "2px 0 4px" },
   segment: { flex: 1, padding: "5px 6px", border: "none", borderRadius: 6, background: "none", color: C.textSoft,
              fontFamily: "inherit", fontSize: 13, cursor: "pointer" },
-  segmentOn: { background: C.textSoft, color: C.ink, fontWeight: 600 },
+  segmentOn: { background: C.textSoft, color: C.onInk, fontWeight: 600 },
   subToggle: { display: "flex", alignItems: "center", gap: 4, background: "none", border: "none", padding: "4px 0",
                color: C.textSoft, fontFamily: "inherit", fontSize: 12, cursor: "pointer", alignSelf: "flex-start" },
   keyRow: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, padding: "3px 0", minWidth: 0 },

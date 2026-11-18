@@ -173,7 +173,7 @@ const s = {
   block: { display: "flex", flexDirection: "column", gap: 4 },
   trendValue: { fontSize: 20, color: C.text, fontWeight: 700, fontVariantNumeric: "tabular-nums" },
   unit: { fontSize: 12, color: C.muted, fontWeight: 400 },
-  link: { background: "none", border: "none", color: C.gold, fontFamily: "inherit", fontSize: 13, textAlign: "left",
+  link: { background: "none", border: "none", color: C.link, fontFamily: "inherit", fontSize: 13, textAlign: "left",
           padding: "2px 0", cursor: "pointer" },
   more: { ...ui.button, ...ui.buttonSecondary, padding: "6px 12px", alignSelf: "flex-start" },
   actions: { display: "flex", flexWrap: "wrap", gap: 8 },

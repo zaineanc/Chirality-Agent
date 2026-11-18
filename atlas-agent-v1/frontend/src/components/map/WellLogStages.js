@@ -8,7 +8,7 @@ import { C, R, ui } from "../../styles/theme";
 // stage's interval runs from its top to the next stage's top further along the hole (the stage nearest the toe: to
 // total depth). Picking stages highlights their intervals and zooms the log to them; ‹ › step to the stage before or
 // after along the hole.
-export const STAGE_COLOUR = "#FFD757";
+export const STAGE_COLOUR = "var(--log-stage)";  // the picked frac stage
 const fmt = v => Number(v).toLocaleString(undefined, { maximumFractionDigits: 1 });
 
 // [{ zone, from, to, date, start }] in MD order (heel to toe)
@@ -97,10 +97,10 @@ const s = {
   box: { position: "relative" },
   button: { ...ui.input, display: "flex", alignItems: "center", gap: 8, padding: "5px 10px", minWidth: 150, maxWidth: 240,
             cursor: "pointer", color: C.text, fontFamily: "inherit", textAlign: "left", boxSizing: "border-box" },
-  buttonOn: { border: "1px solid rgba(255, 215, 87, 0.6)", color: STAGE_COLOUR },
+  buttonOn: { border: `1px solid ${STAGE_COLOUR}`, color: STAGE_COLOUR },
   text: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   panel: { position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 20, width: 300, maxWidth: "calc(100vw - 48px)",
            padding: 8, background: C.raised, border: `1px solid ${C.line}`, borderRadius: R.control,
-           boxShadow: "0 12px 32px rgba(0, 0, 0, 0.45)", display: "flex", flexDirection: "column", gap: 8 },
+           boxShadow: C.shadowDialog, display: "flex", flexDirection: "column", gap: 8 },
   head: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }
 };

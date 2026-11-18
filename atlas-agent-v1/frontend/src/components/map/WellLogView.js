@@ -20,8 +20,8 @@ export const GR_MAX = 250, GR_CUTOFF = 75;    // API; the sand (left of the cuto
 export const ROP_MAX = 100, GAS_MAX = 5000;   // m/h; total gas units
 export const C_MIN = 1, C_MAX = 1e6;          // ppm, log scale
 export const PORO_MAX = 15;                   // %
-export const GAS = [["C1", "#ff8a7a"], ["C2", "#f2b14c"], ["C3", "#e8e36b"], ["C4", "#7fd99b"], ["C5", "#7ab8f5"]];
-export const SHOW = { Good: "#7fd99b", Fair: "#ffd757", Poor: "#8a98aa" };
+export const GAS = [["C1", "var(--log-c1)"], ["C2", "var(--log-c2)"], ["C3", "var(--log-c3)"], ["C4", "var(--log-c4)"], ["C5", "var(--log-c5)"]];
+export const SHOW = { Good: C.good, Fair: C.caution, Poor: C.muted };
 const TRACKS = [["Formation", 132], ["MD (m)", 64], ["Lithology", 96], ["Gamma ray", 170], ["ROP", 100],
                 ["Total gas", 120], ["C1–C5", 170], ["Porosity · show", 92]];
 export const WINDOWS = [["all", "All"], [500, "500 m"], [200, "200 m"], [100, "100 m"], [50, "50 m"]];
@@ -272,20 +272,20 @@ function VerticalLog({ data, path, controls, stages: chosen }) {
           {rows.map((r, py) => r.Gamma == null ? null : (
             <rect key={py} x={Math.min(lin("Gamma ray", r.Gamma, GR_MAX), lin("Gamma ray", GR_CUTOFF, GR_MAX))} y={HEAD + py}
               width={Math.abs(lin("Gamma ray", r.Gamma, GR_MAX) - lin("Gamma ray", GR_CUTOFF, GR_MAX))} height={1}
-              fill={r.Gamma < GR_CUTOFF ? "#e8c547" : "#7f9a83"} fillOpacity={0.45} />
+              fill={r.Gamma < GR_CUTOFF ? "var(--log-sand)" : "var(--log-shale)"} fillOpacity={0.45} />
           ))}
           <line x1={lin("Gamma ray", GR_CUTOFF, GR_MAX)} x2={lin("Gamma ray", GR_CUTOFF, GR_MAX)} y1={HEAD} y2={height}
             stroke={C.muted} strokeDasharray="3 3" />
-          <path d={line("Gamma", v => lin("Gamma ray", v, GR_MAX))} stroke="#7fd99b" strokeWidth={1.2} fill="none" />
-          <path d={line("ROP", v => lin("ROP", v, ROP_MAX))} stroke="#e8edf3" strokeWidth={1} fill="none" />
-          <path d={line("TotalGas", v => lin("Total gas", v, GAS_MAX))} stroke="#ff8a7a" strokeWidth={1.2} fill="none" />
+          <path d={line("Gamma", v => lin("Gamma ray", v, GR_MAX))} stroke="var(--log-gamma)" strokeWidth={1.2} fill="none" />
+          <path d={line("ROP", v => lin("ROP", v, ROP_MAX))} stroke="var(--log-rop)" strokeWidth={1} fill="none" />
+          <path d={line("TotalGas", v => lin("Total gas", v, GAS_MAX))} stroke="var(--log-gas)" strokeWidth={1.2} fill="none" />
           {GAS.map(([k, colour]) => <path key={k} d={line(k, logx)} stroke={colour} strokeWidth={1} fill="none" />)}
           {/* porosity bars and the show evaluation as a strip at the track's right edge */}
           {visible.map(r => (
             <g key={`p${r[0]}`}>
               {r[3] > 0 && <rect x={X("Porosity · show")} y={HEAD + y(Math.max(r[0], from))}
                 width={Math.min(1, r[3] / PORO_MAX) * (W("Porosity · show") - 14)}
-                height={Math.max(0.6, y(Math.min(r[1], from + size)) - y(Math.max(r[0], from)))} fill="#48b8c8" fillOpacity={0.8} />}
+                height={Math.max(0.6, y(Math.min(r[1], from + size)) - y(Math.max(r[0], from)))} fill="var(--log-porosity)" fillOpacity={0.8} />}
               {r[4] && SHOW[r[4]] && <rect x={X("Porosity · show") + W("Porosity · show") - 10} y={HEAD + y(Math.max(r[0], from))} width={8}
                 height={Math.max(0.6, y(Math.min(r[1], from + size)) - y(Math.max(r[0], from)))} fill={SHOW[r[4]]} />}
             </g>
@@ -293,15 +293,15 @@ function VerticalLog({ data, path, controls, stages: chosen }) {
           {/* frac stage tops in the depth track */}
           {stages.map(st => (
             <g key={`s${st.zone}`}>
-              <line x1={X("MD (m)")} x2={X("MD (m)") + 10} y1={HEAD + y(st.md)} y2={HEAD + y(st.md)} stroke="#48b8c8" strokeWidth={2} />
-              {size <= 600 && <text x={X("MD (m)") + 12} y={HEAD + y(st.md) + 4} fill="#7fd3de" fontSize={10}>{st.zone}</text>}
+              <line x1={X("MD (m)")} x2={X("MD (m)") + 10} y1={HEAD + y(st.md)} y2={HEAD + y(st.md)} stroke="var(--log-stage-top)" strokeWidth={2} />
+              {size <= 600 && <text x={X("MD (m)") + 12} y={HEAD + y(st.md) + 4} fill="var(--log-stage-top)" fontSize={10}>{st.zone}</text>}
             </g>
           ))}
           {/* formation tops across every track */}
           {formations.map(f => (
             <g key={f.name}>
-              <line x1={0} x2={width} y1={HEAD + y(f.top_md)} y2={HEAD + y(f.top_md)} stroke={C.gold} strokeWidth={1.2} />
-              <text x={6} y={HEAD + y(f.top_md) - 4} fill={C.gold} fontSize={11}>{f.name}</text>
+              <line x1={0} x2={width} y1={HEAD + y(f.top_md)} y2={HEAD + y(f.top_md)} stroke={C.textSoft} strokeWidth={1.2} />
+              <text x={6} y={HEAD + y(f.top_md) - 4} fill={C.textSoft} fontSize={11}>{f.name}</text>
             </g>
           ))}
           {hover != null && <line x1={0} x2={width} y1={HEAD + hover} y2={HEAD + hover} stroke={C.text} strokeOpacity={0.6} />}
@@ -309,15 +309,15 @@ function VerticalLog({ data, path, controls, stages: chosen }) {
       </div>
       <div style={s.legend}>
         {codes.filter(c => LITH[c]).map(c => <Key key={c} colour={LITH[c][1]} label={LITH[c][0]} box />)}
-        <Key colour="#7fd99b" label="Gamma ray" />
-        <Key colour="#e8c547" label={`Sand (GR < ${GR_CUTOFF} API)`} box />
-        <Key colour="#e8edf3" label="ROP" />
-        <Key colour="#ff8a7a" label="Total gas" />
+        <Key colour="var(--log-gamma)" label="Gamma ray" />
+        <Key colour="var(--log-sand)" label={`Sand (GR < ${GR_CUTOFF} API)`} box />
+        <Key colour="var(--log-rop)" label="ROP" />
+        <Key colour="var(--log-gas)" label="Total gas" />
         {GAS.map(([k, colour]) => <Key key={k} colour={colour} label={k} />)}
-        <Key colour="#48b8c8" label="Visual porosity" box />
+        <Key colour="var(--log-porosity)" label="Visual porosity" box />
         {Object.entries(SHOW).map(([k, colour]) => <Key key={k} colour={colour} label={`${k} show`} box />)}
-        <Key colour={C.gold} label="Formation top" />
-        <Key colour="#48b8c8" label="Stage top" />
+        <Key colour={C.textSoft} label="Formation top" />
+        <Key colour="var(--log-stage-top)" label="Stage top" />
       </div>
     </div>
   );

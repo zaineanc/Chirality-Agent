@@ -72,14 +72,14 @@ export default function UpdatesBell({ latest, unseen, onOpen }) {
 const s = {
   bell: { position: "relative", display: "flex", alignItems: "center", justifyContent: "center", width: 36, height: 36,
           border: 0, borderRadius: R.control, background: "transparent", color: C.muted, cursor: "pointer" },
-  dot: { position: "absolute", right: 6, top: 6, width: 8, height: 8, borderRadius: "50%", background: C.gold,
+  dot: { position: "absolute", right: 6, top: 6, width: 8, height: 8, borderRadius: "50%", background: C.caution,
          boxShadow: `0 0 0 2px ${C.bg}` },
   panel: { position: "fixed", zIndex: 60, width: WIDTH, maxWidth: "calc(100vw - 24px)", boxSizing: "border-box",
            padding: 16, background: C.raised, color: C.text, border: `1px solid ${C.line}`, borderRadius: R.panel,
-           boxShadow: "0 16px 40px rgba(0,0,0,0.45)" },
+           boxShadow: C.shadowFloat },
   head: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 },
   title: { fontFamily: FONT_DISPLAY, fontSize: 16, fontWeight: 700 },
   when: { fontSize: 12, color: C.muted, marginBottom: 12 },
-  link: { display: "inline-block", marginTop: 16, fontSize: 14, fontWeight: 600, color: C.cyan, textDecoration: "none" },
+  link: { display: "inline-block", marginTop: 16, fontSize: 14, fontWeight: 600, color: C.link, textDecoration: "none" },
   empty: { fontSize: 14, color: C.muted }
 };

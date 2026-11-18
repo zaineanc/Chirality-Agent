@@ -25,7 +25,7 @@ function Counts({ run }) {
 }
 
 const UPDATING = ["update", "update_report"];
-// an action button: gold (the main one) or quiet, faded when it can't be used
+// an action button: ink (the main one) or quiet, faded when it can't be used
 const button = (main, disabled) => ({ ...st.button, ...(main ? st.buttonMain : st.buttonQuiet), ...(disabled ? st.disabled : {}) });
 
 // "2 min 05 s" from seconds
@@ -202,14 +202,14 @@ const st = {
   column: { display: "flex", flexDirection: "column" },
   small: { fontSize: 12, color: C.muted },
   truncate: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  link: { background: "none", border: 0, padding: 0, color: C.cyanText, fontFamily: FONT, cursor: "pointer" },
+  link: { background: "none", border: 0, padding: 0, color: C.link, fontFamily: FONT, cursor: "pointer" },
   button: { display: "inline-flex", alignItems: "center", gap: 6, borderRadius: R.control, border: "1px solid",
             padding: "6px 12px", fontFamily: FONT, fontSize: 14, fontWeight: 500, cursor: "pointer" },
-  buttonMain: { background: C.gold, borderColor: C.gold, color: C.ink },
+  buttonMain: { background: C.text, borderColor: C.text, color: C.onInk },
   buttonQuiet: { background: C.raised, borderColor: C.line, color: C.text },
   disabled: { opacity: 0.45, cursor: "not-allowed" },
   actions: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 },
-  log: { borderRadius: R.panel, border: `1px solid ${C.line}`, background: "rgba(18, 24, 33, 0.4)" },
+  log: { borderRadius: R.panel, border: `1px solid ${C.line}`, background: C.bg },
   logHead: { display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 4, padding: "8px 12px" },
   logText: { margin: 0, maxHeight: 224, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere",
              borderTop: `1px solid ${C.line}`, padding: "8px 12px", fontFamily: "Consolas, 'Courier New', monospace",
@@ -223,5 +223,5 @@ const st = {
                 cursor: "pointer" },
   tick: { display: "flex", alignItems: "center", justifyContent: "center", width: 16, height: 16, padding: 0,
           borderRadius: 4, border: `1.5px solid ${C.muted}`, background: "transparent", color: C.bg, cursor: "pointer" },
-  tickOn: { borderColor: C.cyan, background: C.cyan }
+  tickOn: { borderColor: C.text, background: C.text }
 };

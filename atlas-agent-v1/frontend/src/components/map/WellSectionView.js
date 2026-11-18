@@ -88,12 +88,12 @@ export default function WellSectionView({ data, colours = {}, hidden = new Set()
         ))}
         <text x={PAD.l - 44} y={PAD.t - 8} fill={C.muted} fontSize={10}>TVD (m)</text>
         <text x={secW - PAD.r} y={secH - 4} fill={C.muted} fontSize={10} textAnchor="end">Vertical section (m)</text>
-        <path d={secLine} stroke="#e8edf3" strokeWidth={2} fill="none" />
+        <path d={secLine} stroke="var(--log-rop)" strokeWidth={2} fill="none" />
         {data.stages.map(st => (
-          <circle key={st.zone} cx={sx(vs(st.xyz[0], st.xyz[1]))} cy={sy(st.xyz[2])} r={4} fill="#48b8c8"
+          <circle key={st.zone} cx={sx(vs(st.xyz[0], st.xyz[1]))} cy={sy(st.xyz[2])} r={4} fill="var(--log-stage-top)"
             onPointerEnter={() => setHover(st)} onPointerLeave={() => setHover(null)} />
         ))}
-        {hover && <text x={PAD.l + 8} y={PAD.t + 14} fill="#7fd3de" fontSize={11}>
+        {hover && <text x={PAD.l + 8} y={PAD.t + 14} fill="var(--log-stage-top)" fontSize={11}>
           Stage {hover.zone} · {num(hover.md, 1)} m MD · {num(hover.xyz[2], 1)} m TVD · proppant {num(hover.proppant_t, 1)} t</text>}
       </svg>
       <svg width={planW} height={planH} style={s.svg} role="img" aria-label="Plan view">
@@ -112,10 +112,10 @@ export default function WellSectionView({ data, colours = {}, hidden = new Set()
         ))}
         <text x={planW - PAD.r} y={planH - 4} fill={C.muted} fontSize={10} textAnchor="end">East (m)</text>
         <text x={PAD.l - 44} y={PAD.t - 8} fill={C.muted} fontSize={10}>North (m)</text>
-        <path d={planLine} stroke="#e8edf3" strokeWidth={2} fill="none" />
-        {data.stages.map(st => <circle key={st.zone} cx={px(st.xyz[0])} cy={py(st.xyz[1])} r={3.5} fill="#48b8c8" />)}
-        <circle cx={px(0)} cy={py(0)} r={5} fill={C.gold} />
-        <text x={px(0) + 8} y={py(0) + 4} fill={C.gold} fontSize={11}>Surface</text>
+        <path d={planLine} stroke="var(--log-rop)" strokeWidth={2} fill="none" />
+        {data.stages.map(st => <circle key={st.zone} cx={px(st.xyz[0])} cy={py(st.xyz[1])} r={3.5} fill="var(--log-stage-top)" />)}
+        <circle cx={px(0)} cy={py(0)} r={5} fill={C.text} />
+        <text x={px(0) + 8} y={py(0) + 4} fill={C.text} fontSize={11}>Surface</text>
         <text x={px(e1) + 8} y={py(n1) + 4} fill={C.textSoft} fontSize={11}>TD {num(data.td_md)} m MD</text>
       </svg>
     </div>

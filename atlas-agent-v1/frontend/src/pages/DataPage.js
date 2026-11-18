@@ -425,7 +425,7 @@ const s = {
   segmented: { display: "flex", background: C.bg, borderRadius: R.chip, padding: 2, flex: "none", marginLeft: "auto" },
   segment: { background: "transparent", border: "none", borderRadius: R.chip, padding: "4px 12px", fontFamily: "inherit",
              fontSize: 13, color: C.muted, cursor: "pointer" },
-  segmentOn: { background: C.textSoft, color: C.ink, fontWeight: 600 },
+  segmentOn: { background: C.textSoft, color: C.onInk, fontWeight: 600 },
   legend: { display: "flex", flexWrap: "wrap", gap: "4px 18px", marginBottom: -4 },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
   lineKey: { width: 14, height: 3, borderRadius: 8, flex: "none" },

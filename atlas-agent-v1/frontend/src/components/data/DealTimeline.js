@@ -49,7 +49,7 @@ export default function DealTimeline({ target, moves, production }) {
         <div style={s.top}>
           <Legend items={[...(producing ? [{ label: `Prod. (${BOE_D})`, color: BLUE }] : []),
                           ...(moved ? [{ label: showing === "deals" ? "Deal (10+ fac. or merger)" : "Fac. bought/sold",
-                                         color: C.gold, dashed: true }] : [])]} />
+                                         color: C.textSoft, dashed: true }] : [])]} />
           {deals.length > 0 && (
             <div style={s.chips} role="group" aria-label="Mark">
               <span style={s.chipsLabel}>Mark</span>
@@ -80,7 +80,7 @@ export default function DealTimeline({ target, moves, production }) {
   return (
     <div style={s.stack}>
       <Legend items={[{ label: "Asset transfers (fac.)", color: BLUE }, { label: "Mergers (fac.)", color: ORANGE },
-                      { label: `Top ${LARGEST} moves`, color: C.gold, dashed: true }]} />
+                      { label: `Top ${LARGEST} moves`, color: C.textSoft, dashed: true }]} />
       <ColumnChart months={months} height={300} marks={dealMarks(largest, months, { min: 0 })} yTitle="Facilities" series={[
         { key: "asset", label: "Asset transfers", color: BLUE, values: perMonth(r => r.get("kind") === "asset transfer") },
         { key: "merger", label: "Mergers", color: ORANGE, values: perMonth(r => r.get("kind") === "merger") }]} />

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Card from "../common/Card";
 import Button from "../common/Button";
 import { sendErrorReport } from "../../api/client";
-import { C, ui } from "../../styles/theme";
+import { C, R, ui, tint } from "../../styles/theme";
 import { ACTION_TITLES } from "../../constants/actions";
 import { elapsed } from "../../utils/format";
 import { Mail, ScrollText } from "lucide-react";
@@ -65,7 +65,7 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style, 
       {!running && failures.length > 0 && (
         <div style={s.failures}>
           <ul style={s.failList}>
-            {failures.map((f, i) => <li key={i}><b style={{ color: C.gold }}>{f.code}</b> {f.source}: {f.title}</li>)}
+            {failures.map((f, i) => <li key={i}><b style={{ color: C.caution }}>{f.code}</b> {f.source}: {f.title}</li>)}
           </ul>
           {alertConfigured && (
             <Button variant="secondary" disabled={sending || !!sent} onClick={emailReport}>
@@ -97,11 +97,11 @@ const s = {
   lastLine: { fontSize: 12, color: C.muted, fontFamily: "Consolas, Menlo, monospace", overflow: "hidden", textOverflow: "ellipsis",
               whiteSpace: "nowrap" },
   empty: { flex: 1, display: "flex", alignItems: "center", justifyContent: "center", minHeight: 120, ...ui.muted },
-  pill: { fontSize: 12, color: C.ink, background: C.gold, borderRadius: 4, padding: "2px 10px", fontWeight: 600 },
+  pill: { fontSize: 12, color: C.onInk, background: C.text, borderRadius: 4, padding: "2px 10px", fontWeight: 600 },
   pillDone: { background: C.good },
   pillFailed: { background: C.bad },
   openReport: { ...ui.button, alignSelf: "flex-start", marginTop: 14, textDecoration: "none" },
-  failures: { background: C.raised, borderLeft: `3px solid ${C.gold}`, borderRadius: 6,
+  failures: { background: C.cautionTint, border: `1px solid ${tint(C.caution, 45)}`, borderRadius: R.control,
               padding: "10px 12px", marginBottom: 10 },
   failList: { margin: "0 0 10px", paddingLeft: 18, fontSize: 13, color: C.textSoft, lineHeight: 1.5 },
   // The log takes the card's remaining height (the card is as tall as the report card beside it)

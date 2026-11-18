@@ -5,7 +5,7 @@ import Card from "../components/common/Card";
 import Button from "../components/common/Button";
 import OperatorTable from "../components/report/OperatorTable";
 import SourcesList from "../components/report/SourcesList";
-import { C, ui } from "../styles/theme";
+import { C, R, ui } from "../styles/theme";
 import { shortDateTime } from "../utils/format";
 import { Printer } from "lucide-react";
 import Icon from "../components/common/Icon";
@@ -121,6 +121,6 @@ const s = {
   meta: { display: "flex", flexWrap: "wrap", gap: "4px 18px", fontSize: 14, color: C.textSoft },
   dataNote: { ...ui.muted, maxWidth: 1000 },
   actions: { display: "flex", gap: 10, marginTop: 6 },
-  summary: { background: C.header, borderLeft: `3px solid ${C.gold}`, padding: "10px 14px" },
+  summary: { background: C.raised, borderRadius: R.control, padding: "10px 14px" },
   linkButton: { ...ui.button, display: "inline-block", marginTop: 12, textDecoration: "none" }
 };

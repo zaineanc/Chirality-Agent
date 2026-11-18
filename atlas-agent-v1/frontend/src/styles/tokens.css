@@ -1,0 +1,128 @@
+/* Atlas's colours (the Atlas Design Kit): one custom property per role, a light and a dark value. The light theme is
+   :root; the dark one applies when <html data-theme="dark"> (hooks/useTheme.js sets it). Components read them through
+   C in theme.js, so switching the theme re-colours everything without a re-render. Text tokens clear 4.5:1 and
+   meaningful marks 3:1 on every surface, in both themes (checked 2026-11-18). The map's own colours (constants/map.js)
+   are the same in both: the map is its own ground. */
+:root {
+  color-scheme: light;
+  /* surfaces */
+  --surface-ground: #f4f5f7;   /* page background */
+  --surface-panel: #ffffff;    /* panels, cards, charts, tables, dialogs, menus */
+  --surface-raised: #e9ecf0;   /* inputs, picked rows, hovered rows, table headers */
+  --float: rgba(255, 255, 255, 0.92);  /* panels floating over the map */
+  --rail: rgba(255, 255, 255, 0.9);    /* Home's side rail and phone tab bar */
+  --scrim: rgba(21, 25, 30, 0.45);     /* behind a dialog */
+  --hover: rgba(21, 25, 30, 0.045);    /* a hovered chart row or slot */
+  --stripe: rgba(21, 25, 30, 0.025);   /* every other table row */
+  /* lines */
+  --line: #d3d8de;             /* dividers, panel edges */
+  --line-control: #868f99;     /* borders that carry meaning: inputs, chips, secondary buttons */
+  --grid: #eceff2;             /* chart gridlines */
+  --axis: #9aa3ac;             /* chart axis lines */
+  --zero: #b5bdc6;             /* a chart's zero line */
+  /* text */
+  --ink: #15191e;              /* primary text, figures, the main button's fill, a picked chip */
+  --ink-soft: #3b434c;         /* secondary text */
+  --muted: #5e6873;            /* labels, units, ticks */
+  --on-ink: #ffffff;           /* text on an ink fill */
+  --link: #1f5fb8;
+  --focus: #1f6fd1;
+  --brand-gold: #b8860b;       /* the lateral in the Atlas mark, nothing else */
+  /* data */
+  --subject: #1f6fd1;          /* your well or operator in charts */
+  --peer: #8a939c;             /* other operators' marks */
+  --series-blue: #1f6fd1;
+  --series-orange: #c2410c;
+  --series-green: #0f7a57;
+  --series-total: #15191e;     /* totals and the peer P50 */
+  --series-4: #a86d00;         /* the 4th and 5th pie slices (Areas) */
+  --series-5: #b8326a;
+  /* the client well's log, lateral and section (Well3DView, WellLogView, WellLogLateral, WellSectionView) */
+  --log-gamma: #2e7d32;
+  --log-sand: #d4a017;
+  --log-shale: #6f8a74;
+  --log-rop: #15191e;
+  --log-gas: #c62828;
+  --log-porosity: #1f7a99;
+  --log-stage: #b07d00;        /* the picked frac stage */
+  --log-stage-top: #1f7a99;    /* stage tops and their labels */
+  --log-c1: #c62828;
+  --log-c2: #c26a00;
+  --log-c3: #8f7f00;
+  --log-c4: #2e7d32;
+  --log-c5: #1f5fb8;
+  --q1: #1e7b45;               /* quartiles: Top, 2nd, 3rd, Bottom */
+  --q2: #4f6a14;
+  --q3: #8f5a0b;
+  --q4: #b42318;
+  /* states */
+  --good: #1e7b45;
+  --bad: #b42318;
+  --caution: #9a6700;
+  --caution-tint: #fff6e0;
+  /* depth */
+  --shadow-float: 0 6px 18px rgba(21, 25, 30, 0.14);
+  --shadow-dialog: 0 18px 48px rgba(21, 25, 30, 0.22);
+  /* the white Chirality logo in the top bar, darkened on a light bar */
+  --company-logo: invert(1) brightness(0.25);
+  --map-icon: none;               /* MapLibre's own control icons (dark artwork) */
+  --hover-brightness: 0.94;       /* a hovered button darkens a little on light */
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-ground: #1b1e22;
+  --surface-panel: #23272c;
+  --surface-raised: #2d3238;
+  --float: rgba(35, 39, 44, 0.92);
+  --rail: rgba(27, 30, 34, 0.9);
+  --scrim: rgba(8, 10, 12, 0.66);
+  --hover: rgba(255, 255, 255, 0.045);
+  --stripe: rgba(255, 255, 255, 0.025);
+  --line: #3a4047;
+  --line-control: #6d7680;
+  --grid: #2c3137;
+  --axis: #5b636c;
+  --zero: #4c545d;
+  --ink: #eceef0;
+  --ink-soft: #c8ced4;
+  --muted: #9aa3ac;
+  --on-ink: #16191c;
+  --link: #8ab8f5;
+  --focus: #8ab8f5;
+  --brand-gold: #f2c230;
+  --subject: #6aa8f0;
+  --peer: #7d858d;
+  --series-blue: #5594dc;
+  --series-orange: #de6c34;
+  --series-green: #38aa82;
+  --series-total: #eceef0;
+  --series-4: #e0a51f;
+  --series-5: #e07aa3;
+  --log-gamma: #7fd99b;
+  --log-sand: #e8c547;
+  --log-shale: #7f9a83;
+  --log-rop: #e8edf3;
+  --log-gas: #ff8a7a;
+  --log-porosity: #48b8c8;
+  --log-stage: #ffd757;
+  --log-stage-top: #7fd3de;
+  --log-c1: #ff8a7a;
+  --log-c2: #f2b14c;
+  --log-c3: #e8e36b;
+  --log-c4: #7fd99b;
+  --log-c5: #7ab8f5;
+  --q1: #6fcf8e;
+  --q2: #b9d77a;
+  --q3: #f0b35c;
+  --q4: #f28b82;
+  --good: #7fd99b;
+  --bad: #ff9a8f;
+  --caution: #f5b82e;
+  --caution-tint: #3a2f14;
+  --shadow-float: 0 6px 18px rgba(0, 0, 0, 0.45);
+  --shadow-dialog: 0 18px 48px rgba(0, 0, 0, 0.55);
+  --company-logo: none;
+  --map-icon: invert(0.9);
+  --hover-brightness: 1.15;
+}

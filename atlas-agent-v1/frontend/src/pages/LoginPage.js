@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { getAccounts } from "../api/client";
-import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
+import { C, R, ui } from "../styles/theme";
+import Logo from "../components/common/Logo";
+import ThemeToggle from "../components/common/ThemeToggle";
 
 // MOCK sign-in (backend/app/routes/auth.py): the first thing Atlas shows. The form signs in a test account by its email
 // (no password check); the developer list below signs one in with a click. Real sign-in replaces both.
@@ -21,8 +23,9 @@ export default function LoginPage({ onSignIn }) {
 
   return (
     <div style={s.page}>
+      <div style={s.toggle}><ThemeToggle /></div>
       <div style={s.card}>
-        <div style={s.brand}><span style={s.word}>ATLAS</span><span style={s.by}>by Chirality</span></div>
+        <div style={s.brand}><Logo size={40} fontSize={32} byline cut={C.surface} /></div>
         <form onSubmit={submit} style={s.form}>
           <label style={s.field} htmlFor="login-email"><span style={ui.label}>Email</span>
             <input id="login-email" type="email" autoComplete="username" value={email} style={s.input}
@@ -52,12 +55,12 @@ export default function LoginPage({ onSignIn }) {
 }
 
 const s = {
-  page: { minHeight: "100vh", display: "grid", placeItems: "center", background: C.bg, padding: "24px 16px", boxSizing: "border-box" },
-  card: { width: "min(380px, 100%)", background: C.surface, borderRadius: R.panel, padding: "28px 26px", display: "flex",
-          flexDirection: "column", gap: 22, boxShadow: "0 8px 30px rgba(0,0,0,0.35)" },
-  brand: { display: "flex", alignItems: "baseline", gap: 8 },
-  word: { fontFamily: FONT_DISPLAY, fontSize: 30, fontWeight: 700, color: C.gold, letterSpacing: "0.04em" },
-  by: { fontSize: 14, color: C.muted },
+  page: { minHeight: "100vh", display: "grid", placeItems: "center", background: C.bg, padding: "24px 16px", boxSizing: "border-box",
+          position: "relative" },
+  toggle: { position: "absolute", top: 16, right: 16 },
+  card: { width: "min(380px, 100%)", background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.panel, padding: "28px 26px",
+          display: "flex", flexDirection: "column", gap: 22, boxShadow: C.shadowFloat },
+  brand: { display: "flex" },
   form: { display: "flex", flexDirection: "column", gap: 14 },
   field: { display: "flex", flexDirection: "column", gap: 5 },
   input: { ...ui.input, minWidth: 0, width: "100%", boxSizing: "border-box" },
@@ -68,5 +71,5 @@ const s = {
              fontFamily: "inherit", textAlign: "left" },
   org: { fontSize: 14, fontWeight: 600, color: C.text },
   role: { fontSize: 12, color: C.textSoft, border: `1px solid ${C.line}`, borderRadius: R.chip, padding: "1px 8px" },
-  admin: { color: C.ink, background: C.gold }
+  admin: { color: C.onInk, background: C.text, borderColor: C.text }
 };

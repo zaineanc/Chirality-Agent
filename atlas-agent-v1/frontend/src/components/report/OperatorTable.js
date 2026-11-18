@@ -14,7 +14,7 @@ export default function OperatorTable({ rows }) {
         </thead>
         <tbody>
           {rows.map((row, i) => (
-            <tr key={i} style={{ background: i % 2 === 0 ? C.panel : C.panelAlt }}>
+            <tr key={i} style={{ background: i % 2 === 0 ? C.surface : C.raised }}>
               {keys.map(k => <td key={k} style={s.td}>{row[k]}</td>)}
             </tr>
           ))}
@@ -25,11 +25,11 @@ export default function OperatorTable({ rows }) {
 }
 
 const s = {
-  wrapper: { overflowX: "auto", marginTop: 8, borderRadius: 8, border: `1px solid ${C.border}` },
+  wrapper: { overflowX: "auto", marginTop: 8, borderRadius: 8, border: `1px solid ${C.line}` },
   table: { width: "100%", borderCollapse: "collapse", fontSize: 13 },
   th: {
-    background: C.header, color: C.gold, fontWeight: 700, padding: "8px 12px", textAlign: "left",
-    whiteSpace: "nowrap", borderBottom: `1px solid ${C.border}`
+    background: C.surface, color: C.text, fontWeight: 700, padding: "8px 12px", textAlign: "left",
+    whiteSpace: "nowrap", borderBottom: `1px solid ${C.line}`
   },
-  td: { padding: "8px 12px", color: C.textSoft, borderBottom: `1px solid ${C.border}`, verticalAlign: "top" }
+  td: { padding: "8px 12px", color: C.textSoft, borderBottom: `1px solid ${C.line}`, verticalAlign: "top" }
 };

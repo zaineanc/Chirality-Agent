@@ -43,7 +43,7 @@ export default function ReportComposer({
 
   return (
     <Card id={id} title="New report" style={{ ...s.card, ...(compact ? s.compact : {}), ...style }}
-      aside={<span style={{ ...s.count, ...(selected.length === max ? { color: C.gold } : {}) }}>{selected.length} / {max}</span>}>
+      aside={<span style={{ ...s.count, ...(selected.length === max ? { color: C.caution } : {}) }}>{selected.length} / {max}</span>}>
       <div style={s.slots}>
         {slots.map((name, i) => name ? (
           <div key={name} style={s.slot}>
@@ -135,7 +135,7 @@ const s = {
     color: C.muted, fontSize: 14
   },
   slotNo: {
-    width: 22, height: 22, borderRadius: "50%", background: C.gold, color: C.ink, fontSize: 12, fontWeight: 600,
+    width: 22, height: 22, borderRadius: "50%", background: C.text, color: C.onInk, fontSize: 12, fontWeight: 600,
     display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "none"
   },
   slotName: { flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },

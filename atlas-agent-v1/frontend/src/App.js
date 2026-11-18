@@ -29,6 +29,7 @@ import { PAGES } from "./constants/pages";
 import { getAccounts, getBcBenchmark, prepareDemo, setAccount } from "./api/client";
 import LoginPage from "./pages/LoginPage";
 import { AccountContext } from "./hooks/useAccount";
+import { ThemeContext, useThemeState } from "./hooks/useTheme";
 import { setDemo } from "./demo/anonymize";
 const DEMO_WELL = `AB-${DEMO_LICENCE}`;  // the example well's map id (client data: its 3D view)
 
@@ -52,6 +53,11 @@ const UPDATE_KINDS = ["update", "update_report"];
 // Mock sign-in first (pages/LoginPage.js): nothing else loads until an account is picked; not kept across page loads
 // The guided demo runs as a member account (`demoAs`): the whole app acts as it until the demo ends.
 export default function App() {
+  const theme = useThemeState();
+  return <ThemeContext.Provider value={theme}><Gate /></ThemeContext.Provider>;
+}
+
+function Gate() {
   const [account, setAccountState] = useState(null);
   const [demoAs, setDemoAs] = useState(null);
   const signIn = a => { setAccount(a.id); setAccountState(a); };

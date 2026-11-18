@@ -1,12 +1,12 @@
 import React, { useState } from "react";
-import { C } from "../../styles/theme";
+import { C, tint } from "../../styles/theme";
 
 // The brief's variables (rows) against the data sources (columns, grouped by provider): a dot where a source feeds a
 // variable, and each variable's status. Hovering a row or a column lights it up; a variable's note (what exactly is
 // covered) is its row's tooltip. Wide, so it scrolls sideways inside its card on a phone.
 export const STATUS = {
-  covered: { label: "Covered", icon: "●", color: C.green },
-  partial: { label: "Partial", icon: "◐", color: C.gold },
+  covered: { label: "Covered", icon: "●", color: C.good },
+  partial: { label: "Partial", icon: "◐", color: C.caution },
   limited: { label: "Limited", icon: "○", color: C.muted }
 };
 
@@ -78,21 +78,21 @@ const s = {
   wrap: { overflowX: "auto" },
   table: { width: "100%", borderCollapse: "collapse", minWidth: 940 },
   // The variable column stays in place while the sources scroll sideways (phones); it needs a solid background
-  corner: { textAlign: "left", verticalAlign: "bottom", padding: "0 12px 8px 0", fontSize: 12, fontWeight: 600, color: C.muted, borderBottom: `1px solid ${C.border}`, width: 260,
-            position: "sticky", left: 0, background: C.panel, zIndex: 1 },
+  corner: { textAlign: "left", verticalAlign: "bottom", padding: "0 12px 8px 0", fontSize: 12, fontWeight: 600, color: C.muted, borderBottom: `1px solid ${C.line}`, width: 260,
+            position: "sticky", left: 0, background: C.surface, zIndex: 1 },
   provider: { fontSize: 12, fontWeight: 600, color: C.text,
-              padding: "0 6px 4px", textAlign: "center", borderBottom: `1px solid ${C.border}` },
+              padding: "0 6px 4px", textAlign: "center", borderBottom: `1px solid ${C.line}` },
   colHead: { fontSize: 12, fontWeight: 700, color: C.textSoft, padding: "6px 4px 8px", textAlign: "center", verticalAlign: "bottom",
-             borderBottom: `1px solid ${C.border}`, lineHeight: 1.2, minWidth: 64 },
-  groupStart: { borderLeft: `1px solid ${C.border}` },
-  rowHead: { textAlign: "left", padding: "8px 12px 8px 0", borderBottom: `1px solid ${C.panelAlt}`, fontWeight: 400,
-             position: "sticky", left: 0, background: C.panel, zIndex: 1 },
+             borderBottom: `1px solid ${C.line}`, lineHeight: 1.2, minWidth: 64 },
+  groupStart: { borderLeft: `1px solid ${C.line}` },
+  rowHead: { textAlign: "left", padding: "8px 12px 8px 0", borderBottom: `1px solid ${C.raised}`, fontWeight: 400,
+             position: "sticky", left: 0, background: C.surface, zIndex: 1 },
   rowTop: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 },
   varName: { fontSize: 14, fontWeight: 700, color: C.text },
   status: { fontSize: 12, fontWeight: 600, border: "1px solid", borderRadius: 6, padding: "1px 8px", whiteSpace: "nowrap" },
-  cell: { textAlign: "center", borderBottom: `1px solid ${C.panelAlt}`, padding: 4 },
-  lit: { background: "rgba(72, 184, 200, 0.08)" },
-  litSolid: { background: "#1a2a36" },  // the same highlight, opaque, for the pinned column
-  dot: { display: "inline-block", width: 12, height: 12, borderRadius: "50%", background: C.cyan, boxShadow: `0 0 0 2px ${C.panel}` },
-  empty: { display: "inline-block", width: 4, height: 4, borderRadius: "50%", background: C.border }
+  cell: { textAlign: "center", borderBottom: `1px solid ${C.raised}`, padding: 4 },
+  lit: { background: tint(C.subject, 8) },
+  litSolid: { background: `color-mix(in srgb, ${C.subject} 8%, ${C.surface})` },  // the same highlight, opaque, for the pinned column
+  dot: { display: "inline-block", width: 12, height: 12, borderRadius: "50%", background: C.text, boxShadow: `0 0 0 2px ${C.surface}` },
+  empty: { display: "inline-block", width: 4, height: 4, borderRadius: "50%", background: C.line }
 };

@@ -52,19 +52,19 @@ function Mark({ state }) {
 
 const s = {
   pill: { display: "inline-flex", flexDirection: "column", gap: 8, minWidth: 220, maxWidth: "min(520px, calc(100vw - 32px))",
-          padding: "10px 14px 12px", background: "rgba(23, 31, 43, 0.96)", border: `1px solid ${C.line}`,
-          borderRadius: R.panel, boxShadow: "0 8px 24px rgba(0, 0, 0, 0.35)", color: C.text, fontSize: 13 },
+          padding: "10px 14px 12px", background: C.surface, border: `1px solid ${C.line}`,
+          borderRadius: R.panel, boxShadow: C.shadowFloat, color: C.text, fontSize: 13 },
   floating: { position: "fixed", left: "50%", bottom: 20, transform: "translateX(-50%)", zIndex: 60 },
   head: { display: "flex", alignItems: "center", gap: 10 },
   label: { lineHeight: 1.3 },
-  spinner: { width: 13, height: 13, flex: "none", borderRadius: "50%", border: `2px solid ${C.raised}`, borderTopColor: C.cyan },
-  small: { width: 9, height: 9, flex: "none", borderRadius: "50%", border: `2px solid ${C.raised}`, borderTopColor: C.cyan },
+  spinner: { width: 13, height: 13, flex: "none", borderRadius: "50%", border: `2px solid ${C.raised}`, borderTopColor: C.textSoft },
+  small: { width: 9, height: 9, flex: "none", borderRadius: "50%", border: `2px solid ${C.raised}`, borderTopColor: C.textSoft },
   steps: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: "4px 14px", color: C.textSoft },
   step: { display: "inline-flex", alignItems: "center", gap: 6 },
   waiting: { color: C.muted },
   mark: { fontWeight: 700, width: 11, textAlign: "center" },
   track: { position: "relative", height: 3, borderRadius: R.chip, background: C.raised, overflow: "hidden" },
   edge: { position: "fixed", top: 0, left: 0, right: 0, height: 2, zIndex: 61, overflow: "hidden", pointerEvents: "none" },
-  fill: { height: "100%", borderRadius: R.chip, background: C.cyan, transition: "width 400ms ease" },
-  sweep: { position: "absolute", top: 0, bottom: 0, width: "35%", borderRadius: R.chip, background: C.cyan }
+  fill: { height: "100%", borderRadius: R.chip, background: C.textSoft, transition: "width 400ms ease" },
+  sweep: { position: "absolute", top: 0, bottom: 0, width: "35%", borderRadius: R.chip, background: C.textSoft }
 };

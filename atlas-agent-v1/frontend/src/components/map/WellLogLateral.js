@@ -249,7 +249,7 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
                 stroke={r.f ? colours[r.f.name] || C.muted : C.muted} strokeWidth={r.f ? 3 : 1.5} fill="none"
                 strokeLinecap="round" />
             ))}
-            {stages.map(st => <circle key={`p${st.zone}`} cx={X(st.md)} cy={yT(tvdAt(st.md))} r={2.6} fill="#7fd3de" />)}
+            {stages.map(st => <circle key={`p${st.zone}`} cx={X(st.md)} cy={yT(tvdAt(st.md))} r={2.6} fill="var(--log-stage-top)" />)}
           </svg>
           {tvdTicks.map(t => (
             <text key={t} x={G - 6} y={yT(t) + 4} fill={C.muted} fontSize={10} textAnchor="end">{num(t)}</text>
@@ -272,8 +272,8 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
           {/* frac stage tops on the MD axis */}
           {stages.map(st => (
             <g key={`s${st.zone}`}>
-              <line x1={X(st.md)} x2={X(st.md)} y1={B.md.y} y2={B.md.y + 9} stroke="#48b8c8" strokeWidth={2} />
-              {size <= 600 && <text x={X(st.md) + 3} y={B.md.y + 9} fill="#7fd3de" fontSize={9}>{st.zone}</text>}
+              <line x1={X(st.md)} x2={X(st.md)} y1={B.md.y} y2={B.md.y + 9} stroke="var(--log-stage-top)" strokeWidth={2} />
+              {size <= 600 && <text x={X(st.md) + 3} y={B.md.y + 9} fill="var(--log-stage-top)" fontSize={9}>{st.zone}</text>}
             </g>
           ))}
 
@@ -293,12 +293,12 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
           {/* gamma ray: shading from the cutoff to the curve (sand below the cutoff yellow, shale above grey) */}
           {cols.map((r, px) => r.Gamma == null ? null : (
             <rect key={px} x={G + px} width={1} y={Math.min(lin("gr", r.Gamma, GR_MAX), cutY)}
-              height={Math.abs(lin("gr", r.Gamma, GR_MAX) - cutY)} fill={r.Gamma < GR_CUTOFF ? "#e8c547" : "#7f9a83"} fillOpacity={0.45} />
+              height={Math.abs(lin("gr", r.Gamma, GR_MAX) - cutY)} fill={r.Gamma < GR_CUTOFF ? "var(--log-sand)" : "var(--log-shale)"} fillOpacity={0.45} />
           ))}
           <line x1={G} x2={G + plotW} y1={cutY} y2={cutY} stroke={C.muted} strokeDasharray="3 3" />
-          <path d={curve("Gamma", v => lin("gr", v, GR_MAX))} stroke="#7fd99b" strokeWidth={1.2} fill="none" />
-          <path d={curve("ROP", v => lin("rop", v, ROP_MAX))} stroke="#e8edf3" strokeWidth={1} fill="none" />
-          <path d={curve("TotalGas", v => lin("gas", v, GAS_MAX))} stroke="#ff8a7a" strokeWidth={1.2} fill="none" />
+          <path d={curve("Gamma", v => lin("gr", v, GR_MAX))} stroke="var(--log-gamma)" strokeWidth={1.2} fill="none" />
+          <path d={curve("ROP", v => lin("rop", v, ROP_MAX))} stroke="var(--log-rop)" strokeWidth={1} fill="none" />
+          <path d={curve("TotalGas", v => lin("gas", v, GAS_MAX))} stroke="var(--log-gas)" strokeWidth={1.2} fill="none" />
           {GAS.map(([k, colour]) => <path key={k} d={curve(k, logy)} stroke={colour} strokeWidth={1} fill="none" />)}
 
           {/* porosity bars up from the base, the show evaluation as a strip along the top of the band */}
@@ -306,7 +306,7 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
             <g key={`p${r[0]}`}>
               {r[3] > 0 && <rect x={X(Math.max(r[0], from))} width={span0(r)}
                 y={B.poro.y + B.poro.h - 2 - Math.min(1, r[3] / PORO_MAX) * (B.poro.h - 16)}
-                height={Math.min(1, r[3] / PORO_MAX) * (B.poro.h - 16)} fill="#48b8c8" fillOpacity={0.8} />}
+                height={Math.min(1, r[3] / PORO_MAX) * (B.poro.h - 16)} fill="var(--log-porosity)" fillOpacity={0.8} />}
               {r[4] && SHOW[r[4]] && <rect x={X(Math.max(r[0], from))} width={span0(r)} y={B.poro.y + 3} height={6} fill={SHOW[r[4]]} />}
             </g>
           ))}
@@ -314,7 +314,7 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
           {/* formation tops down every band */}
           {formsInView.filter(f => f.top_md >= from).map(f => (
             <line key={`t${f.name}`} x1={X(f.top_md)} x2={X(f.top_md)} y1={B.formation.y} y2={height}
-              stroke={colours[f.name] || C.gold} strokeOpacity={0.9} strokeWidth={1.2} />
+              stroke={colours[f.name] || C.textSoft} strokeOpacity={0.9} strokeWidth={1.2} />
           ))}
           {hover != null && <line x1={hover} x2={hover} y1={0} y2={height} stroke={C.text} strokeOpacity={0.6} pointerEvents="none" />}
         </svg>
@@ -323,14 +323,14 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
         {codes.filter(c => LITH[c]).map(c => <Key key={c} colour={LITH[c][1]} label={LITH[c][0]} box />)}
         <Key colour={C.muted} label="Well path (formation colour)" />
         <Key colour={C.muted} label="Formation entry (dashed)" />
-        <Key colour="#7fd99b" label="Gamma ray" />
-        <Key colour="#e8c547" label={`Sand (GR < ${GR_CUTOFF} API)`} box />
-        <Key colour="#e8edf3" label="ROP" />
-        <Key colour="#ff8a7a" label="Total gas" />
+        <Key colour="var(--log-gamma)" label="Gamma ray" />
+        <Key colour="var(--log-sand)" label={`Sand (GR < ${GR_CUTOFF} API)`} box />
+        <Key colour="var(--log-rop)" label="ROP" />
+        <Key colour="var(--log-gas)" label="Total gas" />
         {GAS.map(([k, colour]) => <Key key={k} colour={colour} label={k} />)}
-        <Key colour="#48b8c8" label="Visual porosity" box />
+        <Key colour="var(--log-porosity)" label="Visual porosity" box />
         {Object.entries(SHOW).map(([k, colour]) => <Key key={k} colour={colour} label={`${k} show`} box />)}
-        <Key colour="#48b8c8" label="Frac stage" />
+        <Key colour="var(--log-stage-top)" label="Frac stage" />
       </div>
     </div>
   );

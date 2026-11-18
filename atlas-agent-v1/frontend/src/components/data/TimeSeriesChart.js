@@ -6,9 +6,9 @@ import { C } from "../../styles/theme";
 // crosshair to the nearest month, marks every line there and lists every series. Text never takes a series colour.
 //   months: ["2022-01", ...]; series: [{ key, label, color, values: [number per month] }]
 export const SURFACE = C.surface;           // the panel the charts sit on: the series colours clear 3:1 on it
-export const GRID = "#1f2a39";              // hairline gridlines, one step off the surface
-const AXIS = "#2c3a4f";
-export const ZERO = "#4a5b72";              // the zero line (or the fitted axis's base): a step brighter than the grid
+export const GRID = C.grid;                // hairline gridlines, one step off the surface
+const AXIS = C.axis;
+export const ZERO = C.zero;                // the zero line (or the fitted axis's base): a step brighter than the grid
 const DEFAULT_HEIGHT = 320;
 const MARK_TOP = 28;                        // the plot's top margin when there are marks: room for their flags
 const M = { top: 14, right: 18, bottom: 40, left: 56 };
@@ -75,8 +75,8 @@ export function useChartFrame(months, minWidth, initialWidth) {
 // The tooltip both charts show: the month, then one row per series
 export const tipStyles = {
   tip: {
-    position: "absolute", pointerEvents: "none", background: C.nav, border: `1px solid ${C.border}`, borderRadius: 8,
-    padding: "8px 10px", boxShadow: "0 2px 8px rgba(0,0,0,0.35)"
+    position: "absolute", pointerEvents: "none", background: C.bg, border: `1px solid ${C.line}`, borderRadius: 8,
+    padding: "8px 10px", boxShadow: C.shadowFloat
   },
   tipMonth: { fontSize: 12, color: C.muted, marginBottom: 4 },
   tipRow: { display: "flex", alignItems: "center", gap: 6, fontSize: 13, lineHeight: 1.6 },
@@ -88,7 +88,7 @@ export const tipStyles = {
 // detail(seriesKey, index): an extra note for the tooltip row (e.g. the change vs last month).
 // labelEnds: the latest value at each line's end, written with formatEnd (default: the axis's compact labels).
 // marks: events drawn on the months they happened, [{ i: index into months, kind: "buy" | "sell" | "change", lines:
-// [text] }]: a dashed line with a flag at the top (gold for a purchase or an operator change, grey for a sale); the
+// [text] }]: a dashed line with a flag at the top (dark for a purchase or an operator change, lighter for a sale); the
 // hovered month's tooltip lists their lines.
 // xTitle / yTitle: the axes' titles (x "Month"; y the unit unless given; "" for none), drawn beside both axis lines.
 export default function TimeSeriesChart({ months, series, unit, formatValue, includeZero = false, tickFormat, detail,
@@ -214,7 +214,7 @@ const titleStyle = { fill: C.textSoft, fontSize: 12 };
 // Marks on a chart: a dashed line from top to bottom on each marked month and a flag above the plot
 export function Marks({ marks, x, top, bottom }) {
   return marks.map((m, k) => {
-    const cx = x(m.i), sold = m.kind === "sell", color = sold ? C.muted : C.gold;
+    const cx = x(m.i), sold = m.kind === "sell", color = sold ? C.muted : C.textSoft;
     return (
       <g key={k} pointerEvents="none">
         <line x1={cx} x2={cx} y1={top} y2={bottom} stroke={color} strokeWidth={1} strokeDasharray="3 3" opacity={0.75} />
@@ -232,7 +232,7 @@ export function MarkLines({ marks, at }) {
     <div style={markStyles.list}>
       {here.flatMap((m, k) => m.lines.map((line, j) => (
         <div key={`${k}-${j}`} style={markStyles.line}>
-          <span aria-hidden="true" style={{ color: m.kind === "sell" ? C.muted : C.gold }}>{m.kind === "sell" ? "▽" : "▼"}</span>
+          <span aria-hidden="true" style={{ color: m.kind === "sell" ? C.muted : C.textSoft }}>{m.kind === "sell" ? "▽" : "▼"}</span>
           {line}
         </div>
       )))}

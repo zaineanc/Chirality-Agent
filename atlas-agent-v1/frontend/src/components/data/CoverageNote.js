@@ -55,7 +55,7 @@ function Column({ title, items }) {
 const s = {
   box: { ...ui.card, padding: "12px 16px" },
   head: { display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: "6px 14px" },
-  title: { ...ui.label, color: C.gold, flexBasis: "100%" },
+  title: { ...ui.label, color: C.caution, flexBasis: "100%" },
   summary: { margin: 0, paddingLeft: 18 },
   summaryItem: { fontSize: 13, color: C.textSoft, lineHeight: 1.6 },
   columns: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: "12px 24px", marginTop: 12 },
@@ -63,5 +63,5 @@ const s = {
   list: { margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 6 },
   item: { fontSize: 13, color: C.text, lineHeight: 1.45 },
   sources: { fontSize: 12, color: C.muted, whiteSpace: "nowrap" },
-  link: { color: C.gold }
+  link: { color: C.link }
 };

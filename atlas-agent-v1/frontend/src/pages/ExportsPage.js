@@ -72,16 +72,16 @@ export default function ExportsPage({ dataVersion }) {
 
 const s = {
   list: { display: "flex", flexDirection: "column" },
-  item: { borderTop: `1px solid ${C.border}`, padding: "14px 0" },
+  item: { borderTop: `1px solid ${C.line}`, padding: "14px 0" },
   row: { display: "flex", flexWrap: "wrap", gap: 16, justifyContent: "space-between", alignItems: "center" },
   text: { display: "flex", flexDirection: "column", gap: 3, minWidth: 0, flex: "1 1 360px" },
   title: { fontSize: 15, fontWeight: 600, color: C.text },
-  meta: { fontSize: 13, color: C.cyanText, fontVariantNumeric: "tabular-nums" },
+  meta: { fontSize: 13, color: C.textSoft, fontVariantNumeric: "tabular-nums" },
   about: { fontSize: 13, color: C.muted },
   actions: { display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" },
   download: { textDecoration: "none" },
   columns: { display: "grid", gridTemplateColumns: "minmax(140px, max-content) 1fr", gap: "4px 16px", margin: "12px 0 0",
-             fontSize: 13, maxHeight: 320, overflowY: "auto", padding: "10px 12px", background: C.header, borderRadius: 8 },
+             fontSize: 13, maxHeight: 320, overflowY: "auto", padding: "10px 12px", background: C.surface, borderRadius: 8 },
   name: { fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace", color: C.text, overflowWrap: "anywhere" },
   doc: { margin: 0, color: C.muted }
 };

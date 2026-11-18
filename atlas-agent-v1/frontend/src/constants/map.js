@@ -82,12 +82,12 @@ export const PIPELINE_STATUS = [
   ["other", "Other"]
 ];
 
-export const FACILITY_COLOUR = "#FFD757";   // gold squares (Atlas's accent; a different shape from wells)
+export const FACILITY_COLOUR = "#FFD757";   // gold squares (a different shape from wells)
 export const INCIDENT_COLOUR = "#e66767";
 export const DORMANT_COLOUR = "#c98500";     // a ring around the well
 export const MOVE_COLOUR = "#9BE39B";
 export const SELECTION_COLOUR = "#FFD757";
-export const RELATED_COLOUR = "#48b8c8";       // the picked facility's wells (Atlas's cyan)
+export const RELATED_COLOUR = "#48b8c8";       // the picked facility's wells
 // Pipelines: lines in a light neutral (no fourth hue passes next to the status colours on all pairs); the line shape and
 // brightness tell them from the grey well dots. Pipelines in service or being built solid (each regulator's words: BC
 // Active / New, Alberta Operating / Permitted, Saskatchewan Operating / To Be Constructed / Under Construction), the rest

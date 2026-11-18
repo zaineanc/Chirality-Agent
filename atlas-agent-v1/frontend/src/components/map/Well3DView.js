@@ -12,6 +12,7 @@ import { ChevronLeft, ChevronRight, Layers, RotateCcw, X } from "lucide-react";
 import { LITH, NOT_DESCRIBED, formationColours, rockText } from "./wellColours";
 import Icon from "../common/Icon";
 import useMediaQuery from "../../hooks/useMediaQuery";
+import { cssColor, useTheme } from "../../hooks/useTheme";
 
 // PROTOTYPE: one well in 3D from a client workbook (GET /wells/3d/<id>): the survey path, formation tops along it, the
 // frac stages as spheres (colour = proppant pumped) and the lateral coloured by a log curve. Drag to orbit, right-drag
@@ -45,7 +46,9 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
   const mount = useRef(null);
   const resetView = useRef(null);
   const view = useRef(null);  // the camera where the user left it, kept when the lateral's curve changes
-  const sceneApi = useRef(null);  // the built scene's apply(state): what the operation step and stage filter show
+  const sceneApi = useRef(null);
+  const sceneRef = useRef(null);  // the built scene, for its background to follow the theme
+  const { theme } = useTheme();  // the built scene's apply(state): what the operation step and stage filter show
   const [sceneVersion, setSceneVersion] = useState(0);
   const [colourMode, setColourMode] = useState("formation");   // formations: one colour each, or by rock type
   const [hiddenF, setHiddenF] = useState(() => new Set());     // formations filtered out
@@ -98,6 +101,8 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
       if (k >= 0) setStepAt(k);
     } else if (phase === "all") setPickedStage(zone);
   };
+  // the scene's background follows the theme (the render loop draws it on the next frame)
+  useEffect(() => { if (sceneRef.current) sceneRef.current.background = new THREE.Color(cssColor(C.bg)); }, [theme]);
   // what the scene shows for the step: re-applied when the step, the filter or the scene changes
   useEffect(() => {
     sceneApi.current?.({ phase, day, stage, kept: new Set(kept.map(st => st.zone)),
@@ -108,7 +113,8 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
     if (!data || !mount.current || tab !== "3d") return undefined;
     const el = mount.current;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(C.bg);
+    scene.background = new THREE.Color(cssColor(C.bg));
+    sceneRef.current = scene;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     el.appendChild(renderer.domElement);
@@ -173,7 +179,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
       const div = document.createElement("div");
       div.textContent = `${f.name} · ${num(f.top_md)} m`;
       Object.assign(div.style, { color: C.textSoft, font: `12px ${getComputedStyle(document.body).fontFamily}`,
-                                 background: "rgba(18,24,33,0.75)", padding: "1px 6px", borderRadius: "6px",
+                                 background: C.float, padding: "1px 6px", borderRadius: "6px",
                                  borderLeft: `3px solid ${colours[f.name]}`,
                                  transform: `translate(${side % 2 ? "12%" : "-112%"}, -50%)`, whiteSpace: "nowrap" });
       const label = new CSS2DObject(div);
@@ -235,7 +241,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
     [["N", new THREE.Vector3(centre.x, 0, centre.z - span / 2)], ["E", new THREE.Vector3(centre.x + span / 2, 0, centre.z)]].forEach(([t, p]) => {
       const d = document.createElement("div");
       d.textContent = t;
-      Object.assign(d.style, { color: C.gold, font: `600 14px ${getComputedStyle(document.body).fontFamily}` });
+      Object.assign(d.style, { color: C.text, font: `600 14px ${getComputedStyle(document.body).fontFamily}` });
       const o = new CSS2DObject(d);
       o.position.copy(p);
       scene.add(o);
@@ -581,10 +587,10 @@ function Scale({ label, lo, hi }) {
 }
 
 const s = {
-  backdrop: { position: "fixed", inset: 0, zIndex: 50, background: "rgba(8, 12, 18, 0.66)", display: "flex",
+  backdrop: { position: "fixed", inset: 0, zIndex: 50, background: C.scrim, display: "flex",
               alignItems: "center", justifyContent: "center", padding: 16 },
   dialog: { width: "min(1400px, 100%)", height: "min(900px, 100%)", background: C.surface, borderRadius: R.float,
-            boxShadow: "0 18px 48px rgba(0,0,0,0.5)", display: "flex", flexDirection: "column", minWidth: 0 },
+            boxShadow: C.shadowDialog, display: "flex", flexDirection: "column", minWidth: 0 },
   head: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, padding: "16px 22px 12px",
           borderBottom: `1px solid ${C.line}` },
   title: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 24, color: C.text },
@@ -596,7 +602,7 @@ const s = {
   tabs: { display: "flex", gap: 4, padding: "8px 22px 0", borderBottom: `1px solid ${C.line}` },
   tab: { background: "none", border: "none", borderBottom: "2px solid transparent", color: C.muted, cursor: "pointer",
          fontFamily: "inherit", fontSize: 14, padding: "6px 12px 8px" },
-  tabOn: { color: C.text, borderBottom: `2px solid ${C.gold}`, fontWeight: 600 },
+  tabOn: { color: C.text, borderBottom: `2px solid ${C.text}`, fontWeight: 600 },
   bodyWide: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", padding: "14px 22px 18px" },
   sheets: { display: "flex", flexDirection: "column", gap: 10, minHeight: 0, flex: 1, overflow: "auto" },
   stage: { display: "flex", flexDirection: "column", gap: 10, minHeight: 0, minWidth: 0 },
@@ -608,17 +614,17 @@ const s = {
          padding: "6px 10px", fontSize: 12, color: C.text, lineHeight: 1.5, whiteSpace: "nowrap", zIndex: 2 },
   legend: { display: "flex", flexWrap: "wrap", gap: "4px 20px" },
   timeline: { display: "flex", alignItems: "center", gap: 6, flex: "1 1 280px", minWidth: 0, maxWidth: 560 },
-  range: { flex: 1, minWidth: 80, accentColor: C.gold, cursor: "pointer" },
+  range: { flex: 1, minWidth: 80, accentColor: C.text, cursor: "pointer" },
   stepBtn: { ...ui.chip, padding: "4px 8px" },
   stepText: { fontSize: 12, color: C.textSoft, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" },
   select: { ...ui.input, padding: "4px 8px", fontSize: 12, cursor: "pointer" },
-  card: { position: "absolute", top: 10, left: 10, zIndex: 2, maxWidth: "calc(100% - 20px)", background: "rgba(23, 31, 43, 0.92)",
-          border: `1px solid ${C.line}`, borderLeft: `3px solid ${C.gold}`, borderRadius: 8, padding: "8px 12px", fontSize: 12,
+  card: { position: "absolute", top: 10, left: 10, zIndex: 2, maxWidth: "calc(100% - 20px)", background: C.float,
+          border: `1px solid ${C.line}`, borderRadius: 8, padding: "8px 12px", fontSize: 12,
           color: C.text, lineHeight: 1.55, pointerEvents: "none" },
   cardMuted: { color: C.textSoft },
   listHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 },
-  mini: { background: "none", border: "none", color: C.cyanText, fontFamily: "inherit", fontSize: 12, cursor: "pointer", padding: 0 },
-  check: { margin: 0, accentColor: C.cyan, flex: "none", alignSelf: "center", cursor: "pointer" },
+  mini: { background: "none", border: "none", color: C.link, fontFamily: "inherit", fontSize: 12, cursor: "pointer", padding: 0 },
+  check: { margin: 0, accentColor: C.subject, flex: "none", alignSelf: "center", cursor: "pointer" },
   off: { opacity: 0.45 },
   rock: { display: "block", fontSize: 11, color: C.muted },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },

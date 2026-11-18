@@ -11,7 +11,7 @@ const short = m => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`;
 //  - the first and last months under it, and hovering shows each month's value (`format`)
 // The last point is the accent dot (the current month). values and months line up; format(v) labels a value.
 export default function Sparkline({ values, months = [], width = 170, height = 34, average = null, zero = true,
-                                    format = v => Math.round(v).toLocaleString(), accent = C.gold }) {
+                                    format = v => Math.round(v).toLocaleString(), accent = C.subject }) {
   const [hover, setHover] = useState(null);
   const points = values.map((v, i) => [i, v]).filter(([, v]) => v != null && Number.isFinite(v));
   const labelled = months.length === values.length && months.length > 1;
@@ -35,11 +35,11 @@ export default function Sparkline({ values, months = [], width = 170, height = 3
       <svg width={width} height={height} style={{ display: "block", overflow: "visible" }} onPointerMove={onMove}
         onPointerLeave={() => setHover(null)} role="img"
         aria-label={labelled ? `Trend ${months[0]} to ${months[months.length - 1]}, from ${format(ys[0])} to ${format(lv)}` : "Trend"}>
-        {zero && <line x1={pad} x2={width - pad} y1={y(0)} y2={y(0)} stroke="#2c3a4f" strokeWidth={1} />}
-        {average != null && <line x1={pad} x2={width - pad} y1={y(average)} y2={y(average)} stroke="#8a98aa" strokeWidth={1} opacity={0.5} />}
-        <path d={d} fill="none" stroke="#48b8c8" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+        {zero && <line x1={pad} x2={width - pad} y1={y(0)} y2={y(0)} stroke={C.zero} strokeWidth={1} />}
+        {average != null && <line x1={pad} x2={width - pad} y1={y(average)} y2={y(average)} stroke={C.muted} strokeWidth={1} opacity={0.5} />}
+        <path d={d} fill="none" stroke={C.subject} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
         {hover != null && hv != null && <circle cx={x(hover)} cy={y(hv)} r={3} fill={C.text} />}
-        <circle cx={x(li)} cy={y(lv)} r={3} fill={accent} stroke={C.panel} strokeWidth={1.5} />
+        <circle cx={x(li)} cy={y(lv)} r={3} fill={accent} stroke={C.surface} strokeWidth={1.5} />
       </svg>
       {/* Under the line: the first and last months, or while hovering, the month and value under the pointer (kept
           inside the trend's own box, so a scrolling table can't clip it) */}

@@ -161,7 +161,7 @@ const st = {
   rail: { display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflowY: "auto" },
   railHead: { padding: "2px 12px 0" },
   h1: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 24, fontWeight: 700, color: C.text, lineHeight: 1.15 },
-  lastUpdate: { fontSize: 12, color: C.cyanText, marginTop: 4 },
+  lastUpdate: { fontSize: 12, color: C.textSoft, marginTop: 4 },
   stage: { background: C.surface, borderRadius: R.panel, padding: "16px 20px 14px", minHeight: 0, minWidth: 0,
            display: "flex", flexDirection: "column", gap: 12 },
   stagePhone: { background: C.surface, borderRadius: R.panel, padding: "14px 14px 16px", minWidth: 0,

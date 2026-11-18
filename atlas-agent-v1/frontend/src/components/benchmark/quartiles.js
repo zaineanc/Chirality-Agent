@@ -1,12 +1,14 @@
+import { tint } from "../../styles/theme";
+
 // The Benchmarks page's one ranking language, as Rushmore Reviews word it: top, 2nd, 3rd and bottom quartile of the peer
 // wells (backend/app/pages/bc_benchmark.py: an operator's median placed among the peer wells). P25 / P50 / P75 stay the
-// boundaries, never the ranks. The same colours on the scorecard,
-// the league table and every chart: green (best) through amber to coral (worst), always with the Q label beside them.
+// boundaries, never the ranks. The same colours on the scorecard, the league table and every chart (styles/tokens.css
+// --q1 … --q4, a light and a dark value each): green (best) through amber to coral (worst), always with the word beside.
 export const QUARTILES = {
-  1: { short: "Top", name: "Top quartile", colour: "#7fd99b", tint: "rgba(127, 217, 155, 0.10)" },
-  2: { short: "2nd", name: "2nd quartile", colour: "#c6e27e", tint: "rgba(198, 226, 126, 0.06)" },
-  3: { short: "3rd", name: "3rd quartile", colour: "#f2b866", tint: "rgba(242, 184, 102, 0.06)" },
-  4: { short: "Bottom", name: "Bottom quartile", colour: "#ff9a8f", tint: "rgba(255, 154, 143, 0.10)" }
+  1: { short: "Top", name: "Top quartile", colour: "var(--q1)", tint: tint("var(--q1)", 10) },
+  2: { short: "2nd", name: "2nd quartile", colour: "var(--q2)", tint: tint("var(--q2)", 7) },
+  3: { short: "3rd", name: "3rd quartile", colour: "var(--q3)", tint: tint("var(--q3)", 7) },
+  4: { short: "Bottom", name: "Bottom quartile", colour: "var(--q4)", tint: tint("var(--q4)", 10) }
 };
 
 // A value's quartile against the peers' P25 / median / P75 (better: "low" | "high"; null for a design choice)

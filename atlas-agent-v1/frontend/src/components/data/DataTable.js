@@ -4,7 +4,7 @@ import DownloadIcon from "../common/DownloadIcon";
 import { FilterEditor, columnKinds, filterTest, describe } from "./TableFilters";
 import PickList from "./PickList";
 import { saveBlob } from "../../utils/saveFile";
-import { C, ui } from "../../styles/theme";
+import { C, ui, tint } from "../../styles/theme";
 import { Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, Eye, ListFilter, Table2, X } from "lucide-react";
 import Icon from "../common/Icon";
 
@@ -269,7 +269,7 @@ const s = {
     fontFamily: "inherit", fontSize: 13, fontWeight: 500, cursor: "pointer", whiteSpace: "nowrap"
   },
   chip: { display: "inline-flex", alignItems: "stretch", border: `1px solid ${C.line}`, borderRadius: 4,
-          background: "rgba(211, 219, 228, 0.12)", maxWidth: "100%" },
+          background: tint(C.text, 8), maxWidth: "100%" },
   chipText: {
     background: "none", border: "none", color: C.text, fontFamily: "inherit", fontSize: 13, padding: "5px 4px 5px 10px",
     cursor: "pointer", textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"
@@ -292,7 +292,7 @@ const s = {
   wrap: { overflow: "auto", marginTop: 12, borderRadius: 6, background: C.bg },
   table: { width: "100%", borderCollapse: "collapse", fontSize: 13 },
   thead: { position: "sticky", top: 0, zIndex: 2, background: C.bg },
-  band: { background: C.bg, color: C.muted, textAlign: "left", padding: "5px 10px", fontSize: 12, fontWeight: 600, borderLeft: `1px solid ${C.border}`, whiteSpace: "nowrap" },
+  band: { background: C.bg, color: C.muted, textAlign: "left", padding: "5px 10px", fontSize: 12, fontWeight: 600, borderLeft: `1px solid ${C.line}`, whiteSpace: "nowrap" },
   bandEmpty: { borderLeft: "none" },
   th: { background: C.bg, color: C.muted, textAlign: "left", padding: 0, fontWeight: 600, verticalAlign: "bottom",
         boxShadow: `inset 0 -1px 0 ${C.line}` },

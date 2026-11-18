@@ -21,6 +21,6 @@ const s = {
     maxWidth: 1320, margin: "0 auto", padding: "14px 24px", display: "flex", flexWrap: "wrap", alignItems: "center",
     justifyContent: "space-between", gap: "6px 24px", fontSize: 13, color: C.muted
   },
-  brand: { color: C.gold, fontWeight: 600 },
+  brand: { color: C.text, fontWeight: 600 },
   link: { color: C.muted, textDecoration: "none" }
 };

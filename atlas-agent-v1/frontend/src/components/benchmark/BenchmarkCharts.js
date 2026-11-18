@@ -1,6 +1,5 @@
 import React, { useCallback, useRef, useState } from "react";
-import { C } from "../../styles/theme";
-import { BLUE, TOTAL } from "../data/units";
+import { C, tint } from "../../styles/theme";
 import { QUARTILES, quartileOf, zones } from "./quartiles";
 
 // The Benchmarks page's charts (pages/BenchmarkPage.js), drawn from numbers the backend computed
@@ -9,11 +8,13 @@ import { QUARTILES, quartileOf, zones } from "./quartiles";
 // peers' middle half is a grey band. The peers' median is always the dashed line. Blue is the subject: the operator,
 // or, with a well picked (`mark` / `focus`), that one well (the operator's own marks then turn light grey).
 // Every chart has both axes drawn and titled (xTitle, yTitle) and is exactly as tall as `height`.
-const PEER = "#6b7686";            // other operators' marks: a neutral grey that clears 3:1 on the panel
-const OWN = "#aab5c3";             // the operator's own marks while one of its wells is the subject
-const BAND = "rgba(211, 219, 228, 0.08)";
-const GRID = "#1f2a39";
-const AXIS = "#4b596c";
+const BLUE = C.subject;              // the subject: your well or operator
+const TOTAL = "var(--series-total)"; // the peer P50 line
+const PEER = C.peer;            // other operators' marks: a neutral grey that clears 3:1 on the panel
+const OWN = C.textSoft;             // the operator's own marks while one of its wells is the subject
+const BAND = tint(C.text, 8);
+const GRID = C.grid;
+const AXIS = C.axis;
 const YT = 22;                     // px left of the plot for the turned y-axis title
 const XT = 40;                     // px under the plot: tick labels and the x-axis title
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -130,7 +131,7 @@ export function OperatorRanges({ rows, peer, format, unit, better, name, height:
                 better ? `${i + 1}. ${label}` : label, `P50 ${format(med)} ${unit}`, `P25–P75 ${format(p25)} – ${format(p75)}`, `P10–P90 ${format(p10)} – ${format(p90)}`,
                 ...(q ? [`P${pct} · ${QUARTILES[q].short}`] : []), `${n} wells`] })}>
                 <rect x={YT} y={TOP + i * ROW} width={width - YT} height={ROW}
-                  fill={hover?.lines[0].endsWith(label) ? "rgba(255,255,255,0.03)" : mine ? "rgba(255,255,255,0.05)" : "transparent"} />
+                  fill={hover?.lines[0].endsWith(label) ? C.hover : mine ? tint(C.text, 5) : "transparent"} />
                 {better && <text x={YT + 2} y={y + 4} fill={mine ? C.text : C.muted} fontSize="12" fontWeight={mine ? 700 : 400}
                   style={{ fontVariantNumeric: "tabular-nums" }}>{i + 1}</text>}
                 <text x={LABEL - 8} y={y + 4} fill={mine ? C.text : C.textSoft} fontSize="12.5" fontWeight={mine ? 700 : 400}
@@ -190,7 +191,7 @@ export function YearLines({ years, target, peer, peerLow = [], peerHigh = [], fo
               `Peer P50: ${format(peer[i])} ${unit}`,
               ...(peerLow[i] != null ? [`Peer P25–P75: ${format(peerLow[i])} – ${format(peerHigh[i])}`] : [])] });
           }}>
-          {area && <polygon points={area} fill="rgba(211, 219, 228, 0.10)" />}
+          {area && <polygon points={area} fill={tint(C.text, 10)} />}
           {ticks(scale).map(t => (
             <g key={t}>
               <line x1={M.left} x2={M.left + w} y1={y(t)} y2={y(t)} stroke={GRID} />
@@ -311,7 +312,7 @@ export function Histogram({ edges, peerCounts, ownCounts, peer, better, format, 
               <g key={i} onPointerMove={e => setHover({ i, x: e.clientX, y: e.clientY, lines: [
                 `${format(edges[i])} – ${format(edges[i + 1])} ${unit}`, `Peers: ${n} wells`, ...(own ? [`${name}: ${ownCounts[i]} wells`] : []),
                 quartileLine(q)].filter(Boolean) })}>
-                <rect x={bx} y={M.top} width={slot} height={h} fill={hover?.i === i ? "rgba(255,255,255,0.04)" : "transparent"} />
+                <rect x={bx} y={M.top} width={slot} height={h} fill={hover?.i === i ? C.hover : "transparent"} />
                 <rect x={bx + 1} y={y(n)} width={Math.max(1, slot - 2)} height={Math.max(0, y(0) - y(n))} rx="2"
                   fill={q ? QUARTILES[q].colour : PEER} fillOpacity="0.55" />
                 {ownCounts[i] > 0 && <rect x={bx + slot * 0.3} y={y(ownCounts[i])} width={Math.max(1, slot * 0.4)}
@@ -434,8 +435,8 @@ export function CountBars({ rows, name, height: room, xTitle = "Wells", yTitle =
 }
 
 const s = {
-  card: { position: "fixed", zIndex: 60, width: 252, background: C.header, border: `1px solid ${C.border}`, borderRadius: 8,
-          padding: "8px 10px", boxShadow: "0 2px 8px rgba(0,0,0,0.35)", pointerEvents: "none" },
+  card: { position: "fixed", zIndex: 60, width: 252, background: C.surface, border: `1px solid ${C.line}`, borderRadius: 8,
+          padding: "8px 10px", boxShadow: C.shadowFloat, pointerEvents: "none" },
   cardTitle: { fontSize: 13, fontWeight: 700, color: C.text, marginBottom: 2, overflowWrap: "anywhere" },
   cardLine: { fontSize: 12.5, color: C.textSoft, lineHeight: 1.5, fontVariantNumeric: "tabular-nums" }
 };

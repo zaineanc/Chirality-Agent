@@ -32,7 +32,7 @@ export default function ViewList({ views, value, onChange, horizontal = false, c
               {!horizontal && v.sub && <span style={s.sub}>{v.sub}</span>}
             </span>
             {!horizontal && v.trend && <Sparkline values={v.trend} width={72} height={28} zero={false}
-              accent={on ? C.gold : C.muted} />}
+              accent={on ? C.subject : C.muted} />}
           </button>
         );
       })}

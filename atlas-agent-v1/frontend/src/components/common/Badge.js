@@ -1,11 +1,11 @@
 import React from "react";
-import { C, FONT, R } from "../../styles/theme";
+import { C, FONT, R, tint } from "../../styles/theme";
 
-// A small rounded state label: success (green), destructive (red), warning (gold), accent (cyan), secondary (neutral)
+// A small rounded state label: success (green), destructive (red), warning (amber), accent (ink outline), secondary (neutral)
 const VARIANTS = {
-  success: { color: C.good, background: "rgba(127, 217, 155, 0.15)", borderColor: "rgba(127, 217, 155, 0.3)" },
-  destructive: { color: C.bad, background: "rgba(255, 154, 143, 0.15)", borderColor: "rgba(255, 154, 143, 0.3)" },
-  warning: { color: C.gold, background: "rgba(255, 215, 87, 0.15)", borderColor: "rgba(255, 215, 87, 0.3)" },
+  success: { color: C.good, background: tint(C.good, 12), borderColor: tint(C.good, 40) },
+  destructive: { color: C.bad, background: tint(C.bad, 12), borderColor: tint(C.bad, 40) },
+  warning: { color: C.caution, background: C.cautionTint, borderColor: tint(C.caution, 45) },
   accent: { color: C.text, background: "transparent", borderColor: C.textSoft },
   secondary: { color: C.muted, background: C.raised, borderColor: C.line }
 };

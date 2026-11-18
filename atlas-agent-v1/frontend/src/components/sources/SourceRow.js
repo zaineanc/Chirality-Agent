@@ -43,18 +43,18 @@ export default function SourceRow({ source, freshness }) {
 }
 
 const s = {
-  row: { display: "flex", flexWrap: "wrap", gap: "8px 24px", padding: "12px 0", borderTop: `1px solid ${C.panelAlt}` },
+  row: { display: "flex", flexWrap: "wrap", gap: "8px 24px", padding: "12px 0", borderTop: `1px solid ${C.raised}` },
   main: { flex: "1 1 420px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 },
   top: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px" },
   name: { margin: 0, fontSize: 16, fontWeight: 700, color: C.text, marginRight: 4 },
-  region: { fontSize: 11, color: C.textSoft, border: `1px solid ${C.border}`, borderRadius: 6, padding: "1px 8px" },
+  region: { fontSize: 11, color: C.textSoft, border: `1px solid ${C.line}`, borderRadius: 6, padding: "1px 8px" },
   fresh: { display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: C.muted },
-  freshDot: { width: 7, height: 7, borderRadius: "50%", background: C.green },
+  freshDot: { width: 7, height: 7, borderRadius: "50%", background: C.good },
   summary: { margin: 0, fontSize: 14, color: C.textSoft, lineHeight: 1.5 },
   ids: { display: "inline-flex", flexWrap: "wrap", gap: 6 },
-  id: { background: C.header, border: `1px solid ${C.border}`, borderRadius: 8, color: C.gold, fontSize: 12, padding: "1px 6px",
+  id: { background: C.surface, border: `1px solid ${C.line}`, borderRadius: 8, color: C.textSoft, fontSize: 12, padding: "1px 6px",
         whiteSpace: "nowrap" },
-  details: { marginTop: 6, padding: "10px 12px", background: C.header, border: `1px solid ${C.border}`, borderRadius: 8,
+  details: { marginTop: 6, padding: "10px 12px", background: C.surface, border: `1px solid ${C.line}`, borderRadius: 8,
              fontSize: 13, color: C.textSoft, lineHeight: 1.5, display: "flex", flexDirection: "column", gap: 4 },
   list: { margin: "0 0 4px", paddingLeft: 18 },
   term: { color: C.text, marginRight: 4 },

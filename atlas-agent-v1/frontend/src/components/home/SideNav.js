@@ -6,7 +6,7 @@ import { C, R } from "../../styles/theme";
 // Home's side navbar: a slim rail of icons on the left (each a panel: Filters, Layers, Report and status...) and the one
 // panel open beside it; clicking the open panel's icon again, its ×, or Esc closes it, leaving only the rail and the
 // map. On a phone (`compact`) the rail is a tab bar along the bottom and the panel slides up above it as a sheet.
-// items: [{ key, label, icon, badge, lit }] (badge: a number or true for a dot; lit: the icon in gold, e.g. while a
+// items: [{ key, label, icon, badge, lit }] (badge: a number or true for a dot; lit: the icon in ink with a subject-blue count, e.g. while a
 // selection exists); `panels` = { key: content }. `footer` = one more button at the bottom of the rail (the end of the tab
 // bar on a phone) that runs its own `onClick` instead of opening a panel (the guided demo).
 export default function SideNav({ items, active, onActive, panels, footer, compact = false }) {
@@ -60,8 +60,8 @@ const s = {
            borderRadius: R.chip, background: C.raised, color: C.textSoft, cursor: "pointer" },
   body: { flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden" },
   count: { minWidth: 16, height: 16, padding: "0 4px", fontSize: 10, fontWeight: 700, lineHeight: "16px",
-           background: C.textSoft, color: C.ink },
+           background: C.textSoft, color: C.onInk },
   litCount: { minWidth: 16, height: 16, padding: "0 4px", fontSize: 10, fontWeight: 700, lineHeight: "16px",
-              background: C.gold, color: C.ink },
-  dot: { width: 8, height: 8, background: C.gold }
+              background: C.subject, color: C.onInk },
+  dot: { width: 8, height: 8, borderRadius: "50%", background: C.subject }
 };

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import Icon from "../common/Icon";
-import { C, R, ui } from "../../styles/theme";
+import { C, R, ui, tint } from "../../styles/theme";
 
 // A month chosen on a small calendar instead of a long list: the button shows the month; it opens the year (‹ 2025 ›)
 // over its twelve months, months without data greyed out, the chosen range (rangeFrom–rangeTo) tinted. Arrow keys move
@@ -92,7 +92,7 @@ const s = {
             cursor: "pointer", textAlign: "left" },
   value: { flex: 1, whiteSpace: "nowrap" },
   pop: { position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 20, width: 240, background: C.surface,
-         border: `1px solid ${C.line}`, borderRadius: R.panel, boxShadow: "0 10px 28px rgba(0,0,0,0.45)", padding: 10,
+         border: `1px solid ${C.line}`, borderRadius: R.panel, boxShadow: C.shadowFloat, padding: 10,
          display: "flex", flexDirection: "column", gap: 8 },
   head: { display: "flex", alignItems: "center", justifyContent: "space-between" },
   nav: { background: C.raised, border: "none", borderRadius: R.control, color: C.text, width: 30, height: 28,
@@ -101,7 +101,7 @@ const s = {
   grid: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4 },
   month: { background: "transparent", border: "1px solid transparent", borderRadius: R.control, color: C.text,
            fontFamily: "inherit", fontSize: 13, padding: "7px 0", cursor: "pointer" },
-  inRange: { background: "rgba(211, 219, 228, 0.12)", color: C.text },
-  on: { background: C.textSoft, color: C.ink, fontWeight: 700 },
+  inRange: { background: tint(C.text, 10), color: C.text },
+  on: { background: C.textSoft, color: C.onInk, fontWeight: 700 },
   off: { color: C.muted, opacity: 0.4, cursor: "default" }
 };

@@ -15,7 +15,8 @@ import useMediaQuery from "../hooks/useMediaQuery";
 import { namedRows } from "../utils/rows";
 import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapGrid, getMapStep, postMapSelection, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
 import { STATUS, OPERATOR_COLOURS, OPERATOR_SHAPES, FACILITY_STATUS, PIPELINE_STATUS } from "../constants/map";
-import { ui } from "../styles/theme";
+import { C, ui } from "../styles/theme";
+import { useTheme } from "../hooks/useTheme";
 import { FileText, GitCompareArrows, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
 import { DEMO_LICENCE } from "../demo/steps";
 import SideNav from "../components/home/SideNav";
@@ -148,6 +149,11 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [exporting, setExporting] = useState(false);
   const [flyTo, setFlyTo] = useState(null);
   const [basemap, setBasemap] = useRemembered("atlas.map.basemap", FIRST_BASEMAP);
+  // a drawn base map follows the theme (dark map in the dark theme, light map in the light one); satellite and none stay
+  const { theme } = useTheme();
+  useEffect(() => {
+    if ((basemap === "dark" || basemap === "light") && basemap !== theme) setBasemap(theme);
+  }, [theme]);  // eslint-disable-line react-hooks/exhaustive-deps
   // production per day (average) or per month, everywhere on Home: hover, Details, Selection, table, key, More details
   const [rate, setRate] = useRemembered("atlas.more.rate", "day");
   // the operator's name under wells and facilities and along pipelines when zoomed in, each switched in Layers
@@ -784,7 +790,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
 const s = {
   stack: { display: "flex", flexDirection: "column", gap: 12, padding: "12px 14px 16px" },
   resetRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap",
-              paddingBottom: 10, borderBottom: "1px solid #243041" },
+              paddingBottom: 10, borderBottom: `1px solid ${C.line}` },
   off: { opacity: 0.45, cursor: "default" },
   field: { display: "flex", flexDirection: "column", gap: 5, minWidth: 0 },
   tools: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" },

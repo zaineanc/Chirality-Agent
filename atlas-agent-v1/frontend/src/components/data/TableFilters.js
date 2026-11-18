@@ -214,7 +214,7 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
 }
 
 const s = {
-  panel: { marginTop: 8, padding: 12, background: C.header, border: `1px solid ${C.border}`, display: "flex",
+  panel: { marginTop: 8, padding: 12, background: C.surface, border: `1px solid ${C.line}`, display: "flex",
            flexDirection: "column", gap: 12 },
   fields: { display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" },
   field: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0, flex: "0 1 auto" },

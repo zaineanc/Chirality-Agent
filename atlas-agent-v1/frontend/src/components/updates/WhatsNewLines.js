@@ -5,7 +5,7 @@ import { C } from "../../styles/theme";
 
 // One update's "what's new" lines, each with an icon for its kind (new months, updated, failed, nothing new)
 const KIND = {
-  months: [CalendarPlus, C.cyan],
+  months: [CalendarPlus, C.subject],
   updated: [CircleCheck, C.good],
   failed: [CircleAlert, C.bad],
   none: [CircleMinus, C.muted]

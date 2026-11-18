@@ -31,7 +31,7 @@ export default function PieChart({ slices, format, unit, size = 240, label = "Sh
         aria-label={`${label}: ${slices.map(x => `${x.label} ${x.share.toFixed(0)}%`).join(", ")}`} style={s.svg}>
         {drawn.filter(x => x.share >= 0.5).map(x => (
           <path key={x.key} d={arc(x.key === at ? r + 3 : r, x.from, x.to)} fill={x.color}
-            stroke={C.panel} strokeWidth={2} strokeLinejoin="round"
+            stroke={C.surface} strokeWidth={2} strokeLinejoin="round"
             opacity={at && x.key !== at ? 0.55 : 1}
             onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)} onClick={x.onClick || undefined}
             style={{ cursor: x.onClick ? "pointer" : "default" }} />

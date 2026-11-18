@@ -1,5 +1,5 @@
 import React from "react";
-import { C, R } from "../../styles/theme";
+import { C, R, tint } from "../../styles/theme";
 import { QUARTILES } from "./quartiles";
 
 // The Benchmarks overview (the metrics table) and the ranking table, in the page's one ranking language
@@ -141,7 +141,7 @@ const s = {
   cardTop: { display: "flex", justifyContent: "space-between", gap: 10, fontSize: 13.5 },
   cardFigures: { display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline", fontSize: 13.5 },
   leagueRow: { minHeight: 32, fontSize: 13.5, color: C.text, borderRadius: R.control },
-  mine: { background: "rgba(57,135,229,0.14)" },
+  mine: { background: tint(C.subject, 14) },
   scoreCell: { display: "flex", alignItems: "center", gap: 10 },
   scoreTrack: { flex: 1, height: 8, background: C.raised, borderRadius: 4, overflow: "hidden" },
   scoreBar: { display: "block", height: "100%", borderRadius: 4 }

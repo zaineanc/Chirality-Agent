@@ -36,13 +36,13 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
       {statusError && <div style={{ ...ui.alert, marginTop: 0 }}>Backend unreachable ({statusError}). Run menu 2, then refresh.</div>}
       <div style={s.figures}>
         <Figure label="Data" value={status ? (through ? monthName(through) : "None") : "…"}
-          note={warnings.length ? <span style={{ color: C.gold }} title={warnings.join("\n")}>Update due</span>
+          note={warnings.length ? <span style={{ color: C.caution }} title={warnings.join("\n")}>Update due</span>
             : notes.length ? (
               <span style={s.lag}>
                 <InfoTip label="Why the latest month is partial">{notes.join(" ")}</InfoTip>
               </span>
             ) : null}
-          dot={!status ? C.muted : warnings.length ? C.gold : C.good} />
+          dot={!status ? C.muted : warnings.length ? C.caution : C.good} />
         <Figure label="Requests" value={requests ? <>{requests.remaining}<span style={s.of}>/{requests.limit}</span></> : "…"}
           note={requests ? `Resets ${resetTime()}` : null} />
         <Figure label="Operators" value={summary ? summary.rows.toLocaleString() : "…"} />
@@ -50,7 +50,7 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
       {requests && (
         <div style={s.meter} role="meter" aria-valuemin={0} aria-valuemax={requests.limit} aria-valuenow={requests.remaining}
           aria-label="Free requests left">
-          <div style={{ ...s.fill, width: `${(requests.remaining / requests.limit) * 100}%`, background: low ? C.bad : C.cyan }} />
+          <div style={{ ...s.fill, width: `${(requests.remaining / requests.limit) * 100}%`, background: low ? C.bad : C.textSoft }} />
         </div>
       )}
       <div style={s.quiet}>

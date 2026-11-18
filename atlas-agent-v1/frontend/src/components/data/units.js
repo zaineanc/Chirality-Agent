@@ -6,9 +6,9 @@ export const BBL_PER_M3 = 6.2898;            // 1 m³ = 6.2898 barrels
 export const MCF_PER_E3M3 = 35.3147;         // 1 10³m³ of gas = 35.3147 thousand cubic feet
 export const BOE_PER_E3M3 = MCF_PER_E3M3 / 6; // gas: 6 Mcf = 1 boe (energy, not value)
 
-// Series colours: the dataviz skill's validated categorical order on the chart surface (#121821), all >= 3:1; the first
-// three validate in any combination (re-checked 2026-10-20). TOTAL is a neutral reference line, never a fourth product.
-export const BLUE = "#3987e5", ORANGE = "#d95926", AQUA = "#199e70", TOTAL = "#d3dbe4";
+// Series colours (styles/tokens.css --series-*): the dataviz skill's categorical order, validated in every combination on
+// the panel surface of both themes (re-checked 2026-11-18). TOTAL is a neutral reference line, never a fourth product.
+export const BLUE = "var(--series-blue)", ORANGE = "var(--series-orange)", AQUA = "var(--series-green)", TOTAL = "var(--series-total)";
 
 export const whole = v => Math.round(v).toLocaleString();
 // The sign follows the rounded value, so a tiny drop shows as 0.0%, not −0.0%
@@ -40,7 +40,7 @@ export const unitFor = (unit, rate) => (rate === "day" ? (unit === "boe" ? BOE_D
 // A change's colour: green when it moves in the operator's favour, red when against (upIsGood says which way is good
 // for the measure: more production is good, more water to handle is bad); grey when it rounds to no change. Always
 // shown with a ▲/▼ glyph too, so the meaning never rests on colour alone. Theme status colours, legible on the panels.
-const GOOD = "#7fd99b", BAD = "#ff9a8f";  // >= 7:1 on every surface
+const GOOD = "var(--good)", BAD = "var(--bad)";  // >= 4.5:1 on every surface, both themes
 export const changeColor = (value, upIsGood = true) => {
   if (value == null || Math.abs(value) < 0.05) return null;
   return (value > 0) === upIsGood ? GOOD : BAD;

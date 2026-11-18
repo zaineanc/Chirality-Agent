@@ -51,7 +51,7 @@ const s = {
   wrap: { display: "flex", flexDirection: "column", gap: 2 },
   row: { display: "grid", gridTemplateColumns: "minmax(90px, 32%) 1fr", alignItems: "center", gap: 10, padding: "3px 4px",
          borderRadius: 8, position: "relative", outline: "none" },
-  rowOn: { background: "rgba(255,255,255,0.05)" },
+  rowOn: { background: C.hover },
   clickable: { cursor: "pointer" },
   label: { fontSize: 13, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   labelMuted: { color: C.muted, fontStyle: "italic" },
@@ -63,7 +63,7 @@ const s = {
   share: { color: C.muted },
   // the card beside the pointer: fixed in the window (no panel can clip it), never in the pointer's way
   card: { position: "fixed", zIndex: 40, width: CARD_W, boxSizing: "border-box", padding: "8px 10px", pointerEvents: "none",
-          background: C.raised, border: `1px solid ${C.line}`, borderRadius: R.control, boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
+          background: C.raised, border: `1px solid ${C.line}`, borderRadius: R.control, boxShadow: C.shadowFloat,
           display: "flex", flexDirection: "column", gap: 3 },
   cardTitle: { fontSize: 13, fontWeight: 600, color: C.text },
   cardValue: { fontSize: 12, color: C.text, fontVariantNumeric: "tabular-nums" },

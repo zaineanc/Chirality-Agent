@@ -1,11 +1,14 @@
 import React, { useEffect, useRef } from "react";
-import { C, FONT_DISPLAY, R } from "../../styles/theme";
+import { C, R } from "../../styles/theme";
 import { PAGES } from "../../constants/pages";
 import { LogOut } from "lucide-react";
 import Icon from "../common/Icon";
+import Logo from "../common/Logo";
+import ThemeToggle from "../common/ThemeToggle";
 
-// The top bar: brand, one link per page (constants/pages.js) with an optional badge (e.g. "New" on Report), logo
-// account: the signed-in test account (mock sign-in): its organization and a sign-out button
+// The top bar: the Atlas mark, one link per page (constants/pages.js) with an optional badge (e.g. "New" on Report),
+// then the What's new bell, the light / dark switch, the signed-in test account (mock sign-in) and Chirality's logo.
+// The current page is ink with an ink rule along the bottom.
 export default function TopNav({ active, badges = {}, overMap = false, bell = null, account = null, onSignOut = null }) {
   useEffect(() => {  // when the tabs scroll sideways: keep the current one in view
     document.querySelector(".topnav-links [aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -23,10 +26,7 @@ export default function TopNav({ active, badges = {}, overMap = false, bell = nu
   }, []);
   return (
     <header ref={bar} className="topnav" style={{ ...s.bar, ...(overMap ? s.overMap : {}) }}>
-      <div style={s.brand}>
-        <span style={s.logo}>ATLAS</span>
-        <span style={s.tagline}>by Chirality</span>
-      </div>
+      <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo size={24} fontSize={20} cut={overMap ? C.surface : C.bg} /></a>
 
       <nav className="topnav-links" style={s.nav}>
         {PAGES.map(page => (
@@ -40,6 +40,7 @@ export default function TopNav({ active, badges = {}, overMap = false, bell = nu
 
       <div style={s.right}>
         {bell}
+        <ThemeToggle />
         {account && (
           <span className="topnav-account" style={s.account} title={`${account.name} · ${account.email || ""}`}>
             <span className="topnav-org" style={s.org}>{account.organization}</span>
@@ -61,23 +62,21 @@ const s = {
     padding: "0 24px", minHeight: 60, background: C.bg, borderBottom: `1px solid ${C.line}`
   },
   // over the map on Home: translucent, the map showing through
-  overMap: { background: "rgba(18, 24, 33, 0.78)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)" },
-  brand: { display: "flex", alignItems: "baseline", gap: 8, alignSelf: "center" },
-  logo: { fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 24, color: C.gold, letterSpacing: "0.06em", lineHeight: 1 },
-  tagline: { fontSize: 13, color: C.muted },
+  overMap: { background: C.float, backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)" },
+  brand: { display: "flex", alignItems: "center", alignSelf: "center", textDecoration: "none" },
   nav: { display: "flex", alignItems: "stretch", gap: 4, flex: 1 },
   link: {
     display: "flex", alignItems: "center", gap: 8, padding: "0 12px", fontSize: 14, fontWeight: 500, color: C.muted,
     textDecoration: "none", whiteSpace: "nowrap"
   },
-  linkActive: { color: C.text, boxShadow: `inset 0 -2px 0 ${C.gold}` },   // the current page: a gold rule along the bottom
-  navBadge: { fontSize: 11, fontWeight: 600, color: C.ink, background: C.gold, borderRadius: R.chip, padding: "1px 8px" },
-  right: { display: "flex", alignItems: "center", gap: 16 },
-  companyLogo: { height: 26, display: "block", opacity: 0.85 },
+  linkActive: { color: C.text, fontWeight: 600, boxShadow: `inset 0 -2px 0 ${C.text}` },
+  navBadge: { fontSize: 11, fontWeight: 600, color: C.onInk, background: C.text, borderRadius: R.chip, padding: "1px 8px" },
+  right: { display: "flex", alignItems: "center", gap: 12 },
+  companyLogo: { height: 26, display: "block", opacity: 0.85, filter: "var(--company-logo)" },
   account: { display: "inline-flex", alignItems: "center", gap: 8, padding: "4px 4px 4px 12px", background: C.raised,
              borderRadius: R.chip, maxWidth: 260 },
   org: { fontSize: 13, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
-  admin: { fontSize: 11, fontWeight: 600, color: C.ink, background: C.gold, borderRadius: R.chip, padding: "1px 7px" },
+  admin: { fontSize: 11, fontWeight: 600, color: C.onInk, background: C.text, borderRadius: R.chip, padding: "1px 7px" },
   signOut: { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, border: "none",
-             borderRadius: "50%", background: "transparent", color: C.muted, cursor: "pointer" }
+             borderRadius: R.control, background: "transparent", color: C.muted, cursor: "pointer" }
 };

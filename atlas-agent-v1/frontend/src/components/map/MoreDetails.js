@@ -212,7 +212,7 @@ function Legend({ series, marks }) {
           <span style={x.shape ? markStyle(x.shape, x.color, 10) : { ...s.lineKey, background: x.color }} />{x.label}</span>
       ))}
       {marks.length > 0 && (
-        <span style={s.legendItem}><span style={{ ...s.lineKey, background: "none", borderTop: `2px dashed ${C.gold}`, height: 0 }} />
+        <span style={s.legendItem}><span style={{ ...s.lineKey, background: "none", borderTop: `2px dashed ${C.textSoft}`, height: 0 }} />
           Op. change</span>
       )}
     </div>
@@ -611,11 +611,11 @@ function operatorChart(ops, m) {
 }
 
 const s = {
-  backdrop: { position: "fixed", inset: 0, zIndex: 50, background: "rgba(8, 12, 18, 0.66)", display: "flex",
+  backdrop: { position: "fixed", inset: 0, zIndex: 50, background: C.scrim, display: "flex",
               alignItems: "center", justifyContent: "center", padding: 16 },
   // a fixed size: the pages fit it, nothing scrolls
   dialog: { width: "min(1180px, 100%)", height: "min(760px, 100%)", background: C.surface, borderRadius: R.float,
-            boxShadow: "0 18px 48px rgba(0,0,0,0.5)", display: "flex", flexDirection: "column", outline: "none", minWidth: 0,
+            boxShadow: C.shadowDialog, display: "flex", flexDirection: "column", outline: "none", minWidth: 0,
             overflow: "hidden" },
   head: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, padding: "16px 22px 4px" },
   title: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 24, color: C.text, overflow: "hidden", textOverflow: "ellipsis",
@@ -626,7 +626,7 @@ const s = {
           flex: "none" },
   tab: { background: "none", border: "none", borderBottom: "2px solid transparent", color: C.muted, cursor: "pointer",
          fontFamily: "inherit", fontSize: 14, padding: "6px 12px 8px", whiteSpace: "nowrap" },
-  tabOn: { color: C.text, borderBottom: `2px solid ${C.gold}`, fontWeight: 600 },
+  tabOn: { color: C.text, borderBottom: `2px solid ${C.text}`, fontWeight: 600 },
   stage: { flex: 1, minHeight: 0, overflow: "hidden", padding: "14px 22px 18px", display: "flex", flexDirection: "column" },
   overview: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 12 },
   overviewMain: { flex: 1, minHeight: 0, display: "grid", gap: 12 },
@@ -669,6 +669,6 @@ const s = {
   compare: { width: "100%", borderCollapse: "collapse", fontSize: 13 },
   compareTh: { padding: "4px 6px", borderBottom: `1px solid ${C.line}` },
   compareTd: { padding: "5px 6px", borderBottom: `1px solid ${C.line}`, verticalAlign: "top", color: C.textSoft },
-  link: { background: "none", border: "none", color: C.cyanText, fontFamily: "inherit", fontSize: 13, textAlign: "left",
+  link: { background: "none", border: "none", color: C.link, fontFamily: "inherit", fontSize: 13, textAlign: "left",
           padding: 0, cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }
 };

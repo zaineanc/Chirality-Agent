@@ -130,12 +130,18 @@ need a `RUN_LABELS` entry.
   A new page = an entry in `constants/pages.js` + a file in `pages/` + a line in `App.js`.
 - `components/` by feature, `hooks/`, `api/client.js` (every backend call; `API = ""` built, `:8000` in development),
   `constants/`, `utils/`, `demo/` (guided demo with anonymized names).
-- Styling: inline style objects; tokens in `styles/theme.js` (`C`, `FONT` IBM Plex Sans, `FONT_DISPLAY` Roboto
-- Look (user, 2026-11-16: "less AI generated"): square-ish corners (`R`: 4 controls/chips, 6 panels, 8 floating), no pills;
-  the picked chip/segment is inverted (light fill, dark text: `ui.chipOn`), never a cyan tint + outline; plain-text top nav, the
-  current page a gold rule along the bottom; gold only for the main action and that rule.
-  Condensed, `R`, `ui`), hover/media rules in `styles/global.css`. No Tailwind or component kit. Icons lucide-react
-  (`common/Icon.js`), toasts sonner, map MapLibre GL 4.7.1, 3D well view three.js on demand (`utils/lazyWithReload.js`).
+- Styling: inline style objects. Colours are CSS custom properties in `styles/tokens.css` (light `:root`, dark
+  `[data-theme="dark"]`); `styles/theme.js` maps them (`C` = `var(--…)`, `tint()` = color-mix), plus `FONT` IBM Plex Sans,
+  `FONT_DISPLAY` IBM Plex Sans Condensed, `R`, `ui`. Never write a literal colour in a component: add a token with both
+  values. Hover/media rules in `styles/global.css`. No Tailwind or component kit. Icons lucide-react (`common/Icon.js`),
+  toasts sonner, map MapLibre GL 4.7.1, 3D well view three.js on demand (`utils/lazyWithReload.js`; it reads colours with
+  `cssColor`). The map's own colours (`constants/map.js`, MapView paint) are the same in both themes.
+- Look (user, 2026-11-18: the Atlas Design Kit, "professional" light + dark): neutral surfaces, ink text, the main
+  action and a picked chip/segment in ink (`ui.chipOn`), the current page an ink rule under its top-nav link; colour only
+  where it means something (subject, quartiles, changes, warnings); gold only in the Atlas mark. Square-ish corners (`R`:
+  4 controls/chips, 6 panels, 8 floating), no pills, no left-border accent stripes. Theme: `hooks/useTheme.js` (localStorage
+  `atlas.theme`, else the computer's setting; set before first paint in `index.js`), sun / moon `common/ThemeToggle.js` in
+  the top bar and on sign-in. Logo: `common/Logo.js` (`Mark` = the "Landing" mark), favicon `public/favicon.svg`.
 - Remembered choices: localStorage `atlas.*` keys, always in try/catch (`hooks/useRemembered.js`).
 - Backend tests compare `constants/operatorFields.js` with `prompt.py` and `constants/sources.js` with the URLs reports
   cite: change both together.
@@ -317,6 +323,12 @@ need a `RUN_LABELS` entry.
   spud-year filter on Home) and the picked well opened. Member: own operator only; admin: a menu adds the peer group
   (every operator). Home's `mapRequest` takes `formation` (resolved by name from the map's list, then the field; the
   fly waits for both).
+- 2026-11-18: **New look, light and dark** (the Atlas Design Kit: https://claude.ai/artifact/UscnooNhJm86zBCKJ79Egd).
+  Every colour moved to `styles/tokens.css` (old `C` keys header/nav/panel/border/gold/cyan… renamed or mapped; literal
+  colours in components replaced); sun / moon toggle; the Landing logo in the top bar, sign-in and loading screen and as
+  the favicon; display face IBM Plex Sans Condensed (Roboto Condensed removed). The 3D scene re-colours on a switch;
+  Home's light / dark base map follows the theme. Dark series colours re-validated (dataviz checks, both surfaces).
+  Checked: build, eslint, every page in both themes at 1400 and 390 px (no overflow, no console errors).
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

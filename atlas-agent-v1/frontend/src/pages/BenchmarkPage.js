@@ -14,7 +14,7 @@ import { BookOpen, MapPin } from "lucide-react";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { getBcBenchmark, getMapSearch } from "../api/client";
-import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
+import { C, FONT_DISPLAY, R, ui, tint } from "../styles/theme";
 
 // Benchmarks (Rushmore-style, docs/research/2026-11-13-bc-drilling-completions-benchmark.md; every number from
 // /data/bc-benchmark). One screen on a desktop, nothing to scroll:
@@ -30,7 +30,7 @@ const CHARTS = [["box", "Box"], ["histogram", "Histogram"], ["cross", "Cross-plo
                 ["count", "Count"]];
 const PERF = ["p10", "p25", "p50", "p75", "p90"];
 const PHONE = "(max-width: 860px)";
-const BLUE = "#3987e5", GREY = "#6b7686", OWN = "#aab5c3";
+const BLUE = C.subject, GREY = C.peer, OWN = C.textSoft;  // the subject, other operators, the operator's own marks behind a picked well
 
 // An element's size as it changes (the stage's chart fills what is left)
 function useBox() {
@@ -299,7 +299,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
             <span style={s.row}>
               {member ? <span style={s.anon}>Anonymous</span>
                 : <Chips options={[[false, "Anonymous"], [true, "Named"]]} value={names} onChange={setNames} label="Peers" />}
-              {g?.operators < 5 && <span style={{ color: C.gold, fontSize: 12.5 }}>&lt;5 ops</span>}
+              {g?.operators < 5 && <span style={{ color: C.caution, fontSize: 12.5 }}>&lt;5 ops</span>}
               <InfoTip label="About the peer group">{W ? WELL_HELP : PEER_HELP}</InfoTip>
               {data && <button type="button" style={s.guide} onClick={() => setGuide(true)}><Icon as={BookOpen} />Guide</button>}
               {data && g && onShowOnMap && <MapButton peers={!member} name={shown} onPick={showOnMap} />}
@@ -474,8 +474,8 @@ const s = {
   guide: { ...ui.chip, padding: "3px 10px", fontSize: 12.5, marginLeft: 6 },
   mapWrap: { position: "relative", display: "inline-flex" },
   mapMenu: { position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 40, minWidth: 180, padding: 4, display: "flex",
-             flexDirection: "column", background: C.header, border: `1px solid ${C.border}`, borderRadius: R.control,
-             boxShadow: "0 6px 18px rgba(0,0,0,0.4)" },
+             flexDirection: "column", background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.control,
+             boxShadow: C.shadowFloat },
   mapItem: { background: "none", border: "none", borderRadius: R.control - 2, padding: "7px 10px", textAlign: "left",
              color: C.textSoft, fontFamily: "inherit", fontSize: 13.5, cursor: "pointer", whiteSpace: "nowrap" },
   anon: { ...ui.chip, ...ui.chipOn, padding: "3px 10px", fontSize: 12.5, fontWeight: 600, cursor: "default" },
@@ -511,7 +511,7 @@ const s = {
   legend: { display: "flex", flexWrap: "wrap", gap: "2px 16px" },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
   key: { width: 10, height: 10, flex: "none" },
-  dash: { width: 16, height: 0, borderTop: "2px dashed #d3dbe4", flex: "none" },
-  band: { width: 16, height: 10, background: "rgba(211, 219, 228, 0.16)", flex: "none" },
+  dash: { width: 16, height: 0, borderTop: "2px dashed var(--series-total)", flex: "none" },
+  band: { width: 16, height: 10, background: tint(C.text, 12), flex: "none" },
   canvas: { flex: 1, minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden" }
 };

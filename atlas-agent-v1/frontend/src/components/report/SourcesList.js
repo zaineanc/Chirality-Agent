@@ -28,12 +28,12 @@ export default function SourcesList({ sources }) {
 }
 
 const s = {
-  box: { marginTop: 14, borderTop: `1px solid ${C.border}`, paddingTop: 10 },
+  box: { marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 10 },
   list: { listStyle: "none", margin: "8px 0 0", padding: 0 },
   item: { display: "flex", alignItems: "center", gap: 8, padding: "4px 0", flexWrap: "wrap" },
   badge: {
-    background: C.header, border: `1px solid ${C.border}`, borderRadius: 8, color: C.muted, fontSize: 11,
+    background: C.surface, border: `1px solid ${C.line}`, borderRadius: 8, color: C.muted, fontSize: 11,
     padding: "1px 5px", flexShrink: 0
   },
-  link: { color: C.gold, fontSize: 13, textDecoration: "none" }
+  link: { color: C.link, fontSize: 13, textDecoration: "none" }
 };

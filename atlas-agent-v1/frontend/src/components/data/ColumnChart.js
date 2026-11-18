@@ -65,7 +65,7 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
         ))}
         <AxisTitles left={left} right={width - M.right} top={T} bottom={T + innerH} height={height} x={xTitle} y={yTitle} />
         <Marks marks={marks} x={x0} top={T} bottom={T + innerH} />
-        {hover !== null && <rect x={left + hover * slot} y={T} width={slot} height={innerH} fill="#ffffff" fillOpacity={0.06} />}
+        {hover !== null && <rect x={left + hover * slot} y={T} width={slot} height={innerH} fill={C.hover} />}
         {months.map((m, i) => (
           <g key={m}>
             {up.map((sr, k) => column(x0(i) + offset(k, up.length), sr.values[i], false, sr.color, sr.key))}

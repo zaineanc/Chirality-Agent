@@ -28,7 +28,7 @@ import InfoTip from "../common/InfoTip";
 export const PROVINCES = { All: "All", AB: "Alberta", SK: "Saskatchewan", BC: "British Columbia" };
 const MEASURES = [["production", "Total"], ["oil", "Oil"], ["gas", "Gas"], ["water", "Water"]];
 const COMPARE = [["value", "Value"], ["change", "MoM"], ["pct", "MoM %"]];
-const DEAL_KEY = { label: "Deal (10+ fac. or merger)", color: C.gold, dashed: true };
+const DEAL_KEY = { label: "Deal (10+ fac. or merger)", color: C.textSoft, dashed: true };
 const at = (series, i) => (i >= 0 && i < series.length ? series[i] : null);
 const ratio = v => v.toFixed(2);
 const pct2 = v => `${v.toFixed(2)}%`;
@@ -248,8 +248,8 @@ function production(ctx) {
 
 // --- Production by area: the range's production by area, largest first; a pie of the operator's five largest areas
 // (over all its months, so each area keeps its colour whatever range is picked) and "Other", beside the bars
-const PIE_COLOURS = [BLUE, ORANGE, AQUA, "#c98500", "#d55181"];  // dataviz order, validated on the panel #171f2b
-const PIE_OTHER = "#6b7686";  // a neutral grey that still clears 3:1 on the panel
+const PIE_COLOURS = [BLUE, ORANGE, AQUA, "var(--series-4)", "var(--series-5)"];  // the series order (styles/tokens.css), both themes
+const PIE_OTHER = C.peer;  // a neutral grey that still clears 3:1 on the panel
 const PIE_SLICES = PIE_COLOURS.length;
 export function areaTotals(areas, shown, province, rate) {
   if (!areas || !shown.length) return [];

@@ -211,10 +211,10 @@ const PAGES = [
 ];
 
 const s = {
-  backdrop: { position: "fixed", inset: 0, zIndex: 50, background: "rgba(8, 12, 18, 0.66)", display: "flex",
+  backdrop: { position: "fixed", inset: 0, zIndex: 50, background: C.scrim, display: "flex",
               alignItems: "center", justifyContent: "center", padding: 16 },
   dialog: { width: "min(860px, 100%)", height: "min(720px, 100%)", background: C.surface, borderRadius: R.float,
-            boxShadow: "0 18px 48px rgba(0,0,0,0.5)", display: "flex", flexDirection: "column", outline: "none", minWidth: 0,
+            boxShadow: C.shadowDialog, display: "flex", flexDirection: "column", outline: "none", minWidth: 0,
             overflow: "hidden" },
   head: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "16px 22px 4px" },
   title: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 24, color: C.text },
@@ -223,12 +223,12 @@ const s = {
           overflowX: "auto", scrollbarWidth: "none" },
   tab: { background: "none", border: "none", borderBottom: "2px solid transparent", color: C.muted, cursor: "pointer",
          fontFamily: "inherit", fontSize: 14, padding: "6px 12px 8px", whiteSpace: "nowrap" },
-  tabOn: { color: C.text, borderBottom: `2px solid ${C.gold}`, fontWeight: 600 },
+  tabOn: { color: C.text, borderBottom: `2px solid ${C.text}`, fontWeight: 600 },
   body: { flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 22px 22px", display: "flex", flexDirection: "column", gap: 16 },
   part: { display: "flex", flexDirection: "column", gap: 4, maxWidth: 720 },
   partTitle: { margin: 0, fontSize: 14, fontWeight: 700, color: C.text },
   text: { fontSize: 13.5, lineHeight: 1.55, color: C.textSoft },
-  formula: { margin: "6px 0", padding: "8px 12px", background: C.bg, borderLeft: `2px solid ${C.textSoft}`, borderRadius: 2,
+  formula: { margin: "6px 0", padding: "8px 12px", background: C.bg, border: `1px solid ${C.line}`, borderRadius: R.control,
              color: C.text, fontSize: 13.5, fontVariantNumeric: "tabular-nums" },
   example: { margin: "6px 0", padding: "8px 12px", border: `1px solid ${C.line}`, borderRadius: R.control, fontSize: 13,
              color: C.textSoft, fontVariantNumeric: "tabular-nums" },

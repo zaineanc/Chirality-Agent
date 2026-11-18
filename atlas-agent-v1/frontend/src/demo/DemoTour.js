@@ -2,11 +2,11 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
 import Icon from "../components/common/Icon";
-import { C, FONT, FONT_DISPLAY, R, ui } from "../styles/theme";
+import { C, FONT, FONT_DISPLAY, R, ui, tint } from "../styles/theme";
 import { STEPS } from "./steps";
 
 // The guided demo's card: the step's title and text, Back / Next (→ ← keys), Play (moves on by itself every AUTO_MS) and
-// Exit (Esc, when no window is open). The part of the screen the step describes gets a gold ring. Sits above every window.
+// Exit (Esc, when no window is open). The part of the screen the step describes gets a focus ring. Sits above every window.
 // "{op}" in a step's text is the operator the demo runs as (never written into steps.js: the target list is confidential).
 const AUTO_MS = 9000;
 
@@ -86,18 +86,18 @@ export default function DemoTour({ step, onStep, onExit, busy, operator }) {
 const s = {
   card: { position: "fixed", right: 20, bottom: 20, width: "min(380px, calc(100vw - 32px))", zIndex: 1000,
           background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.floating, padding: "12px 16px 14px",
-          boxShadow: "0 12px 32px rgba(0,0,0,0.45)", fontFamily: FONT, color: C.textSoft, boxSizing: "border-box" },
+          boxShadow: C.shadowFloat, fontFamily: FONT, color: C.textSoft, boxSizing: "border-box" },
   head: { display: "flex", alignItems: "center", justifyContent: "space-between" },
   count: { fontSize: 12, color: C.muted },
   close: { display: "flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, border: "none",
            borderRadius: R.chip, background: C.raised, color: C.textSoft, cursor: "pointer" },
   bar: { height: 3, background: C.raised, borderRadius: 2, margin: "8px 0 10px", overflow: "hidden" },
-  fill: { height: "100%", background: C.gold, transition: "width 200ms" },
+  fill: { height: "100%", background: C.text, transition: "width 200ms" },
   title: { margin: "0 0 6px", fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 600, color: C.text },
   text: { margin: "0 0 8px", fontSize: 13.5, lineHeight: 1.5 },
   actions: { display: "flex", alignItems: "center", gap: 8, marginTop: 10 },
   timer: { height: 3, background: C.raised, borderRadius: 2, marginTop: 10, overflow: "hidden" },
-  timerFill: { height: "100%", width: "100%", background: C.cyan, transformOrigin: "left" },
-  ring: { position: "fixed", zIndex: 999, border: `2px solid ${C.gold}`, borderRadius: R.panel, pointerEvents: "none",
-          boxShadow: "0 0 0 4px rgba(255, 215, 87, 0.18)", transition: "all 180ms" }
+  timerFill: { height: "100%", width: "100%", background: C.textSoft, transformOrigin: "left" },
+  ring: { position: "fixed", zIndex: 999, border: `2px solid ${C.focus}`, borderRadius: R.panel, pointerEvents: "none",
+          boxShadow: `0 0 0 4px ${tint(C.focus, 25)}`, transition: "all 180ms" }
 };
