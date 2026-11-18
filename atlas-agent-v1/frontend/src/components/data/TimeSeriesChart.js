@@ -12,6 +12,7 @@ export const ZERO = "#4a5b72";              // the zero line (or the fitted axis
 const DEFAULT_HEIGHT = 320;
 const MARK_TOP = 28;                        // the plot's top margin when there are marks: room for their flags
 const M = { top: 14, right: 18, bottom: 40, left: 56 };
+export const Y_TITLE = 18, X_TITLE = 14;     // px more on the left / bottom for an axis title
 const END_ROOM = 58;                        // right margin for the latest values at the lines' ends
 const END_GAP = 14;                         // end labels at least this far apart vertically
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -89,15 +90,19 @@ export const tipStyles = {
 // marks: events drawn on the months they happened, [{ i: index into months, kind: "buy" | "sell" | "change", lines:
 // [text] }]: a dashed line with a flag at the top (gold for a purchase or an operator change, grey for a sale); the
 // hovered month's tooltip lists their lines.
+// xTitle / yTitle: the axes' titles (x "Month"; y the unit unless given; "" for none), drawn beside both axis lines.
 export default function TimeSeriesChart({ months, series, unit, formatValue, includeZero = false, tickFormat, detail,
-                                         height: HEIGHT = DEFAULT_HEIGHT, labelEnds = true, formatEnd, marks = [] }) {
+                                         height: HEIGHT = DEFAULT_HEIGHT, labelEnds = true, formatEnd, marks = [],
+                                         xTitle = "Month", yTitle }) {
   const { wrap, width, hover, setHover, onKey } = useChartFrame(months, 280, 800);
   const T = marks.length ? MARK_TOP : M.top;
+  const yName = yTitle === undefined ? unit : yTitle;
+  const left = M.left + (yName ? Y_TITLE : 0), bottom = M.bottom + (xTitle ? X_TITLE : 0);
   const n = months.length;
   const right = labelEnds ? END_ROOM : M.right;
-  const innerW = width - M.left - right;
-  const innerH = HEIGHT - T - M.bottom;
-  const x = i => M.left + (n > 1 ? (i / (n - 1)) * innerW : innerW / 2);
+  const innerW = width - left - right;
+  const innerH = HEIGHT - T - bottom;
+  const x = i => left + (n > 1 ? (i / (n - 1)) * innerW : innerW / 2);
 
   const values = series.flatMap(s => s.values.filter(v => v != null));
   const max = values.length ? Math.max(...values) : 1;
@@ -116,7 +121,7 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
 
   const indexAt = clientX => {
     const box = wrap.current.getBoundingClientRect();
-    return Math.min(n - 1, Math.max(0, Math.round(((clientX - box.left - M.left) / innerW) * (n - 1))));
+    return Math.min(n - 1, Math.max(0, Math.round(((clientX - box.left - left) / innerW) * (n - 1))));
   };
   // Each line's last value, labelled at its end; labels pushed apart (top to bottom) so they never overlap
   const ends = labelEnds ? series.map(sr => {
@@ -138,9 +143,9 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
         onPointerMove={e => setHover(indexAt(e.clientX))} onPointerLeave={() => setHover(null)}>
         {yTicks.map(t => (
           <g key={t}>
-            <line x1={M.left} x2={width - right} y1={y(t)} y2={y(t)}
+            <line x1={left} x2={width - right} y1={y(t)} y2={y(t)}
               stroke={t === 0 || (t === yMin && yMin > 0) ? ZERO : GRID} strokeWidth={t === 0 && yMin < 0 ? 1.5 : 1} />
-            <text x={M.left - 8} y={y(t)} dy="0.32em" textAnchor="end" style={s.tick}>
+            <text x={left - 8} y={y(t)} dy="0.32em" textAnchor="end" style={s.tick}>
               {tickFormat ? tickFormat(t, step) : tickLabel(t, step)}
             </text>
           </g>
@@ -156,6 +161,7 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
             )}
           </g>
         ))}
+        <AxisTitles left={left} right={width - right} top={T} bottom={T + innerH} height={HEIGHT} x={xTitle} y={yName} />
         <Marks marks={marks} x={x} top={T} bottom={T + innerH} />
         {hover !== null && (
           <line x1={x(hover)} x2={x(hover)} y1={T} y2={T + innerH} stroke={C.muted} strokeWidth={1} pointerEvents="none" />
@@ -191,6 +197,19 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
     </div>
   );
 }
+
+// Both axis lines (left and bottom) and their titles: x under the tick labels, y turned up beside them
+export function AxisTitles({ left, right, top, bottom, height, x, y }) {
+  return (
+    <g pointerEvents="none">
+      <line x1={left} x2={left} y1={top} y2={bottom} stroke={AXIS} />
+      <line x1={left} x2={right} y1={bottom} y2={bottom} stroke={AXIS} />
+      {x && <text x={(left + right) / 2} y={height - 4} textAnchor="middle" style={titleStyle}>{x}</text>}
+      {y && <text transform={`translate(12 ${(top + bottom) / 2}) rotate(-90)`} textAnchor="middle" style={titleStyle}>{y}</text>}
+    </g>
+  );
+}
+const titleStyle = { fill: C.textSoft, fontSize: 12 };
 
 // Marks on a chart: a dashed line from top to bottom on each marked month and a flag above the plot
 export function Marks({ marks, x, top, bottom }) {

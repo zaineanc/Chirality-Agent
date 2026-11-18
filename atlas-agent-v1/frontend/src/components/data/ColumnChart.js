@@ -1,6 +1,7 @@
 import React from "react";
 import { C } from "../../styles/theme";
-import { GRID, ZERO, monthLabel, monthTicks, tickLabel, niceStep, useChartFrame, tipStyles, Marks, MarkLines } from "./TimeSeriesChart";
+import { GRID, ZERO, monthLabel, monthTicks, tickLabel, niceStep, useChartFrame, tipStyles, Marks, MarkLines, AxisTitles, Y_TITLE,
+         X_TITLE } from "./TimeSeriesChart";
 
 // Monthly columns in plain SVG, for counts (wells spudded, releases, facilities bought and sold). A series with
 // `down: true` hangs below the zero line (e.g. facilities sold under facilities bought), so the two read as opposites
@@ -10,12 +11,14 @@ import { GRID, ZERO, monthLabel, monthTicks, tickLabel, niceStep, useChartFrame,
 const M = { top: 10, right: 12, bottom: 36, left: 48 };
 
 // marks: as TimeSeriesChart's (a dashed line and a flag on each marked month, listed in the tooltip)
+// xTitle / yTitle: the axes' titles (x "Month"; y what the columns count), as TimeSeriesChart's
 export default function ColumnChart({ months, series, height = 170, formatValue = v => Math.round(v).toLocaleString(),
-                                      marks = [] }) {
+                                      marks = [], xTitle = "Month", yTitle = "" }) {
   const { wrap, width, hover, setHover, onKey } = useChartFrame(months, 260, 600);
   const T = marks.length ? 28 : M.top;
   const n = months.length;
-  const innerW = width - M.left - M.right, innerH = height - T - M.bottom;
+  const left = M.left + (yTitle ? Y_TITLE : 0), foot = M.bottom + (xTitle ? X_TITLE : 0);  // room under the plot
+  const innerW = width - left - M.right, innerH = height - T - foot;
   const slot = innerW / Math.max(n, 1);
   const up = series.filter(s => !s.down), down = series.filter(s => s.down);
   const top = Math.max(1, ...up.flatMap(s => s.values.map(v => v || 0)));
@@ -28,7 +31,7 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
   const { ticks: xTicks, yearsOnly } = monthTicks(months, innerW);
   // Several up-series share a month side by side; down-series sit under them
   const barW = Math.max(2, Math.min(24, (slot * 0.7) / Math.max(up.length, down.length, 1)));
-  const x0 = i => M.left + i * slot + slot / 2;
+  const x0 = i => left + i * slot + slot / 2;
 
   // A column from the zero line to v, with a 4px rounded data end (top for up, bottom for down) and a square base
   const column = (cx, v, isDown, color, key) => {
@@ -45,7 +48,7 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
 
   const indexAt = clientX => {
     const box = wrap.current.getBoundingClientRect();
-    return Math.min(n - 1, Math.max(0, Math.floor((clientX - box.left - M.left) / slot)));
+    return Math.min(n - 1, Math.max(0, Math.floor((clientX - box.left - left) / slot)));
   };
   const tipLeft = hover !== null && x0(hover) > width - 200;
 
@@ -56,12 +59,13 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
         onPointerMove={e => setHover(indexAt(e.clientX))} onPointerLeave={() => setHover(null)}>
         {ticks.map(t => (
           <g key={t}>
-            <line x1={M.left} x2={width - M.right} y1={y(t)} y2={y(t)} stroke={t === 0 ? ZERO : GRID} />
-            <text x={M.left - 8} y={y(t)} dy="0.32em" textAnchor="end" style={s.tick}>{tickLabel(Math.abs(t), step)}</text>
+            <line x1={left} x2={width - M.right} y1={y(t)} y2={y(t)} stroke={t === 0 ? ZERO : GRID} />
+            <text x={left - 8} y={y(t)} dy="0.32em" textAnchor="end" style={s.tick}>{tickLabel(Math.abs(t), step)}</text>
           </g>
         ))}
+        <AxisTitles left={left} right={width - M.right} top={T} bottom={T + innerH} height={height} x={xTitle} y={yTitle} />
         <Marks marks={marks} x={x0} top={T} bottom={T + innerH} />
-        {hover !== null && <rect x={M.left + hover * slot} y={T} width={slot} height={innerH} fill="#ffffff" fillOpacity={0.06} />}
+        {hover !== null && <rect x={left + hover * slot} y={T} width={slot} height={innerH} fill="#ffffff" fillOpacity={0.06} />}
         {months.map((m, i) => (
           <g key={m}>
             {up.map((sr, k) => column(x0(i) + offset(k, up.length), sr.values[i], false, sr.color, sr.key))}
@@ -70,11 +74,11 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
         ))}
         {xTicks.map(t => (
           <g key={t.m}>
-            <text x={x0(t.i)} y={height - M.bottom + 16} textAnchor="middle" style={s.tick}>
+            <text x={x0(t.i)} y={T + innerH + 16} textAnchor="middle" style={s.tick}>
               {yearsOnly ? t.m.slice(0, 4) : monthLabel(t.m).slice(0, 3)}
             </text>
             {!yearsOnly && (t.month === 1 || t.i === xTicks[0].i) && (
-              <text x={x0(t.i)} y={height - M.bottom + 29} textAnchor="middle" style={s.year}>{t.m.slice(0, 4)}</text>
+              <text x={x0(t.i)} y={T + innerH + 29} textAnchor="middle" style={s.year}>{t.m.slice(0, 4)}</text>
             )}
           </g>
         ))}

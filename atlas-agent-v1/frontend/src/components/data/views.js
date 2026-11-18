@@ -224,6 +224,8 @@ function production(ctx) {
     empty: has ? null : `No prod.${ctx.province === "All" ? "" : ` in ${ctx.province}`} in range.`,
     render: height => (
       <TimeSeriesChart months={months} series={series} unit={mode === "pct" ? "" : full.unit} formatValue={format}
+        yTitle={mode === "pct" ? `${QUANTITY[measure].label} MoM (%)` : mode === "change" ? `${QUANTITY[measure].label} MoM (${full.unit})`
+          : `${QUANTITY[measure].label} (${full.unit})`}
         includeZero={mode !== "value"} tickFormat={tickFormat} detail={detail} height={height} marks={marks}
         formatEnd={mode === "pct" ? signedPct : mode === "change" ? v => `${v > 0 ? "+" : ""}${compact(v)}` : compact} />
     ),
@@ -380,6 +382,7 @@ function water(ctx) {
     render: height => (
       <TimeSeriesChart months={months} series={chartSeries} height={height}
         unit={show === "volumes" ? (lines.length === 1 ? unit : "") : ""}
+        yTitle={show === "volumes" ? `Water (${unit})` : show === "perboe" ? "Water/boe (bbl/boe)" : "SOR"}
         formatValue={show === "volumes" ? whole : ratio} formatEnd={show === "volumes" ? compact : ratio}
         tickFormat={show === "volumes" ? undefined : (v, step) => v.toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0)} />
     ),
@@ -426,11 +429,12 @@ function flaring(ctx) {
     legend: show === "volumes" && lines.length > 1 ? lines : null,
     empty: any ? null : "No flare, vent or fuel gas in range.",
     render: height => show === "share" ? (
-      <TimeSeriesChart months={months} height={height} unit="" formatValue={pct2} formatEnd={pct2}
+      <TimeSeriesChart months={months} height={height} unit="" formatValue={pct2} formatEnd={pct2} yTitle="Flared+vented (% of gas)"
         tickFormat={(v, step) => `${v.toFixed(step < 1 ? 1 : 0)}%`}
         series={[{ key: "share", label: "Flared+vented % of gas", color: BLUE, values: shown.map(shareOf) }]} />
     ) : (
-      <TimeSeriesChart months={months} series={lines} unit="" formatValue={whole} formatEnd={compact} height={height} />
+      <TimeSeriesChart months={months} series={lines} unit="" formatValue={whole} formatEnd={compact} height={height}
+        yTitle={`Gas (${unit})`} />
     ),
     table: {
       file: ctx.fileFor("flaring_venting_fuel"), rows: monthRows(shown), newestFirst: true,
@@ -476,6 +480,7 @@ function activity(ctx) {
     legend: show === "deals" ? [{ label: "Bought", color: BLUE }, { label: "Sold", color: ORANGE },
       ...dealLegend] : null,
     render: height => <ColumnChart months={months} height={height} series={chart}
+      yTitle={show === "deals" ? "Facilities" : show === "releases" ? "Releases" : "Wells spudded"}
       marks={show === "deals" ? dealMarks(ctx.deals, months) : []} />,
     table: {
       file: ctx.fileFor("activity", false), rows: monthRows(shown), newestFirst: true,

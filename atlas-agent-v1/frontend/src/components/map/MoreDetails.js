@@ -219,11 +219,15 @@ function Legend({ series, marks }) {
   );
 }
 
+// a chart's y-axis title: its measure and unit ("Production (avg boe/d)"; a count's unit is its name: "Wells reporting")
+const axisTitle = chart => (!chart.unit || chart.unit === "wells" ? chart.label : `${chart.label} (${chart.unit})`);
+
 function PlotOf({ chart, months, series, marks, height }) {
   return chart.columns ? (
-    <ColumnChart months={months} height={height} series={series} marks={marks} formatValue={chart.format || whole} />
+    <ColumnChart months={months} height={height} series={series} marks={marks} formatValue={chart.format || whole}
+      yTitle={axisTitle(chart)} />
   ) : (
-    <TimeSeriesChart months={months} height={height} series={series} unit={series.length === 1 ? chart.unit : ""}
+    <TimeSeriesChart months={months} height={height} series={series} unit={series.length === 1 ? chart.unit : ""} yTitle={axisTitle(chart)}
       formatValue={chart.format || whole} formatEnd={chart.formatEnd || compact} marks={marks} />
   );
 }

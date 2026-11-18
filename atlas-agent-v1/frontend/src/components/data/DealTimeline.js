@@ -61,13 +61,13 @@ export default function DealTimeline({ target, moves, production }) {
           )}
         </div>
         {producing && (
-          <TimeSeriesChart months={months} height={300} unit={BOE_D} formatValue={whole} formatEnd={compact}
+          <TimeSeriesChart months={months} height={300} unit={BOE_D} formatValue={whole} formatEnd={compact} yTitle={`Prod. (${BOE_D})`}
             series={[{ key: "boe", label: "Prod.", color: BLUE, values: boe }]} marks={marks} />
         )}
         {moved && (
           <>
             <Legend items={[{ label: "Fac. bought", color: BLUE }, { label: "Fac. sold", color: ORANGE }]} />
-            <ColumnChart months={months} height={160} marks={marks} series={[
+            <ColumnChart months={months} height={160} marks={marks} yTitle="Facilities" series={[
               { key: "bought", label: "Fac. bought", color: BLUE, values: perMonth(r => r.get("side") !== "Sold") },
               { key: "sold", label: "Fac. sold", color: ORANGE, values: perMonth(r => r.get("side") === "Sold"), down: true }]} />
             <span style={s.note}>{marks.length} mo marked since {monthLabel(FROM)}</span>
@@ -81,7 +81,7 @@ export default function DealTimeline({ target, moves, production }) {
     <div style={s.stack}>
       <Legend items={[{ label: "Asset transfers (fac.)", color: BLUE }, { label: "Mergers (fac.)", color: ORANGE },
                       { label: `Top ${LARGEST} moves`, color: C.gold, dashed: true }]} />
-      <ColumnChart months={months} height={300} marks={dealMarks(largest, months, { min: 0 })} series={[
+      <ColumnChart months={months} height={300} marks={dealMarks(largest, months, { min: 0 })} yTitle="Facilities" series={[
         { key: "asset", label: "Asset transfers", color: BLUE, values: perMonth(r => r.get("kind") === "asset transfer") },
         { key: "merger", label: "Mergers", color: ORANGE, values: perMonth(r => r.get("kind") === "merger") }]} />
     </div>
