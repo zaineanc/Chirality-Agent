@@ -48,7 +48,9 @@ _kinds, _lock, _duck = {}, threading.Lock(), {}
 
 def kind_for_url(url):
     """The store a database URL always uses ("database" for SQL Server / Azure SQL), or None when it depends."""
-    return "database" if str(url).startswith("mssql") else None
+    if str(url).startswith("mssql"):
+        return "database"
+    return None
 
 
 def lake_dir(engine):
@@ -92,7 +94,9 @@ def store_kind(engine):
     setting = os.environ.get("VOLUME_STORE", "").strip().lower()
     if setting in ("parquet", "database"):
         return setting
-    fixed = kind_for_url(engine.url) or (None if engine.dialect.name == "sqlite" else "database")
+    fixed = kind_for_url(engine.url)
+    if not fixed and engine.dialect.name != "sqlite":
+        fixed = "database"  # only SQLite can keep the volumes in Parquet files
     if fixed:
         return fixed
     from .metadata import metadata
@@ -128,7 +132,9 @@ def in_lake(table, engine):
 
 
 def _name(table):
-    return table if isinstance(table, str) else table.name
+    if isinstance(table, str):
+        return table
+    return table.name
 
 
 def _kind(conn, kind):
@@ -159,7 +165,23 @@ def _empty(table, columns):
 
 
 def _columns(table, columns):
-    return list(columns) if columns else [c.name for c in table.columns]
+    if columns:
+        return list(columns)
+    return [c.name for c in table.columns]
+
+
+def _no_rows(table, columns, chunksize):
+    """An empty result shaped like read()'s: an empty iterator with `chunksize`, else an empty typed frame."""
+    if chunksize:
+        return iter([])
+    return _empty(table, columns)
+
+
+def _order(table, columns, distinct):
+    """The columns a read is sorted by: with `distinct`, the columns asked for; otherwise the primary key."""
+    if distinct:
+        return columns
+    return _key(table)
 
 
 # ── Reading ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -171,9 +193,10 @@ def read(conn, table, columns=None, filters=None, distinct=False, chunksize=None
     iterator of frames of up to that many rows."""
     columns, filters = _columns(table, columns), dict(filters or {})
     if any(isinstance(v, (list, tuple, set)) and not isinstance(v, Range) and not len(v) for v in filters.values()):
-        return iter([]) if chunksize else _empty(table, columns)
-    reader = _read_parquet if _kind(conn, kind) == "parquet" else _read_database
-    return reader(conn, table, columns, filters, distinct, chunksize)
+        return _no_rows(table, columns, chunksize)
+    if _kind(conn, kind) == "parquet":
+        return _read_parquet(conn, table, columns, filters, distinct, chunksize)
+    return _read_database(conn, table, columns, filters, distinct, chunksize)
 
 
 def months(conn, table, province=None, kind=None):
@@ -213,7 +236,12 @@ def _files(engine, table, provinces=None, month_values=None):
 
 
 def _values(v):
-    return None if v is None else ([v] if isinstance(v, str) else list(v))
+    """A filter's values as a list (one text value = a list of one); None stays None."""
+    if v is None:
+        return None
+    if isinstance(v, str):
+        return [v]
+    return list(v)
 
 
 def _duckdb():
@@ -232,10 +260,16 @@ def _duckdb():
 
 def _read_parquet(conn, table, columns, filters, distinct, chunksize):
     month_col = LAKE_TABLES[_name(table)]
-    pick = lambda c: None if c not in filters or isinstance(filters[c], Range) else _values(filters[c])
+
+    def pick(c):
+        """The values a filter on column `c` allows, to narrow the files read; None = any (no filter, or a Range)."""
+        if c not in filters or isinstance(filters[c], Range):
+            return None
+        return _values(filters[c])
+
     files = _files(conn.engine, table, pick("province"), pick(month_col))
     if not files:
-        return iter([]) if chunksize else _empty(table, columns)
+        return _no_rows(table, columns, chunksize)
     where, params = [], [sorted(files.values())]
     for c, v in filters.items():
         if isinstance(v, Range):
@@ -252,9 +286,14 @@ def _read_parquet(conn, table, columns, filters, distinct, chunksize):
         else:
             where.append(f'"{c}" = ?')
             params.append(v)
-    order = columns if distinct else _key(table)
-    sql = (f"SELECT {'DISTINCT ' if distinct else ''}{', '.join(f'{chr(34)}{c}{chr(34)}' for c in columns)} "
-           f"FROM read_parquet(?){' WHERE ' + ' AND '.join(where) if where else ''} "
+    order = _order(table, columns, distinct)
+    distinct_sql, where_sql = "", ""
+    if distinct:
+        distinct_sql = "DISTINCT "
+    if where:
+        where_sql = " WHERE " + " AND ".join(where)
+    sql = (f"SELECT {distinct_sql}{', '.join(f'{chr(34)}{c}{chr(34)}' for c in columns)} "
+           f"FROM read_parquet(?){where_sql} "
            f"ORDER BY {', '.join(f'{chr(34)}{c}{chr(34)}' for c in order)}")
     result = _duckdb().sql(sql, params=params)
     if not chunksize:
@@ -282,11 +321,11 @@ def query(table, columns, filters, distinct=False):
         q = q.where(w)
     if distinct:
         q = q.distinct()
-    return q.order_by(*[table.c[c] for c in (columns if distinct else _key(table))])
+    return q.order_by(*[table.c[c] for c in _order(table, columns, distinct)])
 
 
 def _read_database(conn, table, columns, filters, distinct, chunksize):
-    order = columns if distinct else _key(table)
+    order = _order(table, columns, distinct)
     big = next((c for c, v in filters.items()
                 if isinstance(v, (list, tuple, set)) and not isinstance(v, Range) and len(v) > IN_CHUNK), None)
     if big:  # IN lists over IN_CHUNK values: one query per chunk, then put together in order
@@ -381,7 +420,15 @@ def _frame(table, df, province=None):
 
 def _schema(table):
     import pyarrow as pa
-    kind = lambda t: pa.float64() if isinstance(t, Float) else pa.int64() if isinstance(t, Integer) else pa.string()
+
+    def kind(t):
+        """The Parquet type for a column type: floats, integers, everything else as text."""
+        if isinstance(t, Float):
+            return pa.float64()
+        if isinstance(t, Integer):
+            return pa.int64()
+        return pa.string()
+
     return pa.schema([(c.name, kind(c.type)) for c in table.columns])
 
 

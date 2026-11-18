@@ -60,7 +60,10 @@ function Axes({ left, right, top, bottom, height, x, y }) {
 
 // The subject's label (e.g. "Well 18.5") in blue over a dark edge, kept inside the chart
 function Tag({ x, y, width, children }) {
-  const anchor = x > width - 70 ? "end" : x < 70 ? "start" : "middle";
+  // near either edge the label is anchored on that side so it stays inside
+  let anchor = "middle";
+  if (x > width - 70) anchor = "end";
+  else if (x < 70) anchor = "start";
   return (
     <text x={x} y={y} textAnchor={anchor} fontSize="12" fontWeight="700" fill={BLUE} stroke={C.surface} strokeWidth="3"
       paintOrder="stroke">{children}</text>
@@ -70,7 +73,8 @@ function Tag({ x, y, width, children }) {
 // A label cut to fit `px` at about `perChar` px a character (the full name is in the hover card)
 const fit = (label, px, perChar) => {
   const max = Math.max(4, Math.floor(px / perChar));
-  return label.length > max ? `${label.slice(0, max - 1)}…` : label;
+  if (label.length > max) return `${label.slice(0, max - 1)}…`;
+  return label;
 };
 
 const nice = (lo, hi) => {
@@ -81,7 +85,22 @@ const nice = (lo, hi) => {
   return { lo: Math.floor(lo / s_) * s_, hi: Math.ceil(hi / s_) * s_, step: s_ };
 };
 const ticks = ({ lo, hi, step }) => Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, k) => lo + k * step);
-const quartileLine = q => (q ? QUARTILES[q].short : null);
+// a hover card's quartile line (none for a design choice)
+const quartileLine = q => {
+  if (!q) return null;
+  return QUARTILES[q].short;
+};
+// An operator row's label: the chosen operator (mine) as the picker names it, the others as given
+const rowLabel = (raw, mine, name) => {
+  if (mine && name) return name;
+  return raw;
+};
+// An operator row's text: the chosen operator bold in the main text colour, the others softer.
+// label: the name's colour; figure: the value's colour; perChar: px a character for fit()
+const rowLook = mine => {
+  if (mine) return { label: C.text, figure: C.text, weight: 700, perChar: 8.4 };
+  return { label: C.textSoft, figure: C.muted, weight: 400, perChar: 7.2 };
+};
 // the plot's left edge: room for the y title and the widest tick label
 const leftFor = labels => YT + 10 + Math.max(10, ...labels.map(t => String(t).length * 6.4));
 
@@ -93,10 +112,19 @@ export function OperatorRanges({ rows, peer, format, unit, better, name, height:
   const [ref, width] = useWidth();
   const [hover, setHover] = useState(null);
   const wellMode = mark != null;
-  const ZONES = better ? 18 : 0, MARK = wellMode ? 18 : 0;
-  const TOP = ZONES + MARK + 4, NUM = better ? 24 : 0, RIGHT = 76;
+  // above the plot: a line for the quartile labels (a ranked metric) and one for the picked well's label;
+  // a ranked metric also numbers its rows (NUM: that column's width)
+  let ZONES = 0, NUM = 0, MARK = 0;
+  if (better) {
+    ZONES = 18;
+    NUM = 24;
+  }
+  if (wellMode) MARK = 18;
+  const TOP = ZONES + MARK + 4, RIGHT = 76;
   const LABEL = YT + NUM + Math.min(190, Math.max(70, width * 0.28));   // the plot's left edge
-  const ROW = room ? clamp(Math.floor((room - TOP - XT) / Math.max(1, rows.length)), 18, 36) : 30;
+  // the rows share the room given, 18-36 px each
+  let ROW = 30;
+  if (room) ROW = clamp(Math.floor((room - TOP - XT) / Math.max(1, rows.length)), 18, 36);
   const values = rows.flatMap(r => [r[8] ?? r[2], r[9] ?? r[4]]).concat([peer.p25, peer.p75, mark]).filter(v => v != null);
   const scale = nice(Math.min(0, ...values), Math.max(...values));
   const plotW = Math.max(40, width - LABEL - RIGHT);
@@ -104,17 +132,26 @@ export function OperatorRanges({ rows, peer, format, unit, better, name, height:
   const bottom = TOP + rows.length * ROW;
   const height = bottom + XT;
   const bands = zones(peer, scale.lo, scale.hi, better);
+  // behind the rows: the quartile zones (labelled where wide enough) for a ranked metric, else the peers' middle half
+  let backdrop;
+  if (bands.length) {
+    backdrop = bands.map(z => (
+      <g key={z.q}>
+        <rect x={x(z.from)} y={TOP} width={Math.max(0, x(z.to) - x(z.from))} height={rows.length * ROW}
+          fill={QUARTILES[z.q].tint} />
+        {x(z.to) - x(z.from) > 34 && <text x={(x(z.from) + x(z.to)) / 2} y={13} textAnchor="middle" fontSize="11.5"
+          fontWeight="700" fill={QUARTILES[z.q].colour}>{QUARTILES[z.q].short}</text>}
+      </g>
+    ));
+  } else {
+    backdrop = <rect x={x(peer.p25)} y={TOP} width={Math.max(1, x(peer.p75) - x(peer.p25))} height={rows.length * ROW}
+      fill={BAND} />;
+  }
   return (
     <div ref={ref} style={{ position: "relative" }} onPointerLeave={() => setHover(null)}>
       {width > 0 && (
         <svg width={width} height={height} style={svgStyle} role="img" aria-label={`Operators' ${unit}: P10-P90, middle half and median, ranked`}>
-          {bands.length ? bands.map(z => (
-            <g key={z.q}>
-              <rect x={x(z.from)} y={TOP} width={Math.max(0, x(z.to) - x(z.from))} height={rows.length * ROW} fill={QUARTILES[z.q].tint} />
-              {x(z.to) - x(z.from) > 34 && <text x={(x(z.from) + x(z.to)) / 2} y={13} textAnchor="middle" fontSize="11.5"
-                fontWeight="700" fill={QUARTILES[z.q].colour}>{QUARTILES[z.q].short}</text>}
-            </g>
-          )) : <rect x={x(peer.p25)} y={TOP} width={Math.max(1, x(peer.p75) - x(peer.p25))} height={rows.length * ROW} fill={BAND} />}
+          {backdrop}
           {ticks(scale).map(t => (
             <g key={t}>
               <line x1={x(t)} x2={x(t)} y1={TOP} y2={bottom} stroke={GRID} />
@@ -124,25 +161,47 @@ export function OperatorRanges({ rows, peer, format, unit, better, name, height:
           <Axes left={LABEL} right={LABEL + plotW} top={TOP} bottom={bottom} height={height} x={xTitle} y={yTitle} />
           <line x1={x(peer.p50)} x2={x(peer.p50)} y1={TOP} y2={bottom} stroke={TOTAL} strokeDasharray="4 3" />
           {rows.map(([raw, n, p25, med, p75, mine, pct, q, p10, p90], i) => {
-            const label = mine && name ? name : raw;  // the chosen operator as the picker names it
-            const y = TOP + i * ROW + ROW / 2, colour = mine ? (wellMode ? OWN : BLUE) : PEER;
+            const label = rowLabel(raw, mine, name);
+            const look = rowLook(mine);
+            const y = TOP + i * ROW + ROW / 2;
+            // the chosen operator in blue, or light grey while one of its wells is the subject
+            let colour = PEER;
+            let boxOpacity = 0.35;
+            if (mine) {
+              colour = BLUE;
+              if (wellMode) colour = OWN;
+              boxOpacity = 0.55;
+            }
+            // the hovered row is highlighted (its card's title ends with the label), the chosen operator's shaded
+            let rowFill = "transparent";
+            if (hover?.lines[0].endsWith(label)) rowFill = C.hover;
+            else if (mine) rowFill = tint(C.text, 5);
+            const onMove = e => {
+              let title = label;
+              if (better) title = `${i + 1}. ${label}`;
+              const lines = [title, `P50 ${format(med)} ${unit}`, `P25–P75 ${format(p25)} – ${format(p75)}`,
+                `P10–P90 ${format(p10)} – ${format(p90)}`];
+              if (q) lines.push(`P${pct} · ${QUARTILES[q].short}`);
+              lines.push(`${n} wells`);
+              setHover({ x: e.clientX, y: e.clientY, lines });
+            };
             return (
-              <g key={label} onPointerMove={e => setHover({ x: e.clientX, y: e.clientY, lines: [
-                better ? `${i + 1}. ${label}` : label, `P50 ${format(med)} ${unit}`, `P25–P75 ${format(p25)} – ${format(p75)}`, `P10–P90 ${format(p10)} – ${format(p90)}`,
-                ...(q ? [`P${pct} · ${QUARTILES[q].short}`] : []), `${n} wells`] })}>
-                <rect x={YT} y={TOP + i * ROW} width={width - YT} height={ROW}
-                  fill={hover?.lines[0].endsWith(label) ? C.hover : mine ? tint(C.text, 5) : "transparent"} />
-                {better && <text x={YT + 2} y={y + 4} fill={mine ? C.text : C.muted} fontSize="12" fontWeight={mine ? 700 : 400}
+              <g key={label} onPointerMove={onMove}>
+                <rect x={YT} y={TOP + i * ROW} width={width - YT} height={ROW} fill={rowFill} />
+                {better && <text x={YT + 2} y={y + 4} fill={look.figure} fontSize="12" fontWeight={look.weight}
                   style={{ fontVariantNumeric: "tabular-nums" }}>{i + 1}</text>}
-                <text x={LABEL - 8} y={y + 4} fill={mine ? C.text : C.textSoft} fontSize="12.5" fontWeight={mine ? 700 : 400}
-                  textAnchor="end">{fit(label, LABEL - 12 - NUM - YT, mine ? 8.4 : 7.2)}</text>
+                <text x={LABEL - 8} y={y + 4} fill={look.label} fontSize="12.5" fontWeight={look.weight}
+                  textAnchor="end">{fit(label, LABEL - 12 - NUM - YT, look.perChar)}</text>
                 {p10 != null && <line x1={x(p10)} x2={x(p90)} y1={y} y2={y} stroke={colour} strokeWidth="1.5" />}
                 {p10 != null && [p10, p90].map((v, k) => <line key={k} x1={x(v)} x2={x(v)} y1={y - 5} y2={y + 5} stroke={colour} strokeWidth="1.5" />)}
                 <rect x={x(p25)} y={y - Math.min(8, ROW / 2 - 3)} width={Math.max(2, x(p75) - x(p25))} height={Math.min(16, ROW - 6)} rx="2" fill={colour}
-                  fillOpacity={mine ? 0.55 : 0.35} stroke={colour} strokeWidth="1" />
-                <line x1={x(med)} x2={x(med)} y1={y - 9} y2={y + 9} stroke={mine ? C.text : C.textSoft} strokeWidth="2.5" />
-                <text x={x(Math.max(p90 ?? p75, med)) + 10} y={y + 4} fill={mine ? C.text : C.muted} fontSize="12"
-                  fontWeight={mine ? 700 : 400}>{format(med)}{q && <tspan fill={QUARTILES[q].colour} fontWeight="700">{`  ${QUARTILES[q].short}`}</tspan>}</text>
+                  fillOpacity={boxOpacity} stroke={colour} strokeWidth="1" />
+                <line x1={x(med)} x2={x(med)} y1={y - 9} y2={y + 9} stroke={look.label} strokeWidth="2.5" />
+                <text x={x(Math.max(p90 ?? p75, med)) + 10} y={y + 4} fill={look.figure} fontSize="12"
+                  fontWeight={look.weight}>
+                  {format(med)}
+                  {q && <tspan fill={QUARTILES[q].colour} fontWeight="700">{`  ${QUARTILES[q].short}`}</tspan>}
+                </text>
               </g>
             );
           })}
@@ -171,26 +230,52 @@ export function YearLines({ years, target, peer, peerLow = [], peerHigh = [], fo
   const scale = nice(Math.min(0, ...values), Math.max(...values));
   const M = { top: 14, right: 24, bottom: XT, left: leftFor(ticks(scale).map(format)) };
   const w = Math.max(60, width - M.left - M.right), h = height - M.top - M.bottom;
-  const x = i => M.left + (years.length > 1 ? (i / (years.length - 1)) * w : w / 2);
+  // a single year sits mid-plot
+  const x = i => {
+    if (years.length > 1) return M.left + (i / (years.length - 1)) * w;
+    return M.left + w / 2;
+  };
   const y = v => M.top + h - ((v - scale.lo) / (scale.hi - scale.lo)) * h;
-  const path = list => list.map((v, i) => (v == null ? null : `${x(i)},${y(v)}`)).filter(Boolean).join(" ");
+  // a line's points, skipping the years without a value
+  const path = list => list.map((v, i) => {
+    if (v == null) return null;
+    return `${x(i)},${y(v)}`;
+  }).filter(Boolean).join(" ");
   const band = years.map((_, i) => i).filter(i => peerLow[i] != null && peerHigh[i] != null);
-  const area = band.length > 1
-    ? [...band.map(i => `${x(i)},${y(peerHigh[i])}`), ...band.slice().reverse().map(i => `${x(i)},${y(peerLow[i])}`)].join(" ") : null;
+  // the peers' P25-P75 band as one polygon: along the P75s, then back along the P25s
+  let area = null;
+  if (band.length > 1) {
+    const upper = band.map(i => `${x(i)},${y(peerHigh[i])}`);
+    const lower = band.slice().reverse().map(i => `${x(i)},${y(peerLow[i])}`);
+    area = [...upper, ...lower].join(" ");
+  }
   const shown = point && point.i >= 0;
+  // the picked well's label: moved right, clear of the axis, near the left edge
+  let tagX = 0;
+  if (shown) {
+    tagX = x(point.i);
+    if (tagX < 70) tagX += 12;
+  }
+  // the hover card for the spud year under the pointer
+  const onMove = e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const i = clamp(Math.round(((e.clientX - r.left - M.left) / w) * (years.length - 1)), 0, years.length - 1);
+    const lines = [`Spud ${years[i]}`];
+    if (target.length) {
+      let own = "no wells";
+      if (target[i] != null) own = `${format(target[i])} ${unit}`;
+      lines.push(`${label}: ${own}`);
+    }
+    if (shown && point.i === i) lines.push(`${markLabel} ${unit}`);
+    lines.push(`Peer P50: ${format(peer[i])} ${unit}`);
+    if (peerLow[i] != null) lines.push(`Peer P25–P75: ${format(peerLow[i])} – ${format(peerHigh[i])}`);
+    setHover({ i, x: e.clientX, y: e.clientY, lines });
+  };
   return (
     <div ref={ref} style={{ position: "relative" }} onPointerLeave={() => setHover(null)}>
       {width > 0 && (
         <svg width={width} height={height} style={svgStyle} role="img" aria-label={`${label} and peers by spud year`}
-          onPointerMove={e => {
-            const r = e.currentTarget.getBoundingClientRect();
-            const i = clamp(Math.round(((e.clientX - r.left - M.left) / w) * (years.length - 1)), 0, years.length - 1);
-            setHover({ i, x: e.clientX, y: e.clientY, lines: [`Spud ${years[i]}`,
-              ...(target.length ? [`${label}: ${target[i] == null ? "no wells" : `${format(target[i])} ${unit}`}`] : []),
-              ...(shown && point.i === i ? [`${markLabel} ${unit}`] : []),
-              `Peer P50: ${format(peer[i])} ${unit}`,
-              ...(peerLow[i] != null ? [`Peer P25–P75: ${format(peerLow[i])} – ${format(peerHigh[i])}`] : [])] });
-          }}>
+          onPointerMove={onMove}>
           {area && <polygon points={area} fill={tint(C.text, 10)} />}
           {ticks(scale).map(t => (
             <g key={t}>
@@ -210,7 +295,7 @@ export function YearLines({ years, target, peer, peerLow = [], peerHigh = [], fo
               <line x1={x(point.i)} x2={x(point.i)} y1={M.top} y2={M.top + h} stroke={BLUE} strokeOpacity="0.45" strokeDasharray="2 3" />
               <rect x={x(point.i) - 6} y={y(point.v) - 6} width="12" height="12" fill={BLUE} stroke={C.text} strokeWidth="2"
                 transform={`rotate(45 ${x(point.i)} ${y(point.v)})`} />
-              <Tag x={x(point.i) + (x(point.i) < 70 ? 12 : 0)} y={Math.max(12, y(point.v) - 14)} width={width}>{markLabel}</Tag>
+              <Tag x={tagX} y={Math.max(12, y(point.v) - 14)} width={width}>{markLabel}</Tag>
             </g>
           )}
         </svg>
@@ -229,23 +314,39 @@ export function WellBars({ wells, peer, format, unit, better, height = 260, focu
   const list = wells.filter(w => w.value != null).sort((a, b) => a.value - b.value);
   if (!list.length) return <div ref={ref} />;
   const scale = nice(Math.min(0, ...list.map(w => w.value)), Math.max(...list.map(w => w.value), peer.p75 ?? 0));
-  const M = { top: focus ? 24 : 10, right: better ? 58 : 14, bottom: XT, left: leftFor(ticks(scale).map(format)) };
+  // room above for the picked well's label, and right of the plot for the quartile labels
+  let top = 10, right = 14;
+  if (focus) top = 24;
+  if (better) right = 58;
+  const M = { top, right, bottom: XT, left: leftFor(ticks(scale).map(format)) };
   const w = Math.max(60, width - M.left - M.right), h = height - M.top - M.bottom;
-  const slot = w / list.length, gap = slot > 6 ? 2 : 0;
+  const slot = w / list.length;
+  // bars wide enough get a gap between them and rounded corners
+  let gap = 0, barRx = 0;
+  if (slot > 6) gap = 2;
+  if (slot > 8) barRx = 2;
   const y = v => M.top + h - ((clamp(v, scale.lo, scale.hi) - scale.lo) / (scale.hi - scale.lo)) * h;
   const bands = zones(peer, scale.lo, scale.hi, better);
   const at = list.findIndex(well => well.key === focus);
+  // behind the bars: the quartile zones (labelled where tall enough) for a ranked metric, else the peers' middle half
+  let backdrop;
+  if (bands.length) {
+    backdrop = bands.map(z => (
+      <g key={z.q}>
+        <rect x={M.left} y={y(z.to)} width={w} height={Math.max(0, y(z.from) - y(z.to))} fill={QUARTILES[z.q].tint} />
+        {y(z.from) - y(z.to) > 14 && <text x={M.left + w + 6} y={(y(z.from) + y(z.to)) / 2 + 4} fontSize="11.5"
+          fontWeight="700" fill={QUARTILES[z.q].colour}>{QUARTILES[z.q].short}</text>}
+      </g>
+    ));
+  } else {
+    backdrop = <rect x={M.left} y={y(peer.p75)} width={w} height={Math.max(1, y(peer.p25) - y(peer.p75))}
+      fill={BAND} />;
+  }
   return (
     <div ref={ref} style={{ position: "relative" }} onPointerLeave={() => setHover(null)}>
       {width > 0 && (
         <svg width={width} height={height} style={svgStyle} role="img" aria-label={`Each well's ${unit}, sorted, against the peers`}>
-          {bands.length ? bands.map(z => (
-            <g key={z.q}>
-              <rect x={M.left} y={y(z.to)} width={w} height={Math.max(0, y(z.from) - y(z.to))} fill={QUARTILES[z.q].tint} />
-              {y(z.from) - y(z.to) > 14 && <text x={M.left + w + 6} y={(y(z.from) + y(z.to)) / 2 + 4} fontSize="11.5" fontWeight="700"
-                fill={QUARTILES[z.q].colour}>{QUARTILES[z.q].short}</text>}
-            </g>
-          )) : <rect x={M.left} y={y(peer.p75)} width={w} height={Math.max(1, y(peer.p25) - y(peer.p75))} fill={BAND} />}
+          {backdrop}
           {ticks(scale).map(t => (
             <g key={t}>
               <line x1={M.left} x2={M.left + w} y1={y(t)} y2={y(t)} stroke={GRID} />
@@ -254,12 +355,25 @@ export function WellBars({ wells, peer, format, unit, better, height = 260, focu
           ))}
           {list.map((well, i) => {
             const q = quartileOf(well.value, peer, better), picked = well.key === focus;
+            let fill = BLUE;
+            if (q) fill = QUARTILES[q].colour;
+            // with a well picked the other bars fade; otherwise every bar but the hovered one does
+            let opacity = 1;
+            if (focus && !picked) opacity = 0.45;
+            else if (!focus && hover && hover.key !== well.key) opacity = 0.6;
+            // the picked well's bar is outlined and never thinner than 3 px
+            let minWidth = 1, stroke = "none";
+            if (picked) {
+              minWidth = 3;
+              stroke = C.text;
+            }
             return (
-              <rect key={well.key} x={M.left + i * slot + gap / 2} y={y(Math.max(0, well.value))} width={Math.max(picked ? 3 : 1, slot - gap)}
-                height={Math.max(1, Math.abs(y(0) - y(well.value)))} rx={slot > 8 ? 2 : 0}
-                fill={q ? QUARTILES[q].colour : BLUE}
-                opacity={focus ? (picked ? 1 : 0.45) : hover && hover.key !== well.key ? 0.6 : 1}
-                stroke={picked ? C.text : "none"} strokeWidth="1.5"
+              <rect key={well.key} x={M.left + i * slot + gap / 2} y={y(Math.max(0, well.value))}
+                width={Math.max(minWidth, slot - gap)}
+                height={Math.max(1, Math.abs(y(0) - y(well.value)))} rx={barRx}
+                fill={fill}
+                opacity={opacity}
+                stroke={stroke} strokeWidth="1.5"
                 onPointerMove={e => setHover({ key: well.key, x: e.clientX, y: e.clientY,
                                                lines: [well.label, `${format(well.value)} ${unit}`, `${i + 1} of ${list.length}`,
                                                        quartileLine(q), well.sub].filter(Boolean) })} />
@@ -286,7 +400,10 @@ export function Histogram({ edges, peerCounts, ownCounts, peer, better, format, 
   const [hover, setHover] = useState(null);
   if (!edges?.length) return <div ref={ref} />;
   const yScale = nice(0, Math.max(1, ...peerCounts));
-  const M = { top: mark != null ? 24 : 10, right: 18, bottom: XT, left: leftFor(ticks(yScale).map(t => t.toLocaleString())) };
+  // room above for the picked well's label
+  let top = 10;
+  if (mark != null) top = 24;
+  const M = { top, right: 18, bottom: XT, left: leftFor(ticks(yScale).map(t => t.toLocaleString())) };
   const w = Math.max(60, width - M.left - M.right), h = height - M.top - M.bottom;
   const lo = edges[0], hi = edges[edges.length - 1];
   const x = v => M.left + ((v - lo) / (hi - lo || 1)) * w;
@@ -308,13 +425,21 @@ export function Histogram({ edges, peerCounts, ownCounts, peer, better, format, 
           {peerCounts.map((n, i) => {
             const mid = (edges[i] + edges[i + 1]) / 2, q = quartileOf(mid, peer, better);
             const bx = M.left + i * slot;
+            let binFill = "transparent";
+            if (hover?.i === i) binFill = C.hover;
+            let barFill = PEER;
+            if (q) barFill = QUARTILES[q].colour;
+            const onMove = e => {
+              const lines = [`${format(edges[i])} – ${format(edges[i + 1])} ${unit}`, `Peers: ${n} wells`];
+              if (own) lines.push(`${name}: ${ownCounts[i]} wells`);
+              lines.push(quartileLine(q));
+              setHover({ i, x: e.clientX, y: e.clientY, lines: lines.filter(Boolean) });
+            };
             return (
-              <g key={i} onPointerMove={e => setHover({ i, x: e.clientX, y: e.clientY, lines: [
-                `${format(edges[i])} – ${format(edges[i + 1])} ${unit}`, `Peers: ${n} wells`, ...(own ? [`${name}: ${ownCounts[i]} wells`] : []),
-                quartileLine(q)].filter(Boolean) })}>
-                <rect x={bx} y={M.top} width={slot} height={h} fill={hover?.i === i ? C.hover : "transparent"} />
+              <g key={i} onPointerMove={onMove}>
+                <rect x={bx} y={M.top} width={slot} height={h} fill={binFill} />
                 <rect x={bx + 1} y={y(n)} width={Math.max(1, slot - 2)} height={Math.max(0, y(0) - y(n))} rx="2"
-                  fill={q ? QUARTILES[q].colour : PEER} fillOpacity="0.55" />
+                  fill={barFill} fillOpacity="0.55" />
                 {ownCounts[i] > 0 && <rect x={bx + slot * 0.3} y={y(ownCounts[i])} width={Math.max(1, slot * 0.4)}
                   height={Math.max(1, y(0) - y(ownCounts[i]))} rx="2" fill={BLUE} />}
               </g>
@@ -349,8 +474,11 @@ export function CrossPlot({ points, xMeta, yMeta, medians, height = 320, focus, 
   const w = Math.max(60, width - M.left - M.right), h = height - M.top - M.bottom;
   const x = v => M.left + ((v - xs.lo) / (xs.hi - xs.lo)) * w;
   const y = v => M.top + h - ((v - ys.lo) / (ys.hi - ys.lo)) * h;
-  const picked = focus ? shown.find(p => p.wa === focus) : null;
-  const order = [...shown.filter(p => !p.mine), ...shown.filter(p => p.mine && p !== picked), ...(picked ? [picked] : [])];
+  let picked = null;
+  if (focus) picked = shown.find(p => p.wa === focus);
+  // drawing order: the peers, then the operator's wells, the picked well last (on top)
+  const order = [...shown.filter(p => !p.mine), ...shown.filter(p => p.mine && p !== picked)];
+  if (picked) order.push(picked);
   const nearest = e => {
     const r = e.currentTarget.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
     let best = null, dist = 144;  // within 12 px
@@ -361,9 +489,14 @@ export function CrossPlot({ points, xMeta, yMeta, medians, height = 320, focus, 
     setHover(best && { key: best.key, x: e.clientX, y: e.clientY, lines: [best.label,
       `${xMeta.label}: ${xMeta.format(best.x)} ${xMeta.unit}`, `${yMeta.label}: ${yMeta.format(best.y)} ${yMeta.unit}`] });
   };
-  const med = (v, axis, colour) => (v == null ? null : axis === "x"
-    ? <line x1={x(v)} x2={x(v)} y1={M.top} y2={M.top + h} stroke={colour} strokeDasharray="5 4" />
-    : <line x1={M.left} x2={M.left + w} y1={y(v)} y2={y(v)} stroke={colour} strokeDasharray="5 4" />);
+  // a P50 as a dashed line across the plot: upright for the x metric, level for the y metric
+  const med = (v, axis, colour) => {
+    if (v == null) return null;
+    if (axis === "x") {
+      return <line x1={x(v)} x2={x(v)} y1={M.top} y2={M.top + h} stroke={colour} strokeDasharray="5 4" />;
+    }
+    return <line x1={M.left} x2={M.left + w} y1={y(v)} y2={y(v)} stroke={colour} strokeDasharray="5 4" />;
+  };
   return (
     <div ref={ref} style={{ position: "relative" }} onPointerLeave={() => setHover(null)}>
       {width > 0 && (
@@ -380,12 +513,24 @@ export function CrossPlot({ points, xMeta, yMeta, medians, height = 320, focus, 
             x={`${xMeta.label} (${xMeta.unit})`} y={`${yMeta.label} (${yMeta.unit})`} />
           {med(medians.peerX, "x", TOTAL)}{med(medians.peerY, "y", TOTAL)}
           {med(medians.ownX, "x", BLUE)}{med(medians.ownY, "y", BLUE)}
-          {order.map(p => (
-            <circle key={p.key} cx={x(p.x)} cy={y(p.y)} r={p === picked ? 7 : p.mine ? 3.5 : 2.5}
-              fill={p.mine ? (picked && p !== picked ? OWN : BLUE) : PEER}
-              fillOpacity={picked ? (p === picked ? 1 : 0.35) : p.mine ? 0.9 : 0.45}
-              stroke={hover?.key === p.key || p === picked ? C.text : "none"} strokeWidth="2" />
-          ))}
+          {order.map(p => {
+            // peers small and grey, the operator's wells blue; a picked well large, its operator's other wells light
+            // grey and everything else faded
+            let r = 2.5;
+            if (p === picked) r = 7;
+            else if (p.mine) r = 3.5;
+            let fill = PEER;
+            if (p.mine && picked && p !== picked) fill = OWN;
+            else if (p.mine) fill = BLUE;
+            let opacity = 0.45;
+            if (picked && p === picked) opacity = 1;
+            else if (picked) opacity = 0.35;
+            else if (p.mine) opacity = 0.9;
+            let stroke = "none";
+            if (hover?.key === p.key || p === picked) stroke = C.text;
+            return <circle key={p.key} cx={x(p.x)} cy={y(p.y)} r={r} fill={fill} fillOpacity={opacity} stroke={stroke}
+              strokeWidth="2" />;
+          })}
           {picked && <Tag x={x(picked.x) + 12} y={Math.max(12, y(picked.y) - 10)} width={width}>{markLabel}</Tag>}
         </svg>
       )}
@@ -398,7 +543,9 @@ export function CrossPlot({ points, xMeta, yMeta, medians, height = 320, focus, 
 //   rows: [[label, wells, isTarget]]
 export function CountBars({ rows, name, height: room, xTitle = "Wells", yTitle = "Operator" }) {
   const [ref, width] = useWidth();
-  const ROW = room ? clamp(Math.floor((room - XT - 6) / Math.max(1, rows.length)), 16, 32) : 26;
+  // the rows share the room given, 16-32 px each
+  let ROW = 26;
+  if (room) ROW = clamp(Math.floor((room - XT - 6) / Math.max(1, rows.length)), 16, 32);
   const LABEL = YT + Math.min(190, Math.max(70, width * 0.28)), RIGHT = 56;
   const scale = nice(0, Math.max(1, ...rows.map(r => r[1])));
   const plotW = Math.max(40, width - LABEL - RIGHT);
@@ -416,15 +563,18 @@ export function CountBars({ rows, name, height: room, xTitle = "Wells", yTitle =
           ))}
           <Axes left={LABEL} right={LABEL + plotW} top={top} bottom={bottom} height={height} x={xTitle} y={yTitle} />
           {rows.map(([raw, n, mine], i) => {
-            const label = mine && name ? name : raw, y = top + i * ROW + ROW / 2;
+            const label = rowLabel(raw, mine, name), y = top + i * ROW + ROW / 2;
+            const look = rowLook(mine);
+            let barFill = PEER;
+            if (mine) barFill = BLUE;
             return (
               <g key={raw}>
-                <text x={LABEL - 8} y={y + 4} fill={mine ? C.text : C.textSoft} fontSize="12.5" fontWeight={mine ? 700 : 400}
-                  textAnchor="end">{fit(label, LABEL - 12 - YT, mine ? 8.4 : 7.2)}</text>
+                <text x={LABEL - 8} y={y + 4} fill={look.label} fontSize="12.5" fontWeight={look.weight}
+                  textAnchor="end">{fit(label, LABEL - 12 - YT, look.perChar)}</text>
                 <rect x={LABEL + 1} y={y - Math.min(8, ROW / 2 - 3)} width={Math.max(2, x(n) - LABEL - 1)} height={Math.min(16, ROW - 6)}
-                  rx="2" fill={mine ? BLUE : PEER} />
-                <text x={x(n) + 8} y={y + 4} fill={mine ? C.text : C.muted} fontSize="12"
-                  fontWeight={mine ? 700 : 400}>{n.toLocaleString()}</text>
+                  rx="2" fill={barFill} />
+                <text x={x(n) + 8} y={y + 4} fill={look.figure} fontSize="12"
+                  fontWeight={look.weight}>{n.toLocaleString()}</text>
               </g>
             );
           })}

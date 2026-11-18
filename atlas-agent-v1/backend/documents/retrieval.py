@@ -19,7 +19,10 @@ def get_databases():
             if db is None:
                 continue  # not downloaded yet: the report says the source isn't loaded
             index, chunks, _ = db
-            vectors = index.reconstruct_n(0, index.ntotal) if index.ntotal else np.zeros((0, index.d), "float32")
+            if index.ntotal:
+                vectors = index.reconstruct_n(0, index.ntotal)
+            else:
+                vectors = np.zeros((0, index.d), "float32")  # an empty index: no rows to reconstruct
             norms = np.linalg.norm(vectors, axis=1, keepdims=True)
             _databases[key] = {"chunks": chunks, "vectors": vectors / np.where(norms == 0, 1, norms)}
     return _databases
@@ -41,7 +44,9 @@ def search(key, queries, where=lambda chunk: True, per_query=3):
     """For each query, the `per_query` chunks most similar in meaning among those `where` accepts:
     [[(similarity, chunk), ...] per query]. Empty lists when the source isn't loaded or nothing matches."""
     db = get_databases().get(key)
-    rows = [i for i, chunk in enumerate(db["chunks"]) if where(chunk)] if db else []
+    rows = []
+    if db:
+        rows = [i for i, chunk in enumerate(db["chunks"]) if where(chunk)]
     if not rows:
         return [[] for _ in queries]
     similarity = db["vectors"][rows] @ _encode(list(queries)).T  # one column per query

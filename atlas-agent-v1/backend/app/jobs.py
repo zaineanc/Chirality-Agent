@@ -46,7 +46,9 @@ class _Tee:
 def current():
     """The latest job (running or finished) as a dict, or None if none has run since the server started."""
     with _lock:
-        return dict(_job, log=list(_job["log"])) if _job else None
+        if not _job:
+            return None
+        return dict(_job, log=list(_job["log"]))
 
 
 def start(kind, action):

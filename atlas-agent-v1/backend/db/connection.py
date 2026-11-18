@@ -56,13 +56,17 @@ class DatabaseSettings:
 
     @classmethod
     def from_env(cls, env=None):
-        env = os.environ if env is None else env
+        if env is None:
+            env = os.environ
         get = lambda key, default="": (env.get(key) or default).strip()
+        timeout = 30  # seconds, when DB_TIMEOUT is blank or not a number
+        if get("DB_TIMEOUT").isdigit():
+            timeout = int(get("DB_TIMEOUT"))
         return cls(type=get("DB_TYPE", "sqlite").lower(), url=get("DATABASE_URL"), server=get("DB_SERVER"),
                    port=get("DB_PORT"), database=get("DB_NAME"), auth=get("DB_AUTH", "sql").lower(),
                    user=get("DB_USER"), password=env.get("DB_PASSWORD") or "", driver=get("DB_DRIVER", DEFAULT_DRIVER),
                    trust_server_certificate=_yes(get("DB_TRUST_SERVER_CERTIFICATE", "no")),
-                   timeout=int(get("DB_TIMEOUT")) if get("DB_TIMEOUT").isdigit() else 30)
+                   timeout=timeout)
 
 
 def problems(s):
@@ -104,16 +108,28 @@ def _odbc_value(value):
 def odbc_connection_string(s):
     """The ODBC connection string for SQL Server / Azure SQL (includes the password: never print it)."""
     _, keywords, _, _ = AUTH_MODES[s.auth]
-    server = s.server + (f",{s.port}" if s.port else "")
+    server = s.server
+    if s.port:
+        server += f",{s.port}"
     if s.type == "azure_sql" and not server.lower().startswith("tcp:"):
-        server = "tcp:" + server + ("" if s.port else ",1433")  # Azure SQL listens on TCP 1433
+        server = "tcp:" + server
+        if not s.port:
+            server += ",1433"  # Azure SQL listens on TCP 1433
+    trust = "no"
+    if s.trust_server_certificate:
+        trust = "yes"
     parts = {"Driver": "{" + s.driver + "}", "Server": server, "Database": s.database,
-             "Encrypt": "yes", "TrustServerCertificate": "yes" if s.trust_server_certificate else "no", **keywords}
+             "Encrypt": "yes", "TrustServerCertificate": trust, **keywords}
     if s.user and s.auth != "windows":
         parts["UID"] = s.user
     if s.password and s.auth in USES_PASSWORD:
         parts["PWD"] = s.password
-    return ";".join(f"{k}={v if k == 'Driver' else _odbc_value(v)}" for k, v in parts.items())
+    pairs = []
+    for k, v in parts.items():
+        if k != "Driver":  # the driver name is already in braces
+            v = _odbc_value(v)
+        pairs.append(f"{k}={v}")
+    return ";".join(pairs)
 
 
 def database_url(s):
@@ -135,7 +151,10 @@ def engine_options(url, s=None):
         # pool_pre_ping/pool_recycle: Azure closes idle connections
         options = {"pool_pre_ping": True, "pool_recycle": 1800}
         if "pyodbc" in str(url):
-            options.update(fast_executemany=True, connect_args={"timeout": s.timeout if s else 30})
+            timeout = 30  # seconds to wait for a login when there are no settings
+            if s:
+                timeout = s.timeout
+            options.update(fast_executemany=True, connect_args={"timeout": timeout})
         return options
     return {}
 
@@ -182,9 +201,15 @@ def describe(s=None):
         return "DATABASE_URL " + re.sub(r"(?i)((?:pwd|password)(?:=|%3D))[^;&]*", r"\1***", shown)
     if s.type == "sqlite":
         return f"{TYPES['sqlite']} {LOCAL_SQLITE_URL[len('sqlite:///'):]}"
-    label = AUTH_MODES[s.auth][0] if s.auth in AUTH_MODES else s.auth
-    who = f" as {s.user}" if s.user and s.auth != "windows" else ""
-    port = f":{s.port}" if s.port else ""
+    label = s.auth
+    if s.auth in AUTH_MODES:
+        label = AUTH_MODES[s.auth][0]
+    who = ""
+    if s.user and s.auth != "windows":  # Windows sign-in uses the logged-in account, not DB_USER
+        who = f" as {s.user}"
+    port = ""
+    if s.port:
+        port = f":{s.port}"
     return f"{TYPES.get(s.type, s.type)} {s.server}{port} / {s.database} ({label}{who})"
 
 
@@ -248,8 +273,10 @@ def check_connection(settings=None):
     ours = [t.name for t in metadata.sorted_tables]
     have = [t for t in ours if t in present]
     if have:
-        print(f"  [ok] {len(have)} of {len(ours)} Atlas tables exist" + ("" if len(have) == len(ours) else
-              f"; the rest are created on first use: {', '.join(t for t in ours if t not in present)}"))
+        line = f"  [ok] {len(have)} of {len(ours)} Atlas tables exist"
+        if len(have) != len(ours):
+            line += f"; the rest are created on first use: {', '.join(t for t in ours if t not in present)}"
+        print(line)
     else:
         print(f"  [ok] No Atlas tables yet: the first update (menu option 3) creates all {len(ours)} and fills them")
     return True

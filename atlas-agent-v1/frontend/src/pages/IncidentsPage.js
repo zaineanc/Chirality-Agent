@@ -15,7 +15,10 @@ import { ui } from "../styles/theme";
 const units = v => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
 const count = v => v.toLocaleString();
 // Volumes are reported in m³ (liquids) or 10³m³ (gases), never to be added together: one column per unit
-const volume = (field, unit) => r => (r.get("volume_unit") === unit ? r.get(field) : null);
+const volume = (field, unit) => r => {
+  if (r.get("volume_unit") === unit) return r.get(field);
+  return null;
+};
 
 // The log's columns, in groups (the table's header band; Columns shows or hides a group), each [key, label, value(row),
 // format, the field it needs]; a column whose field the backend didn't send (the richer columns before the next
@@ -65,8 +68,10 @@ export default function IncidentsPage({ status, dataVersion }) {
   const rows = useMemo(() => namedRows(data), [data]);
   // the log is AER's (Alberta) only: just the operators with Alberta data (all of them while the provinces are unknown,
   // a fresh database); a remembered pick without Alberta data goes back to All operators
-  const albertan = useMemo(() => (targets.some(t => t.provinces?.length)
-    ? targets.filter(t => (t.provinces || []).includes("AB")) : targets), [targets]);
+  const albertan = useMemo(() => {
+    if (!targets.some(t => t.provinces?.length)) return targets;
+    return targets.filter(t => (t.provinces || []).includes("AB"));
+  }, [targets]);
   useEffect(() => {
     if (target && albertan.length && !albertan.some(t => t.name === target)) setTarget("");
   }, [albertan, target]);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -90,9 +95,28 @@ export default function IncidentsPage({ status, dataVersion }) {
 
   if (!status) return <div style={ui.page}><div style={ui.muted}>Loading…</div></div>;
 
+  let retrieved = "";
+  if (data?.retrieved_at) retrieved = ` · retrieved ${data.retrieved_at}`;
+  // the Releases card: loading, none recorded, or the table (faded while another operator loads)
+  let releases = null;
+  if (!data && loading) {
+    releases = <div style={ui.muted}>Loading…</div>;
+  } else if (data && !rows.length) {
+    releases = <div style={ui.muted}>No releases recorded.</div>;
+  } else if (data) {
+    let opacity = 1;
+    if (loading) opacity = 0.5;
+    releases = (
+      <div style={{ opacity }}>
+        <DataTable key={target} columns={columns} rows={rows} newestFirst collapsible={false} height={640}
+          file={fileName("aer_releases", target || "all_operators", figures?.first, figures?.latest)} />
+      </div>
+    );
+  }
+
   return (
     <div style={ui.page}>
-      <PageHeader title="Incidents" sub={`AER releases${data?.retrieved_at ? ` · retrieved ${data.retrieved_at}` : ""}`}>
+      <PageHeader title="Incidents" sub={`AER releases${retrieved}`}>
         <OperatorSelect targets={albertan} value={target} onChange={setTarget} all />
       </PageHeader>
 
@@ -109,14 +133,7 @@ export default function IncidentsPage({ status, dataVersion }) {
       )}
 
       <Card title="Releases" aside={data?.group_name && <span style={ui.muted}>{data.group_name}</span>}>
-        {!data && loading ? <div style={ui.muted}>Loading…</div>
-          : data && !rows.length ? <div style={ui.muted}>No releases recorded.</div>
-            : data && (
-              <div style={{ opacity: loading ? 0.5 : 1 }}>
-                <DataTable key={target} columns={columns} rows={rows} newestFirst collapsible={false} height={640}
-                  file={fileName("aer_releases", target || "all_operators", figures?.first, figures?.latest)} />
-              </div>
-            )}
+        {releases}
       </Card>
     </div>
   );

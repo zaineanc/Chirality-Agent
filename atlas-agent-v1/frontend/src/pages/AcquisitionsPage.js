@@ -65,6 +65,28 @@ const BUYER_COLUMNS = grouped([
   production("Taken on")
 ]);
 
+// The headline figures from /data/acquisitions' summary; a figure the data can't give is left out (no value)
+function figureItems(sum, target) {
+  let latestNote = null;
+  if (sum.latest_deal) latestNote = `latest ${monthLabel(sum.latest_deal)}`;
+  let prodLabel = "Prod. moved";  // every operator: what changed hands; a target: what it took on
+  if (target) prodLabel = "Prod. taken on";
+  let prodBefore = null;
+  if (sum.boe_d_before != null) prodBefore = whole(sum.boe_d_before);
+  let after = null;
+  if (sum.change != null) after = pct(sum.change);
+  let typicalNote = null;
+  if (sum.typical_change != null) {
+    typicalNote = `typical ${pct(sum.typical_change)} · vs typical ${pct(sum.vs_typical)}`;
+  }
+  return [
+    { label: "Deals (10+ fac.)", value: whole(sum.deals), note: `${whole(sum.moves)} moves` },
+    { label: "Fac. moved", value: whole(sum.facilities) },
+    { label: "Mergers", value: whole(sum.mergers), note: latestNote },
+    { label: prodLabel, value: prodBefore, note: `${BOE_D}, 6-mo before` },
+    { label: "After", value: after, note: typicalNote }];
+}
+
 export default function AcquisitionsPage({ status, dataVersion }) {
   const { targets, target, setTarget, data, loading, error } = useTargetPage(status, "atlas.acquisitions.operator",
                                                                             getAcquisitions, dataVersion);
@@ -91,29 +113,27 @@ export default function AcquisitionsPage({ status, dataVersion }) {
 
   if (!status) return <div style={ui.page}><div style={ui.muted}>Loading…</div></div>;
 
+  // the months the production comparison covers, once the data has them
+  let compared = "";
+  if (range) compared = ` · prod. compared ${monthLabel(range.compared_from)} – ${monthLabel(range.compared_to)}`;
+  let opacity = 1;  // faded while another operator loads
+  if (loading) opacity = 0.5;
+
   return (
     <div style={ui.page}>
-      <PageHeader title="Acquisitions" sub={`Petrinex${range
-        ? ` · prod. compared ${monthLabel(range.compared_from)} – ${monthLabel(range.compared_to)}` : ""}`}>
+      <PageHeader title="Acquisitions" sub={`Petrinex${compared}`}>
         <OperatorSelect targets={targets} value={target} onChange={setTarget} all />
       </PageHeader>
 
       {error && <div style={ui.alert}>{error}</div>}
       {!data && loading && <div style={ui.muted}>Loading… (~20 s after an update)</div>}
       {sum && !none && (
-        <Figures dim={loading} items={[
-          { label: "Deals (10+ fac.)", value: whole(sum.deals), note: `${whole(sum.moves)} moves` },
-          { label: "Fac. moved", value: whole(sum.facilities) },
-          { label: "Mergers", value: whole(sum.mergers), note: sum.latest_deal ? `latest ${monthLabel(sum.latest_deal)}` : null },
-          { label: target ? "Prod. taken on" : "Prod. moved", value: sum.boe_d_before != null ? whole(sum.boe_d_before) : null,
-            note: `${BOE_D}, 6-mo before` },
-          { label: "After", value: sum.change != null ? pct(sum.change) : null,
-            note: sum.typical_change != null ? `typical ${pct(sum.typical_change)} · vs typical ${pct(sum.vs_typical)}` : null }]} />
+        <Figures dim={loading} items={figureItems(sum, target)} />
       )}
 
-      {data && none && <div style={{ ...ui.muted, opacity: loading ? 0.5 : 1 }}>No moves recorded.</div>}
+      {data && none && <div style={{ ...ui.muted, opacity }}>No moves recorded.</div>}
       {data && !none && (
-        <div style={{ ...s.stack, opacity: loading ? 0.5 : 1 }}>
+        <div style={{ ...s.stack, opacity }}>
           {timeline && (
             <Card title="Timeline" aside={data.group_name && <span style={ui.muted}>{data.group_name}</span>}>
               <DealTimeline key={target} target={target} moves={moves} production={production} />

@@ -14,27 +14,44 @@ export default function BarList({ items, color, formatValue, unit }) {
   const pct = item => Math.max(0.5, (item.value / max) * 100);  // of the track, which leaves room for the label
   const at = hover && items.find(i => i.key === hover.key);
   // right of the pointer, else left of it, always inside the window
-  const left = hover && Math.max(8, Math.min(window.innerWidth - CARD_W - 8,
-    hover.x + 16 + CARD_W > window.innerWidth ? hover.x - 16 - CARD_W : hover.x + 16));
+  let left = null;
+  if (hover) {
+    let cardX = hover.x + 16;
+    if (hover.x + 16 + CARD_W > window.innerWidth) cardX = hover.x - 16 - CARD_W;
+    left = Math.max(8, Math.min(window.innerWidth - CARD_W - 8, cardX));
+  }
   return (
     <div style={s.wrap} role="list" onPointerLeave={() => setHover(null)}>
-      {items.map(item => (
-        <div key={item.key} role="listitem"
-          style={{ ...s.row, ...(hover?.key === item.key ? s.rowOn : {}), ...(item.onClick ? s.clickable : {}) }}
-          onPointerMove={e => setHover({ key: item.key, x: e.clientX, y: e.clientY })} tabIndex={0}
-          onFocus={e => { const r = e.currentTarget.getBoundingClientRect(); setHover({ key: item.key, x: r.left + r.width * 0.4, y: r.bottom }); }}
-          onBlur={() => setHover(null)}
-          onClick={item.onClick || undefined} onKeyDown={item.onClick ? e => { if (e.key === "Enter") item.onClick(); } : undefined}
-          aria-label={`${item.label}: ${formatValue(item.value)} ${unit}, ${(item.share * 100).toFixed(0)}%`}>
-          <span style={{ ...s.label, ...(item.muted ? s.labelMuted : {}) }}>{item.label}</span>
-          <span style={s.track}>
-            {!item.muted && <span style={{ ...s.bar, width: `${pct(item)}%`, background: color }} />}
-            <span style={{ ...s.value, left: item.muted ? 0 : `calc(${pct(item)}% + 8px)` }}>
-              {formatValue(item.value)} <span style={s.share}>{(item.share * 100).toFixed(item.share < 0.01 ? 1 : 0)}%</span>
+      {items.map(item => {
+        // A row that opens its item does so on Enter too
+        let onKeyDown;
+        if (item.onClick) onKeyDown = e => { if (e.key === "Enter") item.onClick(); };
+        // The value sits at the bar's tip, or at the start of a muted row (no bar)
+        let valueLeft = `calc(${pct(item)}% + 8px)`;
+        if (item.muted) valueLeft = 0;
+        let shareDigits = 0;  // a share under 1% keeps a decimal
+        if (item.share < 0.01) shareDigits = 1;
+        return (
+          <div key={item.key} role="listitem"
+            style={{ ...s.row, ...(hover?.key === item.key && s.rowOn), ...(item.onClick && s.clickable) }}
+            onPointerMove={e => setHover({ key: item.key, x: e.clientX, y: e.clientY })} tabIndex={0}
+            onFocus={e => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setHover({ key: item.key, x: r.left + r.width * 0.4, y: r.bottom });
+            }}
+            onBlur={() => setHover(null)}
+            onClick={item.onClick || undefined} onKeyDown={onKeyDown}
+            aria-label={`${item.label}: ${formatValue(item.value)} ${unit}, ${(item.share * 100).toFixed(0)}%`}>
+            <span style={{ ...s.label, ...(item.muted && s.labelMuted) }}>{item.label}</span>
+            <span style={s.track}>
+              {!item.muted && <span style={{ ...s.bar, width: `${pct(item)}%`, background: color }} />}
+              <span style={{ ...s.value, left: valueLeft }}>
+                {formatValue(item.value)} <span style={s.share}>{(item.share * 100).toFixed(shareDigits)}%</span>
+              </span>
             </span>
-          </span>
-        </div>
-      ))}
+          </div>
+        );
+      })}
       {at && (
         <div role="tooltip" style={{ ...s.card, left, top: hover.y + 14 }}>
           <div style={s.cardTitle}>{at.label}</div>

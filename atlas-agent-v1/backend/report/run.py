@@ -123,7 +123,10 @@ def data_status(today=None):
         if not silver_loaded(source.key):
             warnings.append(f"{source.name} not downloaded yet; run 'Update data sources' to include it.")
             continue
-        parts.append(f"{BC_DATA_LINE if source.key == 'bcer' else source.name} checked {checked}")
+        label = source.name
+        if source.key == "bcer":
+            label = BC_DATA_LINE
+        parts.append(f"{label} checked {checked}")
         if checked and (today - date.fromisoformat(checked)).days > STALE_DAYS:
             warnings.append(f"{source.name} was last checked more than {STALE_DAYS} days ago; consider updating the data.")
         if source.key == "bcer" and (bc := bc_volume_months()):
@@ -143,8 +146,10 @@ def run_email_report(update_data=True, send=True, operator_names=None, recipient
     that province (the operator must have data there), None = every province.
     Returns {"body", "sources", "data_note", "emailed", "raw_path"} so the web app can show the report."""
     # Checked before any update, so a bad name doesn't cost an update or a request
-    operators = (pick_operators(operator_names, REPORT_OPERATORS) if operator_names
-                 else load_report_operators(REPORT_OPERATORS))
+    if operator_names:
+        operators = pick_operators(operator_names, REPORT_OPERATORS)
+    else:
+        operators = load_report_operators(REPORT_OPERATORS)
     if not operators:
         raise AtlasError("E702", "No operators to report on: mark some rows 'high' in business_context/target_operators.csv, "
                            "or pick operators in the web control panel.")
@@ -164,7 +169,10 @@ def run_email_report(update_data=True, send=True, operator_names=None, recipient
     print(data_note)
     for warning in warnings:
         print(f"Warning: {warning}")
-    with progress("Writing the report", total=3 if send else 2) as steps:
+    step_count = 2  # gathering the evidence, the LLM request
+    if send:
+        step_count = 3  # and sending the email
+    with progress("Writing the report", total=step_count) as steps:
         print(f"Gathering data on {', '.join(op['name'] for op in operators)}...")
         steps.item("Gathering evidence")
         evidence, evidence_sources = build_report_evidence(operators, province)
@@ -189,13 +197,18 @@ def run_email_report(update_data=True, send=True, operator_names=None, recipient
         if send:
             steps.item("Sending the email")
             print(f"Sending email to {len(recipients)} recipient(s)...")
-            send_email(body=body, sources=sources, receiver_email_list=recipients, data_note=data_note,
-                       **({"scope": PROVINCES[province]} if province else {}))
+            scope = {}  # every province: send_email's default subject
+            if province:
+                scope = {"scope": PROVINCES[province]}
+            send_email(body=body, sources=sources, receiver_email_list=recipients, data_note=data_note, **scope)
             steps.advance()
         else:
             print("Report ready (not emailed).")
+    emailed_to = []
+    if send:
+        emailed_to = recipients
     return {"body": body, "sources": sources, "data_note": data_note, "emailed": send, "raw_path": raw_path,
-            "recipients": recipients if send else [], "province": province}
+            "recipients": emailed_to, "province": province}
 
 
 def check_province(operators, province):

@@ -89,8 +89,10 @@ def start_job(req: JobRequest, request: Request):
         from ...report.evidence import load_report_operators
         from ...report.run import check_province
         try:
-            chosen = (pick_operators(req.operators, REPORT_OPERATORS) if req.operators
-                      else load_report_operators(REPORT_OPERATORS))
+            if req.operators:
+                chosen = pick_operators(req.operators, REPORT_OPERATORS)
+            else:
+                chosen = load_report_operators(REPORT_OPERATORS)
             if req.province:
                 check_province(chosen, req.province)
         except ValueError as e:
@@ -99,14 +101,25 @@ def start_job(req: JobRequest, request: Request):
         from ...pipeline import update_log
         unknown = [k for k in req.sources if k not in update_log.LABELS]
         if req.kind != "update" or unknown or not req.sources:
-            raise HTTPException(status_code=400, detail=f"Unknown sources: {', '.join(unknown)}" if unknown
-                                else "Pick at least one source" if not req.sources else "Sources apply to an update only")
+            if unknown:
+                detail = f"Unknown sources: {', '.join(unknown)}"
+            elif not req.sources:
+                detail = "Pick at least one source"
+            else:
+                detail = "Sources apply to an update only"
+            raise HTTPException(status_code=400, detail=detail)
     if req.email and req.kind != "update":
-        recipients = req.recipients if req.recipients is not None else EMAIL_RECIPIENTS
+        recipients = req.recipients
+        if recipients is None:  # none given: the .env's EMAIL_RECIPIENTS
+            recipients = EMAIL_RECIPIENTS
         bad = [r for r in recipients if not _email.match(r)]
         if bad or not recipients or len(recipients) > MAX_RECIPIENTS:
-            detail = (f"Not valid email addresses: {', '.join(bad)}" if bad else
-                      "Add at least one recipient" if not recipients else f"At most {MAX_RECIPIENTS} recipients")
+            if bad:
+                detail = f"Not valid email addresses: {', '.join(bad)}"
+            elif not recipients:
+                detail = "Add at least one recipient"
+            else:
+                detail = f"At most {MAX_RECIPIENTS} recipients"
             raise HTTPException(status_code=400, detail=detail)
         try:
             check_recipients(recipients)

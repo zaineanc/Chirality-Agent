@@ -14,14 +14,18 @@ def loaded(source):
     """The source's silver `loads` row as a dict ({} if silver was never built)."""
     with get_engine().connect() as conn:
         row = conn.execute(select(loads).where((loads.c.source == source) & (loads.c.unit == "silver"))).first()
-    return dict(row._mapping) if row else {}
+    if not row:
+        return {}
+    return dict(row._mapping)
 
 
 def _plain(value):
     """numpy/pandas values as plain Python values (None for missing), so any database driver accepts them."""
     if value is None or (not isinstance(value, str) and pd.isna(value)):
         return None
-    return value.item() if hasattr(value, "item") else value
+    if hasattr(value, "item"):  # a numpy scalar
+        return value.item()
+    return value
 
 
 def records(df):
@@ -53,7 +57,10 @@ def replace(source, tables, links, fingerprint, provinces=None):
             # The DELETE comes first: SQLite's driver only opens the transaction at a data change, so a DROP issued
             # first would take effect at once instead of being undone when the load fails
             scoped = provinces and "province" in table.c
-            conn.execute(delete(table).where(table.c.province.in_(provinces)) if scoped else delete(table))
+            if scoped:
+                conn.execute(delete(table).where(table.c.province.in_(provinces)))
+            else:
+                conn.execute(delete(table))
             if _columns_changed(conn, table):
                 if scoped:
                     raise ValueError(f"{table.name} columns changed: rebuild every source that writes it")

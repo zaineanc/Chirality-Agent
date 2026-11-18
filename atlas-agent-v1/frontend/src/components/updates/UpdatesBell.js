@@ -36,10 +36,21 @@ export default function UpdatesBell({ latest, unseen, onOpen }) {
       window.removeEventListener("resize", away);
     };
   }, [at]);
+  let bellLabel = "What's new";
+  if (unseen) bellLabel = "What's new (new update)";
+  // the latest update's outcome: failures first, then how many sources changed
+  let badgeVariant = "secondary", badgeText = "No changes";
+  if (latest?.failed) {
+    badgeVariant = "destructive";
+    badgeText = `${latest.failed} failed`;
+  } else if (latest?.changed) {
+    badgeVariant = "success";
+    badgeText = `${latest.changed} updated`;
+  }
   return (
     <>
       <button ref={button} type="button" className="bell-button" onClick={toggle} aria-expanded={!!at} aria-haspopup="dialog"
-        aria-label={unseen ? "What's new (new update)" : "What's new"} style={s.bell}>
+        aria-label={bellLabel} style={s.bell}>
         <Bell size={18} aria-hidden="true" />
         {unseen && <span style={s.dot} />}
       </button>
@@ -48,20 +59,19 @@ export default function UpdatesBell({ latest, unseen, onOpen }) {
           <div style={s.head}>
             <span style={s.title}>What's new</span>
             {latest && (
-              <Badge variant={latest.failed ? "destructive" : latest.changed ? "success" : "secondary"}>
-                {latest.failed ? `${latest.failed} failed` : latest.changed ? `${latest.changed} updated` : "No changes"}
+              <Badge variant={badgeVariant}>
+                {badgeText}
               </Badge>
             )}
           </div>
-          {latest ? (
+          {latest && (
             <>
               <div style={s.when}>Update finished {when(latest.finished_at)}</div>
               <WhatsNewLines lines={latest.lines} limit={6} />
               <a href="#/sources" className="bell-link" style={s.link} onClick={() => setAt(null)}>Update history</a>
             </>
-          ) : (
-            <div style={s.empty}>No update yet.</div>
           )}
+          {!latest && <div style={s.empty}>No update yet.</div>}
         </div>,
         document.body
       )}

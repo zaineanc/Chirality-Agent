@@ -27,22 +27,31 @@ export default function SectionNav({ sections }) {
     if (!el) return;
     // Below the sticky bars, whatever their height (the top bar scrolls away on narrow screens)
     const bars = document.querySelector(".section-nav")?.offsetHeight || 0;
-    const header = getComputedStyle(document.querySelector(".topnav") || document.body).position === "sticky"
-      ? document.querySelector(".topnav").offsetHeight : 0;
-    window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - bars - header - 12,
-      behavior: reducedMotion() ? "auto" : "smooth" });
+    let header = 0;
+    if (getComputedStyle(document.querySelector(".topnav") || document.body).position === "sticky") {
+      header = document.querySelector(".topnav").offsetHeight;
+    }
+    let behavior = "smooth";
+    if (reducedMotion()) behavior = "auto";
+    window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - bars - header - 12, behavior });
     setCurrent(id);
   };
 
   return (
     <nav className="section-nav" style={s.bar} aria-label="Sections of this page">
-      {sections.map(sec => (
-        <button key={sec.id} type="button" onClick={() => go(sec.id)}
-          style={{ ...s.link, ...(sec.id === current ? s.active : {}) }} aria-current={sec.id === current ? "true" : undefined}>
-          {sec.label}
-          {sec.badge && <span style={s.badge}>{sec.badge}</span>}
-        </button>
-      ))}
+      {sections.map(sec => {
+        let look = s.link, ariaCurrent;
+        if (sec.id === current) {
+          look = { ...s.link, ...s.active };
+          ariaCurrent = "true";
+        }
+        return (
+          <button key={sec.id} type="button" onClick={() => go(sec.id)} style={look} aria-current={ariaCurrent}>
+            {sec.label}
+            {sec.badge && <span style={s.badge}>{sec.badge}</span>}
+          </button>
+        );
+      })}
     </nav>
   );
 }

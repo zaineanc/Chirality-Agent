@@ -16,12 +16,16 @@ export function dealMarks(moves, months, { min = DEAL_FACILITIES } = {}) {
     const i = at.get(r.get("month"));
     if (i == null) continue;
     const seller = r.get("from_name") || r.get("from_ba"), buyer = r.get("to_name") || r.get("to_ba");
-    const merger = kind === "merger" ? " (merger)" : "";
-    const text = side === "Sold" ? `Sold ${whole(n)} fac. to ${buyer}${merger}`
-      : side ? `Bought ${whole(n)} fac. from ${seller}${merger}`
-      : `${seller} → ${buyer}: ${whole(n)} fac.${merger}`;
+    let merger = "";
+    if (kind === "merger") merger = " (merger)";
+    // a target's own sale or purchase, or (every operator) a change of hands
+    let text = `${seller} → ${buyer}: ${whole(n)} fac.${merger}`;
+    if (side === "Sold") text = `Sold ${whole(n)} fac. to ${buyer}${merger}`;
+    else if (side) text = `Bought ${whole(n)} fac. from ${seller}${merger}`;
     const mark = byMonth.get(i) || { i, kind: "sell", deals: [] };
-    if (side !== "Sold") mark.kind = side ? "buy" : "change";
+    // a month with a purchase is a purchase, even with a sale too; every operator's moves are changes of hands
+    if (!side) mark.kind = "change";
+    else if (side !== "Sold") mark.kind = "buy";
     mark.deals.push([n, text]);
     byMonth.set(i, mark);
   }

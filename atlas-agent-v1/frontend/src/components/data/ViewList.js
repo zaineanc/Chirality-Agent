@@ -8,8 +8,14 @@ import { C, FONT_DISPLAY, R } from "../../styles/theme";
 export default function ViewList({ views, value, onChange, horizontal = false, controls = "data-stage", label = "Views" }) {
   const refs = useRef({});
   const onKey = e => {
-    const keys = horizontal ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
-    const step = e.key === keys[1] ? 1 : e.key === keys[0] ? -1 : 0;
+    let back = "ArrowUp", forward = "ArrowDown";
+    if (horizontal) {
+      back = "ArrowLeft";
+      forward = "ArrowRight";
+    }
+    let step = 0;
+    if (e.key === forward) step = 1;
+    else if (e.key === back) step = -1;
     if (!step) return;
     e.preventDefault();
     const i = views.findIndex(v => v.key === value);
@@ -17,22 +23,35 @@ export default function ViewList({ views, value, onChange, horizontal = false, c
     onChange(next.key);
     refs.current[next.key]?.focus();
   };
+  // The phone's row of chips, or the list of views
+  let orientation = "vertical", rowClass, listStyle = s.list;
+  if (horizontal) {
+    orientation = "horizontal";
+    rowClass = "data-views-row";
+    listStyle = s.row;
+  }
   return (
-    <div role="tablist" aria-label={label} aria-orientation={horizontal ? "horizontal" : "vertical"} onKeyDown={onKey}
-      className={horizontal ? "data-views-row" : undefined} style={horizontal ? s.row : s.list}>
+    <div role="tablist" aria-label={label} aria-orientation={orientation} onKeyDown={onKey}
+      className={rowClass} style={listStyle}>
       {views.map(v => {
         const on = v.key === value;
+        // Only the picked tab is in the Tab order (arrows move between tabs); its trend takes the subject colour
+        let tabIndex = -1, accent = C.muted;
+        if (on) {
+          tabIndex = 0;
+          accent = C.subject;
+        }
         return (
           <button key={v.key} ref={el => { refs.current[v.key] = el; }} type="button" role="tab" id={`view-${v.key}`}
-            aria-selected={on} aria-controls={controls} tabIndex={on ? 0 : -1} onClick={() => onChange(v.key)}
-            style={{ ...s.item, ...(horizontal ? s.itemRow : {}), ...(on ? s.itemOn : {}) }}>
+            aria-selected={on} aria-controls={controls} tabIndex={tabIndex} onClick={() => onChange(v.key)}
+            style={{ ...s.item, ...(horizontal && s.itemRow), ...(on && s.itemOn) }}>
             <span style={s.text}>
-              <span style={{ ...s.label, ...(on ? { color: C.text } : {}) }}>{v.label}</span>
+              <span style={{ ...s.label, ...(on && { color: C.text }) }}>{v.label}</span>
               {!horizontal && v.value !== false && <span style={s.value}>{v.value ?? "—"}</span>}
               {!horizontal && v.sub && <span style={s.sub}>{v.sub}</span>}
             </span>
             {!horizontal && v.trend && <Sparkline values={v.trend} width={72} height={28} zero={false}
-              accent={on ? C.subject : C.muted} />}
+              accent={accent} />}
           </button>
         );
       })}

@@ -71,7 +71,9 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const [loading, setLoading] = useState(false);
   const [canvasRef, canvas] = useBox();
 
-  const shown = targets.some(t => t.name === target) ? target : targets[0]?.name;
+  // the remembered operator when it has BC wells, else the first that does
+  let shown = targets[0]?.name;
+  if (targets.some(t => t.name === target)) shown = target;
   useEffect(() => { setFormation(null); setField(""); setYears([null, null]); setWell(""); }, [shown]);
   // the guided demo sets the whole view for its step: the view, chart, the well picked, the Guide open on a tab
   useEffect(() => {
@@ -100,9 +102,30 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const g = data?.group;
   const W = data?.well;   // the picked well against the other operators, or null
   // the metrics with data: the well's own when one is picked, else the operator's
-  const metrics = data ? data.metrics.filter(m => (W ? W.metrics[m.key] : data.stats[m.key].target.n > 0)) : [];
-  const fmt = (v, d) => (v == null ? "—" : Number(v).toLocaleString(undefined, { minimumFractionDigits: d > 2 ? d : 0, maximumFractionDigits: d }));
-  const short = (v, d) => (v != null && Math.abs(v) >= 1e5 ? `${Math.round(v / 1e3).toLocaleString()}k` : fmt(v, d));  // table cells
+  let metrics = [];
+  if (data) {
+    metrics = data.metrics.filter(m => {
+      if (W) return W.metrics[m.key];
+      return data.stats[m.key].target.n > 0;
+    });
+  }
+  // a number with at most `d` decimals (all `d` of them shown when more than 2); a dash when missing
+  const fmt = (v, d) => {
+    if (v == null) return "—";
+    let minDigits = 0;
+    if (d > 2) minDigits = d;
+    return Number(v).toLocaleString(undefined, { minimumFractionDigits: minDigits, maximumFractionDigits: d });
+  };
+  // table cells: 100,000 and over in thousands ("123k")
+  const short = (v, d) => {
+    if (v != null && Math.abs(v) >= 1e5) return `${Math.round(v / 1e3).toLocaleString()}k`;
+    return fmt(v, d);
+  };
+  // an operator's name in the tables: the chosen operator as the bar names it
+  const operatorName = (raw, mine) => {
+    if (mine) return shown;
+    return raw;
+  };
   // one shape for "own" (the well, or the operator's P50) per metric
   const own = m => {
     if (W) {
@@ -115,7 +138,10 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const meta = metrics.find(m => m.key === metric);
   const league = data?.league;
   const hasLeague = league?.rows.length > 1;
-  const mode = meta ? "metric" : metric === LEAGUE && hasLeague ? LEAGUE : OVERVIEW;
+  // the open view: a metric, the Ranking (when there is one to show), else the Overview
+  let mode = OVERVIEW;
+  if (meta) mode = "metric";
+  else if (metric === LEAGUE && hasLeague) mode = LEAGUE;
   const me = league?.rows.find(r => r.mine);
   const stat = meta && data.stats[meta.key];
   const digits = meta?.digits ?? 0;
@@ -123,11 +149,19 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const o = meta && own(meta), peer = stat?.peer;
 
   // the rail: each view's name, value and quartile
-  const rail = data ? [
-    { key: OVERVIEW, label: "Overview", group: null },
-    ...(hasLeague ? [{ key: LEAGUE, label: "Ranking", group: null, value: me ? `${me.rank}/${league.rows.length}` : null, quartile: me?.quartile }] : []),
-    ...metrics.map(m => { const x = own(m); return { key: m.key, label: m.label, group: m.group, value: fmt(x.value, m.digits), quartile: x.quartile }; })
-  ] : [];
+  const rail = [];
+  if (data) {
+    rail.push({ key: OVERVIEW, label: "Overview", group: null });
+    if (hasLeague) {
+      let place = null;
+      if (me) place = `${me.rank}/${league.rows.length}`;
+      rail.push({ key: LEAGUE, label: "Ranking", group: null, value: place, quartile: me?.quartile });
+    }
+    rail.push(...metrics.map(m => {
+      const x = own(m);
+      return { key: m.key, label: m.label, group: m.group, value: fmt(x.value, m.digits), quartile: x.quartile };
+    }));
+  }
   const cards = metrics.map(m => {
     const x = data.stats[m.key], y = own(m);
     return { key: m.key, label: m.label, group: m.group, unit: m.unit, mine: short(y.value, m.digits), quartile: y.quartile,
@@ -137,85 +171,158 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
              mean: x.peer.mean, max: x.peer.max } };
   });
 
-  // the operator's wells in the group (the Well menu, the Wells chart)
-  const ownWells = data ? data.wells.rows.map(r => {
-    const row = Object.fromEntries(data.wells.fields.map((f, i) => [f, r[i]]));
-    return { key: row.wa_num, label: row.well_name || `WA ${row.wa_num}`, sub: `WA ${row.wa_num} · spud ${row.spud_date || "—"}`,
-             value: meta ? row[meta.key] : null, row };
-  }) : [];
+  // the operator's wells in the group (the Well menu, the Wells chart); value = the open metric's
+  let ownWells = [];
+  if (data) {
+    ownWells = data.wells.rows.map(r => {
+      const row = Object.fromEntries(data.wells.fields.map((f, i) => [f, r[i]]));
+      let value = null;
+      if (meta) value = row[meta.key];
+      return { key: row.wa_num, label: row.well_name || `WA ${row.wa_num}`,
+               sub: `WA ${row.wa_num} · spud ${row.spud_date || "—"}`, value, row };
+    });
+  }
   const trend = meta && data.trend[meta.key];
   const hist = meta && data.histograms[meta.key];
-  const charts = !meta ? [] : CHARTS.filter(([key]) => key === "box" ? stat.operators.length >= 2
-    : key === "histogram" ? hist.edges.length > 0 && peer.n >= 5
-    : key === "cross" ? metrics.length >= 2
-    : key === "years" ? trend.years.length >= 2
-    : key === "count" ? data.counts.length >= 2
-    : ownWells.some(w => w.value != null));
-  const view = charts.some(([key]) => key === chart) ? chart : charts[0]?.[0];
+  // the charts the open metric has data for (no data, no option)
+  const hasChart = key => {
+    if (key === "box") return stat.operators.length >= 2;
+    if (key === "histogram") return hist.edges.length > 0 && peer.n >= 5;
+    if (key === "cross") return metrics.length >= 2;
+    if (key === "years") return trend.years.length >= 2;
+    if (key === "count") return data.counts.length >= 2;
+    return ownWells.some(w => w.value != null);   // wells
+  };
+  let charts = [];
+  if (meta) charts = CHARTS.filter(([key]) => hasChart(key));
+  // the remembered chart when this metric has it, else its first
+  let view = charts[0]?.[0];
+  if (charts.some(([key]) => key === chart)) view = chart;
   const xMetas = metrics.filter(m => m.key !== meta?.key);
   const xMeta = xMetas.find(m => m.key === xKey) || xMetas[0];
-  const points = view === "cross" && xMeta ? data.points.rows.map((r, i) => {
-    const at = k => r[2 + data.points.fields.indexOf(k)];
-    return { key: i, x: at(xMeta.key), y: at(meta.key), mine: r[1], wa: r[r.length - 1],
-             label: r[1] ? `${shown} · WA ${r[r.length - 1]}` : data.points.operators[r[0]] };
-  }) : [];
-  const spudYear = W?.spud_date ? Number(String(W.spud_date).slice(0, 4)) : null;
+  // the cross-plot's wells; a row is [operator index, mine, the metrics in `fields` order…, WA number]
+  let points = [];
+  if (view === "cross" && xMeta) {
+    points = data.points.rows.map((r, i) => {
+      const at = k => r[2 + data.points.fields.indexOf(k)];
+      const wa = r[r.length - 1];
+      let label = data.points.operators[r[0]];
+      if (r[1]) label = `${shown} · WA ${wa}`;
+      return { key: i, x: at(xMeta.key), y: at(meta.key), mine: r[1], wa, label };
+    });
+  }
+  let spudYear = null;
+  if (W?.spud_date) spudYear = Number(String(W.spud_date).slice(0, 4));
 
-  const figures = o ? [
-    { label: W ? "Well" : "P50", value: `${format(o.value)} ${meta.unit}` },
-    { label: "Peer P50", value: format(o.peerP50) },
-    ...(meta.better ? [{ label: "Quartile", value: o.quartile ? QUARTILES[o.quartile].name : "—", colour: o.quartile && QUARTILES[o.quartile].colour },
-                       { label: "Rank", value: o.rank ? `${o.rank.toLocaleString()}/${o.of.toLocaleString()}` : "—" }]
-      : [{ label: "Peer P10–P90", value: `${format(peer.p10)}–${format(peer.p90)}` }]),
-    { label: "Wells", value: (W ? W.peers : peer.n).toLocaleString() }
-  ] : [];
+  // the key figures under a metric's name
+  const figures = [];
+  if (o) {
+    let ownLabel = "P50";
+    if (W) ownLabel = "Well";
+    figures.push({ label: ownLabel, value: `${format(o.value)} ${meta.unit}` });
+    figures.push({ label: "Peer P50", value: format(o.peerP50) });
+    if (meta.better) {
+      let rank = "—";
+      if (o.rank) rank = `${o.rank.toLocaleString()}/${o.of.toLocaleString()}`;
+      figures.push({ label: "Quartile", value: quartileName(o.quartile, "—"),
+                     colour: o.quartile && QUARTILES[o.quartile].colour });
+      figures.push({ label: "Rank", value: rank });
+    } else {
+      // a design choice is not scored: the peers' spread instead
+      figures.push({ label: "Peer P10–P90", value: `${format(peer.p10)}–${format(peer.p90)}` });
+    }
+    let wells = peer.n;
+    if (W) wells = W.peers;
+    figures.push({ label: "Wells", value: wells.toLocaleString() });
+  }
 
-  const table = !stat ? null : view === "histogram" ? {
-    rows: hist.peer.map((n, i) => ({ lo: hist.edges[i], hi: hist.edges[i + 1], peer: n, own: hist.own[i] })), file: "bc_histogram",
-    columns: [{ key: "lo", label: `From (${meta.unit})`, value: r => r.lo, format }, { key: "hi", label: `To (${meta.unit})`, value: r => r.hi, format },
-              { key: "peer", label: "Peer wells", value: r => r.peer, digits: 0 }, { key: "own", label: "Own wells", value: r => r.own, digits: 0 }]
-  } : view === "cross" ? {
-    rows: points.filter(p => p.x != null && p.y != null), file: `bc_crossplot_${xMeta.key}`,
-    columns: [{ key: "op", label: "Operator", value: r => r.label }, { key: "x", label: `${xMeta.label} (${xMeta.unit})`, value: r => r.x },
-              { key: "y", label: `${meta.label} (${meta.unit})`, value: r => r.y }]
-  } : view === "count" ? {
-    rows: data.counts, file: "bc_well_count",
-    columns: [{ key: "op", label: "Operator", value: r => (r[2] ? shown : r[0]) }, { key: "n", label: "Wells", value: r => r[1], digits: 0 }]
-  } : view === "wells" ? {
-    rows: ownWells.map(w => w.row), file: "bc_wells",
-    columns: [{ key: "well", label: "Well", value: r => r.well_name || r.wa_num }, { key: "wa", label: "WA", value: r => r.wa_num },
-              { key: "spud", label: "Spud", value: r => r.spud_date },
-              ...metrics.map(m => ({ key: m.key, label: `${m.label} (${m.unit})`, value: r => r[m.key], format: v => fmt(v, m.digits), digits: m.digits }))]
-  } : view === "years" ? {
-    rows: trend.years.map((y, i) => ({ y, mine: trend.target[i], peer: trend.peer[i], low: trend.peer_p25[i], high: trend.peer_p75[i] })), file: "bc_by_year",
-    columns: [{ key: "y", label: "Spud year", value: r => r.y }, { key: "mine", label: `P50 (${meta.unit})`, value: r => r.mine, format },
-              { key: "low", label: "Peer P25", value: r => r.low, format }, { key: "peer", label: "Peer P50", value: r => r.peer, format },
-              { key: "high", label: "Peer P75", value: r => r.high, format }]
-  } : {
-    rows: stat.operators, file: "bc_operators",
-    columns: [{ key: "rank", label: "Rank", value: r => stat.operators.indexOf(r) + 1, digits: 0 },
-              { key: "op", label: "Operator", value: r => (r[5] ? shown : r[0]) }, { key: "n", label: "Wells", value: r => r[1], digits: 0 },
-              ...[["P10", 8], ["P25", 2], ["P50", 3], ["P75", 4], ["P90", 9]].map(([l, i]) => ({ key: l, label: `${l} (${meta.unit})`, value: r => r[i], format })),
-              { key: "q", label: "Quartile", value: r => (r[7] ? QUARTILES[r[7]].name : "") }]
+  // the open chart's numbers for Chart / Table (null without a metric)
+  const chartTable = () => {
+    if (!stat) return null;
+    if (view === "histogram") {
+      return {
+        rows: hist.peer.map((n, i) => ({ lo: hist.edges[i], hi: hist.edges[i + 1], peer: n, own: hist.own[i] })),
+        file: "bc_histogram",
+        columns: [{ key: "lo", label: `From (${meta.unit})`, value: r => r.lo, format },
+                  { key: "hi", label: `To (${meta.unit})`, value: r => r.hi, format },
+                  { key: "peer", label: "Peer wells", value: r => r.peer, digits: 0 },
+                  { key: "own", label: "Own wells", value: r => r.own, digits: 0 }]
+      };
+    }
+    if (view === "cross") {
+      return {
+        rows: points.filter(p => p.x != null && p.y != null), file: `bc_crossplot_${xMeta.key}`,
+        columns: [{ key: "op", label: "Operator", value: r => r.label },
+                  { key: "x", label: `${xMeta.label} (${xMeta.unit})`, value: r => r.x },
+                  { key: "y", label: `${meta.label} (${meta.unit})`, value: r => r.y }]
+      };
+    }
+    if (view === "count") {
+      // a row is [operator, wells, mine]
+      return {
+        rows: data.counts, file: "bc_well_count",
+        columns: [{ key: "op", label: "Operator", value: r => operatorName(r[0], r[2]) },
+                  { key: "n", label: "Wells", value: r => r[1], digits: 0 }]
+      };
+    }
+    if (view === "wells") {
+      return {
+        rows: ownWells.map(w => w.row), file: "bc_wells",
+        columns: [{ key: "well", label: "Well", value: r => r.well_name || r.wa_num },
+                  { key: "wa", label: "WA", value: r => r.wa_num },
+                  { key: "spud", label: "Spud", value: r => r.spud_date },
+                  ...metrics.map(m => ({ key: m.key, label: `${m.label} (${m.unit})`, value: r => r[m.key],
+                                         format: v => fmt(v, m.digits), digits: m.digits }))]
+      };
+    }
+    if (view === "years") {
+      return {
+        rows: trend.years.map((y, i) => ({ y, mine: trend.target[i], peer: trend.peer[i], low: trend.peer_p25[i],
+                                           high: trend.peer_p75[i] })),
+        file: "bc_by_year",
+        columns: [{ key: "y", label: "Spud year", value: r => r.y },
+                  { key: "mine", label: `P50 (${meta.unit})`, value: r => r.mine, format },
+                  { key: "low", label: "Peer P25", value: r => r.low, format },
+                  { key: "peer", label: "Peer P50", value: r => r.peer, format },
+                  { key: "high", label: "Peer P75", value: r => r.high, format }]
+      };
+    }
+    // box: the operators, ranked; a row is [operator, wells, p25, median, p75, mine, percentile, quartile, p10, p90]
+    return {
+      rows: stat.operators, file: "bc_operators",
+      columns: [{ key: "rank", label: "Rank", value: r => stat.operators.indexOf(r) + 1, digits: 0 },
+                { key: "op", label: "Operator", value: r => operatorName(r[0], r[5]) },
+                { key: "n", label: "Wells", value: r => r[1], digits: 0 },
+                ...[["P10", 8], ["P25", 2], ["P50", 3], ["P75", 4], ["P90", 9]].map(([l, i]) => ({
+                  key: l, label: `${l} (${meta.unit})`, value: r => r[i], format })),
+                { key: "q", label: "Quartile", value: r => quartileName(r[7], "") }]
+    };
   };
+  const table = chartTable();
+  let ownColumn = "Own P50";
+  if (W) ownColumn = "Well";
   const overviewTable = {
     rows: cards, file: "bc_metrics",
-    columns: [{ key: "metric", label: "Metric", value: c => `${c.label} (${c.unit})` }, { key: "mine", label: W ? "Well" : "Own P50", value: c => c.raw.mine },
-              { key: "q", label: "Quartile", value: c => (c.quartile ? QUARTILES[c.quartile].name : "Design") },
-              { key: "rank", label: "Rank", value: c => (c.rank ? `${c.rank}/${c.ranked}` : "") },
+    columns: [{ key: "metric", label: "Metric", value: c => `${c.label} (${c.unit})` },
+              { key: "mine", label: ownColumn, value: c => c.raw.mine },
+              { key: "q", label: "Quartile", value: c => quartileName(c.quartile, "Design") },
+              { key: "rank", label: "Rank", value: c => rankText(c) },
               ...PERF.map((k, i) => ({ key: k, label: k.toUpperCase(), value: c => c.raw.perf[i] })),
               { key: "min", label: "Min", value: c => c.raw.min }, { key: "mean", label: "Mean", value: c => c.raw.mean },
               { key: "max", label: "Max", value: c => c.raw.max }, { key: "wells", label: "Wells", value: c => c.wells }]
   };
   const leagueTable = hasLeague && {
     rows: league.rows, file: "bc_ranking",
-    columns: [{ key: "rank", label: "Rank", value: r => r.rank, digits: 0 }, { key: "op", label: "Operator", value: r => (r.mine ? shown : r.operator) },
+    columns: [{ key: "rank", label: "Rank", value: r => r.rank, digits: 0 },
+              { key: "op", label: "Operator", value: r => operatorName(r.operator, r.mine) },
               { key: "wells", label: "Wells", value: r => r.wells, digits: 0 },
               ...league.groups.map((gr, k) => ({ key: gr, label: gr, value: r => r.scores[k], digits: 0 })),
               { key: "overall", label: "Score", value: r => r.overall, digits: 0 },
               { key: "q", label: "Quartile", value: r => QUARTILES[r.quartile].name }]
   };
-  const tableFor = mode === LEAGUE ? leagueTable : mode === OVERVIEW ? overviewTable : table;
+  let tableFor = table;
+  if (mode === LEAGUE) tableFor = leagueTable;
+  else if (mode === OVERVIEW) tableFor = overviewTable;
 
   // Show on map: the bar's operator, BC, formation and field (Home has no spud-year filter), the picked well opened
   const showOnMap = async which => {
@@ -231,38 +338,137 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   };
 
   const span = data?.years;
-  const yearOptions = span ? Array.from({ length: span[1] - span[0] + 1 }, (_, k) => span[0] + k) : [];
+  let yearOptions = [];
+  if (span) yearOptions = Array.from({ length: span[1] - span[0] + 1 }, (_, k) => span[0] + k);
   const fieldTotal = (data?.fields || []).reduce((n, f) => n + f[1], 0);
-  const h = phone ? 360 : Math.max(220, canvas.height);   // the chart fills the stage
+  let h = Math.max(220, canvas.height);   // the chart fills the stage
+  if (phone) h = 360;
   const axis = meta && `${meta.label} (${meta.unit})`;     // the value axis's title
-  const tag = W && o ? `Well ${format(o.value)}` : null;  // the picked well's label on every chart
+  let tag = null;   // the picked well's label on every chart
+  if (W && o) tag = `Well ${format(o.value)}`;
 
-  const chartEl = !meta || !view ? null
-    : view === "box" ? <OperatorRanges rows={stat.operators} peer={peer} format={format} unit={meta.unit} name={shown} better={meta.better}
-        height={h} mark={W ? o.value : null} markLabel={tag} xTitle={axis} />
-    : view === "histogram" ? <Histogram edges={hist.edges} peerCounts={hist.peer} ownCounts={W ? hist.own.map(() => 0) : hist.own} peer={peer}
-        better={meta.better} format={format} unit={meta.unit} name={shown} height={h} mark={W ? o.value : null} markLabel={tag} xTitle={axis} />
-    : view === "cross" ? <CrossPlot points={points} height={h} focus={W?.wa_num}
+  // The open chart. With a well picked it is marked on every chart and the operator's own series are left out.
+  const renderChart = () => {
+    if (!meta || !view) return null;
+    let mark = null;
+    if (W) mark = o.value;
+    if (view === "box") {
+      return <OperatorRanges rows={stat.operators} peer={peer} format={format} unit={meta.unit} name={shown}
+        better={meta.better} height={h} mark={mark} markLabel={tag} xTitle={axis} />;
+    }
+    if (view === "histogram") {
+      let ownCounts = hist.own;
+      if (W) ownCounts = hist.own.map(() => 0);
+      return <Histogram edges={hist.edges} peerCounts={hist.peer} ownCounts={ownCounts} peer={peer}
+        better={meta.better} format={format} unit={meta.unit} name={shown} height={h} mark={mark} markLabel={tag}
+        xTitle={axis} />;
+    }
+    if (view === "cross") {
+      let ownX = null, ownY = null;
+      if (!W) {
+        ownX = data.stats[xMeta.key].target.median;
+        ownY = o.value;
+      }
+      return <CrossPlot points={points} height={h} focus={W?.wa_num}
         xMeta={{ label: xMeta.label, unit: xMeta.unit, format: v => fmt(v, xMeta.digits) }} yMeta={{ label: meta.label, unit: meta.unit, format }}
-        medians={{ peerX: data.stats[xMeta.key].peer.p50, peerY: peer.p50, ownX: W ? null : data.stats[xMeta.key].target.median, ownY: W ? null : o.value }} />
-    : view === "years" ? <YearLines years={trend.years} target={W ? [] : trend.target} peer={trend.peer} peerLow={trend.peer_p25}
-        peerHigh={trend.peer_p75} format={format} unit={meta.unit} label={W ? "Well" : shown} height={h} yTitle={axis}
-        point={W ? { i: trend.years.indexOf(spudYear), v: o.value } : null} markLabel={tag} />
-    : view === "count" ? <CountBars rows={data.counts} name={shown} height={h} />
-    : <WellBars wells={ownWells} peer={peer} format={format} unit={meta.unit} better={meta.better} height={h} focus={W?.wa_num}
-        markLabel={tag} xTitle="Own wells, sorted" yTitle={axis} />;
+        medians={{ peerX: data.stats[xMeta.key].peer.p50, peerY: peer.p50, ownX, ownY }} />;
+    }
+    if (view === "years") {
+      let target = trend.target, label = shown, point = null;
+      if (W) {
+        target = [];
+        label = "Well";
+        point = { i: trend.years.indexOf(spudYear), v: o.value };
+      }
+      return <YearLines years={trend.years} target={target} peer={trend.peer} peerLow={trend.peer_p25}
+        peerHigh={trend.peer_p75} format={format} unit={meta.unit} label={label} height={h} yTitle={axis}
+        point={point} markLabel={tag} />;
+    }
+    if (view === "count") return <CountBars rows={data.counts} name={shown} height={h} />;
+    return <WellBars wells={ownWells} peer={peer} format={format} unit={meta.unit} better={meta.better} height={h}
+      focus={W?.wa_num} markLabel={tag} xTitle="Own wells, sorted" yTitle={axis} />;
+  };
+  const chartEl = renderChart();
 
-  const legend = meta && view && !asTable ? [
-    { key: "own", label: W ? "Well" : shown, swatch: BLUE },
-    ...(W && ["box", "cross"].includes(view) ? [{ key: "op", label: shown, swatch: OWN }] : []),
-    ...(["box", "count", "cross"].includes(view) ? [{ key: "peer", label: view === "cross" ? "Peer wells" : "Other ops", swatch: GREY }] : []),
-    ...(view !== "count" ? [{ key: "p50", label: "Peer P50", dash: true }] : []),
-    ...(view === "years" || (!meta.better && view !== "cross" && view !== "count") ? [{ key: "band", label: "P25–P75", band: true }] : []),
-    ...(["box", "histogram", "wells"].includes(view) && meta.better ? [1, 2, 3, 4].map(q => ({ key: `q${q}`, label: QUARTILES[q].short, swatch: QUARTILES[q].colour, square: true })) : [])
-  ] : [];
+  // the open chart's legend: only the marks it draws
+  const legend = [];
+  if (meta && view && !asTable) {
+    let subject = shown;
+    if (W) subject = "Well";
+    legend.push({ key: "own", label: subject, swatch: BLUE });
+    // behind a picked well, its operator's own marks (light grey)
+    if (W && ["box", "cross"].includes(view)) legend.push({ key: "op", label: shown, swatch: OWN });
+    if (["box", "count", "cross"].includes(view)) {
+      let peerLabel = "Other ops";
+      if (view === "cross") peerLabel = "Peer wells";
+      legend.push({ key: "peer", label: peerLabel, swatch: GREY });
+    }
+    if (view !== "count") legend.push({ key: "p50", label: "Peer P50", dash: true });
+    // the peers' middle half: the yearly band, or the band a design choice has in place of the quartile zones
+    if (view === "years" || (!meta.better && view !== "cross" && view !== "count")) {
+      legend.push({ key: "band", label: "P25–P75", band: true });
+    }
+    if (["box", "histogram", "wells"].includes(view) && meta.better) {
+      legend.push(...[1, 2, 3, 4].map(q => ({ key: `q${q}`, label: QUARTILES[q].short, swatch: QUARTILES[q].colour,
+                                              square: true })));
+    }
+  }
+
+  let pageStyle = s.page, bodyStyle = s.body, headRightStyle = s.headRight;
+  if (phone) {
+    pageStyle = s.pagePhone;
+    bodyStyle = s.bodyPhone;
+    headRightStyle = s.headRightPhone;
+  }
+  let bodyOpacity = 1;
+  if (loading) bodyOpacity = 0.55;   // the last result stays, dimmed, while the next one loads
+  // the open view's key (the rail's pick) and its name over the stage
+  let viewKey = mode, viewName = "Overview";
+  if (meta) {
+    viewKey = meta.key;
+    viewName = meta.label;
+  } else if (mode === LEAGUE) {
+    viewName = "Ranking";
+  }
+  let peerHelp = PEER_HELP;
+  if (W) peerHelp = WELL_HELP;
+  // the demo opens the Guide on a named tab (`guide` is then that tab's key); the bar's button opens the first
+  let guideStart;
+  if (typeof guide === "string") guideStart = guide;
+  // a metric's info tip: what it measures, how it is scored and how to read the open chart
+  const metricHelp = [];
+  if (meta) {
+    metricHelp.push([meta.label, METRIC_HELP[meta.key]], ["Score", scoreHelp(meta, !!W)]);
+    if (view) {
+      let which = 0;   // CHART_HELP: [the operator, a picked well]
+      if (W) which = 1;
+      metricHelp.push([CHARTS.find(c => c[0] === view)[1], CHART_HELP[view][which]]);
+    }
+  }
+  let viewPicker;
+  if (phone) {
+    viewPicker = <ViewList horizontal views={rail.map(v => ({ key: v.key, label: v.label }))} value={viewKey}
+      onChange={setMetric} controls="bench-stage" label="Views" />;
+  } else {
+    viewPicker = <Rail rows={rail} value={viewKey} onChange={setMetric} />;
+  }
+  // the stage: the open view as a table when asked (and it has one), else the Ranking, the Overview or the chart
+  let stageContent = chartEl;
+  if (asTable && tableFor) {
+    let tableHeight = Math.max(240, canvas.height - 8);
+    if (phone) tableHeight = 420;
+    stageContent = <DataTable key={`${mode}${view}${meta?.key}`} collapsible={false} columns={tableFor.columns}
+      rows={tableFor.rows} file={fileName(shown, tableFor.file, meta?.key)} height={tableHeight} />;
+  } else if (mode === LEAGUE) {
+    stageContent = <LeagueTable league={league} phone={phone} name={shown} />;
+  } else if (mode === OVERVIEW) {
+    let ownLabel = "Own";
+    if (W) ownLabel = "Well";
+    stageContent = <MetricsTable rows={cards} operator={shown} onOpen={setMetric} phone={phone} ownLabel={ownLabel} />;
+  }
 
   return (
-    <div style={phone ? s.pagePhone : s.page}>
+    <div style={pageStyle}>
       <div className="data-filters bench-filters" style={s.bar} role="region" aria-label="Peer group">
         <div style={s.barInner}>
           <OperatorSelect targets={targets} value={shown} onChange={setTarget} labelClassName="filter-label" />
@@ -297,10 +503,13 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
           <div className="bench-wide" style={s.control}>
             <span className="filter-label" style={ui.label}>Peers</span>
             <span style={s.row}>
-              {member ? <span style={s.anon}>Anonymous</span>
-                : <Chips options={[[false, "Anonymous"], [true, "Named"]]} value={names} onChange={setNames} label="Peers" />}
+              {member && <span style={s.anon}>Anonymous</span>}
+              {!member && (
+                <Chips options={[[false, "Anonymous"], [true, "Named"]]} value={names} onChange={setNames}
+                  label="Peers" />
+              )}
               {g?.operators < 5 && <span style={{ color: C.caution, fontSize: 12.5 }}>&lt;5 ops</span>}
-              <InfoTip label="About the peer group">{W ? WELL_HELP : PEER_HELP}</InfoTip>
+              <InfoTip label="About the peer group">{peerHelp}</InfoTip>
               {data && <button type="button" style={s.guide} onClick={() => setGuide(true)}><Icon as={BookOpen} />Guide</button>}
               {data && g && onShowOnMap && <MapButton peers={!member} name={shown} onPick={showOnMap} />}
             </span>
@@ -308,24 +517,23 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
         </div>
       </div>
 
-      {guide && data && <BenchmarkGuide key={String(guide)} metrics={data.metrics} onClose={closeGuide} start={typeof guide === "string" ? guide : undefined} />}
+      {guide && data && (
+        <BenchmarkGuide key={String(guide)} metrics={data.metrics} onClose={closeGuide} start={guideStart} />
+      )}
       {error && <div style={{ ...ui.alert, margin: "10px 20px 0" }}>{error}</div>}
       {!data && loading && <div style={{ ...ui.muted, padding: 20 }}>Loading…</div>}
       {data && !metrics.length && <div style={{ ...ui.statusLine, padding: "14px 20px" }}>No Hz wells in this group.</div>}
 
       {data && metrics.length > 0 && (
-        <div style={{ ...(phone ? s.bodyPhone : s.body), opacity: loading ? 0.55 : 1 }}>
-          {phone ? <ViewList horizontal views={rail.map(v => ({ key: v.key, label: v.label }))} value={meta ? meta.key : mode}
-            onChange={setMetric} controls="bench-stage" label="Views" />
-            : <Rail rows={rail} value={meta ? meta.key : mode} onChange={setMetric} />}
+        <div style={{ ...bodyStyle, opacity: bodyOpacity }}>
+          {viewPicker}
 
-          <section id="bench-stage" role="tabpanel" aria-label={meta ? meta.label : mode === LEAGUE ? "Ranking" : "Overview"} style={s.stage}>
+          <section id="bench-stage" role="tabpanel" aria-label={viewName} style={s.stage}>
             <div style={s.head}>
-              <h1 style={s.title}>{meta ? meta.label : mode === LEAGUE ? "Ranking" : "Overview"}
+              <h1 style={s.title}>{viewName}
                 {meta && (
                   <InfoTip label={`About ${meta.label}`}>
-                    <Help parts={[[meta.label, METRIC_HELP[meta.key]], ["Score", scoreHelp(meta, !!W)],
-                                  ...(view ? [[CHARTS.find(c => c[0] === view)[1], CHART_HELP[view][W ? 1 : 0]]] : [])]} />
+                    <Help parts={metricHelp} />
                   </InfoTip>
                 )}
                 {mode === LEAGUE && <InfoTip label="About the ranking"><Help parts={LEAGUE_HELP} /></InfoTip>}
@@ -333,13 +541,18 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
               </h1>
               {figures.length > 0 && (
                 <div style={s.figures}>
-                  {figures.map(f => (
-                    <span key={f.label} style={s.figure}><span style={s.figLabel}>{f.label}</span>
-                      <b style={{ ...s.figValue, ...(f.colour ? { color: f.colour } : {}) }}>{f.value}</b></span>
-                  ))}
+                  {figures.map(f => {
+                    // the quartile figure in its quartile's colour
+                    let valueStyle = s.figValue;
+                    if (f.colour) valueStyle = { ...s.figValue, color: f.colour };
+                    return (
+                      <span key={f.label} style={s.figure}><span style={s.figLabel}>{f.label}</span>
+                        <b style={valueStyle}>{f.value}</b></span>
+                    );
+                  })}
                 </div>
               )}
-              <div style={phone ? s.headRightPhone : s.headRight}>
+              <div style={headRightStyle}>
                 {meta && charts.length > 1 && <Chips options={charts} value={view} onChange={setChart} label="Chart" scroll={phone} />}
                 {view === "cross" && meta && !asTable && (
                   <label style={s.row}><span style={ui.label}>X</span>
@@ -356,19 +569,12 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
             {legend.length > 0 && (
               <div style={s.legend}>
                 {legend.map(l => (
-                  <span key={l.key} style={s.legendItem}>
-                    {l.dash ? <span style={s.dash} /> : l.band ? <span style={s.band} />
-                      : <span style={{ ...s.key, background: l.swatch, borderRadius: l.square ? 2 : "50%" }} />}{l.label}
-                  </span>
+                  <span key={l.key} style={s.legendItem}><LegendKey item={l} />{l.label}</span>
                 ))}
               </div>
             )}
             <div ref={canvasRef} style={s.canvas}>
-              {asTable && tableFor ? <DataTable key={`${mode}${view}${meta?.key}`} collapsible={false} columns={tableFor.columns}
-                rows={tableFor.rows} file={fileName(shown, tableFor.file, meta?.key)} height={phone ? 420 : Math.max(240, canvas.height - 8)} />
-                : mode === LEAGUE ? <LeagueTable league={league} phone={phone} name={shown} />
-                : mode === OVERVIEW ? <MetricsTable rows={cards} operator={shown} onOpen={setMetric} phone={phone} ownLabel={W ? "Well" : "Own"} />
-                : chartEl}
+              {stageContent}
             </div>
           </section>
         </div>
@@ -381,7 +587,9 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
 function Rail({ rows, value, onChange }) {
   const refs = useRef({});
   const onKey = e => {
-    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    let step = 0;
+    if (e.key === "ArrowDown") step = 1;
+    else if (e.key === "ArrowUp") step = -1;
     if (!step) return;
     e.preventDefault();
     const i = rows.findIndex(r => r.key === value);
@@ -393,19 +601,34 @@ function Rail({ rows, value, onChange }) {
   return (
     <nav role="tablist" aria-label="Views" aria-orientation="vertical" onKeyDown={onKey} style={s.rail}>
       {rows.map(r => {
-        const head = r.group && r.group !== group ? r.group : null;
+        // a group's name above its first metric
+        let head = null;
+        if (r.group && r.group !== group) head = r.group;
         group = r.group || group;
         const on = r.key === value, q = r.quartile && QUARTILES[r.quartile];
+        // only the open view is in the Tab order; ↑ ↓ move between views
+        let tabIndex = -1, rowStyle = s.railRow, labelStyle = s.railLabel;
+        if (on) {
+          tabIndex = 0;
+          rowStyle = { ...s.railRow, ...s.railOn };
+          labelStyle = { ...s.railLabel, color: C.text };
+        }
+        // the quartile mark: empty for a design choice and for the Overview
+        let quartileLabel, markColour = "transparent";
+        if (q) {
+          quartileLabel = q.name;
+          markColour = q.colour;
+        }
         return (
           <React.Fragment key={r.key}>
             {head && <span style={s.railHead}>{head}</span>}
-            <button ref={el => { refs.current[r.key] = el; }} type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1}
-              aria-controls="bench-stage" onClick={() => onChange(r.key)} className="bench-row"
-              style={{ ...s.railRow, ...(on ? s.railOn : {}) }}>
-              <span style={{ ...s.railLabel, ...(on ? { color: C.text } : {}) }}>{r.label}</span>
+            <button ref={el => { refs.current[r.key] = el; }} type="button" role="tab" aria-selected={on}
+              tabIndex={tabIndex} aria-controls="bench-stage" onClick={() => onChange(r.key)} className="bench-row"
+              style={rowStyle}>
+              <span style={labelStyle}>{r.label}</span>
               {r.value != null && <span style={s.railValue}>{r.value}</span>}
-              <span aria-label={q ? q.name : undefined} title={q ? q.name : undefined}
-                style={{ ...s.railMark, background: q ? q.colour : "transparent" }} />
+              <span aria-label={quartileLabel} title={quartileLabel}
+                style={{ ...s.railMark, background: markColour }} />
             </button>
           </React.Fragment>
         );
@@ -415,6 +638,27 @@ function Rail({ rows, value, onChange }) {
 }
 
 const titleCase = text => String(text).toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+
+// a quartile's name, or `none` without one (a design choice, or too few wells)
+const quartileName = (q, none) => {
+  if (q) return QUARTILES[q].name;
+  return none;
+};
+
+// an Overview row's rank as "rank/ranked", blank when unranked
+const rankText = c => {
+  if (c.rank) return `${c.rank}/${c.ranked}`;
+  return "";
+};
+
+// A legend entry's mark: a dashed line, a band, or a dot (a square for a quartile)
+function LegendKey({ item }) {
+  if (item.dash) return <span style={s.dash} />;
+  if (item.band) return <span style={s.band} />;
+  let radius = "50%";
+  if (item.square) radius = 2;
+  return <span style={{ ...s.key, background: item.swatch, borderRadius: radius }} />;
+}
 
 // An info tip's text: [[title, text]] one under the other
 function Help({ parts }) {
@@ -438,10 +682,20 @@ function MapButton({ peers, name, onPick }) {
     return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", key); };
   }, [open]);
   const go = which => { setOpen(false); onPick(which); };
+  // the admin's button opens the menu; a member's goes straight to its own wells
+  let popup, expanded;
+  if (peers) {
+    popup = "menu";
+    expanded = open;
+  }
+  const onClick = () => {
+    if (peers) setOpen(o => !o);
+    else go("own");
+  };
   return (
     <span ref={box} style={s.mapWrap}>
-      <button type="button" style={s.guide} aria-haspopup={peers ? "menu" : undefined} aria-expanded={peers ? open : undefined}
-        title="Show on map" onClick={() => (peers ? setOpen(o => !o) : go("own"))}><Icon as={MapPin} />Map</button>
+      <button type="button" style={s.guide} aria-haspopup={popup} aria-expanded={expanded}
+        title="Show on map" onClick={onClick}><Icon as={MapPin} />Map</button>
       {open && (
         <span role="menu" style={s.mapMenu}>
           <button type="button" role="menuitem" style={s.mapItem} className="bench-row" onClick={() => go("own")}>{name}</button>
@@ -453,12 +707,18 @@ function MapButton({ peers, name, onPick }) {
 }
 
 function Chips({ options, value, onChange, label, scroll = false }) {
+  let groupStyle = s.chips;
+  if (scroll) groupStyle = s.chipsScroll;
   return (
-    <div style={scroll ? s.chipsScroll : s.chips} role="group" aria-label={label}>
-      {options.map(([key, text]) => (
-        <button key={String(key)} type="button" aria-pressed={value === key} onClick={() => onChange(key)}
-          style={{ ...ui.chip, padding: "3px 10px", fontSize: 12.5, ...(value === key ? { ...ui.chipOn, fontWeight: 600 } : {}) }}>{text}</button>
-      ))}
+    <div style={groupStyle} role="group" aria-label={label}>
+      {options.map(([key, text]) => {
+        let style = { ...ui.chip, padding: "3px 10px", fontSize: 12.5 };
+        if (value === key) style = { ...style, ...ui.chipOn, fontWeight: 600 };
+        return (
+          <button key={String(key)} type="button" aria-pressed={value === key} onClick={() => onChange(key)}
+            style={style}>{text}</button>
+        );
+      })}
     </div>
   );
 }

@@ -10,6 +10,7 @@ const HEIGHT = 46;
 const PAD = 8;           // room for the handles at the ends
 const HANDLE = 8;
 const MIN_MONTHS = 2;
+const KEY_STEP = { ArrowRight: 1, ArrowLeft: -1 };  // months an arrow key moves the window
 
 export default function RangeBrush({ months, values, from, to, onChange }) {
   const { wrap, width } = useChartFrame(months, 160, 600);
@@ -18,7 +19,11 @@ export default function RangeBrush({ months, values, from, to, onChange }) {
   const svg = useRef(null);
   const n = months.length;
   const innerW = width - PAD * 2;
-  const x = i => PAD + (n > 1 ? (i / (n - 1)) * innerW : innerW / 2);
+  // A single month sits in the middle
+  const x = i => {
+    if (n > 1) return PAD + (i / (n - 1)) * innerW;
+    return PAD + innerW / 2;
+  };
   const indexAt = clientX => {
     const box = svg.current.getBoundingClientRect();
     return Math.min(n - 1, Math.max(0, Math.round(((clientX - box.left - PAD) / innerW) * (n - 1))));
@@ -57,7 +62,7 @@ export default function RangeBrush({ months, values, from, to, onChange }) {
     end();
   };
   const onKey = e => {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    const step = KEY_STEP[e.key] || 0;
     if (step) {
       e.preventDefault();
       if (e.shiftKey) set(from, Math.max(from + MIN_MONTHS - 1, Math.min(n - 1, to + step)));
@@ -67,25 +72,40 @@ export default function RangeBrush({ months, values, from, to, onChange }) {
   };
 
   const nums = values.filter(v => v != null);
-  const max = nums.length ? Math.max(...nums) : 1, min = nums.length ? Math.min(0, ...nums) : 0;
+  let max = 1, min = 0;
+  if (nums.length) {
+    max = Math.max(...nums);
+    min = Math.min(0, ...nums);
+  }
   const y = v => 6 + (1 - (v - min) / (max - min || 1)) * (HEIGHT - 12);
-  const line = values.map((v, i) => (v == null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`))
-    .reduce((d, p, i, all) => (p === null ? d : d + (i && all[i - 1] !== null ? "L" : "M") + p), "");
+  // The SVG path: "M" starts a stretch (the first value, or the first after a gap), "L" continues it
+  let line = "";
+  values.forEach((v, i) => {
+    if (v == null) return;
+    let command = "M";
+    if (i > 0 && values[i - 1] != null) command = "L";
+    line += `${command}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+  });
   const left = x(from), right = x(to);
+  // Grabbing while the window is dragged; drawing a new window anywhere else
+  let cursor = "crosshair", windowCursor = "grab";
+  if (dragMode === "move") cursor = "grabbing";
+  if (dragMode) windowCursor = "grabbing";
+  let valueText = "no months";
+  if (n) valueText = `${months[from]} to ${months[to]}`;
 
   return (
     <div ref={wrap} style={s.wrap}>
-      <svg ref={svg} width={width} height={HEIGHT} style={{ display: "block", touchAction: "none",
-        cursor: dragMode === "move" ? "grabbing" : "crosshair" }}
+      <svg ref={svg} width={width} height={HEIGHT} style={{ display: "block", touchAction: "none", cursor }}
         onPointerDown={down("new")} onPointerMove={move} onPointerUp={up} onPointerCancel={end}
         role="slider" tabIndex={0} onKeyDown={onKey} aria-label="Months shown"
-        aria-valuetext={n ? `${months[from]} to ${months[to]}` : "no months"}
+        aria-valuetext={valueText}
         aria-valuemin={0} aria-valuemax={Math.max(0, n - 1)} aria-valuenow={from}>
         <rect x={PAD} y={2} width={innerW} height={HEIGHT - 4} rx={8} fill={C.bg} />
         <path d={line} fill="none" stroke={C.muted} strokeWidth={1.25} opacity={0.7} />
         {/* the window: brighter, its line in the second colour, a handle at each end */}
         <rect x={left} y={2} width={Math.max(2, right - left)} height={HEIGHT - 4} rx={3} fill={tint(C.text, 10)}
-          stroke={C.textSoft} style={{ cursor: dragMode ? "grabbing" : "grab" }} onPointerDown={down("move")} />
+          stroke={C.textSoft} style={{ cursor: windowCursor }} onPointerDown={down("move")} />
         <clipPath id="brush-window"><rect x={left} y={0} width={Math.max(2, right - left)} height={HEIGHT} /></clipPath>
         <path d={line} fill="none" stroke={C.subject} strokeWidth={1.5} clipPath="url(#brush-window)" pointerEvents="none" />
         {[["start", left], ["end", right]].map(([mode, at]) => (

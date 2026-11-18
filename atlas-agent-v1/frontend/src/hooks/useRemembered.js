@@ -6,7 +6,8 @@ export default function useRemembered(key, initial) {
   const [value, setValue] = useState(() => {
     try {
       const saved = window.localStorage.getItem(key);
-      return saved === null ? initial : JSON.parse(saved);
+      if (saved === null) return initial;
+      return JSON.parse(saved);
     } catch {
       return initial;
     }

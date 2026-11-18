@@ -68,13 +68,20 @@ def _events(conn, codes, months):
     releases = releases.assign(month=releases.date.str[:7])
 
     def counts(province):
-        mine = (lambda df: df) if province == "All" else (lambda df: df[df.province == province])
+        def mine(df):
+            """`df`'s rows in this province ("All" = every row)."""
+            if province == "All":
+                return df
+            return df[df.province == province]
         m = mine(moves)
+        released = None  # AER: Alberta only
+        if province in ("All", "AB"):
+            released = releases.groupby("month").size()
         return {
             "wells_spudded": mine(wells).groupby("month").size(),
             "facilities_acquired": m[m.to_ba.isin(codes)].groupby("month").facilities.sum(),
             "facilities_divested": m[m.from_ba.isin(codes) & ~m.to_ba.isin(codes)].groupby("month").facilities.sum(),
-            "releases": releases.groupby("month").size() if province in ("All", "AB") else None,  # AER: Alberta only
+            "releases": released,
         }
     return {province: counts(province) for province in ("All", *PROVINCES)}
 
@@ -107,10 +114,13 @@ def compute_monthly(targets):
     v = volumes.c
     with get_engine().connect() as conn:
         months = [m for (m,) in conn.execute(select(v.production_month).distinct().order_by(v.production_month))]
-        rows = pd.read_sql(select(v.production_month, v.operator_ba_id, v.activity_id, v.product_id, v.volume, v.province)
-                           .where(v.operator_ba_id.in_(every_code) & v.activity_id.in_(activities)), conn) \
-            if every_code else pd.DataFrame(columns=["production_month", "operator_ba_id", "activity_id", "product_id",
-                                                     "volume", "province"])
+        if every_code:
+            rows = pd.read_sql(select(v.production_month, v.operator_ba_id, v.activity_id, v.product_id, v.volume,
+                                      v.province)
+                               .where(v.operator_ba_id.in_(every_code) & v.activity_id.in_(activities)), conn)
+        else:
+            rows = pd.DataFrame(columns=["production_month", "operator_ba_id", "activity_id", "product_id", "volume",
+                                         "province"])
         events = {target: _events(conn, codes, months) for target, _, codes in groups if codes and months}
     frames = []
     for target, group, codes in groups:
@@ -122,7 +132,10 @@ def compute_monthly(targets):
             table = _series(part, months)
             for column in EVENT_COLUMNS:
                 found = events.get(target, {}).get(province, {}).get(column, pd.Series(dtype=float))
-                table[column] = None if found is None else found.reindex(months).fillna(0)
+                if found is None:  # an event this province has no source for (releases outside Alberta)
+                    table[column] = None
+                else:
+                    table[column] = found.reindex(months).fillna(0)
             frames.append(table.assign(target_name=target, group_name=group, ba_codes="; ".join(codes),
                                        province=province).rename_axis("month").reset_index())
             frames[-1]["year"] = frames[-1].month.str[:4].astype(int)
@@ -159,7 +172,11 @@ def _per_code_month(df, code, month, value=None, how="size"):
     if df.empty:
         return pd.Series(dtype=float)
     grouped = df.groupby([code, month])
-    return grouped.size() if how == "size" else grouped[value].sum() if how == "sum" else grouped[value].nunique()
+    if how == "size":
+        return grouped.size()
+    if how == "sum":
+        return grouped[value].sum()
+    return grouped[value].nunique()
 
 
 def compute_operator_monthly():
@@ -214,7 +231,10 @@ def compute_operator_monthly():
         table = pd.concat([table, pd.DataFrame(index=pd.MultiIndex.from_tuples(extra, names=["ba_code", "month"]))])
     table = table.sort_index()
     for name, series in events.items():
-        table[name] = series.reindex(table.index).fillna(0) if len(series) else 0
+        if len(series):
+            table[name] = series.reindex(table.index).fillna(0)
+        else:
+            table[name] = 0
     df = table.reset_index()
     df = df[df.ba_code.isin(codes)]
 
@@ -227,7 +247,13 @@ def compute_operator_monthly():
     df["operator_id"] = df.ba_code.map(info.operator_id).astype("Int64")
     df["group_id"] = df.ba_code.map(info.group_id).astype("Int64")
     df["group_name"] = df.ba_code.map(info.group_name)
-    df["group_ba_code"] = df.group_id.map(lambda g: numbers.get(int(g)) if pd.notna(g) else None)
+
+    def group_code(group_id):
+        """The BA code that numbers the group (None for a code with no group)."""
+        if pd.isna(group_id):
+            return None
+        return numbers.get(int(group_id))
+    df["group_ba_code"] = df.group_id.map(group_code)
     df["year"] = df.month.str[:4].astype(int)
 
     # per day and ratios, as the per-target series computes them
@@ -312,11 +338,15 @@ def compute_breakdowns(targets):
              for product in products}
     d = volume_facilities.c
     with get_engine().connect() as conn:
-        rows = VS.read(conn, facility_volumes, ["production_month", "province", "facility_id", "operator_ba_id",
-                                                 "activity_id", "product_id", "volume"],
-                       {"operator_ba_id": every_code}) if every_code else pd.DataFrame()
+        rows = pd.DataFrame()
+        if every_code:
+            rows = VS.read(conn, facility_volumes, ["production_month", "province", "facility_id", "operator_ba_id",
+                                                     "activity_id", "product_id", "volume"],
+                           {"operator_ba_id": every_code})
         details = pd.read_sql(select(d.facility_id, d.subtype_desc, d.township, d.range_number, d.meridian), conn)
-        areas = _facility_areas(conn) if len(rows) else {}
+        areas = {}
+        if len(rows):
+            areas = _facility_areas(conn)
     empty = tuple(pd.DataFrame(columns=[c.format(kind=k) for c in BREAKDOWN_COLUMNS])
                   for k in ("facility_type", "area"))
     if rows.empty:
@@ -350,8 +380,14 @@ def compute_breakdowns(targets):
         df[BREAKDOWN_METRICS] = df[BREAKDOWN_METRICS].round(1)
         columns = [c.format(kind=kind) for c in BREAKDOWN_COLUMNS]
         order = {t: i for i, (t, _) in enumerate(groups)}
+
+        def list_order(column):
+            """Sort key: targets in the list's order, every other column by its values."""
+            if column.name == "target_name":
+                return column.map(order)
+            return column
         df = df.sort_values(["target_name", "month", "province", "boe_per_day"], ascending=[True, True, True, False],
-                            key=lambda s: s.map(order) if s.name == "target_name" else s)
+                            key=list_order)
         out.append(df[columns].reset_index(drop=True))
     return tuple(out)
 
@@ -414,7 +450,11 @@ def export_monthly(targets, folder=None):
 def _records(df, built_at):
     """Rows ready to insert: NaN / <NA> as NULL, numpy numbers as plain Python ones."""
     def plain(v):
-        return None if pd.isna(v) else v.item() if hasattr(v, "item") else v
+        if pd.isna(v):
+            return None
+        if hasattr(v, "item"):  # a numpy scalar
+            return v.item()
+        return v
     return [{**{k: plain(v) for k, v in row.items()}, "built_at": built_at} for row in df.to_dict("records")]
 
 
@@ -440,8 +480,12 @@ def write_monthly(engine, df, built_at=None):
 def build_target_monthly(targets=None):
     """Store the target list's monthly series in target_monthly (end of every update). Returns the rows stored."""
     from ...core.targets import load_target_operators
-    targets = load_target_operators() if targets is None else targets
-    df = compute_monthly(targets) if targets else pd.DataFrame(columns=COLUMNS)
+    if targets is None:
+        targets = load_target_operators()
+    if targets:
+        df = compute_monthly(targets)
+    else:
+        df = pd.DataFrame(columns=COLUMNS)
     built_at = datetime.now().isoformat(timespec="seconds")
     engine = get_engine()
     count = write_monthly(engine, df, built_at)
@@ -464,9 +508,12 @@ def export_settings(env=None):
     (EXPORT_DB_TYPE, EXPORT_DB_SERVER, EXPORT_DB_NAME, EXPORT_DB_AUTH, ..., or EXPORT_DATABASE_URL). None if
     none are set."""
     from ...db.connection import DatabaseSettings
-    env = os.environ if env is None else env
+    if env is None:
+        env = os.environ
     mapped = {key[len("EXPORT_"):]: value for key, value in env.items() if key.startswith("EXPORT_D") and value}
-    return DatabaseSettings.from_env(mapped) if mapped else None
+    if not mapped:
+        return None
+    return DatabaseSettings.from_env(mapped)
 
 
 def check_export_settings(settings=None):
@@ -499,7 +546,10 @@ def export_monthly_to_db(settings=None, rebuild=True):
     from ...core.progress import progress
     s, url = check_export_settings(settings)
     with progress("Monthly series to the export database", total=2) as steps:
-        steps.item("Rebuilding the monthly series" if rebuild else "Reading the monthly series")
+        if rebuild:
+            steps.item("Rebuilding the monthly series")
+        else:
+            steps.item("Reading the monthly series")
         if rebuild:
             build_target_monthly()
         df = stored_monthly()

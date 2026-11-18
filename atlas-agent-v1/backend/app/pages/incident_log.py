@@ -55,8 +55,10 @@ def _read(conn):
     record = conn.execute(select(loads.c.loaded_at).where(loads.c.source == "aer_incidents")).first()
     fields = [f for f in FIELDS if f in df.columns]
     df = df[fields].astype(object).where(df[fields].notna(), None)
-    return {"fields": fields, "rows": df.values.tolist(), "retrieved_at": record[0][:10] if record else None,
-            "detailed": DETAIL in stored}
+    retrieved = None  # the day the AER incidents were loaded
+    if record:
+        retrieved = record[0][:10]
+    return {"fields": fields, "rows": df.values.tolist(), "retrieved_at": retrieved, "detailed": DETAIL in stored}
 
 
 def _full_log():

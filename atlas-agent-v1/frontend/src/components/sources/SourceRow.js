@@ -8,6 +8,11 @@ import Icon from "../common/Icon";
 // "Details" opens what it contains, what Atlas uses it for, how it updates and its caveats, in place.
 export default function SourceRow({ source, freshness }) {
   const [open, setOpen] = useState(false);
+  let chevron = ChevronRight, toggleLabel = "Details";
+  if (open) {
+    chevron = ChevronDown;
+    toggleLabel = "Less";
+  }
   return (
     <article style={s.row}>
       <div style={s.main}>
@@ -35,7 +40,7 @@ export default function SourceRow({ source, freshness }) {
           <a key={file.url} href={file.url} target="_blank" rel="noreferrer" style={s.file}>{file.label}</a>
         ))}
         <button type="button" style={{ ...ui.linkBtn, marginTop: "auto" }} onClick={() => setOpen(v => !v)} aria-expanded={open}>
-          <Icon as={open ? ChevronDown : ChevronRight} />{open ? "Less" : "Details"}
+          <Icon as={chevron} />{toggleLabel}
         </button>
       </div>
     </article>

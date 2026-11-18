@@ -37,7 +37,9 @@ def fetch(url, since=None, timeout=600, **kwargs):
     send the file). Raises after ATTEMPTS failures. Every source downloads through this, bronze or not."""
     headers = {"User-Agent": USER_AGENT}
     if since:
-        when = datetime.fromisoformat(since) if isinstance(since, str) else since
+        when = since
+        if isinstance(since, str):
+            when = datetime.fromisoformat(since)
         headers["If-Modified-Since"] = format_datetime(when.astimezone(timezone.utc), usegmt=True)
     last_error = None
     for _ in range(ATTEMPTS):
@@ -55,6 +57,13 @@ def fetch(url, since=None, timeout=600, **kwargs):
             return response.content
         last_error = f"HTTP {response.status_code}"
     raise RuntimeError(f"download failed: {last_error}")
+
+
+def last_fetched(previous, name):
+    """When file `name` was last downloaded, from a source's `previous` bronze records (None if never)."""
+    if name in previous:
+        return previous[name]["fetched_at"]
+    return None
 
 
 def save(source, name, url, content):

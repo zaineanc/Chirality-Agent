@@ -31,7 +31,11 @@ MAP_TARGETS = 2  # operators the map shows at once
 
 def _targets(target):
     """The target names asked for (one name, a list of them, or none), at most MAP_TARGETS; 400 beyond."""
-    names = [t for t in ([target] if isinstance(target, str) else (target or [])) if t]
+    if isinstance(target, str):
+        asked = [target]
+    else:
+        asked = target or []
+    names = [t for t in asked if t]
     if len(names) > MAP_TARGETS:
         raise HTTPException(status_code=400, detail=f"at most {MAP_TARGETS} operators at once")
     return names
@@ -40,7 +44,9 @@ def _targets(target):
 def _map_codes(target):
     """The BA codes of the company groups of the targets asked for (None = every operator)."""
     names = _targets(target)
-    return set().union(*(_target_codes(t)[1] for t in names)) if names else None
+    if not names:
+        return None
+    return set().union(*(_target_codes(t)[1] for t in names))
 
 
 def _bbox(text):
@@ -54,8 +60,17 @@ def _bbox(text):
     return [w, s, e, n]
 
 
+def _optional_bbox(text):
+    """_bbox of the text, or None when no bbox was given."""
+    if not text:
+        return None
+    return _bbox(text)
+
+
 def _list(text):
-    return [v for v in str(text).split(",") if v] if text is not None else None
+    if text is None:
+        return None
+    return [v for v in str(text).split(",") if v]
 
 
 def _province(province):
@@ -100,7 +115,7 @@ def map_search(q: str, target: list[str] | None = Query(None), province: str | N
 
 def _table_args(target, statuses, province, formation, field, bbox, facility_statuses=None):
     return dict(codes=_map_codes(target), statuses=_list(statuses), province=_province(province),
-                formation=formation or None, field=field or None, bbox=_bbox(bbox) if bbox else None,
+                formation=formation or None, field=field or None, bbox=_optional_bbox(bbox),
                 facility_statuses=_list(facility_statuses))
 
 
@@ -191,7 +206,8 @@ def map_pipelines(request: Request, target: list[str] | None = Query(None), bbox
     everywhere, at most `limit`, the longest first when there are too many, thinned for `zoom`; gzipped. The last
     answers are kept (panning back to a view costs nothing) until the map's data changes."""
     from ..pages import map_data
-    zoom = None if zoom is None else max(0, min(22, zoom))
+    if zoom is not None:
+        zoom = max(0, min(22, zoom))
     key = (map_data._data().get("key"), tuple(_targets(target)), bbox, limit, province, zoom, pipeline_statuses,
            "gzip" in request.headers.get("accept-encoding", ""))
     with _pipelines_lock:
@@ -199,13 +215,16 @@ def map_pipelines(request: Request, target: list[str] | None = Query(None), bbox
         if body is not None:
             _pipelines_answers.move_to_end(key)
     if body is None:
-        body = _json(request, map_data.pipelines(_map_codes(target), _bbox(bbox) if bbox else None, max(1, limit),
+        body = _json(request, map_data.pipelines(_map_codes(target), _optional_bbox(bbox), max(1, limit),
                                                  _province(province), zoom, _list(pipeline_statuses))).body
         with _pipelines_lock:
             _pipelines_answers[key] = body
             while len(_pipelines_answers) > PIPELINE_ANSWERS:
                 _pipelines_answers.popitem(last=False)
-    return Response(body, media_type="application/json", headers={"Content-Encoding": "gzip"} if key[-1] else None)
+    headers = None
+    if key[-1]:  # the client accepts gzip (the key's last part), so the body is gzipped
+        headers = {"Content-Encoding": "gzip"}
+    return Response(body, media_type="application/json", headers=headers)
 
 
 PIPELINE_ANSWERS = 40  # pipeline answers kept (their bytes, gzipped: ~1 MB each at most)

@@ -4,7 +4,7 @@ import { markStyle } from "../../constants/map";
 import { Check, ChevronDown, ChevronRight, EyeOff, RotateCcw } from "lucide-react";
 import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR, PIPELINE_COLOUR, GRID_COLOUR, BORDER_COLOUR,
          FACILITY_STATUS, PIPELINE_STATUS } from "../../constants/map";
-import { C, R, ui } from "../../styles/theme";
+import { C, R, ui, styleIf } from "../../styles/theme";
 import Icon from "../common/Icon";
 import useRemembered from "../../hooks/useRemembered";
 import { FACILITY_KINDS } from "../../constants/facilityKinds";
@@ -42,14 +42,19 @@ const monthLabel = label => label.replace(/[\d.]+/g, n => {
   const p = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 1);
   return (Math.round(v / p) * p).toLocaleString();
 });
-const ofText = (n, all, noun) => (n === all ? `All ${noun}` : `${n}/${all} ${noun}`);
+// "All statuses", or "3/7 statuses"
+const ofText = (n, all, noun) => {
+  if (n === all) return `All ${noun}`;
+  return `${n}/${all} ${noun}`;
+};
 
 // A layer's statuses as tick boxes with their counts (each its own colour, or one for all); "Only" shows just that
 // one; at least one shown stays ticked; Show all ticks every one, Default brings back `all` (when given: the map's
 // first ticks). A status with nothing on the map (count 0) is left out once the counts are in; its tick is kept.
 function StatusTicks({ groups, chosen, onChange, counts = {}, colour, label, all }) {
   const every = groups.map(([k]) => k);
-  const shown = Object.keys(counts).length ? groups.filter(([k]) => counts[k] > 0) : groups;
+  let shown = groups;
+  if (Object.keys(counts).length) shown = groups.filter(([k]) => counts[k] > 0);
   const keys = shown.map(([k]) => k);
   const toggle = key => {
     const next = new Set(chosen);
@@ -66,8 +71,8 @@ function StatusTicks({ groups, chosen, onChange, counts = {}, colour, label, all
         return (
           <div key={k} className="tick-row" style={s.tickRow}>
             <button type="button" role="checkbox" aria-checked={on} onClick={() => toggle(k)}
-              style={{ ...s.tickButton, ...(on ? {} : s.tickOff) }}>
-              <span style={{ ...s.tick, ...(on ? { background: c, borderColor: c } : {}) }} aria-hidden="true">
+              style={styleIf(s.tickButton, !on, s.tickOff)}>
+              <span style={styleIf(s.tick, on, { background: c, borderColor: c })} aria-hidden="true">
                 {on && <Icon as={Check} size={10} />}
               </span>
               <span style={s.name} title={text}>{text}</span>
@@ -94,7 +99,7 @@ function Segmented({ options, value, onChange, label }) {
     <div style={s.segmented} role="group" aria-label={label}>
       {options.map(([key, text]) => (
         <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}
-          style={{ ...s.segment, ...(value === key ? s.segmentOn : {}) }}>{text}</button>
+          style={styleIf(s.segment, value === key, s.segmentOn)}>{text}</button>
       ))}
     </div>
   );
@@ -108,7 +113,12 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
   const [opened, setOpened] = useRemembered("atlas.map.layerOptions", ["wells"]);  // layers whose options are open
   const [kindsOpen, setKindsOpen] = useState(false);                                // the facility marker key
   const has = (list, k) => Array.isArray(list) && list.includes(k);
-  const flip = (list, set, k) => set(has(list, k) ? list.filter(x => x !== k) : [...(Array.isArray(list) ? list : []), k]);
+  // puts `k` in a remembered list or takes it out (what was remembered may not be a list)
+  const flip = (list, set, k) => {
+    if (has(list, k)) set(list.filter(x => x !== k));
+    else if (Array.isArray(list)) set([...list, k]);
+    else set([k]);
+  };
 
   const shown = layers.filter(k => show[k]);
   const setMany = (keys, on) => onShow({ ...show, ...Object.fromEntries(keys.map(k => [k, on])) });
@@ -116,8 +126,11 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
 
   // what a folded layer's options are set to, in a few words
   const summary = key => {
-    if (key === "wells") return `By ${COLOUR_BY.find(([k]) => k === colourBy)?.[1].toLowerCase()}`
-      + (colourBy === "status" ? ` · ${ofText(statuses.size, STATUS.length, "statuses")}` : "");
+    if (key === "wells") {
+      let text = `By ${COLOUR_BY.find(([k]) => k === colourBy)?.[1].toLowerCase()}`;
+      if (colourBy === "status") text += ` · ${ofText(statuses.size, STATUS.length, "statuses")}`;
+      return text;
+    }
     if (key === "facilities" && facilityStatuses) return ofText(facilityStatuses.size, FACILITY_STATUS.length, "statuses");
     if (key === "pipelines" && pipelineStatuses) return ofText(pipelineStatuses.size, PIPELINE_STATUS.length, "statuses");
     return null;
@@ -125,47 +138,66 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
 
   const options = key => {
     if (key === "wells") {
-      const legend = colourBy === "production" ? PRODUCTION.map(([, label, c]) => [rate === "month" ? monthLabel(label) : label, c])
-        : colourBy === "operator" ? [...operators.map(o => [o.name, o.colour, o.shape]), ["Other", OTHER_COLOUR]] : null;
+      // under the colouring choice: the status ticks, or the key to the production bands or the operators' marks
+      let colourKey;
+      if (colourBy === "status") {
+        colourKey = <StatusTicks groups={STATUS} chosen={statuses} onChange={onStatuses} counts={counts.status}
+          label="Well statuses" all={firstStatuses} />;
+      } else {
+        let legend = null;
+        if (colourBy === "production") {
+          legend = PRODUCTION.map(([, label, c]) => {
+            if (rate === "month") return [monthLabel(label), c];
+            return [label, c];
+          });
+        } else if (colourBy === "operator") {
+          legend = [...operators.map(o => [o.name, o.colour, o.shape]), ["Other", OTHER_COLOUR]];
+        }
+        let unitText = `${BOE_D}, 12-mo`;
+        if (rate === "month") unitText = "boe/mo, 12-mo avg";
+        colourKey = (
+          <div style={s.ticks}>
+            {legend.map(([label, c, shape]) => (
+              <div key={label} style={s.keyRow}>
+                <span style={markStyle(shape, c, 10)} aria-hidden="true" />
+                <span style={s.name} title={label}>{label}</span>
+              </div>
+            ))}
+            {colourBy === "production" && <span style={s.unit}>{unitText}</span>}
+          </div>
+        );
+      }
       return (
         <>
           <Segmented label="Colour wells by" options={COLOUR_BY} value={colourBy} onChange={onColourBy} />
-          {colourBy === "status" ? (
-            <StatusTicks groups={STATUS} chosen={statuses} onChange={onStatuses} counts={counts.status}
-              label="Well statuses" all={firstStatuses} />
-          ) : (
-            <div style={s.ticks}>
-              {legend.map(([label, c, shape]) => (
-                <div key={label} style={s.keyRow}>
-                  <span style={markStyle(shape, c, 10)} aria-hidden="true" />
-                  <span style={s.name} title={label}>{label}</span>
-                </div>
+          {colourKey}
+        </>
+      );
+    }
+    if (key === "facilities") {
+      let kindsIcon = ChevronRight;
+      if (kindsOpen) kindsIcon = ChevronDown;
+      return (
+        <>
+          {facilityStatuses && <StatusTicks groups={FACILITY_STATUS} chosen={facilityStatuses}
+            onChange={onFacilityStatuses} counts={counts.facility_status} colour={FACILITY_COLOUR}
+            label="Facility statuses" />}
+          <button type="button" style={s.subToggle} aria-expanded={kindsOpen} onClick={() => setKindsOpen(o => !o)}>
+            <Icon as={kindsIcon} size={13} />Markers ({FACILITY_KINDS.length})
+          </button>
+          {kindsOpen && (
+            <div style={s.kinds}>
+              {FACILITY_KINDS.map(k => (
+                <span key={k.key} style={s.kind} title={k.label}>
+                  <span style={s.kindIcon} aria-hidden="true"><Icon as={k.icon} size={11} /></span>
+                  <span style={s.name}>{k.label}</span>
+                </span>
               ))}
-              {colourBy === "production" && <span style={s.unit}>{rate === "month" ? "boe/mo, 12-mo avg" : `${BOE_D}, 12-mo`}</span>}
             </div>
           )}
         </>
       );
     }
-    if (key === "facilities") return (
-      <>
-        {facilityStatuses && <StatusTicks groups={FACILITY_STATUS} chosen={facilityStatuses} onChange={onFacilityStatuses}
-          counts={counts.facility_status} colour={FACILITY_COLOUR} label="Facility statuses" />}
-        <button type="button" style={s.subToggle} aria-expanded={kindsOpen} onClick={() => setKindsOpen(o => !o)}>
-          <Icon as={kindsOpen ? ChevronDown : ChevronRight} size={13} />Markers ({FACILITY_KINDS.length})
-        </button>
-        {kindsOpen && (
-          <div style={s.kinds}>
-            {FACILITY_KINDS.map(k => (
-              <span key={k.key} style={s.kind} title={k.label}>
-                <span style={s.kindIcon} aria-hidden="true"><Icon as={k.icon} size={11} /></span>
-                <span style={s.name}>{k.label}</span>
-              </span>
-            ))}
-          </div>
-        )}
-      </>
-    );
     if (key === "pipelines") return (
       <>
         {pipelineStatuses && <StatusTicks groups={PIPELINE_STATUS} chosen={pipelineStatuses} onChange={onPipelineStatuses}
@@ -184,43 +216,63 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
     const on = !!show[key];
     const canOpen = on && WITH_OPTIONS.includes(key) && !!options(key);
     const open = canOpen && has(opened, key);
-    const note = canOpen && !open ? summary(key) : null;
+    let note = null;
+    if (canOpen && !open) note = summary(key);
+    let countText = "";
+    if (counts[key] != null) countText = counts[key].toLocaleString();
+    // the options chevron, or an empty slot of its width so every row's switch lines up
+    let chevron = <span style={s.chevronGap} aria-hidden="true" />;
+    if (canOpen) {
+      let action = "Show", title = "Options", icon = ChevronRight;
+      if (open) {
+        action = "Hide";
+        title = "Hide options";
+        icon = ChevronDown;
+      }
+      chevron = (
+        <button type="button" className="layer-row" style={s.chevron} aria-expanded={open}
+          aria-label={`${action} ${label} options`} title={title}
+          onClick={() => flip(opened, setOpened, key)}>
+          <Icon as={icon} size={15} />
+        </button>
+      );
+    }
     return (
-      <div key={key} style={{ ...s.layer, ...(open ? s.layerOpen : {}) }}>
+      <div key={key} style={styleIf(s.layer, open, s.layerOpen)}>
         <div style={s.rowLine}>
           <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onShow({ ...show, [key]: !on })}
-            className="layer-row" style={{ ...s.row, ...(on ? {} : s.rowOff) }}>
+            className="layer-row" style={styleIf(s.row, !on, s.rowOff)}>
             <span style={s.swatchBox} aria-hidden="true">
-              <span style={{ ...s.swatch, ...swatch, text: undefined, ...(on ? {} : s.swatchOff) }}>{swatch.text}</span>
+              <span style={styleIf({ ...s.swatch, ...swatch, text: undefined }, !on, s.swatchOff)}>{swatch.text}</span>
             </span>
             <span style={s.nameBox}>
               <span style={s.layerName}>{label}</span>
               {note && <span style={s.note}>{note}</span>}
             </span>
-            <span style={s.count}>{counts[key] != null ? counts[key].toLocaleString() : ""}</span>
-            <span style={{ ...s.track, ...(on ? s.trackOn : {}) }} aria-hidden="true">
-              <span style={{ ...s.knob, ...(on ? s.knobOn : {}) }} />
+            <span style={s.count}>{countText}</span>
+            <span style={styleIf(s.track, on, s.trackOn)} aria-hidden="true">
+              <span style={styleIf(s.knob, on, s.knobOn)} />
             </span>
           </button>
-          {canOpen ? (
-            <button type="button" className="layer-row" style={s.chevron} aria-expanded={open}
-              aria-label={`${open ? "Hide" : "Show"} ${label} options`} title={open ? "Hide options" : "Options"}
-              onClick={() => flip(opened, setOpened, key)}>
-              <Icon as={open ? ChevronDown : ChevronRight} size={15} />
-            </button>
-          ) : <span style={s.chevronGap} aria-hidden="true" />}
+          {chevron}
         </div>
         {open && <div style={s.options}>{options(key)}</div>}
       </div>
     );
   };
 
+  // floating: inside the side navbar's panel, without the rail's own frame
+  let railClass = "map-rail", railStyle = s.rail;
+  if (floating) {
+    railClass = undefined;
+    railStyle = s.floating;
+  }
   return (
-    <aside className={floating ? undefined : "map-rail"} style={floating ? s.floating : s.rail} aria-label="Map layers">
+    <aside className={railClass} style={railStyle} aria-label="Map layers">
       <div style={s.top}>
         <span style={s.topText}>{shown.length}/{layers.length} on</span>
         <span style={s.topActions}>
-          {onReset && <button type="button" style={{ ...s.topButton, ...(atDefault ? s.topOff : {}) }} onClick={onReset}
+          {onReset && <button type="button" style={styleIf(s.topButton, atDefault, s.topOff)} onClick={onReset}
             disabled={atDefault}><Icon as={RotateCcw} size={13} />Defaults</button>}
           {shown.length > 0 && <button type="button" style={s.topButton} onClick={() => setMany(layers, false)}>
             <Icon as={EyeOff} size={13} />Hide all</button>}
@@ -239,16 +291,21 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
         if (!mine.length) return null;
         const isFolded = has(folded, id);
         const onCount = mine.filter(k => show[k]).length;
+        const someOff = onCount < mine.length;
+        let foldIcon = ChevronDown;
+        if (isFolded) foldIcon = ChevronRight;
+        let groupAction = "Hide all";
+        if (someOff) groupAction = "Show all";
         return (
           <section key={id} style={s.group} aria-label={title}>
             <div style={s.groupHead}>
               <button type="button" style={s.groupButton} aria-expanded={!isFolded} onClick={() => flip(folded, setFolded, id)}>
-                <Icon as={isFolded ? ChevronRight : ChevronDown} size={14} />
+                <Icon as={foldIcon} size={14} />
                 <span>{title}</span>
                 <span style={s.groupCount}>{onCount}/{mine.length} on</span>
               </button>
-              <button type="button" style={s.link} onClick={() => setMany(mine, onCount < mine.length)}>
-                {onCount < mine.length ? "Show all" : "Hide all"}</button>
+              <button type="button" style={s.link} onClick={() => setMany(mine, someOff)}>
+                {groupAction}</button>
             </div>
             {!isFolded && mine.map(row)}
           </section>
@@ -263,8 +320,8 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
               const on = names[k] !== false;
               return (
                 <button key={k} type="button" role="checkbox" aria-checked={on} onClick={() => onNames({ ...names, [k]: !on })}
-                  style={{ ...s.tickButton, ...(on ? {} : s.tickOff) }}>
-                  <span style={{ ...s.tick, ...(on ? { background: C.text, borderColor: C.text } : {}) }} aria-hidden="true">
+                  style={styleIf(s.tickButton, !on, s.tickOff)}>
+                  <span style={styleIf(s.tick, on, { background: C.text, borderColor: C.text })} aria-hidden="true">
                     {on && <Icon as={Check} size={10} />}
                   </span>
                   <span style={s.name}>{label}</span>

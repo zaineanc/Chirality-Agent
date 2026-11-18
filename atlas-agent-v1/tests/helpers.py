@@ -28,7 +28,9 @@ def put_rows(target, table, rows):
     import pandas as pd
     from sqlalchemy.engine import Connection
     from backend.db import volume_store as VS
-    df = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(rows)
+    df = rows
+    if not isinstance(rows, pd.DataFrame):
+        df = pd.DataFrame(rows)
     month = VS.LAKE_TABLES[table.name]
 
     def put(conn):
@@ -83,8 +85,25 @@ def io_bytes():
 
 def _bcer_csv(title, header, rows):
     """A BCER member: a title line, the header and rows, as cp1252 bytes (the real files are not UTF-8)."""
-    lines = ([title] if title else []) + [",".join(f'"{v}"' for v in row) for row in [header] + list(rows)]
+    lines = []
+    if title:
+        lines.append(title)
+    lines += [",".join(f'"{v}"' for v in row) for row in [header] + list(rows)]
     return ("\n".join(lines) + "\n").encode("cp1252")
+
+
+def _at(row, index, default):
+    """row[index], or `default` when the made-up row is shorter (trailing columns left out)."""
+    if len(row) > index:
+        return row[index]
+    return default
+
+
+def _padded_well(row):
+    """A wells row as given when it has its UTM columns; a short one padded to 10 columns plus UTM zone "10"."""
+    if len(row) > 10:
+        return row
+    return tuple(row) + ("",) * (10 - len(row)) + ("10",)
 
 
 BCER_CLIENTS = [("00000", "No Operator or Non-Active Operator", "NO-OPERATOR", "199304"),
@@ -118,7 +137,7 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
         "wells.csv": _bcer_csv('"WELLS FILE"', ["Well Surf Loc", "Well Name", "WA Num", "Surf Nad83 Lat", "Surf Nad83 Long",
                                                 "Directional Flag", "Oper Id", "Well Area Name", "Surf UTM83 Northng",
                                                 "Surf UTM83 Eastng", "Surf UTM Zone Num"],
-                               [r if len(r) > 10 else tuple(r) + ("",) * (10 - len(r)) + ("10",) for r in wells]),
+                               [_padded_well(r) for r in wells]),
         "w_status.csv": _bcer_csv('"W_STATUS FILE"', ["Wa Num", "Mode Code", "Fluid Type", "Ops Type", "Status Eff Date",
                                                       "Status Term Date"], w_status),
         "drill_ev.csv": _bcer_csv('"DRILL_EV FILE"', ["UWI", "WA NUM", "Drilling Event", "Spud Date", "Rig Rels Date",
@@ -134,8 +153,8 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
         "facilities.csv": _bcer_csv('"FACILITIES FILE"', ["Fac Id Code", "Fac Name", "Fac Class Code"], facilities),
         "area.csv": _bcer_csv('"AREA FILE"', ["Area Code", "Area Desc"], area),
         "f_receipt.csv": _bcer_csv('"F_RECEIPT FILE"', BCER_RECEIPT_HEADER,
-                                   [(r[0], r[5] if len(r) > 5 else "100", r[4], r[2], r[3], "0", "0",
-                                     r[6] if len(r) > 6 else "0", r[7] if len(r) > 7 else "0") + ("0",) * 10
+                                   [(r[0], _at(r, 5, "100"), r[4], r[2], r[3], "0", "0",
+                                     _at(r, 6, "0"), _at(r, 7, "0")) + ("0",) * 10
                                     + ("20220215", r[1]) for r in f_receipt]),
         "wtr_inj.csv": _bcer_csv('"WTR_INJ FILE"', ["Wa num", "Compltn event seq", "Serv period", "Uwi", "Area code",
                                                     "Formtn code", "Pool seq", "Water inj vol", "Water inj days",
@@ -163,7 +182,7 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
             "Flowng_press (kPa)", "Flow_rate (e3m3/d)", "Flow_rate_date", "Flow_fluid_type", "Stimltn_vol (m3)",
             "Stimltn_press (kPa)", "Flow_summry", "Compltn_summry", "Project_code", "Compltn_workover_key"],
             [("100", "2000", r[4], "A", r[0], r[1], r[2], r[3], *(tuple(r[6:8]) + ("", ""))[:2]) + ("",) * 10
-             + ((r[8] if len(r) > 8 else ""), "", r[5]) for r in compl_wo]),
+             + (_at(r, 8, ""), "", r[5]) for r in compl_wo]),
     }
     out = io_bytes()
     with zipfile.ZipFile(out, "w") as z:
@@ -177,7 +196,11 @@ def _bcer_prod_zip(old=(), new=(), older=()):
     `old` / `new` = rows (wa, event, period, gas, oil, water, cond, days) for the 2007-2015 / 2016-2024 / 2025-on members."""
     import zipfile
     from backend.pipeline.step1_sources.bcer import PROD_COLUMNS
-    header = [c + " " if c == "Prod_days" else c for c in PROD_COLUMNS]
+    header = []
+    for c in PROD_COLUMNS:
+        if c == "Prod_days":
+            c += " "  # the real files' header has a trailing space here
+        header.append(c)
     out = io_bytes()
     with zipfile.ZipFile(out, "w") as z:
         z.writestr("zone_prd_2007_to_2015.csv", _bcer_csv('"ZONE_PRD_2007_TO_2015 FILE"', header, _prod_rows(older)))

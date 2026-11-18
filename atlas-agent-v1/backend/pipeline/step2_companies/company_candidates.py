@@ -48,9 +48,12 @@ def _leaders(ops):
 
 def _row(kind, child_code, child_name, parent, evidence, strength, since=""):
     parent_code, parent_name = parent or ("", "")
+    note = ""
+    if not parent:
+        note = "fill in parent_ba_code if you know it"
     return {"kind": kind, "child_ba_code": child_code, "child_name": child_name, "parent_ba_code": parent_code,
             "parent_name": parent_name, "since": since, "evidence": evidence, "strength": strength,
-            "status": "candidate", "note": "" if parent else "fill in parent_ba_code if you know it"}
+            "status": "candidate", "note": note}
 
 
 def suggest():
@@ -93,11 +96,13 @@ def suggest():
         counts = named.operator_ba.value_counts()
         top, share = counts.index[0], counts.iloc[0] / len(named)
         top_name = ops.set_index("ba_code").operator_name.get(top, "")
-        strong = share >= STRONG_SHARE and counts.iloc[0] >= STRONG_FACILITIES
+        strength = "weak"
+        if share >= STRONG_SHARE and counts.iloc[0] >= STRONG_FACILITIES:
+            strength = "strong"
         rows.append(_row("successor", r.ba_code, r.operator_name, (top, top_name),
                          f"{counts.iloc[0]} of {len(named)} facilities named {r.brand} now under {top}; "
                          f"{r.ba_status} {r.ba_status_date or ''}, last reported {r.last_month}",
-                         "strong" if strong else "weak", since=r.ba_status_date or ""))
+                         strength, since=r.ba_status_date or ""))
 
     # Shared Business Numbers: two BA codes linked (through GHGRP or grants names) to the same CRA BN are usually one
     # legal entity or its successor. Strong, but still checked: a facility that changed hands can carry a BN across.
@@ -107,7 +112,13 @@ def suggest():
                           .where(company_identifiers.c.id_type == "business_number").distinct(), conn)
         _, listed = _petrinex_names(conn)  # every BA code's status, including codes that report no volumes
     info = ops.set_index("ba_code")
-    status = lambda c: info.ba_status[c] if c in info.index else listed.get(c, ("", ""))[1]
+
+    def status(code):
+        """A BA code's status: from the operators with volumes, else from Petrinex's full list ("" if unlisted)."""
+        if code in info.index:
+            return info.ba_status[code]
+        return listed.get(code, ("", ""))[1]
+
     for bn, group in bns[~bns.value.isin(PLACEHOLDER_BNS)].groupby("value"):
         names = dict(zip(group.main_ba_code, group.name))
         if len(names) < 2:
@@ -116,10 +127,13 @@ def suggest():
                                               -(info.facilities_active.get(c, 0) or 0)))
         parent = (ranked[0], names[ranked[0]])
         for child in ranked[1:]:
-            merged = "AMALGAMATED" in str(status(child))
-            rows.append(_row("successor" if merged else "subsidiary", child, names[child], parent,
+            # an amalgamated child was taken over by the parent, dated by its status change
+            kind, since = "subsidiary", ""
+            if "AMALGAMATED" in str(status(child)):
+                kind, since = "successor", info.ba_status_date.get(child) or ""
+            rows.append(_row(kind, child, names[child], parent,
                              f"same CRA Business Number {bn} (GHGRP/grants): related, but check which is the parent",
-                             "strong", since=(info.ba_status_date.get(child) or "") if merged else ""))
+                             "strong", since=since))
     return _merge(pd.DataFrame(rows, columns=REVIEW_COLUMNS))
 
 
@@ -132,7 +146,8 @@ def _merge(df):
         row = group.iloc[0].to_dict()
         row["evidence"] = "; ".join(dict.fromkeys(group.evidence))
         row["strength"] = min(group.strength, key=order.get)
-        row["kind"] = "successor" if (group.kind == "successor").any() else row["kind"]
+        if (group.kind == "successor").any():
+            row["kind"] = "successor"
         row["since"] = next((s for s in group.since if s), "")
         merged.append(row)
     return pd.concat([pd.DataFrame(merged, columns=REVIEW_COLUMNS), df[df.child_ba_code == ""]], ignore_index=True)

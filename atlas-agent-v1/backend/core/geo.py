@@ -7,11 +7,16 @@ def dms(value, west):
     """BCER's packed degrees-minutes-seconds as decimal degrees: latitude DDMMSSss (8 digits, "49085314" =
     49°08'53.14"), longitude DDDMMSSss (9 digits); `west` makes it negative. None when empty or not that shape."""
     digits = str(value or "").strip()
-    if not digits.isdigit() or len(digits) != (9 if west else 8):
+    expected_length = 8
+    if west:
+        expected_length = 9
+    if not digits.isdigit() or len(digits) != expected_length:
         return None
     degrees, minutes, seconds = int(digits[:-6]), int(digits[-6:-4]), int(digits[-4:]) / 100
     result = degrees + minutes / 60 + seconds / 3600
-    return -result if west else result
+    if west:
+        return -result
+    return result
 
 
 # BC's NTS grid location "Q-UUU-B/MMM-L-SS" (quarter unit, unit, block / map series, letter, sheet), normalized; the
@@ -24,7 +29,10 @@ def _from_east(index, per_row, alternate):
     """(row from the south, column from the east) of the index-th cell of a grid numbered from its south-east corner;
     `alternate` = rows run west, then east, then west again."""
     row, k = divmod(index, per_row)
-    return row, (per_row - 1 - k) if alternate and row % 2 else k
+    column = k
+    if alternate and row % 2:
+        column = per_row - 1 - k  # an odd row of an alternating grid runs the other way
+    return row, column
 
 
 UNIT_HEIGHT, UNIT_WIDTH = 0.5 / 60, 0.75 / 60  # a BC NTS grid unit: 30" of latitude by 45" of longitude
@@ -50,7 +58,9 @@ def nts_point(location):
     (30" x 45") from the south-east with every row running west; quarter units A south-east, B south-west, C north-west,
     D north-east. Checked against 26,379 BCER wells with surveyed coordinates (2026-10-20): median 0.17 km, 99% within
     0.35 km."""
-    m = NTS.fullmatch(location) if isinstance(location, str) else None
+    if not isinstance(location, str):
+        return None
+    m = NTS.fullmatch(location)
     if not m:
         return None
     quarter, unit, block, series, letter, sheet = m.groups()
@@ -64,23 +74,32 @@ def nts_point(location):
 
 def dls_parts(location):
     """(lsd, section, township, range) of a normalized DLS location as numbers, or None."""
-    m = DLS.fullmatch(location) if isinstance(location, str) else None
-    return tuple(int(x) for x in m.groups()) if m else None
+    if not isinstance(location, str):
+        return None
+    m = DLS.fullmatch(location)
+    if not m:
+        return None
+    return tuple(int(x) for x in m.groups())
 
 
 def area_key(location):
     """The grid cell around a normalized location, for "the wells near this facility": an NTS block ("H/094-B-16", 5' x
     7.5') or a DLS section ("12-84-14"); None for anything else."""
-    m = NTS.fullmatch(location) if isinstance(location, str) else None
-    if m:
-        _, _, block, series, letter, sheet = m.groups()
-        return f"{block}/{int(series):03d}-{letter}-{sheet}"
+    if isinstance(location, str):
+        m = NTS.fullmatch(location)
+        if m:
+            _, _, block, series, letter, sheet = m.groups()
+            return f"{block}/{int(series):03d}-{letter}-{sheet}"
     p = dls_parts(location)
-    return f"{p[1]}-{p[2]}-{p[3]}" if p else None
+    if not p:
+        return None
+    return f"{p[1]}-{p[2]}-{p[3]}"
 
 
 def normalize_location(text):
     """A survey location as one comparable string: upper case, no whitespace, no leading NTS / DLS
     ("NTS B- 038-J/094-H-02" -> "B-038-J/094-H-02", "DLS  16-12-084-14" -> "16-12-084-14")."""
-    s = re.sub(r"\s+", "", text).upper() if isinstance(text, str) else ""
+    if not isinstance(text, str):
+        return ""
+    s = re.sub(r"\s+", "", text).upper()
     return re.sub(r"^(NTS|DLS)", "", s)

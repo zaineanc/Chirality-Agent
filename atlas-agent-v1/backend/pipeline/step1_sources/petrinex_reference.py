@@ -187,19 +187,25 @@ def reference_rows(chunks):
         elif chunk["title"] == FACILITY_TITLE:
             for row in _rows(chunk, FACILITY_TITLE):
                 status = _status.search(row)
+                state, status_end = "UNKNOWN", None  # a row with no status found
+                if status:
+                    state, status_end = status.group(1).replace(" ", ""), status.end()
                 # Rows carried over a page break repeat; keyed by facility code, the last copy is kept
                 facilities[row[:11]] = {
                     "position": facilities.get(row[:11], {}).get("position", len(facilities)),
                     "facility_code": row[:11], "facility_type": row[2:4],
-                    "status": status.group(1).replace(" ", "") if status else "UNKNOWN",
+                    "status": state,
                     "operator_ba": None,  # set below, once the whole BA list is read
                     "row_text": row, "page": chunk.get("page")}
-                status_ends[row[:11]] = status.end() if status else None
+                status_ends[row[:11]] = status_end
 
     ba_names = {}
     for row in ba:
         name = _ba_name.match(row["row_text"])
-        ba_names.setdefault(row["ba_code"], name.group(1) if name else "")
+        legal_name = ""
+        if name:
+            legal_name = name.group(1)
+        ba_names.setdefault(row["ba_code"], legal_name)
     for code, facility in facilities.items():
         facility["operator_ba"] = _operator_code(facility["row_text"], status_ends[code], ba_names)
     return ba, list(facilities.values())

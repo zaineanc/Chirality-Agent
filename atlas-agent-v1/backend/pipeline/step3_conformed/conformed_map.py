@@ -21,7 +21,19 @@ def dls_keys(location):
     if not m:
         return None
     lsd, sec, twp, rge, mer = m.groups()
-    return (int(lsd) if lsd else None, int(sec), int(twp), int(rge), int(mer))
+    if lsd:
+        lsd = int(lsd)
+    else:
+        lsd = None  # a section-level location
+    return (lsd, int(sec), int(twp), int(rge), int(mer))
+
+
+def _levels(k):
+    """(level, key) pairs of dls_keys tuple `k`, finest first; no "well site" when it has no LSD."""
+    levels = [("well site", k), ("section", k[1:]), ("township", k[2:])]
+    if k[0] is None:
+        return levels[1:]
+    return levels
 
 
 def place(locations, wells):
@@ -34,9 +46,7 @@ def place(locations, wells):
         k = dls_keys(location)
         if not k:
             continue
-        for level, key in (("well site", k), ("section", k[1:]), ("township", k[2:])):
-            if level == "well site" and k[0] is None:
-                continue
+        for level, key in _levels(k):
             total = sums[level].setdefault(key, [0.0, 0.0, 0])
             total[0] += lat
             total[1] += lon
@@ -45,13 +55,12 @@ def place(locations, wells):
     for location in locations:
         k = dls_keys(location)
         found = (None, None, None)
-        for level, key in ((("well site", k), ("section", k[1:]), ("township", k[2:])) if k else ()):
-            if level == "well site" and k[0] is None:
-                continue
-            if key in sums[level]:
-                lat, lon, n = sums[level][key]
-                found = (lat / n, lon / n, level)
-                break
+        if k:
+            for level, key in _levels(k):
+                if key in sums[level]:
+                    lat, lon, n = sums[level][key]
+                    found = (lat / n, lon / n, level)
+                    break
         out.append(found)
     return pd.DataFrame(out, columns=["latitude", "longitude", "location_precision"])
 

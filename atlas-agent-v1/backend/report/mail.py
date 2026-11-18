@@ -15,7 +15,9 @@ _heading = re.compile(r"^(#{1,4})\s+(.*?)\s*$", re.MULTILINE)
 def _section_level(text):
     """The heading level the report's sections use (the prompt asks for ###; models sometimes write ##)."""
     levels = [len(m.group(1)) for m in _heading.finditer(text)]
-    return min(levels) if levels else 3
+    if not levels:
+        return 3
+    return min(levels)
 
 
 def format_report_to_html(text, source_map):
@@ -23,7 +25,9 @@ def format_report_to_html(text, source_map):
     level = _section_level(text)
 
     def heading(match):  # sections become <h2>, anything under them (e.g. one heading per operator) <h3>
-        tag = "h2" if len(match.group(1)) <= level else "h3"
+        tag = "h3"
+        if len(match.group(1)) <= level:
+            tag = "h2"
         return f"<{tag}>{match.group(2)}</{tag}>"
     text = _heading.sub(heading, text)
     text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", text)
@@ -60,7 +64,9 @@ def split_summary(report):
         return "", report
     level = len(match.group(1))
     end = re.compile(rf"^#{{1,{level}}}\s", re.MULTILINE).search(report, match.end())
-    stop = end.start() if end else len(report)
+    stop = len(report)  # no later heading: the summary runs to the end
+    if end:
+        stop = end.start()
     return report[match.end():stop].strip(), (report[:match.start()] + report[stop:]).strip()
 
 
@@ -104,7 +110,10 @@ def send_email(body, sources, receiver_email_list, data_note="", scope=""):
     check_recipients(receiver_email_list)
 
     html_body = build_email_from_body(body, sources, data_note)
-    subject = f"Operator Intelligence Report — {scope + ' — ' if scope else ''}{date.today().isoformat()}"
+    scope_part = ""
+    if scope:
+        scope_part = scope + " — "
+    subject = f"Operator Intelligence Report — {scope_part}{date.today().isoformat()}"
 
     with smtplib.SMTP("smtp.gmail.com", 587) as server:
         server.starttls()

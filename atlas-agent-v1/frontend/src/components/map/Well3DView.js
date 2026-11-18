@@ -7,7 +7,7 @@ import { getWell3d, getWellSheet } from "../../api/client";
 import WellLogView from "./WellLogView";
 import WellSectionView from "./WellSectionView";
 import DataTable, { fileName } from "../data/DataTable";
-import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
+import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";
 import { ChevronLeft, ChevronRight, Layers, RotateCcw, X } from "lucide-react";
 import { LITH, NOT_DESCRIBED, formationColours, rockText } from "./wellColours";
 import Icon from "../common/Icon";
@@ -28,7 +28,11 @@ const ramp = t => {
   const i = Math.min(RAMP.length - 2, Math.floor(x));
   return new THREE.Color(RAMP[i]).lerp(new THREE.Color(RAMP[i + 1]), x - i);
 };
-const num = (v, d = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: d }));
+// a number with thousands separators, "—" when missing
+const num = (v, d = 0) => {
+  if (v == null) return "—";
+  return Number(v).toLocaleString(undefined, { maximumFractionDigits: d });
+};
 const vec = ([e, n, tvd]) => new THREE.Vector3(e, -tvd, -n);
 const LABEL_GAP_M = 80;  // formation tops closer than this to the last labelled one get a ring but no label
 const MIN_LAYER_M = 3;  // a layer the well crosses in under this (vertical) is drawn this thick, so it stays visible
@@ -89,10 +93,17 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
     .filter(st => (!stageDay || st.date === stageDay) && (stageFrom == null || st.zone >= stageFrom) && (stageTo == null || st.zone <= stageTo))
     .sort((a, b) => `${a.date} ${a.start}`.localeCompare(`${b.date} ${b.start}`) || a.zone - b.zone), [data, stageDay, stageFrom, stageTo]);
   const drillDays = useMemo(() => [...(data?.losses || [])].filter(l => l.date).sort((a, b) => a.date.localeCompare(b.date)), [data]);
-  const steps = phase === "drilling" ? drillDays : phase === "completion" ? kept : [];
+  // the timeline's steps: drilling days, or the stages kept in pumping order (none in the whole-well view)
+  let steps = [];
+  if (phase === "drilling") steps = drillDays;
+  else if (phase === "completion") steps = kept;
   const at = Math.min(stepAt, Math.max(0, steps.length - 1));
-  const day = phase === "drilling" ? drillDays[at] : null;
-  const stage = phase === "completion" ? kept[at] : phase === "all" ? kept.find(st => st.zone === pickedStage) : null;
+  let day = null;
+  if (phase === "drilling") day = drillDays[at];
+  // the stage shown: the timeline's in Completion, the one picked in the whole-well view, none while drilling
+  let stage = null;
+  if (phase === "completion") stage = kept[at];
+  else if (phase === "all") stage = kept.find(st => st.zone === pickedStage);
   const filteredStages = stageDay || stageFrom != null || stageTo != null;
   useEffect(() => { setStepAt(0); }, [phase, stageDay, stageFrom, stageTo]);
   onPickStage.current = zone => {
@@ -105,8 +116,10 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
   useEffect(() => { if (sceneRef.current) sceneRef.current.background = new THREE.Color(cssColor(C.bg)); }, [theme]);
   // what the scene shows for the step: re-applied when the step, the filter or the scene changes
   useEffect(() => {
-    sceneApi.current?.({ phase, day, stage, kept: new Set(kept.map(st => st.zone)),
-                         pumped: new Set(phase === "completion" ? kept.slice(0, at).map(st => st.zone) : []) });
+    // the stages pumped before the current one (only Completion has an order to pump in)
+    let pumped = [];
+    if (phase === "completion") pumped = kept.slice(0, at).map(st => st.zone);
+    sceneApi.current?.({ phase, day, stage, kept: new Set(kept.map(st => st.zone)), pumped: new Set(pumped) });
   }, [phase, day, stage, kept, at, sceneVersion]);
 
   useEffect(() => {
@@ -176,12 +189,15 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
       if (f.top_md - labelled < LABEL_GAP_M) return;
       labelled = f.top_md;
       side += 1;
+      // labels alternate sides of the path, so close ones don't overlap
+      let shift = "-112%";
+      if (side % 2) shift = "12%";
       const div = document.createElement("div");
       div.textContent = `${f.name} · ${num(f.top_md)} m`;
       Object.assign(div.style, { color: C.textSoft, font: `12px ${getComputedStyle(document.body).fontFamily}`,
                                  background: C.float, padding: "1px 6px", borderRadius: "6px",
                                  borderLeft: `3px solid ${colours[f.name]}`,
-                                 transform: `translate(${side % 2 ? "12%" : "-112%"}, -50%)`, whiteSpace: "nowrap" });
+                                 transform: `translate(${shift}, -50%)`, whiteSpace: "nowrap" });
       const label = new CSS2DObject(div);
       label.position.copy(at);
       scene.add(label);
@@ -189,9 +205,10 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
     // frac stages: spheres coloured by proppant pumped
     const lo = Math.min(...props), hi = Math.max(...props);
     const stages = data.stages.map(st => {
+      let colour = 0x8a98aa;  // no proppant recorded: the path's grey
+      if (st.proppant_t != null) colour = ramp((st.proppant_t - lo) / (hi - lo || 1));
       const m = new THREE.Mesh(new THREE.SphereGeometry(15, 16, 12),
-                               new THREE.MeshStandardMaterial({ color: st.proppant_t == null ? 0x8a98aa : ramp((st.proppant_t - lo) / (hi - lo || 1)),
-                                                                emissive: 0x000000 }));
+                               new THREE.MeshStandardMaterial({ color: colour, emissive: 0x000000 }));
       m.position.copy(vec(st.xyz));
       m.userData = { ...st, base: m.material.color.clone() };
       scene.add(m);
@@ -281,7 +298,9 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
       progress.forEach(m => { scene.remove(m); m.geometry.dispose(); m.material.dispose(); });
       progress = [];
       pathTube.material.transparent = true;
-      pathTube.material.opacity = ph === "drilling" ? 0.16 : 1;
+      let pathOpacity = 1;
+      if (ph === "drilling") pathOpacity = 0.16;  // the path still to drill, faint
+      pathTube.material.opacity = pathOpacity;
       lateral.forEach(m => { m.visible = ph !== "drilling" || !d || m.userData.md <= d.to_md; });
       if (ph === "drilling" && d) {
         progress = [tubeBetween(0, d.from_md, 7, 0x8a98aa), tubeBetween(d.from_md, d.to_md, 14, 0xffd757)].filter(Boolean);
@@ -290,11 +309,21 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
         const z = m.userData.zone, current = !!st && st.zone === z;
         m.visible = ph !== "drilling" && keep.has(z);
         const later = ph === "completion" && !current && !pumped.has(z);
-        m.material.color.copy(current ? new THREE.Color(0xffd757) : later ? new THREE.Color(0x3a4a60) : m.userData.base);
-        m.material.emissive.setHex(current ? 0x554400 : 0x000000);
+        // the current stage gold, glowing and large; those still to pump dim; the rest in their proppant colour
+        let colour = m.userData.base, glow = 0x000000, opacity = 1, scale = 1;
+        if (current) {
+          colour = new THREE.Color(0xffd757);
+          glow = 0x554400;
+          scale = 2.4;  // large enough to find zoomed out
+        } else if (later) {
+          colour = new THREE.Color(0x3a4a60);
+          opacity = 0.45;
+        }
+        m.material.color.copy(colour);
+        m.material.emissive.setHex(glow);
         m.material.transparent = true;
-        m.material.opacity = later ? 0.45 : 1;
-        m.scale.setScalar(current ? 2.4 : 1);  // large enough to find zoomed out
+        m.material.opacity = opacity;
+        m.scale.setScalar(scale);
       });
     };
     let down = null;
@@ -305,7 +334,9 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
       mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(mouse, camera);
       const hit = ray.intersectObjects(stages.filter(m => m.visible))[0]?.object;
-      onPickStage.current(hit ? hit.userData.zone : null);
+      let zone = null;
+      if (hit) zone = hit.userData.zone;
+      onPickStage.current(zone);
     };
 
     const resize = () => {
@@ -327,7 +358,8 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
       const hit = ray.intersectObjects(stages.filter(m => m.visible))[0]?.object || null;
       if (hit !== lit) {
         lit = hit;
-        setHover(hit ? { ...hit.userData, x: e.clientX - r.left, y: e.clientY - r.top } : null);
+        if (hit) setHover({ ...hit.userData, x: e.clientX - r.left, y: e.clientY - r.top });
+        else setHover(null);
       } else if (hit) {
         setHover(h => h && { ...h, x: e.clientX - r.left, y: e.clientY - r.top });
       }
@@ -359,8 +391,58 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
     };
   }, [data, curve, range, props, layers, tab, colourKey, hiddenKey]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  const reach = data ? Math.hypot(data.path[data.path.length - 1][1], data.path[data.path.length - 1][2]) : 0;
-  const proppant = data ? data.stages.reduce((a, s) => a + (s.proppant_t || 0), 0) : 0;
+  let reach = 0, proppant = 0;
+  if (data) {
+    reach = Math.hypot(data.path[data.path.length - 1][1], data.path[data.path.length - 1][2]);
+    proppant = data.stages.reduce((a, s) => a + (s.proppant_t || 0), 0);
+  }
+  // the log and the data tables take the full width; 3D and Section share it with the side panel; a phone stacks
+  let bodyStyle = s.body, sectionStyle = s.stage, stageStyle = s.stage, sideStyle = s.side;
+  if (narrow) {
+    bodyStyle = s.bodyNarrow;
+    sectionStyle = { ...s.stage, flex: "none", minHeight: 520 };
+    stageStyle = { ...s.stage, flex: "none" };
+    sideStyle = s.sideNarrow;
+  } else if (tab === "log" || tab === "data") {
+    bodyStyle = s.bodyWide;
+  }
+  // the timeline's words: by day while drilling, by stage while completing
+  let previousLabel = "Previous stage", nextLabel = "Next stage", sliderLabel = "Stage, in pumping order";
+  let stepText = `${at + 1} of ${steps.length} pumped`;
+  if (phase === "drilling") {
+    previousLabel = "Previous day";
+    nextLabel = "Next day";
+    sliderLabel = "Drilling day";
+    stepText = `Day ${at + 1} of ${steps.length}`;
+  }
+  // the card over the scene: the drilling day, or the stage shown
+  let card = null;
+  if (day) {
+    card = (
+      <>
+        <b>Drilling · {longDate(day.date)}</b>
+        <div>{num(day.from_md)} → {num(day.to_md)} m MD · {num(day.to_md - day.from_md)} m drilled</div>
+        <div style={s.cardMuted}>Fluid lost {num(day.volume_m3, 1)} m³ · {formationAt(data.formations, day.to_md) || "—"} at the bit</div>
+      </>
+    );
+  } else if (stage) {
+    let startText = "";
+    if (stage.start) startText = ` ${stage.start}`;
+    card = (
+      <>
+        <b>Stage {stage.zone} · {longDate(stage.date)}{startText}</b>
+        <div>{num(stage.md, 1)} m MD · {stage.formation || formationAt(data.formations, stage.md) || "—"}</div>
+        <div style={s.cardMuted}>Proppant {num(stage.proppant_t, 1)} t · clean fluid {num(stage.clean_m3, 1)} m³</div>
+        <div style={s.cardMuted}>Pressure avg {num(stage.pressure_avg_mpa, 1)} / max {num(stage.pressure_max_mpa, 1)} MPa · ISIP {num(stage.isip_mpa, 1)} MPa · rate {num(stage.rate_avg_m3min, 1)} m³/min</div>
+      </>
+    );
+  }
+  // the rock-type key: the rock types of this well's formations, and "Not described" when some have none
+  let rockKey = [];
+  if (data && colourMode === "rock") {
+    rockKey = Object.entries(LITH).filter(([k]) => data.formations.some(f => f.rock?.code === k));
+    if (data.formations.some(f => !f.rock?.code)) rockKey.push(["", ["Not described", NOT_DESCRIBED]]);
+  }
   return createPortal(
     <div style={s.backdrop} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label={`3D well view: ${name || id}`} style={s.dialog}>
@@ -374,28 +456,28 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
         <div style={s.tabs} role="tablist" aria-label="Views">
           {TABS.map(([k, label]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-              style={{ ...s.tab, ...(tab === k ? s.tabOn : {}) }}>{label}</button>
+              style={styleIf(s.tab, tab === k, s.tabOn)}>{label}</button>
           ))}
         </div>
         {error && <div style={{ ...ui.alert, margin: 16 }}>{error}</div>}
         {!data && !error && <div style={{ ...ui.muted, padding: 22 }}>Loading…</div>}
         {data && (
-          <div style={tab === "log" || tab === "data" ? (narrow ? s.bodyNarrow : s.bodyWide) : narrow ? s.bodyNarrow : s.body}>
+          <div style={bodyStyle}>
             {tab === "log" && <WellLogView id={id} path={data.path} formations={data.formations} colours={colours} hidden={hiddenF} />}
-            {tab === "section" && <div style={narrow ? { ...s.stage, flex: "none", minHeight: 520 } : s.stage}><WellSectionView data={data} colours={colours} hidden={hiddenF} /></div>}
+            {tab === "section" && <div style={sectionStyle}><WellSectionView data={data} colours={colours} hidden={hiddenF} /></div>}
             {tab === "data" && <SheetTables id={id} sheets={data.sheets} narrow={narrow} />}
-            {tab === "3d" && <div style={narrow ? { ...s.stage, flex: "none" } : s.stage}>
+            {tab === "3d" && <div style={stageStyle}>
               <div style={s.tools}>
                 <div style={s.chips} role="group" aria-label="Colour the lateral by">
                   <span style={s.chipsLabel}>Lateral</span>
                   {Object.entries(data.log.labels).map(([k, label]) => (
                     <button key={k} type="button" onClick={() => setCurve(k)} aria-pressed={curve === k}
-                      style={{ ...ui.chip, ...(curve === k ? ui.chipOn : {}) }}>{label.split(" (")[0]}</button>
+                      style={styleIf(ui.chip, curve === k, ui.chipOn)}>{label.split(" (")[0]}</button>
                   ))}
                 </div>
                 <div style={s.chips}>
                   <button type="button" onClick={() => setLayers(v => !v)} aria-pressed={layers}
-                    style={{ ...ui.chip, ...(layers ? ui.chipOn : {}) }}><Icon as={Layers} />Layers</button>
+                    style={styleIf(ui.chip, layers, ui.chipOn)}><Icon as={Layers} />Layers</button>
                   <button type="button" style={ui.chip} onClick={() => resetView.current?.()}><Icon as={RotateCcw} />Reset</button>
                 </div>
               </div>
@@ -405,18 +487,18 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
                   {PHASES.map(([k, label]) => (
                     <button key={k} type="button" onClick={() => setPhase(k)} aria-pressed={phase === k}
                       disabled={(k === "drilling" && !drillDays.length) || (k === "completion" && !data.stages.length)}
-                      style={{ ...ui.chip, ...(phase === k ? ui.chipOn : {}) }}>{label}</button>
+                      style={styleIf(ui.chip, phase === k, ui.chipOn)}>{label}</button>
                   ))}
                 </div>
                 {phase !== "all" && steps.length > 0 && (
                   <div style={s.timeline}>
                     <button type="button" style={s.stepBtn} disabled={at === 0} onClick={() => setStepAt(at - 1)}
-                      aria-label={phase === "drilling" ? "Previous day" : "Previous stage"}><Icon as={ChevronLeft} /></button>
+                      aria-label={previousLabel}><Icon as={ChevronLeft} /></button>
                     <input type="range" min={0} max={steps.length - 1} value={at} onChange={e => setStepAt(+e.target.value)}
-                      style={s.range} aria-label={phase === "drilling" ? "Drilling day" : "Stage, in pumping order"} />
+                      style={s.range} aria-label={sliderLabel} />
                     <button type="button" style={s.stepBtn} disabled={at === steps.length - 1} onClick={() => setStepAt(at + 1)}
-                      aria-label={phase === "drilling" ? "Next day" : "Next stage"}><Icon as={ChevronRight} /></button>
-                    <span style={s.stepText}>{phase === "drilling" ? `Day ${at + 1} of ${steps.length}` : `${at + 1} of ${steps.length} pumped`}</span>
+                      aria-label={nextLabel}><Icon as={ChevronRight} /></button>
+                    <span style={s.stepText}>{stepText}</span>
                   </div>
                 )}
               </div>
@@ -425,7 +507,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
                   <span style={s.chipsLabel}>Stages</span>
                   <select style={s.select} aria-label="Pick a stage" value={stage?.zone ?? ""} disabled={phase === "drilling"}
                     onChange={e => {
-                      const z = e.target.value === "" ? null : +e.target.value;
+                      const z = selectNumber(e.target.value);
                       if (phase === "completion") { const k = kept.findIndex(st => st.zone === z); if (k >= 0) setStepAt(k); }
                       else setPickedStage(z);
                     }}>
@@ -436,11 +518,11 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
                     <option value="">All days</option>
                     {days.map(d => <option key={d} value={d}>{shortDate(d)} ({data.stages.filter(st => st.date === d).length})</option>)}
                   </select>
-                  <select style={s.select} aria-label="From stage" value={stageFrom ?? ""} onChange={e => setStageFrom(e.target.value === "" ? null : +e.target.value)}>
+                  <select style={s.select} aria-label="From stage" value={stageFrom ?? ""} onChange={e => setStageFrom(selectNumber(e.target.value))}>
                     <option value="">From stage {zones[0]}</option>
                     {zones.filter(z => stageTo == null || z <= stageTo).map(z => <option key={z} value={z}>From stage {z}</option>)}
                   </select>
-                  <select style={s.select} aria-label="To stage" value={stageTo ?? ""} onChange={e => setStageTo(e.target.value === "" ? null : +e.target.value)}>
+                  <select style={s.select} aria-label="To stage" value={stageTo ?? ""} onChange={e => setStageTo(selectNumber(e.target.value))}>
                     <option value="">To stage {zones[zones.length - 1]}</option>
                     {zones.filter(z => stageFrom == null || z >= stageFrom).map(z => <option key={z} value={z}>To stage {z}</option>)}
                   </select>
@@ -450,20 +532,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
                 </div>
               )}
               <div ref={mount} style={s.canvas}>
-                {(day || stage) && (
-                  <div style={s.card} aria-live="polite">
-                    {day ? <>
-                      <b>Drilling · {longDate(day.date)}</b>
-                      <div>{num(day.from_md)} → {num(day.to_md)} m MD · {num(day.to_md - day.from_md)} m drilled</div>
-                      <div style={s.cardMuted}>Fluid lost {num(day.volume_m3, 1)} m³ · {formationAt(data.formations, day.to_md) || "—"} at the bit</div>
-                    </> : <>
-                      <b>Stage {stage.zone} · {longDate(stage.date)}{stage.start ? ` ${stage.start}` : ""}</b>
-                      <div>{num(stage.md, 1)} m MD · {stage.formation || formationAt(data.formations, stage.md) || "—"}</div>
-                      <div style={s.cardMuted}>Proppant {num(stage.proppant_t, 1)} t · clean fluid {num(stage.clean_m3, 1)} m³</div>
-                      <div style={s.cardMuted}>Pressure avg {num(stage.pressure_avg_mpa, 1)} / max {num(stage.pressure_max_mpa, 1)} MPa · ISIP {num(stage.isip_mpa, 1)} MPa · rate {num(stage.rate_avg_m3min, 1)} m³/min</div>
-                    </>}
-                  </div>
-                )}
+                {card && <div style={s.card} aria-live="polite">{card}</div>}
                 {hover && (
                   <div style={{ ...s.tip, left: hover.x + 14, top: hover.y + 14 }}>
                     <b>Stage {hover.zone}</b> · {num(hover.md, 1)} m MD · {hover.date}<br />
@@ -476,12 +545,12 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
                 {range && <Scale label={`Lateral: ${data.log.labels[curve]}`} lo={range[0]} hi={range[1]} />}
                 {props.length > 0 && <Scale label="Proppant (t)" lo={Math.min(...props)} hi={Math.max(...props)} />}
                 <span style={s.legendItem}><span style={{ ...s.dot, background: "none", border: `2px solid ${C.textSoft}` }} />Formation top, in its formation's colour</span>
-                {colourMode === "rock" && [...Object.entries(LITH).filter(([k]) => data.formations.some(f => f.rock?.code === k)),
-                                           ...(data.formations.some(f => !f.rock?.code) ? [["", ["Not described", NOT_DESCRIBED]]] : [])]
-                  .map(([k, [label, colour]]) => <span key={k} style={s.legendItem}><span style={{ ...s.swatch, background: colour }} />{label}</span>)}
+                {rockKey.map(([k, [label, colour]]) => (
+                  <span key={k} style={s.legendItem}><span style={{ ...s.swatch, background: colour }} />{label}</span>
+                ))}
               </div>
             </div>}
-            {(tab === "3d" || tab === "section") && <aside style={narrow ? s.sideNarrow : s.side}>
+            {(tab === "3d" || tab === "section") && <aside style={sideStyle}>
               <dl style={s.rows}>
                 {[["TD", `${num(data.td_md)} m MD`], ["Max TVD", `${num(data.max_tvd)} m`],
                   ["Reach", `${num(reach)} m`], ["Stages", num(data.stages.length)],
@@ -500,7 +569,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
                 <span style={s.chipsLabel}>Colour</span>
                 {[["formation", "Formation"], ["rock", "Rock type"]].map(([k, label]) => (
                   <button key={k} type="button" onClick={() => setColourMode(k)} aria-pressed={colourMode === k}
-                    style={{ ...ui.chip, ...(colourMode === k ? ui.chipOn : {}) }}>{label}</button>
+                    style={styleIf(ui.chip, colourMode === k, ui.chipOn)}>{label}</button>
                 ))}
               </div>
               <ul style={s.list}>
@@ -508,7 +577,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
                   const on = !hiddenF.has(f.name);
                   return (
                     <li key={f.name}>
-                      <label style={{ ...s.listRow, ...(on ? {} : s.off) }} title={rockText(f)}>
+                      <label style={styleIf(s.listRow, !on, s.off)} title={rockText(f)}>
                         <input type="checkbox" checked={on} style={s.check} onChange={() => setHiddenF(h => {
                           const next = new Set(h);
                           if (next.has(f.name)) next.delete(f.name); else next.add(f.name);
@@ -536,8 +605,19 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
 const TABS = [["3d", "3D"], ["log", "Log"], ["section", "Section"], ["data", "Data"]];
 const PHASES = [["all", "All"], ["drilling", "Drilling"], ["completion", "Completion"]];
 const DATE = d => new Date(`${d}T12:00:00`);
-const shortDate = d => (d ? DATE(d).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
-const longDate = d => (d ? DATE(d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");
+const shortDate = d => {
+  if (!d) return "";
+  return DATE(d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+};
+const longDate = d => {
+  if (!d) return "";
+  return DATE(d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+};
+// a stage select's number, or null for its "" option (every stage)
+const selectNumber = value => {
+  if (value === "") return null;
+  return +value;
+};
 // the formation the hole is in at a measured depth (the last whose top is above it)
 const formationAt = (formations, md) => [...formations].reverse().find(f => f.top_md <= md)?.name;
 
@@ -556,22 +636,28 @@ function SheetTables({ id, sheets, narrow }) {
   const columns = useMemo(() => (sheet?.columns || []).map((label, i) => ({
     key: `c${i}`, label, value: r => r[i], digits: 4,
     // Excel keeps times of day as fractions of a day: shown as hh:mm in a column named so
-    format: v => (typeof v === "number" && /hh:mm/i.test(label) && v >= 0 && v < 1
-      ? `${String(Math.floor(v * 24)).padStart(2, "0")}:${String(Math.round((v * 1440) % 60) % 60).padStart(2, "0")}`
-      : typeof v === "number" ? v.toLocaleString(undefined, { maximumFractionDigits: 3 }) : String(v).replace("T00:00:00", ""))
+    format: v => {
+      if (typeof v === "number" && /hh:mm/i.test(label) && v >= 0 && v < 1) {
+        return `${String(Math.floor(v * 24)).padStart(2, "0")}:${String(Math.round((v * 1440) % 60) % 60).padStart(2, "0")}`;
+      }
+      if (typeof v === "number") return v.toLocaleString(undefined, { maximumFractionDigits: 3 });
+      return String(v).replace("T00:00:00", "");  // a date with no time of day: the date alone
+    }
   })), [sheet]);
+  let tableHeight = 560;
+  if (narrow) tableHeight = 420;
   return (
     <div style={s.sheets}>
       <div style={s.chips} role="group" aria-label="Sheet">
         {sheets.map(n => (
           <button key={n} type="button" aria-pressed={name === n} onClick={() => setName(n)}
-            style={{ ...ui.chip, ...(name === n ? ui.chipOn : {}) }}>{n}</button>
+            style={styleIf(ui.chip, name === n, ui.chipOn)}>{n}</button>
         ))}
       </div>
       {error && <div style={ui.alert}>{error}</div>}
       {!sheet && !error && <div style={ui.muted}>Loading {name}…</div>}
       {sheet && <DataTable key={name} collapsible={false} columns={columns} rows={sheet.rows} file={fileName(id, name)}
-        height={narrow ? 420 : 560} />}
+        height={tableHeight} />}
     </div>
   );
 }

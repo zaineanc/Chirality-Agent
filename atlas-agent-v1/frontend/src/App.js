@@ -73,8 +73,10 @@ function Gate() {
 }
 
 // On Benchmarks a member sees only its own operator (its peers anonymous); every other page lists the whole target list
-const scopeStatus = (status, account) => (!status || account.role === "admin" ? status
-  : { ...status, target_operators: (status.target_operators || []).filter(t => t.name === account.operator) });
+const scopeStatus = (status, account) => {
+  if (!status || account.role === "admin") return status;
+  return { ...status, target_operators: (status.target_operators || []).filter(t => t.name === account.operator) };
+};
 
 function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   const page = usePage();
@@ -103,8 +105,11 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
     setDemoBusy(true);
     try {
       setDemo(false);
-      const as = signedIn.role === "member" ? signedIn
-        : await getAccounts().then(list => list.find(a => a.demo) || list.find(a => a.role === "member"));
+      // a member runs it as itself; the admin as the account marked demo, else the first member
+      let as = signedIn;
+      if (signedIn.role !== "member") {
+        as = await getAccounts().then(list => list.find(a => a.demo) || list.find(a => a.role === "member"));
+      }
       if (!as?.operator) throw new Error("no member account to run it as");
       onDemoAccount(as);
       await prepareDemo(DEMO_WELL, [as.operator]);
@@ -127,13 +132,15 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
     statusState.reload();
     window.location.hash = "#/";
   };
-  const demoStep = demo ? STEPS[demo.step] : null;
+  let demoStep = null;
+  if (demo) demoStep = STEPS[demo.step];
   useEffect(() => {  // each step shows its page
     if (!demoStep) return;
     const path = PAGES.find(p => p.key === demoStep.page)?.path ?? "";
     if (window.location.hash.replace(/^#\/?/, "") !== path) window.location.hash = `#/${path}`;
   }, [demoStep]);
-  const dataVersion = demo ? `${warmup.version}|demo${demo.run}` : warmup.version;
+  let dataVersion = warmup.version;
+  if (demo) dataVersion = `${warmup.version}|demo${demo.run}`;
   const status = statusState.status;
   const benchStatus = React.useMemo(() => scopeStatus(statusState.status, account), [statusState.status, account]);
   // The Data overview and Sources fill the window and never scroll on a wide screen (their panels scroll inside); on a phone they scroll
@@ -144,8 +151,10 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
 
   useEffect(() => {
     if (job?.status === "done" && REPORT_KINDS.includes(job.kind) && job.result?.report !== undefined) {
-      setLastReport(prev => (prev?.started_at === job.started_at ? prev
-        : { started_at: job.started_at, finished_at: job.finished_at, result: job.result }));
+      setLastReport(prev => {
+        if (prev?.started_at === job.started_at) return prev;  // the same report: no re-render
+        return { started_at: job.started_at, finished_at: job.finished_at, result: job.result };
+      });
     }
   }, [job]);
 
@@ -173,7 +182,9 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
     if (firstRun.current === undefined) { firstRun.current = latestRun?.run_id || null; return; }
     if (latestRun && latestRun.run_id !== firstRun.current) {
       firstRun.current = latestRun.run_id;
-      toast(latestRun.failed ? `Update: ${latestRun.failed} failed` : "Update done",
+      let title = "Update done";
+      if (latestRun.failed) title = `Update: ${latestRun.failed} failed`;
+      toast(title,
             { description: latestRun.lines.slice(0, 2).join(" · "),
               action: { label: "Details", onClick: () => { window.location.hash = "#/sources"; } } });
     }
@@ -185,29 +196,60 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
                             onOpen={() => latestRun && setSeenRun(latestRun.run_id)} />;
 
   const reportRunning = job?.status === "running" && REPORT_KINDS.includes(job.kind);
-  const progress = warmup.phase === "refreshing" ? <Refreshing warmup={warmup.warmup} />
-    : warmup.phase === "ready" && loading.length ? (
-      <LoadProgress key="loading" variant="floating" label={`Loading ${[...new Set(loading.map(t => t.label))].join(", ")}`} />
-    ) : null;
-  const badges = { report: reportRunning ? "Writing" : lastReport && seen !== lastReport.started_at ? "New" : null };
+  // the progress pill: the pages' data prepared again after an update, else the calls loading once the app is ready
+  let progress = null;
+  if (warmup.phase === "refreshing") {
+    progress = <Refreshing warmup={warmup.warmup} />;
+  } else if (warmup.phase === "ready" && loading.length) {
+    const labels = [...new Set(loading.map(t => t.label))].join(", ");
+    progress = <LoadProgress key="loading" variant="floating" label={`Loading ${labels}`} />;
+  }
+  // the Report tab's badge: a report being written, or one the user hasn't opened yet
+  let reportBadge = null;
+  if (reportRunning) reportBadge = "Writing";
+  else if (lastReport && seen !== lastReport.started_at) reportBadge = "New";
+  const badges = { report: reportBadge };
+
+  let shellStyle = s.shell, mainStyle = s.main;
+  if (fixed) {
+    shellStyle = { ...s.shell, ...s.fixed };
+    mainStyle = { ...s.main, ...s.mainFixed };
+  }
+  // what the demo hands each page: Home its step, Benchmarks the view to open (and the demo's well when the step picks
+  // one); the Report page shows no report or job during the demo
+  let homeDemo = null, shownReport = lastReport, shownJob = job, benchTour = null;
+  if (demo) {
+    homeDemo = { run: demo.run, step: demoStep, operator: demo.operator, well: demo.well };
+    shownReport = null;
+    shownJob = null;
+  }
+  if (demoStep?.bench) {
+    let well = "";
+    if (demoStep.bench.well) well = demo.well || "";
+    benchTour = { ...demoStep.bench, well, at: demo.step };
+  }
+  const goToStep = n => setDemoState(d => {
+    if (!d) return d;
+    return { ...d, step: n };
+  });
 
   return (
-    <div style={fixed ? { ...s.shell, ...s.fixed } : s.shell}>
+    <div style={shellStyle}>
       <Toaster theme="dark" position="bottom-right" toastOptions={{ style: TOAST }} />
       <TopNav active={page} badges={badges} overMap={page === "home"} bell={bell} account={account} onSignOut={onSignOut} />
-      <main style={fixed ? { ...s.main, ...s.mainFixed } : s.main}>
+      <main style={mainStyle}>
         {/* Kept mounted while hidden, so a running job's log and the chosen operators survive a visit to another page */}
         <div hidden={page !== "home"}>
           <ErrorBoundary><HomePage statusState={statusState} jobState={jobState} reportReady={!!lastReport} visible={page === "home"} dataVersion={dataVersion}
-            demo={demo ? { run: demo.run, step: demoStep, operator: demo.operator, well: demo.well } : null} onDemo={startDemo}
+            demo={homeDemo} onDemo={startDemo}
             mapRequest={mapRequest} /></ErrorBoundary>
         </div>
         {page !== "home" && (
           <ErrorBoundary key={page}>
-            {page === "report" && <ReportPage report={demo ? null : lastReport} job={demo ? null : job} reportRunning={!demo && reportRunning} />}
+            {page === "report" && <ReportPage report={shownReport} job={shownJob} reportRunning={!demo && reportRunning} />}
             {page === "data" && <DataPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} demoTarget={demo?.operator} />}
             {page === "benchmarks" && <BenchmarkPage status={benchStatus} dataVersion={dataVersion} account={account} onShowOnMap={showOnMap}
-              tour={demoStep?.bench ? { ...demoStep.bench, well: demoStep.bench.well ? demo.well || "" : "", at: demo.step } : null} />}
+              tour={benchTour} />}
             {page === "incidents" && <IncidentsPage status={status} dataVersion={dataVersion} />}
             {page === "acquisitions" && <AcquisitionsPage status={status} dataVersion={dataVersion} />}
             {page === "exports" && <ExportsPage dataVersion={dataVersion} />}
@@ -217,7 +259,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
       </main>
       {page !== "home" && !fixed && <Footer />}
       {demo && <DemoTour step={demo.step} busy={demoBusy} onExit={exitDemo} operator={demo.operator}
-        onStep={n => setDemoState(d => (d ? { ...d, step: n } : d))} />}
+        onStep={goToStep} />}
       <LoadingScreen {...warmup} />
       {progress}
     </div>
@@ -228,9 +270,13 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
 function Refreshing({ warmup }) {
   const steps = warmup?.steps || [];
   const finished = steps.filter(st => st.state === "done" || st.state === "error").length;
-  const running = steps.some(st => st.state === "running") ? 0.5 : 0;
+  // a step under way counts as half done
+  let running = 0;
+  if (steps.some(st => st.state === "running")) running = 0.5;
+  let share = null;
+  if (steps.length) share = (finished + running) / steps.length;
   return <LoadProgress key="refreshing" variant="floating" delay={0} label="Loading new data"
-    steps={steps.map(st => ({ label: st.label, state: st.state }))} share={steps.length ? (finished + running) / steps.length : null} />;
+    steps={steps.map(st => ({ label: st.label, state: st.state }))} share={share} />;
 }
 
 // the app's toasts (sonner), in Atlas's palette

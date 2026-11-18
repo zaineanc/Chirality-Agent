@@ -54,13 +54,16 @@ class BusinessAssociatesSource(PipelineSource):
         merged = b[b.amalgamated_into.notna()]
         unknown = int((~merged.amalgamated_into.isin(b.ba_code)).sum())
         bad_dates = int((merged.status_date.notna() & ~merged.status_date.fillna("").str.match(_date)).sum())
+        into_itself = merged.ba_code == merged.amalgamated_into
         return [
             quality.min_rows(b[b.province == "AB"], 15_000, "Alberta business associates"),
             quality.min_rows(b[b.province == "SK"], 15_000, "Saskatchewan business associates"),
             quality.unique(b, ["ba_code"]),
-            quality.Check("amalgamated into a listed code", "pass" if not unknown else "warn", f"{unknown} not listed",
+            quality.Check("amalgamated into a listed code", quality.pass_or(not unknown, "warn"),
+                          f"{unknown} not listed",
                           "the code a company was amalgamated into should be in the lists"),
-            quality.Check("amalgamation dates are YYYY-MM-DD", "pass" if not bad_dates else "warn", f"{bad_dates} not", ""),
-            quality.Check("no company amalgamated into itself", "pass" if not (merged.ba_code == merged.amalgamated_into).any()
-                          else "fail", str(int((merged.ba_code == merged.amalgamated_into).sum())), ""),
+            quality.Check("amalgamation dates are YYYY-MM-DD", quality.pass_or(not bad_dates, "warn"),
+                          f"{bad_dates} not", ""),
+            quality.Check("no company amalgamated into itself", quality.pass_or(not into_itself.any()),
+                          str(int(into_itself.sum())), ""),
         ]

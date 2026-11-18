@@ -39,6 +39,13 @@ def _facility_line(conn, codes, source_id):
             f"water handling (disposal stations, water hubs) by status: {counts(water.status)}.")
 
 
+def _formation_name(names, code):
+    """A formation's name from BCER's code list, in title case; the code itself when the list lacks it."""
+    if code in names:
+        return names[code].title()
+    return code
+
+
 def _formation_line(conn, codes, since, window, source_id):
     p = bc_well_production.c
     df = pd.read_sql(select(p.formation_code, p.gas_e3m3, p.oil_m3, p.cond_m3)
@@ -50,7 +57,7 @@ def _formation_line(conn, codes, since, window, source_id):
     if not by_formation.sum():
         return ""
     names = _names(conn, "FORT")
-    shares = ", ".join(f"{names[f].title() if f in names else f} {b / by_formation.sum():.1%}"
+    shares = ", ".join(f"{_formation_name(names, f)} {b / by_formation.sum():.1%}"
                        for f, b in by_formation.head(FORMATIONS).items())
     return (f"British Columbia production by formation [{source_id}], last 12 months ({_span(window)}), share of boe: "
             f"{shares}.")
@@ -71,8 +78,13 @@ def _injection_line(conn, codes, since, latest, source_id):
             by_scheme = rows.dropna(subset=["project_type"]).groupby("project_type").wa_num.nunique()
             if len(by_scheme) and kind.startswith("water"):
                 detail += "; schemes: " + ", ".join(f"{schemes.get(t, t).lower()} {n:,} wells" for t, n in by_scheme.items())
-            parts.append(f"{label} {_fmt(rows.volume.sum())} {unit}" + (f" ({detail})" if kind.startswith("water") else ""))
-    return f"British Columbia injection and disposal [{source_id}], last 12 months: " + ", ".join(parts) + "." if parts else ""
+            part = f"{label} {_fmt(rows.volume.sum())} {unit}"
+            if kind.startswith("water"):  # well and scheme counts for water only
+                part += f" ({detail})"
+            parts.append(part)
+    if not parts:
+        return ""
+    return f"British Columbia injection and disposal [{source_id}], last 12 months: " + ", ".join(parts) + "."
 
 
 def _completion_line(conn, codes, since, latest, today, source_id):
@@ -86,10 +98,13 @@ def _completion_line(conn, codes, since, latest, today, source_id):
     recent = fracs[(fracs.date.str[:7] > since) & (fracs.date.str[:7] <= latest)]  # the weekly file runs ahead
     names = _names(conn, "FORT")
     by_formation = recent.formation_code.fillna("unknown").value_counts().head(FORMATIONS)
-    formations = ", ".join(f"{names[f].title() if f in names else f} {n:,}" for f, n in by_formation.items())
+    formations = ", ".join(f"{_formation_name(names, f)} {n:,}" for f, n in by_formation.items())
+    formations_part = ""
+    if formations:
+        formations_part = f", by formation: {formations}"
     return (f"British Columbia completions [{source_id}] (completion and workover records): wells fractured "
             + ", ".join(f"{y} {int(wells.get(y, 0)):,}" for y in years) + f" ({today.year} to date); fracture operations "
-            f"in the last 12 months {len(recent):,}" + (f", by formation: {formations}" if formations else "") + ".")
+            f"in the last 12 months {len(recent):,}" + formations_part + ".")
 
 
 def bc_evidence(ba_codes, number, today):
@@ -114,5 +129,7 @@ def bc_evidence(ba_codes, number, today):
                                    _completion_line(conn, codes, since, latest, today, source_id)) if line]
     if not lines:
         return "", {}
-    source = BCER_PRODUCTION_SOURCE + (", facility list (facindex)" if facilities else "")
+    source = BCER_PRODUCTION_SOURCE
+    if facilities:
+        source += ", facility list (facindex)"
     return "\n".join(lines), {source_id: {"source": source, "url": BCER_SITE, "retrieved_at": loaded["loaded_at"][:10]}}

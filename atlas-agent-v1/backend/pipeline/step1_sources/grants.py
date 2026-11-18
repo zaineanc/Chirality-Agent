@@ -94,7 +94,7 @@ class FederalGrantsSource(PipelineSource):
 
     def checks(self, tables, links):
         grants = tables[federal_grants]
-        linked = float(links.ba_code.notna().mean()) if len(links) else 1.0
+        linked = quality.share(links.ba_code.notna())
         return [
             quality.unique(grants, ["agreement_key"]),
             quality.share_filled(grants, "value", 0.95),

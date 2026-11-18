@@ -134,7 +134,10 @@ def test_runner_skips_unchanged_and_keeps_silver_when_checks_fail(temp_pipeline)
             return {federal_grants: rows}, pd.DataFrame(columns=["published_name", "business_number", "ba_code", "method"])
 
         def checks(self, tables, links):
-            return [quality.Check("demo", "fail" if self.fail else "pass", "", "")]
+            status = "pass"
+            if self.fail:
+                status = "fail"
+            return [quality.Check("demo", status, "", "")]
 
     src = Fake()
     assert runner.run_source(src) == "new" and runner.run_source(src) == "unchanged"

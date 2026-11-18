@@ -23,7 +23,8 @@ export default function DealTimeline({ target, moves, production }) {
   const real = useMemo(() => timelineMoves(moves), [moves]);
   const months = useMemo(() => {
     if (target && production?.length) return production.map(r => r.month);
-    const last = real.reduce((m, r) => (r.get("month") > m ? r.get("month") : m), FROM);
+    let last = FROM;  // the latest month with a move
+    for (const r of real) if (r.get("month") > last) last = r.get("month");
     return monthsBetween(FROM, last);
   }, [target, production, real]);
   const perMonth = (pick) => {
@@ -36,26 +37,35 @@ export default function DealTimeline({ target, moves, production }) {
   if (!months.length) return null;
   if (target) {
     const deals = dealMarks(real, months);
-    const showing = mark === "deals" && !deals.length ? "all" : mark || (deals.length ? "deals" : "all");
-    const marks = showing === "deals" ? deals : dealMarks(real, months, { min: 0 });
+    // The Mark chip picked, deals by default; all moves when there is no deal to show
+    let showing = mark;
+    if (!showing) showing = "deals";
+    if (showing === "deals" && !deals.length) showing = "all";
+    let marks = deals;
+    if (showing !== "deals") marks = dealMarks(real, months, { min: 0 });
     const boe = (production || []).map(r => r.boe_per_day);
     const producing = boe.some(v => v);
     // only what has data: no production line without volumes, no Mark chips without a deal to choose, no facility
     // columns or marks without a move in the chart's months
     const moved = marks.length > 0;
     if (!producing && !moved) return null;
+    const legend = [];
+    if (producing) legend.push({ label: `Prod. (${BOE_D})`, color: BLUE });
+    if (moved) {
+      let markLabel = "Fac. bought/sold";
+      if (showing === "deals") markLabel = "Deal (10+ fac. or merger)";
+      legend.push({ label: markLabel, color: C.textSoft, dashed: true });
+    }
     return (
       <div style={s.stack}>
         <div style={s.top}>
-          <Legend items={[...(producing ? [{ label: `Prod. (${BOE_D})`, color: BLUE }] : []),
-                          ...(moved ? [{ label: showing === "deals" ? "Deal (10+ fac. or merger)" : "Fac. bought/sold",
-                                         color: C.textSoft, dashed: true }] : [])]} />
+          <Legend items={legend} />
           {deals.length > 0 && (
             <div style={s.chips} role="group" aria-label="Mark">
               <span style={s.chipsLabel}>Mark</span>
               {[["deals", "Deals"], ["all", "All"]].map(([key, label]) => (
                 <button key={key} type="button" aria-pressed={showing === key} onClick={() => setMark(key)}
-                  style={{ ...ui.chip, padding: "4px 11px", ...(showing === key ? ui.chipOn : {}) }}>{label}</button>
+                  style={{ ...ui.chip, padding: "4px 11px", ...(showing === key && ui.chipOn) }}>{label}</button>
               ))}
             </div>
           )}
@@ -91,12 +101,16 @@ export default function DealTimeline({ target, moves, production }) {
 function Legend({ items }) {
   return (
     <div style={s.legend}>
-      {items.map(i => (
-        <span key={i.label} style={s.item}>
-          <span style={i.dashed ? { ...s.key, background: "none", borderTop: `2px dashed ${i.color}`, height: 0 }
-            : { ...s.key, background: i.color }} />{i.label}
-        </span>
-      ))}
+      {items.map(i => {
+        // A dashed key stands for the marks' dashed lines; a solid one for a series
+        let keyStyle = { ...s.key, background: i.color };
+        if (i.dashed) keyStyle = { ...s.key, background: "none", borderTop: `2px dashed ${i.color}`, height: 0 };
+        return (
+          <span key={i.label} style={s.item}>
+            <span style={keyStyle} />{i.label}
+          </span>
+        );
+      })}
     </div>
   );
 }

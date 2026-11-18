@@ -83,7 +83,10 @@ def update_source(source):
     print(f"[{source.key}] {len(chunks)} chunks: {len(chunks) - len(missing)} unchanged, {len(missing)} to embed")
 
     # The model loads only when something is new: with every chunk cached, its size comes from the cache
-    size = len(next(iter(cache.values()))) if cache and not missing else get_model().get_sentence_embedding_dimension()
+    if cache and not missing:
+        size = len(next(iter(cache.values())))
+    else:
+        size = get_model().get_sentence_embedding_dimension()
     embeddings = np.zeros((len(chunks), size), dtype="float32")
     for i, k in enumerate(keys):
         if k in cache:
@@ -113,7 +116,10 @@ def update_all_sources(keys=None):
     from ..db import get_engine
     if keys:  # the update log's names, as this update names its steps
         keys = [update_log.UPDATE_NAMES.get(k, k) for k in keys]
-    run = update_log.start(get_engine(), sources=keys) if keys else update_log.start(get_engine())
+    if keys:
+        run = update_log.start(get_engine(), sources=keys)
+    else:
+        run = update_log.start(get_engine())
     try:
         with progress("Updating data", total=_step_count(keys)) as steps:
             return _update_all(keys, steps)
@@ -130,8 +136,12 @@ def _picked(keys):
         return list(SOURCES), ["AB", "SK"], None, None
     keys = set(keys)
     provinces = [p for p, k in (("AB", "volumetric_ab"), ("SK", "volumetric_sk")) if "volumetric" in keys or k in keys]
-    aer = None if "aer" in keys else [k for k in DATASETS if k in keys]
-    pipeline = None if "pipeline" in keys else [s.key for s in PIPELINE if s.key in keys]
+    aer = None  # "aer" picks every AER dataset
+    if "aer" not in keys:
+        aer = [k for k in DATASETS if k in keys]
+    pipeline = None  # "pipeline" picks every pipeline source
+    if "pipeline" not in keys:
+        pipeline = [s.key for s in PIPELINE if s.key in keys]
     return [k for k in SOURCES if k in keys], provinces, aer, pipeline
 
 
@@ -156,8 +166,11 @@ def _update_all(keys, steps):
         steps.advance()
 
     for province in provinces:  # Petrinex volumes, one province after the other
-        key = "volumetric" if province == "AB" else "volumetric_sk"
-        steps.item(f"Petrinex volumes ({'Alberta' if province == 'AB' else 'Saskatchewan'})")
+        if province == "AB":
+            key, name = "volumetric", "Alberta"
+        else:
+            key, name = "volumetric_sk", "Saskatchewan"
+        steps.item(f"Petrinex volumes ({name})")
         try:
             if update_volumetric(province=province):
                 failed.append(key)
@@ -168,13 +181,20 @@ def _update_all(keys, steps):
 
     if aer is None or aer:
         steps.item("AER datasets")
-        failed += update_aer(aer) if aer else update_aer()  # each AER dataset fails on its own
+        # each AER dataset fails on its own
+        if aer:
+            failed += update_aer(aer)
+        else:
+            failed += update_aer()
         steps.advance()
 
     # Medallion pipeline sources (bronze → silver): after Petrinex, whose names they are linked to
     if pipeline is None or pipeline:
         steps.item("GHGRP, grants and Petrinex lists")
-        failed += run_pipeline_sources(pipeline) if pipeline else run_pipeline_sources()
+        if pipeline:
+            failed += run_pipeline_sources(pipeline)
+        else:
+            failed += run_pipeline_sources()
         steps.advance()
 
     # Company IDs from all the names and codes now stored, plus the confirmed rows of reference/company_review.csv
@@ -219,7 +239,10 @@ def _update_all(keys, steps):
     steps.item("Map")
     try:
         built, seconds = prepare_map()
-        print(f"[map] {'Built' if built else 'Already up to date'} ({seconds:.0f} s)")
+        outcome = "Already up to date"
+        if built:
+            outcome = "Built"
+        print(f"[map] {outcome} ({seconds:.0f} s)")
     except Exception as e:
         print(f"[map] Not prepared [{alerts.record('map_cache', e).code}]: it is built on the first visit instead: {e}")
         failed.append("map_cache")

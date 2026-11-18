@@ -8,7 +8,11 @@ import { monthAtRate, rateUnit } from "../../utils/rate";
 
 // The right-hand panel for one clicked point: a well, a facility or a pipeline incident (GET /map/detail). Related points
 // (a well's facilities and nearby incidents, a facility's wells) are links that open their own details.
-const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits }));
+// a number with thousands separators, "—" when missing
+const num = (v, digits = 0) => {
+  if (v == null) return "—";
+  return Number(v).toLocaleString(undefined, { maximumFractionDigits: digits });
+};
 const statusLabel = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
 const PRECISION = { "NTS unit": "approx. (NTS unit)", section: "approx. (section)", township: "approx. (township)" };
 
@@ -88,19 +92,36 @@ export const wellLabel = w => w.label || `WA ${w.id}`;
 const REGULATOR = { BC: "BCER", AB: "AER", SK: "SK Energy and Resources" };
 const INCIDENT_TITLE = { bcer: "Pipeline incident", aer: "Release", sk: "Incident" };
 
+// a related well as a link: its name with its number, or just the number when it has no name
+const wellLink = w => {
+  let label = wellLabel(w);
+  if (w.name) label = `${w.name} (${wellLabel(w)})`;
+  return { kind: "well", id: w.id, label };
+};
+
 function Well({ d, siblings, onOpen, onClose, onMore, on3d, rate }) {
   const p = d.production || {};
   const boe = (p.boe_day || []).map((v, i) => monthAtRate(v, p.months[i], rate));
+  let status = statusLabel[d.status] || d.status;
+  if (d.fluid) status += ` (${d.fluid})`;
+  // Alberta calls a well that stopped "inactive", BC "dormant"
+  let dormantLabel = "Dormant since";
+  if (d.dormant?.kind === "AB inactive") dormantLabel = "Inactive since";
+  let fractured = null;
+  if (d.fracs > 1) fractured = `${d.fracs} fracs since 2022`;
+  else if (d.fracs) fractured = `${d.fracs} frac since 2022`;
+  // a monthly volume is a whole number; a daily rate keeps one decimal
+  let digits = 1;
+  if (rate === "month") digits = 0;
   return (
     <Panel title={d.name || `Well ${d.licence || d.id}`} sub={`${wellLabel(d)} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore} on3d={on3d}>
-      <Rows rows={[["Status", `${statusLabel[d.status] || d.status}${d.fluid ? ` (${d.fluid})` : ""}`], ["Field", d.field], ["Formation", d.formations?.join(", ")],
+      <Rows rows={[["Status", status], ["Field", d.field], ["Formation", d.formations?.join(", ")],
                    ["Location", d.location], ["Group", d.group], ["Spud", d.spud_dates?.join(", ")],
-                   [d.dormant?.kind === "AB inactive" ? "Inactive since" : "Dormant since", d.dormant?.dormancy_date],
-                   ["Fractured", d.fracs ? `${d.fracs} frac${d.fracs > 1 ? "s" : ""} since 2022` : null],
+                   [dormantLabel, d.dormant?.dormancy_date],
+                   ["Fractured", fractured],
                    ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} />
-      <Trend title="Production" months={p.months} values={boe} unit={rateUnit(rate)} digits={rate === "month" ? 0 : 1} />
-      <Links title="Same-point wells" onOpen={onOpen}
-        items={siblings.map(w => ({ kind: "well", id: w.id, label: `${w.name || wellLabel(w)}${w.name ? ` (${wellLabel(w)})` : ""}` }))} />
+      <Trend title="Production" months={p.months} values={boe} unit={rateUnit(rate)} digits={digits} />
+      <Links title="Same-point wells" onOpen={onOpen} items={siblings.map(wellLink)} />
       <Links title="Site facilities" onOpen={onOpen}
         items={d.facilities.map(f => ({ kind: "facility", id: f.id, label: `${f.name || f.id} (${f.id})` }))} />
       <Links title="Incidents ≤1 km" onOpen={onOpen}
@@ -112,52 +133,79 @@ function Well({ d, siblings, onOpen, onClose, onMore, on3d, rate }) {
 function Facility({ d, onOpen, onClose, onMore }) {
   const p = d.production || {};
   const gas = p.prod_gas || [];
+  // the location with how precise it is when it is only a survey unit's centre
+  let location = null;
+  if (d.location) {
+    location = d.location;
+    if (PRECISION[d.precision]) location += `, ${PRECISION[d.precision]}`;
+  }
   return (
     <Panel title={d.name || d.id} sub={`${d.id} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore}>
       <Rows rows={[["Type", d.type], ["Status", d.status],
-                   ["Location", d.location ? `${d.location}${PRECISION[d.precision] ? `, ${PRECISION[d.precision]}` : ""}` : null]]} />
+                   ["Location", location]]} />
       <Trend title="Gas" months={p.months} values={gas} unit="10³m³/mo" />
       {p.flare_gas && <Trend title="Flared" months={p.months} values={p.flare_gas} unit="10³m³/mo" digits={1} />}
       {d.operators?.length > 0 && (
         <div style={s.block}>
           <span style={ui.label}>Operators</span>
-          {d.operators.map((o, i) => (
-            <div key={i} style={s.history}>
-              <span>{o.name || o.operator}</span>
-              <span style={s.unit}>{o.start}{o.end ? ` – ${o.end}` : " – now"}</span>
-            </div>
-          ))}
+          {d.operators.map((o, i) => {
+            let end = " – now";
+            if (o.end) end = ` – ${o.end}`;
+            return (
+              <div key={i} style={s.history}>
+                <span>{o.name || o.operator}</span>
+                <span style={s.unit}>{o.start}{end}</span>
+              </div>
+            );
+          })}
         </div>
       )}
-      <Links title="Site wells" onOpen={onOpen}
-        items={d.wells.map(w => ({ kind: "well", id: w.id, label: `${w.name || wellLabel(w)}${w.name ? ` (${wellLabel(w)})` : ""}` }))} />
+      <Links title="Site wells" onOpen={onOpen} items={d.wells.map(wellLink)} />
     </Panel>
   );
 }
 
 function Pipeline({ d, onClose }) {
-  const title = d.province === "BC" ? `${d.type || "Pipeline"} pipeline` : d.type === "Flowline" ? "Flowline" : "Pipeline";
+  // BC names each pipeline's type; elsewhere only flowlines are told apart
+  let title = "Pipeline";
+  if (d.province === "BC") title = `${d.type || "Pipeline"} pipeline`;
+  else if (d.type === "Flowline") title = "Flowline";
+  let length = null;
+  if (d.length_m != null) length = `${num(d.length_m / 1000, 2)} km`;
+  let diameter = null;
+  if (d.diameter_mm != null) diameter = `${num(d.diameter_mm, 1)} mm`;
+  // federally regulated lines are the CER's, the rest the province's regulator
+  let regulator = REGULATOR[d.province];
+  if (d.authority === "CER") regulator = "CER";
   return (
     <Panel title={title} sub={`${d.licence || d.id} · ${d.operator_name || d.operator || ""}`} onClose={onClose}>
       <Rows rows={[["Name", d.name], ["Substance", d.substance], ["Status", d.status],
-                   ["Length", d.length_m != null ? `${num(d.length_m / 1000, 2)} km` : null],
-                   ["Diameter", d.diameter_mm != null ? `${num(d.diameter_mm, 1)} mm` : null], ["Material", d.material],
+                   ["Length", length],
+                   ["Diameter", diameter], ["Material", d.material],
                    ["From", d.from_location], ["To", d.to_location],
                    ["Approved", d.approval_date], ["Cancelled", d.cancel_date],
-                   ["Regulator", d.authority === "CER" ? "CER" : REGULATOR[d.province]]]} />
+                   ["Regulator", regulator]]} />
     </Panel>
   );
 }
 
 function Incident({ d, onClose }) {
   // AER gives each volume's unit; BC's are m³; Saskatchewan's records don't say
-  const unit = d.volume_unit === "103m3" ? "10³m³" : d.volume_unit === "m3" || d.source === "bcer" ? "m³" : null;
-  const volume = v => (v != null ? `${num(v, 1)}${unit ? ` ${unit}` : " (no unit)"}` : null);
+  let unitText = " (no unit)";
+  if (d.volume_unit === "103m3") unitText = " 10³m³";
+  else if (d.volume_unit === "m3" || d.source === "bcer") unitText = " m³";
+  const volume = v => {
+    if (v == null) return null;
+    return `${num(v, 1)}${unitText}`;
+  };
+  // the cause's description only when it adds to the cause
+  let details = null;
+  if (d.cause_description !== d.cause) details = d.cause_description;
   return (
     <Panel title={`${INCIDENT_TITLE[d.source] || "Incident"} ${d.number || d.id}`} sub={`${d.date || ""} · ${d.holder || d.operator || ""}`} onClose={onClose}>
       <Rows rows={[["Site", d.site_type], ["Product", d.product], ["Volume", volume(d.volume_m3) || d.volume_status],
                    ["Recovered", volume(d.volume_recovered)], ["Spill", d.spill], ["Location", d.location],
-                   ["Status", d.status], ["Cause", d.cause], ["Details", d.cause_description !== d.cause ? d.cause_description : null]]} />
+                   ["Status", d.status], ["Cause", d.cause], ["Details", details]]} />
     </Panel>
   );
 }

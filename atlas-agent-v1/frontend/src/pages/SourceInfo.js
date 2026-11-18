@@ -25,28 +25,39 @@ const SECTIONS = ["update", "history", "sources", "brief", "production", "gaps"]
 export default function SourceInfo({ status, updates = { runs: [], sources: [], retry: [], loaded: false }, jobState }) {
   const phone = useMediaQuery("(max-width: 860px)");
   const [saved, setSection] = useRemembered("atlas.sources.section", "update");
-  const section = SECTIONS.includes(saved) ? saved : "update";
+  let section = "update";  // also for a remembered section that no longer exists
+  if (SECTIONS.includes(saved)) section = saved;
   const [provider, setProvider] = useState("All");
   const [region, setRegion] = useState("All");
   const shown = ORDERED.filter(src => provider === "All" || src.provider === provider)
     .filter(src => region === "All" || src.regions.includes(region));
-  const parts = status ? status.data_note.replace(/^Data: /, "").split("; ") : [];
+  let parts = [];  // the data note's parts, one per source
+  if (status) parts = status.data_note.replace(/^Data: /, "").split("; ");
   const freshness = src => {
     const part = src.fresh && parts.find(p => p.startsWith(src.fresh));
-    return part ? (part.match(/(retrieved|checked) \d{4}-\d{2}-\d{2}|\d{4}-\d{2} to \d{4}-\d{2}/) || [part])[0] : null;
+    if (!part) return null;
+    // the part's date or month range, else the whole part
+    return (part.match(/(retrieved|checked) \d{4}-\d{2}-\d{2}|\d{4}-\d{2} to \d{4}-\d{2}/) || [part])[0];
   };
   const counts = Object.fromEntries(Object.keys(STATUS).map(k => [k, BRIEF.filter(v => v.status === k).length]));
   const states = updates.sources.map(sourceState);
   const failed = states.filter(st => st.label === "Failed").length;
   const unchecked = states.filter(st => st.label === "Unchecked").length;
   const latest = updates.runs[0];
+  let historyValue = "—", historySub = "None yet";
+  if (latest) {
+    historyValue = ago(latest.finished_at);
+    let failedNote = "";
+    if (latest.failed) failedNote = ` · ${latest.failed} failed`;
+    historySub = `${latest.changed} updated${failedNote}`;
+  }
 
   const sections = [
     { key: "update", label: "Update", value: `${updates.sources.length || "—"} sources`,
       sub: [failed && `${failed} failed`, unchecked && `${unchecked} not checked`].filter(Boolean).join(" · ") || "All checked",
       render: () => <UpdateSources sources={updates.sources} retry={updates.retry} jobState={jobState} /> },
-    { key: "history", label: "History", value: latest ? ago(latest.finished_at) : "—",
-      sub: latest ? `${latest.changed} updated${latest.failed ? ` · ${latest.failed} failed` : ""}` : "None yet",
+    { key: "history", label: "History", value: historyValue,
+      sub: historySub,
       render: () => <UpdateHistory runs={updates.runs} loaded={updates.loaded} /> },
     { key: "sources", label: "Sources", value: `${SOURCES.length} sources`, sub: `${PROVIDERS.length} providers`,
       controls: (
@@ -86,36 +97,53 @@ export default function SourceInfo({ status, updates = { runs: [], sources: [], 
       ) }
   ];
 
-  return (
-    <div style={phone ? st.pagePhone : st.page}>
-      {phone ? (
-        <div style={st.phoneHead}>
-          <h1 style={st.h1}>Sources</h1>
-          <ViewList views={sections.map(x => ({ key: x.key, label: x.label }))} value={section} onChange={setSection}
-            horizontal controls="sources-stage" label="Sections" />
-        </div>
-      ) : (
-        <aside style={st.rail}>
-          <div style={st.railHead}>
-            <h1 style={st.h1}>Sources</h1>
-            {latest && <div style={st.lastUpdate}>Last update {ago(latest.finished_at)}</div>}
-          </div>
-          <ViewList views={sections.map(x => ({ key: x.key, label: x.label, value: x.value, sub: x.sub }))}
-            value={section} onChange={setSection} controls="sources-stage" label="Sections" />
-        </aside>
-      )}
+  // wide screen: a rail of sections beside a stage that scrolls inside; phone: a row of tabs over a page that scrolls
+  let pageStyle = st.page, stageStyle = st.stage, scrollStyle = st.scroll;
+  let sectionList = (
+    <aside style={st.rail}>
+      <div style={st.railHead}>
+        <h1 style={st.h1}>Sources</h1>
+        {latest && <div style={st.lastUpdate}>Last update {ago(latest.finished_at)}</div>}
+      </div>
+      <ViewList views={sections.map(x => ({ key: x.key, label: x.label, value: x.value, sub: x.sub }))}
+        value={section} onChange={setSection} controls="sources-stage" label="Sections" />
+    </aside>
+  );
+  if (phone) {
+    pageStyle = st.pagePhone;
+    stageStyle = st.stagePhone;
+    scrollStyle = undefined;
+    sectionList = (
+      <div style={st.phoneHead}>
+        <h1 style={st.h1}>Sources</h1>
+        <ViewList views={sections.map(x => ({ key: x.key, label: x.label }))} value={section} onChange={setSection}
+          horizontal controls="sources-stage" label="Sections" />
+      </div>
+    );
+  }
 
-      {sections.map(x => (
-        <section key={x.key} id={x.key === section ? "sources-stage" : undefined} role="tabpanel" aria-label={x.label}
-          hidden={x.key !== section} style={x.key === section ? (phone ? st.stagePhone : st.stage) : undefined}>
-          <div style={st.stageHead}>
-            <h2 style={st.title}>{x.label}</h2>
-            {x.bar && <BriefBar counts={x.bar} />}
-            {x.controls && <div style={st.controls}>{x.controls}</div>}
-          </div>
-          <div style={phone ? undefined : st.scroll}>{x.render()}</div>
-        </section>
-      ))}
+  return (
+    <div style={pageStyle}>
+      {sectionList}
+
+      {sections.map(x => {
+        const current = x.key === section;
+        let id, style;  // only the section shown is the stage
+        if (current) {
+          id = "sources-stage";
+          style = stageStyle;
+        }
+        return (
+          <section key={x.key} id={id} role="tabpanel" aria-label={x.label} hidden={!current} style={style}>
+            <div style={st.stageHead}>
+              <h2 style={st.title}>{x.label}</h2>
+              {x.bar && <BriefBar counts={x.bar} />}
+              {x.controls && <div style={st.controls}>{x.controls}</div>}
+            </div>
+            <div style={scrollStyle}>{x.render()}</div>
+          </section>
+        );
+      })}
     </div>
   );
 }

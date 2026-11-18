@@ -175,7 +175,10 @@ def _release_csv(rows):
     for values, substances in rows:
         cells = [values.get(c, "") for c in RELEASE_HEADER]
         for n in range(4):
-            cells += list(substances[n]) if n < len(substances) else ["", "", "", ""]
+            if n < len(substances):
+                cells += list(substances[n])
+            else:
+                cells += ["", "", "", ""]
         writer.writerow(cells)
     return out.getvalue().encode()
 
@@ -223,7 +226,13 @@ def test_aer_table_with_new_columns_is_rebuilt_on_the_next_update(temp_aer, monk
     from sqlalchemy import Column, Float, MetaData, String, Table, insert
     aer = temp_aer
     key, engine = "aer_incidents", aer.get_engine()
-    old = Table("incidents", MetaData(), *[Column(c.name, String(200) if c.name != "volume_released" else Float)
+
+    def old_type(name):  # the old table kept every column as text but the volume
+        if name == "volume_released":
+            return Float
+        return String(200)
+
+    old = Table("incidents", MetaData(), *[Column(c.name, old_type(c.name))
                                            for c in aer.incidents.columns if c.name in (
         "incident_number", "incident_date", "incident_type", "source", "cause_category", "cause_type", "failure_type",
         "ba_code", "licensee_name", "substance", "volume_released", "volume_unit")])
@@ -240,7 +249,9 @@ def test_aer_table_with_new_columns_is_rebuilt_on_the_next_update(temp_aer, monk
     asked = []
     def fetch(url, since=None):  # AER: "not modified" to a conditional request
         asked.append(since)
-        return None if since else RELEASES_CSV
+        if since:
+            return None
+        return RELEASES_CSV
     monkeypatch.setattr(aer, "fetch", fetch)
     monkeypatch.setattr(aer, "DATASETS", {key: aer.DATASETS[key][:5] + (1,)})
     assert aer.update_dataset(key) == "updated" and asked == [None], "same file, but loaded again for the new columns"
@@ -603,7 +614,9 @@ def test_facility_volumes_reconcile_and_backfill(temp_volumetric, monkeypatch):
 
     def fake_download(month, province="AB"):
         downloads.append(month)
-        return _petrinex_zip(july) if month == "2026-07" else None
+        if month == "2026-07":
+            return _petrinex_zip(july)
+        return None
     monkeypatch.setattr(V, "FIRST_MONTH", "2026-07")
     monkeypatch.setattr(V, "REFRESH_MONTHS", 0)
     monkeypatch.setattr(V, "_download", fake_download)
@@ -675,7 +688,9 @@ def test_month_without_files_is_downloaded_again(temp_volumetric, monkeypatch, t
 
     def fake_download(month, province="AB"):
         downloads.append(month)
-        return _petrinex_zip(july) if month == "2026-07" else None
+        if month == "2026-07":
+            return _petrinex_zip(july)
+        return None
     monkeypatch.setattr(V, "FIRST_MONTH", "2026-07")
     monkeypatch.setattr(V, "REFRESH_MONTHS", 0)
     monkeypatch.setattr(V, "_download", fake_download)

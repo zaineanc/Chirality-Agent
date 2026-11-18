@@ -6,7 +6,18 @@ import { C } from "../../styles/theme";
 // formation layers (TVD where this well enters each) and the frac stages. Plan view: north against east from the
 // surface location, at the same scale on both axes. Hover a stage for its depth. `colours` = each formation's colour (the
 // 3D tab's), `hidden` = the formations filtered out there.
-const num = (v, d = 0) => (v == null ? "—" : (Math.abs(v) < 1e-9 ? 0 : Number(v)).toLocaleString(undefined, { maximumFractionDigits: d }));
+// a number with separators, "—" when missing; a float rounding error near zero shows as 0, not -0
+const num = (v, d = 0) => {
+  if (v == null) return "—";
+  let value = Number(v);
+  if (Math.abs(v) < 1e-9) value = 0;
+  return value.toLocaleString(undefined, { maximumFractionDigits: d });
+};
+// an SVG path command: move to the first point, then line to each next one
+const pathCommand = k => {
+  if (k) return "L";
+  return "M";
+};
 const PAD = { l: 58, r: 16, t: 42, b: 34 };  // the top leaves room for the title, then the axis unit
 
 function niceStep(raw) {
@@ -35,13 +46,23 @@ export default function WellSectionView({ data, colours = {}, hidden = new Set()
   const vs = (e, n) => e * Math.sin(az) + n * Math.cos(az);
   const tvdAt = md => {
     const i = path.findIndex(r => r[0] >= md);
-    if (i <= 0) return i === 0 ? path[0][3] : path[path.length - 1][3];
+    if (i === 0) return path[0][3];
+    if (i < 0) return path[path.length - 1][3];  // deeper than the last survey point
     const t = (md - path[i - 1][0]) / (path[i][0] - path[i - 1][0] || 1);
     return path[i - 1][3] + t * (path[i][3] - path[i - 1][3]);
   };
   const wide = size.w > 760;
-  const secW = wide ? size.w * 0.62 : size.w, planW = wide ? size.w - secW - 12 : size.w;
-  const secH = wide ? size.h : size.h * 0.6, planH = wide ? size.h : size.h - secH - 12;
+  // wide: the section and the plan side by side; narrow: stacked
+  let direction = "column";
+  let secW = size.w, planW = size.w;
+  let secH = size.h * 0.6, planH = size.h - secH - 12;
+  if (wide) {
+    direction = "row";
+    secW = size.w * 0.62;
+    planW = size.w - secW - 12;
+    secH = size.h;
+    planH = size.h;
+  }
 
   // vertical section
   const vsAll = path.map(([, e, n]) => vs(e, n));
@@ -49,7 +70,7 @@ export default function WellSectionView({ data, colours = {}, hidden = new Set()
   const tvdHi = Math.max(...path.map(r => r[3])) * 1.03;
   const sx = v => PAD.l + ((v - vsLo) / (vsHi - vsLo || 1)) * (secW - PAD.l - PAD.r);
   const sy = t => PAD.t + (t / tvdHi) * (secH - PAD.t - PAD.b);
-  const secLine = path.map(([, e, n, t], k) => `${k ? "L" : "M"}${sx(vs(e, n))},${sy(t)}`).join("");
+  const secLine = path.map(([, e, n, t], k) => `${pathCommand(k)}${sx(vs(e, n))},${sy(t)}`).join("");
 
   // plan view: one scale for east and north
   const es = path.map(r => r[1]), ns = path.map(r => r[2]);
@@ -59,11 +80,11 @@ export default function WellSectionView({ data, colours = {}, hidden = new Set()
   const cx = (eLo + eHi) / 2, cy = (nLo + nHi) / 2;
   const px = e => PAD.l + (planW - PAD.l - PAD.r) / 2 + (e - cx) * scale;
   const py = nn => PAD.t + (planH - PAD.t - PAD.b) / 2 - (nn - cy) * scale;
-  const planLine = path.map(([, e, nn], k) => `${k ? "L" : "M"}${px(e)},${py(nn)}`).join("");
+  const planLine = path.map(([, e, nn], k) => `${pathCommand(k)}${px(e)},${py(nn)}`).join("");
   const bearing = ((az * 180) / Math.PI + 360) % 360;
 
   return (
-    <div ref={box} style={{ ...s.box, flexDirection: wide ? "row" : "column" }}>
+    <div ref={box} style={{ ...s.box, flexDirection: direction }}>
       <svg width={secW} height={secH} style={s.svg} role="img" aria-label="Vertical section">
         <text x={PAD.l} y={16} fill={C.text} fontSize={13} fontWeight={600}>Vertical section · along {num(bearing)}°</text>
         {data.formations.filter(f => !hidden.has(f.name)).map(f => {

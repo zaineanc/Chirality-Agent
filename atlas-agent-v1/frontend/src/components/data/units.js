@@ -12,30 +12,51 @@ export const BLUE = "var(--series-blue)", ORANGE = "var(--series-orange)", AQUA 
 
 export const whole = v => Math.round(v).toLocaleString();
 // The sign follows the rounded value, so a tiny drop shows as 0.0%, not −0.0%
-const sign = r => (r > 0 ? "+" : r < 0 ? "−" : "");
+const sign = r => {
+  if (r > 0) return "+";
+  if (r < 0) return "−";
+  return "";
+};
 export const signed = v => { const r = Math.round(v); return `${sign(r)}${Math.abs(r).toLocaleString()}`; };
 export const signedPct = v => { const r = Number(v.toFixed(1)); return `${sign(r)}${Math.abs(r).toFixed(1)}%`; };
 // Short enough for a label at a line's end: 1.06M, 523k, 4.5k, 912
 export const compact = v => {
-  const a = Math.abs(v), sgn = v < 0 ? "−" : "";
-  if (a >= 1e6) return `${sgn}${(a / 1e6).toFixed(a >= 1e7 ? 1 : 2)}M`;
+  const a = Math.abs(v);
+  let sgn = "";
+  if (v < 0) sgn = "−";
+  if (a >= 1e7) return `${sgn}${(a / 1e6).toFixed(1)}M`;
+  if (a >= 1e6) return `${sgn}${(a / 1e6).toFixed(2)}M`;
   if (a >= 1e4) return `${sgn}${Math.round(a / 1e3)}k`;
   if (a >= 1e3) return `${sgn}${(a / 1e3).toFixed(1)}k`;
-  return `${sgn}${a.toFixed(a < 10 ? 1 : 0)}`;
+  if (a < 10) return `${sgn}${a.toFixed(1)}`;
+  return `${sgn}${a.toFixed(0)}`;
 };
-export const pctChange =(a, b) => (a != null && b ? (a / b - 1) * 100 : null);
+// The change from b to a in percent; none when either is missing (or b is 0)
+export const pctChange = (a, b) => {
+  if (a != null && b) return (a / b - 1) * 100;
+  return null;
+};
 
 // A month's production in boe: oil and condensate in barrels plus gas at 6 Mcf per barrel
 export const boeOf = r => (r.oil_m3 + r.condensate_m3) * BBL_PER_M3 + r.gas_e3m3 * BOE_PER_E3M3;
 
 // A monthly total as the chosen rate: per day (÷ the month's days: an average) or per month (the total)
-export const perRate = (total, days, rate) => (rate === "day" ? total / days : total);
+export const perRate = (total, days, rate) => {
+  if (rate === "day") return total / days;
+  return total;
+};
 // A range's average at the chosen rate: its total ÷ its days, or ÷ its months
 export const rangeRate = (total, rows, rate) => {
   if (!rows.length) return null;
-  return rate === "day" ? total / rows.reduce((sum, r) => sum + r.days, 0) : total / rows.length;
+  if (rate === "day") return total / rows.reduce((sum, r) => sum + r.days, 0);
+  return total / rows.length;
 };
-export const unitFor = (unit, rate) => (rate === "day" ? (unit === "boe" ? BOE_D : `${unit}/d`) : `${unit}/mo`);
+// A unit at the chosen rate: "avg boe/d" for boe per day, "<unit>/d" or "<unit>/mo" otherwise
+export const unitFor = (unit, rate) => {
+  if (rate !== "day") return `${unit}/mo`;
+  if (unit === "boe") return BOE_D;
+  return `${unit}/d`;
+};
 
 // A change's colour: green when it moves in the operator's favour, red when against (upIsGood says which way is good
 // for the measure: more production is good, more water to handle is bad); grey when it rounds to no change. Always
@@ -43,6 +64,13 @@ export const unitFor = (unit, rate) => (rate === "day" ? (unit === "boe" ? BOE_D
 const GOOD = "var(--good)", BAD = "var(--bad)";  // >= 4.5:1 on every surface, both themes
 export const changeColor = (value, upIsGood = true) => {
   if (value == null || Math.abs(value) < 0.05) return null;
-  return (value > 0) === upIsGood ? GOOD : BAD;
+  if ((value > 0) === upIsGood) return GOOD;
+  return BAD;
 };
-export const changeGlyph = value => (value == null ? "" : value > 0.05 ? "▲" : value < -0.05 ? "▼" : "■");
+// A change's glyph: ▲ up, ▼ down, ■ when it rounds to no change, nothing when there is no value
+export const changeGlyph = value => {
+  if (value == null) return "";
+  if (value > 0.05) return "▲";
+  if (value < -0.05) return "▼";
+  return "■";
+};

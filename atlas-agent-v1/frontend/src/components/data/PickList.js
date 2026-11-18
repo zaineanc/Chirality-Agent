@@ -29,13 +29,29 @@ export default function PickList({ options, multi = false, selected = [], value,
   }, [sorted, needle]);
   const drawn = matches.slice(0, limit);
   const at = Math.min(active, Math.max(0, drawn.length - 1));
-  const choose = o => (multi ? onToggle(o.value) : onPick(o.value));
+  const choose = o => {
+    if (multi) onToggle(o.value);
+    else onPick(o.value);
+  };
   const onKey = e => {
     if (e.key === "ArrowDown") { e.preventDefault(); setActive(Math.min(drawn.length - 1, at + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive(Math.max(0, at - 1)); }
     else if (e.key === "Enter" && drawn[at]) { e.preventDefault(); choose(drawn[at]); }
   };
   const allShownTicked = multi && drawn.length > 0 && drawn.every(o => selected.includes(o.value));
+  // Tick all only when every match is in the list (else it would tick just the ones drawn); an empty span keeps the
+  // ticked count on the right
+  let bulkButton = <span />;
+  if (matches.length > 0 && matches.length <= limit) {
+    let verb = "Tick", scope = "all";
+    if (allShownTicked) verb = "Untick";
+    if (needle) scope = "matches";
+    bulkButton = (
+      <button type="button" style={ui.linkBtn} onClick={() => onSetMany(drawn.map(o => o.value), !allShownTicked)}>
+        {verb} {scope} ({drawn.length.toLocaleString()})
+      </button>
+    );
+  }
 
   return (
     <div style={s.box}>
@@ -46,22 +62,18 @@ export default function PickList({ options, multi = false, selected = [], value,
       </label>
       {multi && onSetMany && (
         <div style={s.bulk}>
-          {/* only when every match is in the list (else it would tick just the ones drawn) */}
-          {matches.length > 0 && matches.length <= limit ? (
-            <button type="button" style={ui.linkBtn} onClick={() => onSetMany(drawn.map(o => o.value), !allShownTicked)}>
-              {allShownTicked ? "Untick" : "Tick"} {needle ? "matches" : "all"} ({drawn.length.toLocaleString()})
-            </button>
-          ) : <span />}
+          {bulkButton}
           {selected.length > 0 && <span style={s.count}>{selected.length.toLocaleString()} ticked</span>}
         </div>
       )}
       <div style={{ ...s.list, maxHeight: height }} role="listbox" aria-label={label} aria-multiselectable={multi || undefined}>
         {drawn.map((o, i) => {
-          const on = multi ? selected.includes(o.value) : o.value === value;
+          let on = o.value === value;
+          if (multi) on = selected.includes(o.value);
           return (
             <div key={String(o.value)} role="option" aria-selected={on} onMouseDown={e => e.preventDefault()}
               onClick={() => choose(o)} onMouseEnter={() => setActive(i)}
-              style={{ ...s.row, ...(i === at ? s.rowActive : {}), ...(on && !multi ? s.rowOn : {}) }}>
+              style={{ ...s.row, ...(i === at && s.rowActive), ...(on && !multi && s.rowOn) }}>
               {multi && <input type="checkbox" checked={on} readOnly tabIndex={-1} style={s.check} />}
               <span style={s.label} title={String(o.label)}>{o.label}</span>
               {o.hint && <span style={s.hint}>{o.hint}</span>}

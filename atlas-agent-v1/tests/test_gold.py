@@ -543,15 +543,23 @@ def test_acquisitions_compare_moved_facilities_with_typical(tmp_path, monkeypatc
     ids = ["ABBT0000001", "ABBT0000002", "ABBT0000003", "ABBT0000004"]
     history, volumes, details = [], [], []
     for f in ids:
+        end_month = None
+        if f == ids[0]:
+            end_month = "2022-07"
         details.append({"facility_id": f, "province": "AB", "subtype_desc": "CRUDE OIL MULTIWELL PRORATION BATTERY",
                         "last_month": "2023-06"})
         history.append({"facility_id": f, "province": "AB", "facility_subtype_desc": "CRUDE OIL MULTIWELL PRORATION BATTERY",
                         "facility_name": f"Battery {f[-1]}", "operator_ba": "T001", "operator_name": "SELLER LTD.",
-                        "start_month": "2010-01", "end_month": "2022-07" if f == ids[0] else None})
+                        "start_month": "2010-01", "end_month": end_month})
         for m in months:
             later = m > "2022-08"
-            volume = (120.0 if later else 100.0) if f == ids[0] else (90.0 if later else 100.0)
-            volumes.append({"production_month": m, "facility_id": f, "operator_ba_id": "T002" if f == ids[0] and later else "T001",
+            # every battery makes 100 until 2022-08; then the first (now T002's) makes 120, the others 90
+            volume, operator = 100.0, "T001"
+            if later and f == ids[0]:
+                volume, operator = 120.0, "T002"
+            elif later:
+                volume = 90.0
+            volumes.append({"production_month": m, "facility_id": f, "operator_ba_id": operator,
                             "activity_id": "PROD", "product_id": "OIL", "province": "AB", "volume": volume})
     history.append({"facility_id": ids[0], "province": "AB", "facility_subtype_desc": "CRUDE OIL MULTIWELL PRORATION BATTERY",
                     "facility_name": "Battery 1", "operator_ba": "T002", "operator_name": "BUYER LTD.",

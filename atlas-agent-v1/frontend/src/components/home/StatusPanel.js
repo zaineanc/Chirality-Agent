@@ -16,7 +16,8 @@ const monthName = ym => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}
 export default function StatusPanel({ status, statusError, running, job, onUpdate, composer, reportReady }) {
   const account = useAccount();   // updates are the admin's (mock sign-in)
   const [exportsOpen, setExportsOpen] = useState(false);
-  const parts = status ? status.data_note.replace(/^Data: /, "").split("; ") : [];
+  let parts = [];
+  if (status) parts = status.data_note.replace(/^Data: /, "").split("; ");
   const through = (parts.find(p => p.includes("volumetric")) || "").match(/to (\d{4}-\d{2})/)?.[1];
   const warnings = status?.warnings || [];
   const notes = status?.notes || [];  // a regulator that hasn't published the latest month yet: nothing to fix
@@ -31,36 +32,63 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
         reportReady={reportReady && job?.status === "done" && job?.result?.report !== undefined} /></>
   );
 
+  // Data: the last volumetric month; its dot grey while loading, amber when an update is due, green otherwise
+  let dataValue = "…";
+  let dataDot = C.muted;
+  if (status) {
+    dataValue = "None";
+    if (through) dataValue = monthName(through);
+    dataDot = C.good;
+    if (warnings.length) dataDot = C.caution;
+  }
+  let dataNote = null;
+  if (warnings.length) {
+    dataNote = <span style={{ color: C.caution }} title={warnings.join("\n")}>Update due</span>;
+  } else if (notes.length) {
+    dataNote = (
+      <span style={s.lag}>
+        <InfoTip label="Why the latest month is partial">{notes.join(" ")}</InfoTip>
+      </span>
+    );
+  }
+  let requestsValue = "…";
+  let requestsNote = null;
+  if (requests) {
+    requestsValue = <>{requests.remaining}<span style={s.of}>/{requests.limit}</span></>;
+    requestsNote = `Resets ${resetTime()}`;
+  }
+  let operatorsValue = "…";
+  if (summary) operatorsValue = summary.rows.toLocaleString();
+  let meterColour = C.textSoft;
+  if (low) meterColour = C.bad;
+  let updateLabel = "Update data";
+  if (updating) updateLabel = "Updating…";
+  let exportsLabel = "Exports";
+  if (exportsOpen) exportsLabel = "Hide";
+
   return (
     <div style={s.panel}>
       {statusError && <div style={{ ...ui.alert, marginTop: 0 }}>Backend unreachable ({statusError}). Run menu 2, then refresh.</div>}
       <div style={s.figures}>
-        <Figure label="Data" value={status ? (through ? monthName(through) : "None") : "…"}
-          note={warnings.length ? <span style={{ color: C.caution }} title={warnings.join("\n")}>Update due</span>
-            : notes.length ? (
-              <span style={s.lag}>
-                <InfoTip label="Why the latest month is partial">{notes.join(" ")}</InfoTip>
-              </span>
-            ) : null}
-          dot={!status ? C.muted : warnings.length ? C.caution : C.good} />
-        <Figure label="Requests" value={requests ? <>{requests.remaining}<span style={s.of}>/{requests.limit}</span></> : "…"}
-          note={requests ? `Resets ${resetTime()}` : null} />
-        <Figure label="Operators" value={summary ? summary.rows.toLocaleString() : "…"} />
+        <Figure label="Data" value={dataValue} note={dataNote} dot={dataDot} />
+        <Figure label="Requests" value={requestsValue} note={requestsNote} />
+        <Figure label="Operators" value={operatorsValue} />
       </div>
       {requests && (
         <div style={s.meter} role="meter" aria-valuemin={0} aria-valuemax={requests.limit} aria-valuenow={requests.remaining}
           aria-label="Free requests left">
-          <div style={{ ...s.fill, width: `${(requests.remaining / requests.limit) * 100}%`, background: low ? C.bad : C.textSoft }} />
+          <div style={{ ...s.fill, width: `${(requests.remaining / requests.limit) * 100}%`,
+                        background: meterColour }} />
         </div>
       )}
       <div style={s.quiet}>
         {isAdmin(account) && (
           <button type="button" style={{ ...s.quietBtn, ...ui.iconRow }} disabled={running || !status} onClick={onUpdate}>
-            <Icon as={RefreshCw} />{updating ? "Updating…" : "Update data"}
+            <Icon as={RefreshCw} />{updateLabel}
           </button>
         )}
         <button type="button" style={{ ...s.quietBtn, ...ui.iconRow }} aria-expanded={exportsOpen} onClick={() => setExportsOpen(o => !o)}>
-          <Icon as={Download} />{exportsOpen ? "Hide" : "Exports"}
+          <Icon as={Download} />{exportsLabel}
         </button>
       </div>
       {exportsOpen && <ExportsCard status={status} compact />}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { C, ui } from "../../styles/theme";
+import { C, ui, styleIf } from "../../styles/theme";
 import { LITH } from "./wellColours";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Icon from "../common/Icon";
@@ -24,6 +24,11 @@ const SHORT = { path: "TVD (m)", md: "MD (m)", poro: "Porosity" };
 const BANDS = [["path", "Well path · TVD (m)", 3, 120], ["formation", "Formation", 0.55, 20], ["md", "MD (m) · stages", 0.7, 26],
                ["lith", "Lithology", 1, 30], ["gr", "Gamma ray", 1.7, 54], ["rop", "ROP", 1.1, 36], ["gas", "Total gas", 1.2, 40],
                ["c", "C1–C5", 1.7, 54], ["poro", "Porosity · show", 1, 34]];
+// an SVG path command: move to the first point, then line to each next one
+const pathCommand = k => {
+  if (k) return "L";
+  return "M";
+};
 
 export default function WellLogLateral({ data, path, formations, colours = {}, hidden = new Set(), controls, stages: chosen }) {
   const [span, setSpan] = useState("all");
@@ -45,9 +50,12 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
     if (!md.length && !lith.length) return [0, 1];
     return [Math.min(md[0] ?? Infinity, lith[0]?.[0] ?? Infinity), Math.max(md[md.length - 1] ?? 0, lith[lith.length - 1]?.[1] ?? 0)];
   }, [data]);
-  const size = span === "all" ? extent[1] - extent[0] : Math.min(span, extent[1] - extent[0]);
+  // the length shown: the whole log, or the window picked (never longer than the log)
+  let size = extent[1] - extent[0];
+  if (span !== "all") size = Math.min(span, extent[1] - extent[0]);
   const from = Math.max(extent[0], Math.min(start ?? extent[0], extent[1] - size));
-  const G = box.w < 560 ? GUTTERS[1] : GUTTERS[0];
+  let G = GUTTERS[0];
+  if (box.w < 560) G = GUTTERS[1];  // the narrow gutter, with short band names
   const plotW = box.w - G - RIGHT;
   const X = md => G + ((md - from) / size) * plotW;
   const mdAt = px => from + ((px - G) / plotW) * size;
@@ -88,7 +96,8 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
 
   const tvdAt = md => {
     const i = path.findIndex(r => r[0] >= md);
-    if (i <= 0) return i === 0 ? path[0][3] : path[path.length - 1][3];
+    if (i === 0) return path[0][3];
+    if (i < 0) return path[path.length - 1][3];  // deeper than the last survey point
     const t = (md - path[i - 1][0]) / (path[i][0] - path[i - 1][0] || 1);
     return path[i - 1][3] + t * (path[i][3] - path[i - 1][3]);
   };
@@ -96,19 +105,28 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
   const codes = data.lithology.codes;
   const inView = data.lithology.rows.filter(r => r[1] > from && r[0] < from + size);
   // more intervals than pixel columns: intervals sharing a column are merged (counts summed, mean porosity, best show)
-  const visible = inView.length <= plotW ? inView : Object.values(inView.reduce((acc, r) => {
-    const px = Math.floor(X(r[0]) - G);
-    const b = acc[px] || (acc[px] = [mdAt(G + px), mdAt(G + px + 1), r[2].map(() => 0), [], null]);
-    r[2].forEach((n, k) => { b[2][k] += n; });
-    if (r[3] != null) b[3].push(r[3]);
-    const rank = { Good: 3, Fair: 2, Poor: 1 };
-    if (r[4] && (rank[r[4]] || 0) > (rank[b[4]] || 0)) b[4] = r[4];
-    return acc;
-  }, {})).map(b => [b[0], b[1], b[2], b[3].length ? b[3].reduce((a, v) => a + v, 0) / b[3].length : null, b[4]]);
+  let visible = inView;
+  if (inView.length > plotW) {
+    visible = Object.values(inView.reduce((acc, r) => {
+      const px = Math.floor(X(r[0]) - G);
+      const b = acc[px] || (acc[px] = [mdAt(G + px), mdAt(G + px + 1), r[2].map(() => 0), [], null]);
+      r[2].forEach((n, k) => { b[2][k] += n; });
+      if (r[3] != null) b[3].push(r[3]);
+      const rank = { Good: 3, Fair: 2, Poor: 1 };
+      if (r[4] && (rank[r[4]] || 0) > (rank[b[4]] || 0)) b[4] = r[4];
+      return acc;
+    }, {})).map(b => {
+      let porosity = null;
+      if (b[3].length) porosity = b[3].reduce((a, v) => a + v, 0) / b[3].length;
+      return [b[0], b[1], b[2], porosity, b[4]];
+    });
+  }
   const span0 = r => Math.max(0.6, X(Math.min(r[1], from + size)) - X(Math.max(r[0], from)));
 
   // the formations drawn (top and base MD; the log's own list when the 3D data has none)
-  const forms = (formations?.length ? formations : data.formations).filter(f => !hidden.has(f.name));
+  let allForms = data.formations;
+  if (formations?.length) allForms = formations;
+  const forms = allForms.filter(f => !hidden.has(f.name));
   const formsInView = forms.filter(f => (f.base_md ?? f.top_md) >= from && f.top_md <= from + size);
 
   // the well path band: TVD (down) against MD, scaled to the path in view
@@ -146,7 +164,9 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
     let d = "", last = null;
     cols.forEach((r, px) => {
       if (r[key] == null) return;
-      d += `${last != null && px - last <= gapPx ? "L" : "M"}${G + px + 0.5},${fy(r[key])}`;
+      let command = "M";
+      if (last != null && px - last <= gapPx) command = "L";
+      d += `${command}${G + px + 0.5},${fy(r[key])}`;
       last = px;
     });
     return d;
@@ -156,7 +176,8 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
   for (let m = Math.ceil(from / step) * step; m <= from + size; m += step) ticks.push(m);
   const stages = data.stages.filter(st => st.md >= from && st.md <= from + size);
 
-  const at = hover != null ? mdAt(hover) : null;
+  let at = null;
+  if (hover != null) at = mdAt(hover);
   const readout = readoutAt(data, at, tvdAt, chosen.intervals);
   const marked = chosen.intervals.filter(st => chosen.picked.includes(st.zone) && st.to > from && st.from < from + size);
   const cutY = lin("gr", GR_CUTOFF, GR_MAX);
@@ -168,8 +189,18 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
       const dMd = ((drag.current.x - px) / plotW) * size;
       moveTo(drag.current.from + dMd);
     }
-    setHover(px >= G && px <= G + plotW ? px : null);
+    if (px >= G && px <= G + plotW) setHover(px);
+    else setHover(null);
   };
+  // the wheel moves along the hole by whichever direction scrolled more
+  const onWheel = e => {
+    let delta = e.deltaY;
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) delta = e.deltaX;
+    moveTo(from + (delta / plotW) * size);
+  };
+  // the whole log can't be dragged: there the pointer only reads values
+  let cursor = "grab";
+  if (span === "all") cursor = "crosshair";
 
   return (
     <div style={s.wrap}>
@@ -177,31 +208,39 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
         {controls}
         <div style={s.chips} role="group" aria-label="Length shown">
           <span style={s.chipsLabel}>Length</span>
-          {WINDOWS.map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={span === k} onClick={() => setSpan(k)}
-              style={{ ...ui.chip, ...(span === k ? ui.chipOn : {}) }}>{label}</button>
-          ))}
+          {WINDOWS.map(([k, label]) => {
+            const chipStyle = styleIf(ui.chip, span === k, ui.chipOn);
+            return (
+              <button key={k} type="button" aria-pressed={span === k} onClick={() => setSpan(k)}
+                style={chipStyle}>{label}</button>
+            );
+          })}
           <button type="button" style={ui.chip} aria-label="Toward the heel" onClick={() => moveTo(from - size * 0.5)} disabled={from <= extent[0]}><Icon as={ChevronLeft} /></button>
           <button type="button" style={ui.chip} aria-label="Toward the toe" onClick={() => moveTo(from + size * 0.5)} disabled={from + size >= extent[1]}><Icon as={ChevronRight} /></button>
         </div>
         <span style={s.range}>{num(from, 1)}–{num(from + size, 1)} m MD</span>
       </div>
       <Readout fields={readout} />
-      <div ref={ref} style={s.box}
-        onWheel={e => moveTo(from + ((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / plotW) * size)}>
-        <svg width={box.w} height={height} style={{ ...s.svg, cursor: span === "all" ? "crosshair" : "grab" }}
+      <div ref={ref} style={s.box} onWheel={onWheel}>
+        <svg width={box.w} height={height} style={{ ...s.svg, cursor }}
           role="img" aria-label="Composite well log along the lateral"
           onPointerDown={e => { if (span !== "all") { e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX - e.currentTarget.getBoundingClientRect().left, from }; } }}
           onPointerUp={() => { drag.current = null; }}
           onPointerMove={onMove} onPointerLeave={() => { if (!drag.current) setHover(null); }}>
           {/* bands: alternating ground, the name and scale in the gutter */}
-          {bands.map((b, k) => (
-            <g key={b.key}>
-              <rect x={0} y={b.y} width={box.w} height={b.h} fill={k % 2 ? C.surface : C.bg} />
-              <line x1={0} x2={box.w} y1={b.y} y2={b.y} stroke={C.line} />
-              <text x={8} y={b.y + 14} fill={C.text} fontSize={12} fontWeight={600}>{G < GUTTERS[0] && SHORT[b.key] ? SHORT[b.key] : b.name}</text>
-            </g>
-          ))}
+          {bands.map((b, k) => {
+            let ground = C.bg;
+            if (k % 2) ground = C.surface;
+            let name = b.name;
+            if (G < GUTTERS[0] && SHORT[b.key]) name = SHORT[b.key];
+            return (
+              <g key={b.key}>
+                <rect x={0} y={b.y} width={box.w} height={b.h} fill={ground} />
+                <line x1={0} x2={box.w} y1={b.y} y2={b.y} stroke={C.line} />
+                <text x={8} y={b.y + 14} fill={C.text} fontSize={12} fontWeight={600}>{name}</text>
+              </g>
+            );
+          })}
           <line x1={G} x2={G} y1={0} y2={height} stroke={C.line} />
           {/* the stages picked: their intervals down every band, named on the MD axis */}
           {marked.map(st => {
@@ -244,11 +283,19 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
                 </g>
               );
             })}
-            {runs.map((r, k) => (
-              <path key={k} d={r.pts.map(([m, tv], j) => `${j ? "L" : "M"}${X(m)},${yT(tv)}`).join("")}
-                stroke={r.f ? colours[r.f.name] || C.muted : C.muted} strokeWidth={r.f ? 3 : 1.5} fill="none"
-                strokeLinecap="round" />
-            ))}
+            {runs.map((r, k) => {
+              // a run outside every formation is drawn thin and grey
+              let stroke = C.muted;
+              let width = 1.5;
+              if (r.f) {
+                stroke = colours[r.f.name] || C.muted;
+                width = 3;
+              }
+              return (
+                <path key={k} d={r.pts.map(([m, tv], j) => `${pathCommand(j)}${X(m)},${yT(tv)}`).join("")}
+                  stroke={stroke} strokeWidth={width} fill="none" strokeLinecap="round" />
+              );
+            })}
             {stages.map(st => <circle key={`p${st.zone}`} cx={X(st.md)} cy={yT(tvdAt(st.md))} r={2.6} fill="var(--log-stage-top)" />)}
           </svg>
           {tvdTicks.map(t => (
@@ -291,10 +338,14 @@ export default function WellLogLateral({ data, path, formations, colours = {}, h
           })}
 
           {/* gamma ray: shading from the cutoff to the curve (sand below the cutoff yellow, shale above grey) */}
-          {cols.map((r, px) => r.Gamma == null ? null : (
-            <rect key={px} x={G + px} width={1} y={Math.min(lin("gr", r.Gamma, GR_MAX), cutY)}
-              height={Math.abs(lin("gr", r.Gamma, GR_MAX) - cutY)} fill={r.Gamma < GR_CUTOFF ? "var(--log-sand)" : "var(--log-shale)"} fillOpacity={0.45} />
-          ))}
+          {cols.map((r, px) => {
+            if (r.Gamma == null) return null;
+            const y = lin("gr", r.Gamma, GR_MAX);
+            let fill = "var(--log-shale)";
+            if (r.Gamma < GR_CUTOFF) fill = "var(--log-sand)";
+            return <rect key={px} x={G + px} width={1} y={Math.min(y, cutY)} height={Math.abs(y - cutY)} fill={fill}
+              fillOpacity={0.45} />;
+          })}
           <line x1={G} x2={G + plotW} y1={cutY} y2={cutY} stroke={C.muted} strokeDasharray="3 3" />
           <path d={curve("Gamma", v => lin("gr", v, GR_MAX))} stroke="var(--log-gamma)" strokeWidth={1.2} fill="none" />
           <path d={curve("ROP", v => lin("rop", v, ROP_MAX))} stroke="var(--log-rop)" strokeWidth={1} fill="none" />

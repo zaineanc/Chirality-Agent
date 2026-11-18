@@ -5,7 +5,7 @@ import pandas as pd
 from ...db import ab_well_locations, ab_facility_locations, ab_release_locations, ab_pipelines
 from ..common import quality, shapefile
 from ..common.base import PipelineSource
-from ..common.bronze import fetch
+from ..common.bronze import fetch, last_fetched
 from ..common.silver import text
 
 # AER spatial files for the map (checked 2026-10-26; all answer Last-Modified, so unchanged files come back 304):
@@ -60,11 +60,25 @@ def _wells(content):
     }).dropna(subset=["licence_number"]).drop_duplicates("licence_number", keep="last")
 
 
+def _first_point(shape):
+    """A point shape as is; a multipoint (a list of points) as its first point."""
+    if isinstance(shape, list) and shape:
+        return shape[0]
+    return shape
+
+
+def _coordinate(point, axis):
+    """Coordinate `axis` (0 = longitude, 1 = latitude) of `point`; None for a shape with no point."""
+    if point:
+        return point[axis]
+    return None
+
+
 def _points(content, layer):
     attributes, shapes = shapefile.read(zipfile.ZipFile(io.BytesIO(content)), layer)
-    first = [s[0] if isinstance(s, list) and s else s for s in shapes]  # a multipoint's first point
-    lon = pd.Series([p[0] if p else None for p in first], dtype="float")
-    lat = pd.Series([p[1] if p else None for p in first], dtype="float")
+    first = [_first_point(s) for s in shapes]
+    lon = pd.Series([_coordinate(p, 0) for p in first], dtype="float")
+    lat = pd.Series([_coordinate(p, 1) for p in first], dtype="float")
     placed = _in_alberta(lat, lon)
     return attributes, lat.where(placed), lon.where(placed)
 
@@ -125,7 +139,7 @@ class AERSpatialSource(PipelineSource):
     rules_version = 1
 
     def fetch(self, previous):
-        return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=900))
+        return {name: (url, fetch(url, since=last_fetched(previous, name), timeout=900))
                 for name, url in FILES.items()}
 
     def to_silver(self, raw):
@@ -135,12 +149,12 @@ class AERSpatialSource(PipelineSource):
 
     def checks(self, tables, links):
         w, f, r, p = (tables[t] for t in (ab_well_locations, ab_facility_locations, ab_release_locations, ab_pipelines))
-        placed = float(w.latitude.notna().mean()) if len(w) else 0.0
+        placed = quality.share(w.latitude.notna(), empty=0.0)
         return [
             quality.min_rows(w, MIN_WELLS, "AB well locations"),
             quality.min_rows(f, MIN_FACILITIES, "AB facility locations"),
             quality.min_rows(r, MIN_RELEASES, "AB release locations"),
             quality.min_rows(p, MIN_PIPELINES, "AB pipeline segments"),
-            quality.Check("AB wells placed", "pass" if placed >= 0.95 else "warn", f"{placed:.1%} of {len(w):,}",
+            quality.Check("AB wells placed", quality.pass_or(placed >= 0.95, "warn"), f"{placed:.1%} of {len(w):,}",
                           "ST37 licences with surface coordinates inside Alberta"),
         ]

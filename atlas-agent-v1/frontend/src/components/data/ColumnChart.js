@@ -15,9 +15,12 @@ const M = { top: 10, right: 12, bottom: 36, left: 48 };
 export default function ColumnChart({ months, series, height = 170, formatValue = v => Math.round(v).toLocaleString(),
                                       marks = [], xTitle = "Month", yTitle = "" }) {
   const { wrap, width, hover, setHover, onKey } = useChartFrame(months, 260, 600);
-  const T = marks.length ? 28 : M.top;
+  let T = M.top;
+  if (marks.length) T = 28;  // room for the marks' flags
   const n = months.length;
-  const left = M.left + (yTitle ? Y_TITLE : 0), foot = M.bottom + (xTitle ? X_TITLE : 0);  // room under the plot
+  let left = M.left, foot = M.bottom;  // foot: room under the plot
+  if (yTitle) left += Y_TITLE;
+  if (xTitle) foot += X_TITLE;
   const innerW = width - left - M.right, innerH = height - T - foot;
   const slot = innerW / Math.max(n, 1);
   const up = series.filter(s => !s.down), down = series.filter(s => s.down);
@@ -36,12 +39,17 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
   // A column from the zero line to v, with a 4px rounded data end (top for up, bottom for down) and a square base
   const column = (cx, v, isDown, color, key) => {
     if (!v) return null;
-    const h = Math.abs(y(0) - y(isDown ? -v : v));
+    let end = v;  // where the column ends on the axis: below zero for a down-series
+    if (isDown) end = -v;
+    const h = Math.abs(y(0) - y(end));
     const r = Math.min(4, h, barW / 2);
     const left = cx - barW / 2, right = cx + barW / 2, base = y(0);
-    const d = isDown
-      ? `M${left},${base} H${right} V${base + h - r} Q${right},${base + h} ${right - r},${base + h} H${left + r} Q${left},${base + h} ${left},${base + h - r} Z`
-      : `M${left},${base} V${base - h + r} Q${left},${base - h} ${left + r},${base - h} H${right - r} Q${right},${base - h} ${right},${base - h + r} V${base} Z`;
+    let d;
+    if (isDown) {
+      d = `M${left},${base} H${right} V${base + h - r} Q${right},${base + h} ${right - r},${base + h} H${left + r} Q${left},${base + h} ${left},${base + h - r} Z`;
+    } else {
+      d = `M${left},${base} V${base - h + r} Q${left},${base - h} ${left + r},${base - h} H${right - r} Q${right},${base - h} ${right},${base - h + r} V${base} Z`;
+    }
     return <path key={key} d={d} fill={color} />;
   };
   const offset = (k, count) => (k - (count - 1) / 2) * (barW + 2);  // 2px gap between side-by-side columns
@@ -50,19 +58,31 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
     const box = wrap.current.getBoundingClientRect();
     return Math.min(n - 1, Math.max(0, Math.floor((clientX - box.left - left) / slot)));
   };
-  const tipLeft = hover !== null && x0(hover) > width - 200;
+  // The tooltip opens left of the month near the right edge, so it stays inside the chart
+  let tipSide = null;
+  if (hover !== null) {
+    if (x0(hover) > width - 200) tipSide = { right: width - x0(hover) + 14 };
+    else tipSide = { left: x0(hover) + 14 };
+  }
 
   return (
     <div ref={wrap} style={{ position: "relative" }} tabIndex={0} onKeyDown={onKey}
       onBlur={() => setHover(null)} aria-label={`Column chart of ${series.map(s => s.label).join(", ")} by month; arrow keys move through the months`}>
       <svg width={width} height={height} role="img" style={{ display: "block" }}
         onPointerMove={e => setHover(indexAt(e.clientX))} onPointerLeave={() => setHover(null)}>
-        {ticks.map(t => (
-          <g key={t}>
-            <line x1={left} x2={width - M.right} y1={y(t)} y2={y(t)} stroke={t === 0 ? ZERO : GRID} />
-            <text x={left - 8} y={y(t)} dy="0.32em" textAnchor="end" style={s.tick}>{tickLabel(Math.abs(t), step)}</text>
-          </g>
-        ))}
+        {ticks.map(t => {
+          let stroke = GRID;
+          if (t === 0) stroke = ZERO;
+          // Down-series' ticks are labelled as positive counts
+          return (
+            <g key={t}>
+              <line x1={left} x2={width - M.right} y1={y(t)} y2={y(t)} stroke={stroke} />
+              <text x={left - 8} y={y(t)} dy="0.32em" textAnchor="end" style={s.tick}>
+                {tickLabel(Math.abs(t), step)}
+              </text>
+            </g>
+          );
+        })}
         <AxisTitles left={left} right={width - M.right} top={T} bottom={T + innerH} height={height} x={xTitle} y={yTitle} />
         <Marks marks={marks} x={x0} top={T} bottom={T + innerH} />
         {hover !== null && <rect x={left + hover * slot} y={T} width={slot} height={innerH} fill={C.hover} />}
@@ -72,27 +92,36 @@ export default function ColumnChart({ months, series, height = 170, formatValue 
             {down.map((sr, k) => column(x0(i) + offset(k, down.length), sr.values[i], true, sr.color, sr.key))}
           </g>
         ))}
-        {xTicks.map(t => (
-          <g key={t.m}>
-            <text x={x0(t.i)} y={T + innerH + 16} textAnchor="middle" style={s.tick}>
-              {yearsOnly ? t.m.slice(0, 4) : monthLabel(t.m).slice(0, 3)}
-            </text>
-            {!yearsOnly && (t.month === 1 || t.i === xTicks[0].i) && (
-              <text x={x0(t.i)} y={T + innerH + 29} textAnchor="middle" style={s.year}>{t.m.slice(0, 4)}</text>
-            )}
-          </g>
-        ))}
+        {xTicks.map(t => {
+          // The month's name, with the year under each January (and the first tick); just the year when crowded
+          let label = monthLabel(t.m).slice(0, 3);
+          if (yearsOnly) label = t.m.slice(0, 4);
+          return (
+            <g key={t.m}>
+              <text x={x0(t.i)} y={T + innerH + 16} textAnchor="middle" style={s.tick}>
+                {label}
+              </text>
+              {!yearsOnly && (t.month === 1 || t.i === xTicks[0].i) && (
+                <text x={x0(t.i)} y={T + innerH + 29} textAnchor="middle" style={s.year}>{t.m.slice(0, 4)}</text>
+              )}
+            </g>
+          );
+        })}
       </svg>
       {hover !== null && (
-        <div style={{ ...s.tip, top: T, ...(tipLeft ? { right: width - x0(hover) + 14 } : { left: x0(hover) + 14 }) }}>
+        <div style={{ ...s.tip, top: T, ...tipSide }}>
           <div style={s.tipMonth}>{monthLabel(months[hover])}</div>
-          {series.map(sr => (
-            <div key={sr.key} style={s.tipRow}>
-              <span style={{ ...s.key, background: sr.color }} />
-              <span style={s.tipValue}>{sr.values[hover] == null ? "—" : formatValue(sr.values[hover])}</span>
-              <span style={s.tipName}>{sr.label}</span>
-            </div>
-          ))}
+          {series.map(sr => {
+            let valueText = "—";
+            if (sr.values[hover] != null) valueText = formatValue(sr.values[hover]);
+            return (
+              <div key={sr.key} style={s.tipRow}>
+                <span style={{ ...s.key, background: sr.color }} />
+                <span style={s.tipValue}>{valueText}</span>
+                <span style={s.tipName}>{sr.label}</span>
+              </div>
+            );
+          })}
           <MarkLines marks={marks} at={hover} />
         </div>
       )}

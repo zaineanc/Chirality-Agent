@@ -15,7 +15,10 @@ export default function InfoTip({ children, label = "More information" }) {
     const box = tipRef.current?.getBoundingClientRect();
     if (!box) return;
     const left = box.left - shift, right = box.right - shift;
-    setShift(left < 8 ? 8 - left : right > window.innerWidth - 8 ? window.innerWidth - 8 - right : 0);
+    let move = 0;
+    if (left < 8) move = 8 - left;
+    else if (right > window.innerWidth - 8) move = window.innerWidth - 8 - right;
+    setShift(move);
   }, [open, alignRight]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -32,10 +35,14 @@ export default function InfoTip({ children, label = "More information" }) {
     };
   }, [open]);
 
+  let describedBy;  // the tip describes the icon only while it is open
+  if (open) describedBy = id;
+  let side = { left: -6 };
+  if (alignRight) side = { right: -6 };
   return (
     <span ref={ref} style={s.wrap} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
       <button type="button" style={s.icon} aria-label={label} aria-expanded={open}
-        aria-describedby={open ? id : undefined} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+        aria-describedby={describedBy} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
         onClick={() => setOpen(true)}>
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" strokeWidth="1.4" />
@@ -46,7 +53,7 @@ export default function InfoTip({ children, label = "More information" }) {
       {open && (
         // The outer span's padding bridges the gap to the icon, so moving the mouse onto the tip keeps it open
         <span ref={tipRef} role="tooltip" id={id} className="info-tip"
-          style={{ ...s.tip, ...(alignRight ? { right: -6 } : { left: -6 }), transform: `translateX(${shift}px)` }}>
+          style={{ ...s.tip, ...side, transform: `translateX(${shift}px)` }}>
           <span style={s.box}>{children}</span>
         </span>
       )}

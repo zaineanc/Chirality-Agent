@@ -14,7 +14,8 @@ export default function SearchBox({ target, province, onChoose, preset }) {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    setText(preset ? preset.text : "");
+    if (preset) setText(preset.text);
+    else setText("");
     setOpen(!!preset);
   }, [preset]);
   const [matches, setMatches] = useState([]);
@@ -40,6 +41,20 @@ export default function SearchBox({ target, province, onChoose, preset }) {
     setText(item.label || item.id);
     onChoose(item);
   };
+  // the matches, or one line saying none came back yet
+  let noneText = "No matches";
+  if (busy) noneText = "Searching…";
+  let options = <li style={s.none}>{noneText}</li>;
+  if (matches.length) {
+    options = matches.map(m => (
+      <li key={`${m.kind}${m.id}`}>
+        <button type="button" style={s.option} onClick={() => choose(m)}>
+          <span style={s.name}>{m.label || m.id}</span>
+          <span style={s.id}>{m.sub || m.id}</span>
+        </button>
+      </li>
+    ));
+  }
   return (
     <div className="search-box" style={s.box} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
       <span style={s.icon} aria-hidden="true"><Icon as={Search} size={15} /></span>
@@ -51,14 +66,7 @@ export default function SearchBox({ target, province, onChoose, preset }) {
         }} />
       {open && q.length >= 2 && (
         <ul style={s.list} role="listbox" aria-label="Matches">
-          {matches.length ? matches.map(m => (
-            <li key={`${m.kind}${m.id}`}>
-              <button type="button" style={s.option} onClick={() => choose(m)}>
-                <span style={s.name}>{m.label || m.id}</span>
-                <span style={s.id}>{m.sub || m.id}</span>
-              </button>
-            </li>
-          )) : <li style={s.none}>{busy ? "Searching…" : "No matches"}</li>}
+          {options}
         </ul>
       )}
     </div>

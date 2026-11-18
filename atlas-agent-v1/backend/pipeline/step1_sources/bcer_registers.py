@@ -128,16 +128,22 @@ class BCERRegistersSource(PipelineSource):
 
     def checks(self, tables, links):
         i, d = tables[bc_incidents], tables[bc_dormant_wells]
-        linked = set(links[links.ba_code.notna()].published_name) if links is not None and len(links) else set()
+        linked = set()
+        if links is not None and len(links):
+            linked = set(links[links.ba_code.notna()].published_name)
         names = pd.concat([i.permit_holder, d.operator_name])
-        share = float(names.isin(linked).mean()) if len(names) else 1.0
+        share = quality.share(names.isin(linked))
+        pipeline_checks = []
+        if bc_pipelines in tables:
+            pipelines = tables[bc_pipelines]
+            pipeline_checks = [quality.min_rows(pipelines, MIN_PIPELINES, "BC pipeline segments"),
+                               quality.unique(pipelines, ["segment_id"], "BC pipeline segments unique")]
         return [
             quality.min_rows(i, MIN_INCIDENTS, "BC incidents"),
             quality.unique(i, ["incident_id"], "BC incidents unique"),
             quality.min_rows(d, MIN_DORMANT, "BC dormant wells"),
             quality.unique(d, ["wa_num"], "BC dormant wells unique"),
-            *([quality.min_rows(tables[bc_pipelines], MIN_PIPELINES, "BC pipeline segments"),
-               quality.unique(tables[bc_pipelines], ["segment_id"], "BC pipeline segments unique")] if bc_pipelines in tables else []),
-            quality.Check("BC registers rows linked to a BA code", "pass" if share >= MIN_LINKED else "warn",
+            *pipeline_checks,
+            quality.Check("BC registers rows linked to a BA code", quality.pass_or(share >= MIN_LINKED, "warn"),
                           f"{share:.1%} of {len(names):,}", "names with no exact match stay unlinked"),
         ]

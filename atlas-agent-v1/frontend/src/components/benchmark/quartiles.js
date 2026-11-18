@@ -14,13 +14,24 @@ export const QUARTILES = {
 // A value's quartile against the peers' P25 / median / P75 (better: "low" | "high"; null for a design choice)
 export function quartileOf(value, peer, better) {
   if (!better || value == null || peer.p25 == null) return null;
-  const rank = value >= peer.p75 ? 4 : value >= peer.p50 ? 3 : value >= peer.p25 ? 2 : 1;  // 4 = highest values
-  return better === "high" ? 5 - rank : rank;
+  // 1 = the lowest values, 4 = the highest
+  let rank = 1;
+  if (value >= peer.p75) rank = 4;
+  else if (value >= peer.p50) rank = 3;
+  else if (value >= peer.p25) rank = 2;
+  // where higher is better the order flips: the highest values are the top quartile
+  if (better === "high") return 5 - rank;
+  return rank;
 }
 
 // The four zones along a value axis, worst to best in the direction the axis runs: [{ q, from, to }] in values
 export function zones(peer, lo, hi, better) {
   if (!better || peer.p25 == null) return [];
   const cuts = [lo, peer.p25, peer.p50, peer.p75, hi];
-  return [0, 1, 2, 3].map(k => ({ q: better === "high" ? 4 - k : k + 1, from: cuts[k], to: cuts[k + 1] }));
+  // zone k runs from cut k to cut k + 1 (low values first); its quartile flips where higher is better
+  return [0, 1, 2, 3].map(k => {
+    let q = k + 1;
+    if (better === "high") q = 4 - k;
+    return { q, from: cuts[k], to: cuts[k + 1] };
+  });
 }

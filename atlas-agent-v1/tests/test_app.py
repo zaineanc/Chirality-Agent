@@ -522,6 +522,12 @@ def test_schema_compiles_for_sql_server():
     from sqlalchemy.dialects.mssql.base import RESERVED_WORDS
     from backend.db import metadata
     dialect = mssql.dialect()
+
+    def key_bytes(column):  # a String's declared length; 8 bytes for any other type
+        if isinstance(column.type, String):
+            return column.type.length
+        return 8
+
     for table in metadata.sorted_tables:
         str(CreateTable(table).compile(dialect=dialect))
         for index in table.indexes:
@@ -531,7 +537,7 @@ def test_schema_compiles_for_sql_server():
         for name, columns, limit in keys:
             for c in columns:
                 assert not (isinstance(c.type, String) and c.type.length is None), f"{table.name}.{c.name} needs a length"
-            size = sum(c.type.length if isinstance(c.type, String) else 8 for c in columns)
+            size = sum(key_bytes(c) for c in columns)
             assert size <= limit, f"{table.name} {name}: {size} bytes"
         assert not [c.name for c in table.columns if c.name.lower() in RESERVED_WORDS], table.name
 

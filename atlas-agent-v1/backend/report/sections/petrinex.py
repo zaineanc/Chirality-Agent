@@ -23,6 +23,20 @@ FACILITY_ROWS = 12  # sample rows shown per operator; the counts cover all of th
 MIN_GAS_FOR_CHANGE = 1_000  # 10³m³; below this, % changes in flaring or venting are noise
 
 
+def _year_label(year, month_count):
+    """A calendar year's row label: the year alone, or marked partial when fewer than 12 months are stored."""
+    if month_count == 12:
+        return year
+    return f"{year} ({month_count} months, partial)"
+
+
+def _flare_vent_share(flared_vented, gas):
+    """Flared + vented gas as a share of the gas produced; a note instead when no gas was produced."""
+    if not gas:
+        return "n/a (no gas produced)"
+    return f"{flared_vented / gas:.1%}"
+
+
 def _ba_evidence(ba_codes, term, retrieved):
     """The BA list rows of these codes (the operator's company group), each cited by its BA code: [BA-A5D4].
     Looked up by exact code (a text search for "0026" would also find it inside other rows' phone numbers); only
@@ -49,10 +63,12 @@ def _ba_evidence(ba_codes, term, retrieved):
 def _facility_evidence(ba_codes, number, retrieved):
     """Facility counts over every facility these BA codes operate (the Facility ID list's operator code, as in the
     operator summary), plus sample rows cited by facility code."""
+    rows = []
     with get_engine().connect() as conn:
-        rows = [dict(r._mapping) for r in conn.execute(
-            select(petrinex_facilities).where(petrinex_facilities.c.operator_ba.in_(sorted(ba_codes)))
-            .order_by(petrinex_facilities.c.position))] if ba_codes else []
+        if ba_codes:
+            rows = [dict(r._mapping) for r in conn.execute(
+                select(petrinex_facilities).where(petrinex_facilities.c.operator_ba.in_(sorted(ba_codes)))
+                .order_by(petrinex_facilities.c.position))]
     codes = ", ".join(sorted(ba_codes))
     if not rows:
         return f"Facility rows: no facility is operated by BA code(s) {codes or '(none found)'}.", {}
@@ -61,10 +77,12 @@ def _facility_evidence(ba_codes, number, retrieved):
     sources = {count_id: {"source": f"{FACILITY_TITLE}, all facilities operated by BA code(s) {codes}",
                           "url": report_url(FACILITY_TITLE), "retrieved_at": retrieved}}
     by_code = Counter(r["operator_ba"] for r in rows)
-    counts = (
-        f"Facility counts [{count_id}], totals computed from all {len(rows):,} facilities operated by BA code(s) {codes}:\n"
-        + (f"By operator code: {_counts(by_code)}\n" if len(by_code) > 1 else "")
-        + f"By type: {_counts(Counter(r['facility_type'] for r in rows))}\n"
+    counts = (f"Facility counts [{count_id}], totals computed from all {len(rows):,} facilities operated by "
+              f"BA code(s) {codes}:\n")
+    if len(by_code) > 1:  # a company group: each code's count
+        counts += f"By operator code: {_counts(by_code)}\n"
+    counts += (
+        f"By type: {_counts(Counter(r['facility_type'] for r in rows))}\n"
         f"By status: {_counts(Counter(r['status'] for r in rows))}\n"
         f"ACTIVE facilities by type (the live footprint): "
         f"{_counts(Counter(r['facility_type'] for r in rows if r['status'] == 'ACTIVE'))}\n"
@@ -88,7 +106,9 @@ def _volume_evidence(stored, operator_names, ba_codes, operator, term, number):
     if not stored:
         return "Production and water volumes: not downloaded yet (run 'Update data sources').", {}
 
-    df = operator_volumes(ba_codes, {activity for _, activity, _ in VOLUME_METRICS}) if ba_codes else pd.DataFrame()
+    df = pd.DataFrame()
+    if ba_codes:
+        df = operator_volumes(ba_codes, {activity for _, activity, _ in VOLUME_METRICS})
     if df.empty:
         return f'Production and water volumes: no Petrinex volumetric rows for "{operator["ba_code"] or term}".', {}
 
@@ -113,14 +133,15 @@ def _volume_evidence(stored, operator_names, ba_codes, operator, term, number):
                           "retrieved_at": _silver_loaded("bcer").get("loaded_at", retrieved)[:10]}
 
     def water_oil(totals):
-        return f"{totals['Water produced m³'] / totals['Oil m³']:.1f}" \
-            if totals.get("Oil m³", 0) and "Water produced m³" in totals else "n/a"
+        if totals.get("Oil m³", 0) and "Water produced m³" in totals:
+            return f"{totals['Water produced m³'] / totals['Oil m³']:.1f}"
+        return "n/a"
 
     years = monthly.groupby(monthly.index.str[:4])
     lines = ["Period | " + " | ".join(monthly.columns) + " | Water/oil ratio"]
     for year, table in years:
         totals = table.sum()
-        label = year if len(table) == 12 else f"{year} ({len(table)} months, partial)"
+        label = _year_label(year, len(table))
         lines.append(f"{label} | " + " | ".join(_fmt(v) for v in totals) + f" | {water_oil(totals)}")
     # The last 12 stored months: the current picture, and what the operator summary uses
     last12 = monthly.loc[_window(months, months[-1], 12)]
@@ -130,7 +151,9 @@ def _volume_evidence(stored, operator_names, ba_codes, operator, term, number):
     days12 = sum(pd.Period(m).days_in_month for m in last12.index)
     liquids12 = t12.get("Oil m³", 0) + t12.get("Condensate m³", 0)
     boe12 = liquids12 * BBL_PER_M3 + t12.get("Gas 10³m³", 0) * BOE_PER_10E3M3_GAS
-    ratios = [f"~{_fmt(boe12 / days12)} boe/d"] if boe12 else []
+    ratios = []
+    if boe12:
+        ratios.append(f"~{_fmt(boe12 / days12)} boe/d")
     if t12.get("Steam injected m³", 0) and t12.get("Oil m³", 0):
         ratios.append(f"steam-oil ratio {t12['Steam injected m³'] / t12['Oil m³']:.1f} (steam injected ÷ all oil "
                       f"produced by these codes; a project's own SOR uses only its thermal oil)")
@@ -151,7 +174,9 @@ def _volume_evidence(stored, operator_names, ba_codes, operator, term, number):
             liquids = part[part["product_id"].isin(["OIL", "COND"])]["volume"].sum() * BBL_PER_M3
             boe = liquids + part[part["product_id"] == "GAS"]["volume"].sum() * BOE_PER_10E3M3_GAS
             if boe > 0:
-                cite = f" [{bc_id}]" if province == "BC" else ""
+                cite = ""
+                if province == "BC":  # BC volumes come from the regulator
+                    cite = f" [{bc_id}]"
                 split.append(f"{PROVINCE_NAMES.get(province, province)} ~{_fmt(boe / days12)} boe/d "
                              f"({boe / boe12:.0%} of the total, liquids {liquids / boe:.0%}){cite}")
         if split:
@@ -215,12 +240,12 @@ def _emissions_evidence(stored, operator_names, ba_codes, number):
         in_year = [m for m in months if m.startswith(year)]
         totals = monthly.loc[in_year].sum()
         gas = produced.reindex(in_year).fillna(0).sum()
-        share = f"{(flared[in_year].sum() + vented[in_year].sum()) / gas:.1%}" if gas else "n/a (no gas produced)"
-        label = year if len(in_year) == 12 else f"{year} ({len(in_year)} months, partial)"
+        share = _flare_vent_share(flared[in_year].sum() + vented[in_year].sum(), gas)
+        label = _year_label(year, len(in_year))
         lines.append(f"{label} | " + " | ".join(_fmt(v) for v in totals) + f" | {share}")
     last12 = _window(months, months[-1], 12)
     gas12 = produced.reindex(last12).fillna(0).sum()
-    share12 = f"{(flared[last12].sum() + vented[last12].sum()) / gas12:.1%}" if gas12 else "n/a (no gas produced)"
+    share12 = _flare_vent_share(flared[last12].sum() + vented[last12].sum(), gas12)
     lines.append(f"Last 12 months ({_span(last12)}) | "
                  + " | ".join(_fmt(v) for v in monthly.loc[last12].sum()) + f" | {share12}")
 
@@ -254,7 +279,9 @@ TRANSFER_ROWS = 6       # largest moves listed; the totals cover all of them
 
 def _named(name, code):
     """"NAME (CODE)", or the code alone when the history gives no name (some BC codes)."""
-    return f"{name} ({code})" if isinstance(name, str) and name.strip() else code
+    if isinstance(name, str) and name.strip():
+        return f"{name} ({code})"
+    return code
 
 
 def _transfer_evidence(loaded, ba_codes, number, today):
@@ -300,8 +327,12 @@ def _transfer_evidence(loaded, ba_codes, number, today):
         else:
             what = f"divested {r.facilities:,} facilities to {_named(r.to_name, r.to_ba)}"
         province = code_province(r.from_ba)
-        where = f" ({PROVINCE_NAMES[province]})" if province != "AB" else ""
-        kinds = f" {r.facility_types};" if isinstance(r.facility_types, str) and r.facility_types.strip() else ""  # BC has no types
+        where = ""
+        if province != "AB":
+            where = f" ({PROVINCE_NAMES[province]})"
+        kinds = ""
+        if isinstance(r.facility_types, str) and r.facility_types.strip():  # BC has no types
+            kinds = f" {r.facility_types};"
         text += f"\n- {r.month}: {what}{where};{kinds} {r.kind}"
     return text, sources
 

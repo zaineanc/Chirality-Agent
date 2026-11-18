@@ -22,9 +22,10 @@ def _rows_containing(table, needle):
 
 
 def _citation(source_id, title, page, retrieved):
-    return source_id, {"source": f"{title}, p. {page}" if page else title,
-                       "url": f"{report_url(title)}#page={page}" if page else report_url(title),
-                       "retrieved_at": retrieved}
+    source, url = title, report_url(title)
+    if page:  # cite the page within the report
+        source, url = f"{title}, p. {page}", f"{url}#page={page}"
+    return source_id, {"source": source, "url": url, "retrieved_at": retrieved}
 
 
 def _counts(counter):
@@ -63,7 +64,9 @@ def _window(months, end, length):
 def _span(window):
     """'2025-09 to 2026-08', or with a note when months are missing from the window."""
     window = list(window)
-    note = "" if len(window) == 12 else f", only {len(window)} of the 12 months in the data"
+    note = ""
+    if len(window) != 12:
+        note = f", only {len(window)} of the 12 months in the data"
     return f"{window[0]} to {window[-1]}{note}"
 
 
@@ -79,14 +82,18 @@ def _loads_record(source):
     """A source or table's `loads` row as a dict ({} if it was never built)."""
     with get_engine().connect() as conn:
         row = conn.execute(select(loads).where(loads.c.source == source)).first()
-    return dict(row._mapping) if row else {}
+    if not row:
+        return {}
+    return dict(row._mapping)
 
 
 def _silver_loaded(source):
     """The source's silver `loads` row as a dict ({} if not built)."""
     with get_engine().connect() as conn:
         row = conn.execute(select(loads).where((loads.c.source == source) & (loads.c.unit == "silver"))).first()
-    return dict(row._mapping) if row else {}
+    if not row:
+        return {}
+    return dict(row._mapping)
 
 
 def _published_names(source, ba_codes):

@@ -51,8 +51,12 @@ const isKept = name => kept.size > 0 && normal(name).split(" ").some(w => kept.h
 function base(key) {
   if (!names.has(key)) {
     const i = next++;
-    names.set(key, i < FIRST.length * SECOND.length ? `${FIRST[i % FIRST.length]} ${SECOND[Math.floor(i / FIRST.length) % SECOND.length]}`
-      : `Operator ${i + 1}`);
+    // every first word with "Energy", then every one with "Resources", ...; past the last pair, numbered names
+    let fake = `Operator ${i + 1}`;
+    if (i < FIRST.length * SECOND.length) {
+      fake = `${FIRST[i % FIRST.length]} ${SECOND[Math.floor(i / FIRST.length) % SECOND.length]}`;
+    }
+    names.set(key, fake);
   }
   return names.get(key);
 }
@@ -62,7 +66,8 @@ function fakeName(real) {
   if (isKept(real)) return real;
   const key = normal(real);
   if (!key) return real;
-  const fake = base(key) + (HAS_LEGAL.test(real.toUpperCase()) ? " Ltd." : "");
+  let fake = base(key);
+  if (HAS_LEGAL.test(real.toUpperCase())) fake += " Ltd.";
   fakes.set(real, fake);
   if (!reals.has(fake)) reals.set(fake, real);
   return fake;
@@ -89,7 +94,8 @@ export function learn({ operators = {}, targets = [], protectedNames = [], keep 
   protectedNames.filter(Boolean).forEach(protect);
   const escape = t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const list = [...guarded.keys()].sort((a, b) => b.length - a.length);
-  whole = list.length ? new RegExp(list.map(escape).join("|"), "gi") : null;
+  whole = null;
+  if (list.length) whole = new RegExp(list.map(escape).join("|"), "gi");
   Object.entries(operators).forEach(([code, [name, group] = []]) => {
     if ((name && isKept(name)) || (group && isKept(group))) { codes.set(code, code); return; }  // the kept company's codes
     fakeCode(code);
@@ -99,13 +105,23 @@ export function learn({ operators = {}, targets = [], protectedNames = [], keep 
 }
 
 // the real name behind a made-up one (the requests carry real target names)
-export const real = value => (on && typeof value === "string" ? reals.get(value) || value
-  : on && Array.isArray(value) ? value.map(v => reals.get(v) || v) : value);
+export const real = value => {
+  if (!on) return value;
+  if (typeof value === "string") return reals.get(value) || value;
+  if (Array.isArray(value)) return value.map(v => reals.get(v) || v);
+  return value;
+};
 
 function scrub(text) {
   if (text.length < 3) return text;
   if (whole) text = text.replace(whole, m => guarded.get(m.toUpperCase()) || m);
-  return !words.size ? text : text.replace(/[A-Za-z][A-Za-z&'-]*/g, w => (words.has(w.toUpperCase()) ? words.get(w.toUpperCase()) : w));
+  if (!words.size) return text;
+  // each word that is a protected company's distinctive word becomes its fake's first word
+  return text.replace(/[A-Za-z][A-Za-z&'-]*/g, w => {
+    const upper = w.toUpperCase();
+    if (words.has(upper)) return words.get(upper);
+    return w;
+  });
 }
 function str(value, key) {
   if (fakes.has(value)) return fakes.get(value);
@@ -122,15 +138,25 @@ function walk(value, key) {
   // a compact table: {fields, rows}, each column read with its field's name
   if (Array.isArray(value.fields) && Array.isArray(value.rows)) {
     const fields = value.fields;
-    return { ...value, rows: value.rows.map(r => (Array.isArray(r) ? r.map((v, i) => walk(v, fields[i])) : walk(r, key))) };
+    const rows = value.rows.map(r => {
+      if (Array.isArray(r)) return r.map((v, i) => walk(v, fields[i]));
+      return walk(r, key);
+    });
+    return { ...value, rows };
   }
   const out = {};
   for (const [k, v] of Object.entries(value)) {
-    // the map's operator list is keyed by code
-    const name = key === "operators" && codes.has(k) ? codes.get(k) : k;
-    out[name] = walk(v, key === "operators" && name !== k ? "operators" : k);
+    // the map's operator list is keyed by code: a known code becomes its fake code
+    let name = k;
+    if (key === "operators" && codes.has(k)) name = codes.get(k);
+    let childKey = k;
+    if (key === "operators" && name !== k) childKey = "operators";
+    out[name] = walk(v, childKey);
   }
   return out;
 }
 
-export const anonymize = data => (on ? walk(data, "") : data);
+export const anonymize = data => {
+  if (!on) return data;
+  return walk(data, "");
+};

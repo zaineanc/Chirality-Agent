@@ -46,14 +46,32 @@ def _num(v):
         x = float(v)
     except (TypeError, ValueError):
         return None
-    return None if x == MISSING else x
+    if x == MISSING:
+        return None
+    return x
+
+
+def _mean2(values):
+    """The mean of `values` to 2 decimals, or None when there are none."""
+    if not values:
+        return None
+    return round(sum(values) / len(values), 2)
+
+
+def _header(h):
+    """A header cell as stripped text ("" for an empty cell)."""
+    if h is None:
+        return ""
+    return str(h).strip()
 
 
 def _rows(wb, sheet):
-    rows = list(wb[sheet].iter_rows(values_only=True)) if sheet in wb.sheetnames else []
+    if sheet not in wb.sheetnames:
+        return [], []
+    rows = list(wb[sheet].iter_rows(values_only=True))
     if not rows:
         return [], []
-    head = [str(h).strip() if h is not None else "" for h in rows[0]]
+    head = [_header(h) for h in rows[0]]
     return head, [r for r in rows[1:] if any(v is not None for v in r)]
 
 
@@ -75,7 +93,9 @@ def _at(path, mds, md):
     if i >= len(path):
         return list(path[-1][1:])
     (m0, *a), (m1, *b) = path[i - 1], path[i]
-    t = (md - m0) / (m1 - m0) if m1 > m0 else 0
+    t = 0  # two survey points at the same depth: take the first
+    if m1 > m0:
+        t = (md - m0) / (m1 - m0)
     return [round(a[k] + t * (b[k] - a[k]), 2) for k in range(3)]
 
 
@@ -84,26 +104,47 @@ def _build(path_file):
     wb = openpyxl.load_workbook(path_file, read_only=True, data_only=True)
     path = _path(wb)
     mds = [p[0] for p in path]
-    td = mds[-1] if mds else 0
+    td = 0
+    if mds:
+        td = mds[-1]
     # formations: each from its top to the next formation's top (the last to total depth)
     _, frows = _rows(wb, "Formations")
     tops = sorted((_num(r[1]), str(r[0]).strip()) for r in frows if _num(r[1]) is not None and r[0])
-    formations = [{"name": name, "top_md": top, "base_md": tops[k + 1][0] if k + 1 < len(tops) else td}
-                  for k, (top, name) in enumerate(tops)]
+    formations = []
+    for k, (top, name) in enumerate(tops):
+        base = td
+        if k + 1 < len(tops):
+            base = tops[k + 1][0]
+        formations.append({"name": name, "top_md": top, "base_md": base})
     # frac stages (TreatmentSummary rows described "Frac")
     head, trows = _rows(wb, "TreatmentSummary")
     c = {h: i for i, h in enumerate(head)}
-    pick = lambda r, name: r[c[name]] if name in c else None
+
+    def pick(r, name):  # a TreatmentSummary cell by its column's name, None when the sheet has no such column
+        if name in c:
+            return r[c[name]]
+        return None
+
     stages = []
     for r in trows:
         if str(pick(r, "Description") or "").strip().lower() != "frac" or _num(pick(r, "Interval Top, m")) is None:
             continue
         md = _num(pick(r, "Interval Top, m"))
         date = pick(r, "Zone Date")
+        # a date cell as an ISO date, anything else as text
+        if hasattr(date, "date"):
+            day = date.date().isoformat()
+        elif date:
+            day = str(date)
+        else:
+            day = None
         start = _num(pick(r, "Start Time:, hh:mm"))  # Excel's time of day: a fraction of the day
+        clock = None
+        if start is not None and 0 <= start < 1:
+            clock = f"{int(start * 24):02d}:{round(start * 1440) % 60:02d}"
         stages.append({"zone": pick(r, "Zone"), "md": md, "xyz": _at(path, mds, md),
-                       "date": date.date().isoformat() if hasattr(date, "date") else (str(date) if date else None),
-                       "start": f"{int(start * 24):02d}:{round(start * 1440) % 60:02d}" if start is not None and 0 <= start < 1 else None,
+                       "date": day,
+                       "start": clock,
                        "formation": pick(r, "Formation"),
                        "proppant_t": _num(pick(r, "Pumped Proppant Total, T")),
                        "clean_m3": _num(pick(r, "Clean Total, m³")),
@@ -134,8 +175,7 @@ def _build(path_file):
             if md is not None and p is not None:
                 poro.setdefault(int(md // LOG_STEP_M), []).append(p)
     if poro and log_md:
-        curves["Porosity"] = [(lambda v: round(sum(v) / len(v), 2) if v else None)(poro.get(int(m // LOG_STEP_M)))
-                              for m in log_md]
+        curves["Porosity"] = [_mean2(poro.get(int(m // LOG_STEP_M))) for m in log_md]
     # the composite log: every sample of the gamma, ROP and mud-gas curves (-999.25 = no value)
     head, lrows = _rows(wb, "WellLog")
     c = {h.lstrip("#"): i for i, h in enumerate(head)}
@@ -163,18 +203,24 @@ def _build(path_file):
                 order.append(code)
             row = lith.setdefault((top, base), {"counts": {}, "poro": [], "eval": set()})
             row["counts"][code] = row["counts"].get(code, 0) + 1
-            p = _num(r[c["Porosity (%)"]]) if "Porosity (%)" in c else None
+            p = None
+            if "Porosity (%)" in c:
+                p = _num(r[c["Porosity (%)"]])
             if p is not None:
                 row["poro"].append(p)
-            e = str(r[c["Evaluation"]] or "").strip() if "Evaluation" in c else ""
+            e = ""
+            if "Evaluation" in c:
+                e = str(r[c["Evaluation"]] or "").strip()
             if e:
                 row["eval"].add(e)
     rank = {"Good": 3, "Fair": 2, "Poor": 1, "None": 0}
-    lithology = {"codes": order, "rows": [
-        [top, base, [v["counts"].get(k, 0) for k in order],
-         round(sum(v["poro"]) / len(v["poro"]), 2) if v["poro"] else None,
-         max(v["eval"], key=lambda e: rank.get(e, 0)) if v["eval"] else None]
-        for (top, base), v in sorted(lith.items())]}
+    lith_rows = []
+    for (top, base), v in sorted(lith.items()):
+        best = None
+        if v["eval"]:
+            best = max(v["eval"], key=lambda e: rank.get(e, 0))
+        lith_rows.append([top, base, [v["counts"].get(k, 0) for k in order], _mean2(v["poro"]), best])
+    lithology = {"codes": order, "rows": lith_rows}
     # each formation's rock type: from the strip log's cuttings where it describes the formation (the most common rock
     # type of its cells, with each type's share), else from the formation's name (Shale, Sand / Sd / Ss, Coal), else none
     for f in formations:
@@ -191,7 +237,9 @@ def _build(path_file):
                          "shares": {k: round(v / total, 3) for k, v in sorted(counts.items(), key=lambda kv: -kv[1])}}
         else:
             code = next((c for c, pattern in ROCK_NAMES if pattern.search(f["name"])), None)
-            f["rock"] = {"code": code, "source": "name"} if code else None
+            f["rock"] = None
+            if code:
+                f["rock"] = {"code": code, "source": "name"}
     # drilling fluid losses as measured-depth intervals
     head, frows = _rows(wb, "FluidLosses")
     c = {h: i for i, h in enumerate(head)}
@@ -200,8 +248,10 @@ def _build(path_file):
         a, b = _num(r[c.get("Start Depth (mKB)", 2)]), _num(r[c.get("End Depth (mKB)", 3)])
         if a is not None and b is not None:
             d = r[c.get("Date", 0)]
-            losses.append({"from_md": a, "to_md": b, "volume_m3": _num(r[c.get("Volume (m³)", 1)]),
-                           "date": d.date().isoformat() if hasattr(d, "date") else None})
+            day = None
+            if hasattr(d, "date"):
+                day = d.date().isoformat()
+            losses.append({"from_md": a, "to_md": b, "volume_m3": _num(r[c.get("Volume (m³)", 1)]), "date": day})
     sheet_names = [n for n in SHEETS if n in wb.sheetnames]
     wb.close()
     labels = {**LOG_CURVES, "Porosity": "Porosity (%, strip log)"}
@@ -220,14 +270,18 @@ LOG_PARTS = ("track", "lithology")  # sent by well_logs (the Log tab), not with 
 def well_3d(map_id):
     """One well's 3D view data, or None when it has no workbook. Kept until the workbook file changes."""
     data = _well(map_id)
-    return None if data is None else {k: v for k, v in data.items() if k not in LOG_PARTS}
+    if data is None:
+        return None
+    return {k: v for k, v in data.items() if k not in LOG_PARTS}
 
 
 def well_logs(map_id):
     """The composite log's data (every log sample, the lithology intervals, the formations and stages to mark), or
     None."""
     data = _well(map_id)
-    return None if data is None else {k: data[k] for k in (*LOG_PARTS, "formations", "stages", "td_md", "id")}
+    if data is None:
+        return None
+    return {k: data[k] for k in (*LOG_PARTS, "formations", "stages", "td_md", "id")}
 
 
 def _well(map_id):
@@ -264,7 +318,19 @@ def sheet(map_id, name):
     finally:
         wb.close()
     keep = [i for i, h in enumerate(head) if h]
-    plain = lambda v: (v.isoformat() if hasattr(v, "isoformat") else None if v == MISSING else
-                       round(v, 6) if isinstance(v, float) else v)
-    return {"name": name, "columns": [head[i] for i in keep], "rows": [[plain(r[i]) if i < len(r) else None for i in keep]
-                                                                       for r in rows]}
+
+    def plain(row, i):
+        """Cell i of a row as JSON: dates as ISO text, -999.25 and cells past the row's end as blank, floats to 6
+        decimals."""
+        if i >= len(row):
+            return None
+        v = row[i]
+        if hasattr(v, "isoformat"):
+            return v.isoformat()
+        if v == MISSING:
+            return None
+        if isinstance(v, float):
+            return round(v, 6)
+        return v
+
+    return {"name": name, "columns": [head[i] for i in keep], "rows": [[plain(r, i) for i in keep] for r in rows]}

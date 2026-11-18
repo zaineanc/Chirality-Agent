@@ -7,10 +7,12 @@ import Icon from "../common/Icon";
 export default function SourcesList({ sources }) {
   const [open, setOpen] = useState(false);
   const entries = Object.entries(sources);
+  let chevron = ChevronRight;
+  if (open) chevron = ChevronDown;
   return (
     <div style={s.box}>
       <button style={ui.linkBtn} onClick={() => setOpen(v => !v)}>
-        <Icon as={open ? ChevronDown : ChevronRight} />{entries.length} sources
+        <Icon as={chevron} />{entries.length} sources
       </button>
       {open && (
         <ul style={s.list}>

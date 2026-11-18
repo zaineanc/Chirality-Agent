@@ -52,16 +52,30 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style, 
     }
   };
 
+  let pillStyle = s.pill;  // running: ink
+  if (job.status === "failed") pillStyle = { ...s.pill, ...s.pillFailed };
+  else if (job.status === "done") pillStyle = { ...s.pill, ...s.pillDone };
   const pill = (
-    <span style={{ ...s.pill, ...(job.status === "failed" ? s.pillFailed : job.status === "done" ? s.pillDone : {}) }}>
+    <span style={pillStyle}>
       {job.status} · {elapsed(job, now)}
     </span>
   );
+  let compactStyle = {};
+  if (compact) compactStyle = s.compact;
+  let codePrefix = "";
+  if (job.error_code) codePrefix = `[${job.error_code}] `;
+  let emailLabel = "Email errors";
+  if (sending) emailLabel = "Sending…";
+  let logLabel = "Log";
+  if (logOpen) logLabel = "Hide log";
+  // compact (Home's panel): the log opens as a fixed-height box instead of filling the card
+  let logStyle = s.log;
+  if (compact) logStyle = { ...s.log, flex: "none", height: 180, marginTop: 8 };
 
   return (
     <Card id={id} title={ACTION_TITLES[job.kind] || job.kind} aside={pill}
-      style={{ ...s.card, ...(compact ? s.compact : {}), ...style }}>
-      {job.error && <div style={{ ...ui.alert, marginTop: 0, marginBottom: 10 }}>{job.error_code ? `[${job.error_code}] ` : ""}{job.error}</div>}
+      style={{ ...s.card, ...compactStyle, ...style }}>
+      {job.error && <div style={{ ...ui.alert, marginTop: 0, marginBottom: 10 }}>{codePrefix}{job.error}</div>}
       {!running && failures.length > 0 && (
         <div style={s.failures}>
           <ul style={s.failList}>
@@ -69,7 +83,7 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style, 
           </ul>
           {alertConfigured && (
             <Button variant="secondary" disabled={sending || !!sent} onClick={emailReport}>
-              <Icon as={Mail} />{sending ? "Sending…" : "Email errors"}
+              <Icon as={Mail} />{emailLabel}
             </Button>
           )}
           {sent && <div style={{ ...ui.muted, marginTop: 6 }}>{sent}</div>}
@@ -78,11 +92,11 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style, 
       {compact && !logOpen && <div style={s.lastLine}>{job.log[job.log.length - 1] || "Starting…"}</div>}
       {compact && (
         <button type="button" style={{ ...ui.linkBtn, alignSelf: "flex-start", marginTop: 6 }} onClick={() => setLogOpen(o => !o)}>
-          <Icon as={ScrollText} />{logOpen ? "Hide log" : "Log"}
+          <Icon as={ScrollText} />{logLabel}
         </button>
       )}
       {(!compact || logOpen) && (
-        <pre ref={logRef} style={{ ...s.log, ...(compact ? { flex: "none", height: 180, marginTop: 8 } : {}) }}>
+        <pre ref={logRef} style={logStyle}>
           {job.log.join("\n") || "Starting…"}
         </pre>
       )}

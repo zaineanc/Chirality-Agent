@@ -36,7 +36,10 @@ def pick_operators(names, limit):
     """The target-list rows for these operator names, in the order given. Raises ValueError for a name that
     isn't on the list or for more than `limit` names."""
     if len(names) > limit:
-        raise ValueError(f"Choose at most {limit} operator{'' if limit == 1 else 's'} (got {len(names)})")
+        noun = "operators"
+        if limit == 1:
+            noun = "operator"
+        raise ValueError(f"Choose at most {limit} {noun} (got {len(names)})")
     by_name = {op["name"]: op for op in load_target_operators()}
     unknown = [n for n in names if n not in by_name]
     if unknown:
@@ -53,8 +56,10 @@ def _company_group(ba_codes):
     c = companies.c
     with get_engine().connect() as conn:
         groups = {g for (g,) in conn.execute(select(c.group_company_id).where(c.main_ba_code.in_(sorted(ba_codes))))}
-        members = pd.read_sql(select(c.main_ba_code, c.name, c.parent_company_id, c.relation, c.since, c.group_company_id)
-                              .where(c.group_company_id.in_(sorted(groups))), conn) if groups else pd.DataFrame()
+        members = pd.DataFrame()
+        if groups:
+            members = pd.read_sql(select(c.main_ba_code, c.name, c.parent_company_id, c.relation, c.since,
+                                         c.group_company_id).where(c.group_company_id.in_(sorted(groups))), conn)
     if members.empty or members.parent_company_id.isna().all():
         return set(ba_codes), ""  # no confirmed links: each code is its own company
     codes = set(ba_codes) | set(members.main_ba_code.dropna())
@@ -71,7 +76,9 @@ def _company_group(ba_codes):
         if pd.isna(m.relation):
             described.append(f"{m.main_ba_code} {m.name} (parent)")
         else:
-            since = f" since {m.since}" if isinstance(m.since, str) and m.since else ""
+            since = ""
+            if isinstance(m.since, str) and m.since:
+                since = f" since {m.since}"
             if m.relation == "same company":  # the company's own code in another province
                 described.append(f"{m.main_ba_code} {m.name} (its {province_name(m.main_ba_code)} code, for {m.parent_company_id[3:]})")
             else:
@@ -95,7 +102,9 @@ def petrinex_retrieved():
     """The date the Petrinex reference lists in the database were downloaded, or None if they aren't there."""
     with get_engine().connect() as conn:
         row = conn.execute(select(loads.c.loaded_at).where(loads.c.source == TABLES_SOURCE)).first()
-    return row.loaded_at[:10] if row else None
+    if not row:
+        return None
+    return row.loaded_at[:10]
 
 
 def _pipeline_preamble(ghgrp_loaded, grants_loaded, transfers_loaded=None, wells_loaded=None):
@@ -160,7 +169,9 @@ def operator_provinces(operator, operator_names=None):
     """The provinces a target operator's company group has data in: those where its codes report volumes, plus Alberta
     whenever the group has an Alberta code (AER data). A province report can be written for these only."""
     if operator_names is None:
-        operator_names = load_operator_names() if load_manifest() else {}
+        operator_names = {}  # no Petrinex volumes stored: no operator names to search
+        if load_manifest():
+            operator_names = load_operator_names()
     codes, _ = _company_group(_operator_ba_codes(operator, search_term(operator["name"]), operator_names))
     if not codes:
         return []
@@ -185,7 +196,10 @@ def _preamble(retrieved, stored, aer_loads, province=None):
                  f"not emissions measurements; the share = (flared + vented) ÷ gas produced.")
     if any(aer_loads.values()) and province in (None, "AB"):  # AER data is Alberta's: not in an SK or BC report
         dates = sorted(r["loaded_at"][:10] for r in aer_loads.values() if r)
-        text += (f"\nAER data (retrieved {dates[0]}" + (f" to {dates[-1]}" if dates[-1] != dates[0] else "") +
+        retrieved_span = dates[0]
+        if dates[-1] != dates[0]:
+            retrieved_span += f" to {dates[-1]}"
+        text += (f"\nAER data (retrieved {retrieved_span}" +
                  "): counts are totals computed by us from every row for the operator's BA codes. Releases are "
                  "attributed to the licensee at the time, so assets acquired later stay under the previous owner's code.")
     text += ("\nWhere an operator has a company group (a parent with its subsidiaries and the companies merged into it, "
@@ -207,7 +221,9 @@ def build_report_evidence(operators, province=None):
     "BC") restricts it to that province's BA codes and GHGRP facilities (None = every province)."""
     retrieved = petrinex_retrieved()
     stored = load_manifest()
-    operator_names = load_operator_names() if stored else {}
+    operator_names = {}
+    if stored:
+        operator_names = load_operator_names()
     aer_loads = {key: aer_load_record(key) for key in AER_DATASETS}
     ghgrp_loaded, grants_loaded = _silver_loaded("ghgrp"), _silver_loaded("federal_grants")
     transfers_loaded = _loads_record("facility_transfers")  # a gold table
@@ -219,7 +235,9 @@ def build_report_evidence(operators, province=None):
     for number, operator in enumerate(operators, start=1):
         term = search_term(operator["name"])
         group_codes, group_line = _company_group(_operator_ba_codes(operator, term, operator_names))
-        ba_codes = {c for c in group_codes if code_province(c) == province} if province else group_codes
+        ba_codes = group_codes
+        if province:
+            ba_codes = {c for c in group_codes if code_province(c) == province}
         sections = [f'## {operator["name"]} (searched as "{term}")']
         if group_line:
             sections.append(group_line)
@@ -231,7 +249,13 @@ def build_report_evidence(operators, province=None):
         # Alberta's own sources (the Petrinex facility list, AER data, AER presentations) are left out of a
         # Saskatchewan or British Columbia report instead of saying "none" for codes they can't have
         alberta = province in (None, "AB")
-        skip = lambda section: ("", {}) if not alberta else section()
+
+        def skip(section):
+            """An Alberta-only section's evidence; nothing in another province's report."""
+            if not alberta:
+                return "", {}
+            return section()
+
         for text, found in (_ba_evidence(ba_codes, term, retrieved),
                             skip(lambda: _facility_evidence(ba_codes, number, retrieved)),
                             _volume_evidence(stored, operator_names, ba_codes, operator, term, number),

@@ -12,18 +12,25 @@ export default function StatTiles({ tiles }) {
   return (
     <div style={s.row}>
       {tiles.map(t => {
-        const color = t.change ? changeColor(t.change.pct, t.change.upIsGood !== false) : null;
+        let figure;
+        if (t.change) {
+          const color = changeColor(t.change.pct, t.change.upIsGood !== false);
+          let changeText = "—";
+          if (t.change.pct != null) {
+            changeText = (
+              <><span aria-hidden="true" style={s.arrow}>{changeGlyph(t.change.pct)}</span>{signedPct(t.change.pct)}</>
+            );
+          }
+          figure = <span style={{ ...s.value, ...(color && { color }) }}>{changeText}</span>;
+        } else {
+          let valueStyle = s.value;
+          if (t.text) valueStyle = { ...s.value, ...s.text };  // a name: smaller and wrapping
+          figure = <span style={valueStyle} title={t.value ?? undefined}>{t.value ?? "—"}</span>;
+        }
         return (
           <div key={t.key} style={s.tile}>
             <span style={s.label}>{t.label}{t.badge && <span style={s.badge}>{t.badge}</span>}</span>
-            {t.change ? (
-              <span style={{ ...s.value, ...(color ? { color } : {}) }}>
-                {t.change.pct == null ? "—" : <><span aria-hidden="true" style={s.arrow}>{changeGlyph(t.change.pct)}</span>
-                  {signedPct(t.change.pct)}</>}
-              </span>
-            ) : (
-              <span style={t.text ? { ...s.value, ...s.text } : s.value} title={t.value ?? undefined}>{t.value ?? "—"}</span>
-            )}
+            {figure}
             {(t.sub || t.unit) && <span style={s.sub}>{t.sub || t.unit}</span>}
           </div>
         );

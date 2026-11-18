@@ -15,14 +15,25 @@ MINED_OIL_SANDS_NAICS = "211142"  # GHGRP's "Mined oil sands extraction": mines 
 GRANT_ROWS = 8          # agreements listed (largest first); the count and total cover all of them
 
 
+def _facility_place(r):
+    """Where a GHGRP facility is: its city, else its province's name (Alberta when that is missing too)."""
+    if isinstance(r.city, str) and r.city:
+        return r.city
+    return PROVINCE_NAMES.get(r.province, "Alberta")
+
+
 def _ghgrp_evidence(loaded, ba_codes, number, province=None, name_codes=None):
     """Reported greenhouse gas emissions of the Alberta, Saskatchewan and BC facilities whose reporting company is linked
     to these BA codes: yearly totals, the latest year's methane and sources, and the largest facilities. For a province
     report, the reporting companies come from the whole group (`name_codes`) and only `province`'s facilities count."""
     if not loaded:
         return "", {}
-    lookup = name_codes if name_codes is not None else ba_codes
-    names = _published_names("ghgrp", lookup) if lookup else []
+    lookup = ba_codes
+    if name_codes is not None:
+        lookup = name_codes
+    names = []
+    if lookup:
+        names = _published_names("ghgrp", lookup)
     if not names:
         return ("Reported GHG emissions (ECCC GHGRP): no reporting company is linked to these BA codes (only "
                 "facilities over the reporting threshold report, and names are linked by exact rules only)."), {}
@@ -38,7 +49,10 @@ def _ghgrp_evidence(loaded, ba_codes, number, province=None, name_codes=None):
                     f"{'; '.join(names)}."), {}
     source_id = f"GHGRP-{number}"
     provinces = [n for p, n in PROVINCE_NAMES.items() if (rows.province == p).any()] or [PROVINCE_NAMES["AB"]]
-    where = " and ".join([", ".join(provinces[:-1]), provinces[-1]] if len(provinces) > 2 else provinces)
+    if len(provinces) > 2:  # "Alberta, Saskatchewan and British Columbia"
+        where = " and ".join([", ".join(provinces[:-1]), provinces[-1]])
+    else:
+        where = " and ".join(provinces)
     sources = {source_id: {"source": f"ECCC Greenhouse Gas Reporting Program, {where} facilities reported by "
                                      f"{'; '.join(names)}", "url": GHGRP_SITE, "retrieved_at": loaded["loaded_at"][:10]}}
     years = sorted(rows.year.unique())[-GHGRP_YEARS:]
@@ -52,19 +66,30 @@ def _ghgrp_evidence(loaded, ba_codes, number, province=None, name_codes=None):
     if latest - 1 in by_year.index and by_year.t[latest - 1] > 0:
         text += f" {latest} vs. {latest - 1}: {by_year.t[latest] / by_year.t[latest - 1] - 1:+.0%}."
     total = now.total_co2e_t.sum()
-    for other in ("SK", "BC") if not province else ():
+    other_provinces = ("SK", "BC")
+    if province:
+        other_provinces = ()  # a province report has only that province's facilities
+    for other in other_provinces:
         part = now[now.province == other]
         if len(part):
             text += (f" Of {latest}'s total, {PROVINCE_NAMES[other]} facilities: {_fmt(part.total_co2e_t.sum())} "
                      f"({part.ghgrp_id.nunique()} facilities).")
     text += f" Methane in {latest}: {_fmt(now.ch4_co2e_t.sum())} t CO2e"
-    text += f" ({now.ch4_co2e_t.sum() / total:.1%} of the total)." if total else "."
+    if total:
+        text += f" ({now.ch4_co2e_t.sum() / total:.1%} of the total)."
+    else:
+        text += "."
     # Indicative intensity: the reported facilities' CO2e over all of the codes' Petrinex production that year. Left out
     # when the facilities include oil sands mines or upgraders: their production isn't in Petrinex's public volumes
     mines = now[now.naics_code == MINED_OIL_SANDS_NAICS].ghgrp_id.nunique()
-    prod = operator_volumes(ba_codes, {"PROD"}) if not mines else pd.DataFrame()
+    prod = pd.DataFrame()
+    if not mines:
+        prod = operator_volumes(ba_codes, {"PROD"})
     if mines:
-        which = "is an oil sands mine or upgrader" if mines == 1 else "are oil sands mines or upgraders"
+        if mines == 1:
+            which = "is an oil sands mine or upgrader"
+        else:
+            which = "are oil sands mines or upgraders"
         text += (f" No intensity per boe: {mines} of these facilities {which} (GHGRP industry {MINED_OIL_SANDS_NAICS}, "
                  f"mined oil sands extraction), whose production isn't in Petrinex's public volumes.")
     if not prod.empty:
@@ -85,7 +110,7 @@ def _ghgrp_evidence(loaded, ba_codes, number, province=None, name_codes=None):
         text += f" By source in {latest}: " + ", ".join(f"{k.lower()} {_fmt(v)}" for k, v in split.items()) + "."
     top = now.sort_values("total_co2e_t", ascending=False).head(GHGRP_FACILITIES)
     text += (f" Largest facilities in {latest}: " +
-             "; ".join(f"{r.facility_name} ({r.city if isinstance(r.city, str) and r.city else PROVINCE_NAMES.get(r.province, 'Alberta')}) {_fmt(r.total_co2e_t)}"
+             "; ".join(f"{r.facility_name} ({_facility_place(r)}) {_fmt(r.total_co2e_t)}"
                        for r in top.itertuples()) + ".")
     return text, sources
 
@@ -95,12 +120,15 @@ def _grant_evidence(loaded, ba_codes, number):
     employment programs left out, largest first."""
     if not loaded:
         return "", {}
-    names = _published_names("federal_grants", ba_codes) if ba_codes else []
+    names = []
+    if ba_codes:
+        names = _published_names("federal_grants", ba_codes)
     g = federal_grants.c
+    rows = pd.DataFrame()
     with get_engine().connect() as conn:
-        rows = pd.read_sql(select(g.recipient_legal_name, g.department, g.program, g.title, g.value, g.start_date,
-                                  g.end_date).where(g.recipient_legal_name.in_(names) & (g.relevant == 1)), conn) \
-            if names else pd.DataFrame()
+        if names:
+            rows = pd.read_sql(select(g.recipient_legal_name, g.department, g.program, g.title, g.value, g.start_date,
+                                      g.end_date).where(g.recipient_legal_name.in_(names) & (g.relevant == 1)), conn)
     if rows.empty:
         return "Federal funding: no federal grant or contribution agreements found under these operators' names.", {}
     source_id = f"GRANTS-{number}"
@@ -111,7 +139,9 @@ def _grant_evidence(loaded, ba_codes, number):
     rows = rows.astype(object).where(rows.notna(), None).sort_values("value", ascending=False)
     lines = [f"- {r.start_date or 'undated'}: {r.program or 'program not named'} ({r.department}): "
              f"{(r.title or 'untitled')[:120]}; ${_fmt(r.value)}" for r in rows.head(GRANT_ROWS).itertuples()]
-    more = f"\n(and {len(rows) - GRANT_ROWS} smaller agreements)" if len(rows) > GRANT_ROWS else ""
+    more = ""
+    if len(rows) > GRANT_ROWS:
+        more = f"\n(and {len(rows) - GRANT_ROWS} smaller agreements)"
     return (f"Federal funding [{source_id}]: {len(rows)} agreements, ${_fmt(rows.value.sum())} in total, "
             f"{rows.start_date.min()} to {rows.start_date.max()}. Company-wide: the agreements carry no project "
             f"location, so some can be outside Alberta or outside upstream (e.g. refining, ethanol); only the title "

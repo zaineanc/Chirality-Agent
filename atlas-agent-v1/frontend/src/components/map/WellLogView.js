@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { getWellLogs } from "../../api/client";
-import { C, ui } from "../../styles/theme";
+import { C, ui, styleIf } from "../../styles/theme";
 import { LITH } from "./wellColours";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import Icon from "../common/Icon";
@@ -26,7 +26,11 @@ const TRACKS = [["Formation", 132], ["MD (m)", 64], ["Lithology", 96], ["Gamma r
                 ["Total gas", 120], ["C1–C5", 170], ["Porosity · show", 92]];
 export const WINDOWS = [["all", "All"], [500, "500 m"], [200, "200 m"], [100, "100 m"], [50, "50 m"]];
 const HEAD = 46;
-export const num = (v, d = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: d }));
+// a number with thousands separators, "—" when missing
+export const num = (v, d = 0) => {
+  if (v == null) return "—";
+  return Number(v).toLocaleString(undefined, { maximumFractionDigits: d });
+};
 const LAYOUTS = [["lateral", "Horizontal"], ["vertical", "Vertical"]];
 
 // The readout's fields at measured depth `at` (null = off the log): always the same ones in fixed-width slots, so the
@@ -37,23 +41,45 @@ export function readoutAt(data, at, tvdAt, intervals = []) {
   if (at != null && md.length) {
     let lo = 0, hi = md.length - 1;
     while (lo < hi) { const mid = (lo + hi) >> 1; if (md[mid] < at) lo = mid + 1; else hi = mid; }
-    const i = lo > 0 && Math.abs(md[lo - 1] - at) < Math.abs(md[lo] - at) ? lo - 1 : lo;
+    // the nearer of the two samples either side of `at`
+    let i = lo;
+    if (lo > 0 && Math.abs(md[lo - 1] - at) < Math.abs(md[lo] - at)) i = lo - 1;
     row = Object.fromEntries(Object.entries(data.track.curves).map(([k, v]) => [k, v[i]]));
   }
   const codes = data.lithology.codes;
-  const lith = at != null ? data.lithology.rows.find(r => r[0] <= at && at < r[1]) : null;
-  const formation = at != null ? [...data.formations].reverse().find(f => f.top_md <= at) : null;
-  const lithText = lith ? codes.map((c, k) => lith[2][k]
-    ? `${(LITH[c] || [c])[0]} ${Math.round(100 * lith[2][k] / lith[2].reduce((a, b) => a + b, 0))}%` : null)
-    .filter(Boolean).join(", ") : "—";
-  const off = at == null;
+  // off the log every value reads "—" (the slots stay, so the readout doesn't jump)
+  let lith = null, formation = null;
+  let mdText = "—", tvdText = "—", grText = "—", ropText = "—", gasText = "—", c1Text = "—";
+  if (at != null) {
+    lith = data.lithology.rows.find(r => r[0] <= at && at < r[1]);
+    formation = [...data.formations].reverse().find(f => f.top_md <= at);
+    mdText = `${num(at, 1)} m`;
+    tvdText = `${num(tvdAt(at), 1)} m`;
+    grText = `${num(row?.Gamma, 1)} API`;
+    ropText = `${num(row?.ROP, 1)} m/h`;
+    gasText = num(row?.TotalGas);
+    c1Text = `${num(row?.C1)} ppm`;
+  }
+  // the interval's rock types as shares of its described cells: "Shale 70%, Siltstone 30%"
+  let lithText = "—";
+  if (lith) {
+    const cells = lith[2].reduce((a, b) => a + b, 0);
+    lithText = codes.map((c, k) => {
+      if (!lith[2][k]) return null;
+      return `${(LITH[c] || [c])[0]} ${Math.round(100 * lith[2][k] / cells)}%`;
+    }).filter(Boolean).join(", ");
+  }
+  let porosityText = "—";
+  if (lith?.[3] != null) porosityText = `${num(lith[3], 1)}%`;
   const stage = stageAt(intervals, at);
+  let stageText = "—";
+  if (stage) stageText = stage.zone;
   return [
-    ["MD", off ? "—" : `${num(at, 1)} m`, 108], ["TVD", off ? "—" : `${num(tvdAt(at), 1)} m`, 112],
-    ["GR", off ? "—" : `${num(row?.Gamma, 1)} API`, 100], ["ROP", off ? "—" : `${num(row?.ROP, 1)} m/h`, 104],
-    ["Total gas", off ? "—" : num(row?.TotalGas), 108], ["C1", off ? "—" : `${num(row?.C1)} ppm`, 118],
-    ["Lithology", lithText, 300], ["Porosity", lith?.[3] != null ? `${num(lith[3], 1)}%` : "—", 96],
-    ["Show", lith?.[4] || "—", 84], ["Stage", stage ? stage.zone : "—", 74], ["Formation", formation?.name || "—", 210]
+    ["MD", mdText, 108], ["TVD", tvdText, 112],
+    ["GR", grText, 100], ["ROP", ropText, 104],
+    ["Total gas", gasText, 108], ["C1", c1Text, 118],
+    ["Lithology", lithText, 300], ["Porosity", porosityText, 96],
+    ["Show", lith?.[4] || "—", 84], ["Stage", stageText, 74], ["Formation", formation?.name || "—", 210]
   ];
 }
 
@@ -80,7 +106,10 @@ export default function WellLogView({ id, path, formations, colours, hidden }) {
     getWellLogs(id).then(d => current && setData(d)).catch(e => current && setError(e.message));
     return () => { current = false; };
   }, [id]);
-  const intervals = useMemo(() => (data ? stageIntervals(data) : []), [data]);
+  const intervals = useMemo(() => {
+    if (!data) return [];
+    return stageIntervals(data);
+  }, [data]);
   const focus = useMemo(() => stageFocus(intervals, picked), [intervals, picked]);
   if (error) return <div style={ui.alert}>{error}</div>;
   if (!data) return <div style={ui.muted}>Loading…</div>;
@@ -96,10 +125,9 @@ export default function WellLogView({ id, path, formations, colours, hidden }) {
     </>
   );
   const stages = { intervals, picked, focus };
-  return layout === "vertical"
-    ? <VerticalLog data={data} path={path} controls={controls} stages={stages} />
-    : <WellLogLateral data={data} path={path} formations={formations} colours={colours} hidden={hidden} controls={controls}
-        stages={stages} />;
+  if (layout === "vertical") return <VerticalLog data={data} path={path} controls={controls} stages={stages} />;
+  return <WellLogLateral data={data} path={path} formations={formations} colours={colours} hidden={hidden}
+    controls={controls} stages={stages} />;
 }
 
 function VerticalLog({ data, path, controls, stages: chosen }) {
@@ -123,7 +151,9 @@ function VerticalLog({ data, path, controls, stages: chosen }) {
     if (!md.length && !lith.length) return [0, 1];
     return [Math.min(md[0] ?? Infinity, lith[0]?.[0] ?? Infinity), Math.max(md[md.length - 1] ?? 0, lith[lith.length - 1]?.[1] ?? 0)];
   }, [data]);
-  const size = span === "all" ? extent[1] - extent[0] : Math.min(span, extent[1] - extent[0]);
+  // the depth shown: the whole log, or the window picked (never longer than the log)
+  let size = extent[1] - extent[0];
+  if (span !== "all") size = Math.min(span, extent[1] - extent[0]);
   const from = Math.max(extent[0], Math.min(top ?? extent[0], extent[1] - size));
   const plot = height - HEAD;
   const y = md => ((md - from) / size) * plot;
@@ -155,7 +185,8 @@ function VerticalLog({ data, path, controls, stages: chosen }) {
 
   const tvdAt = md => {
     const i = path.findIndex(r => r[0] >= md);
-    if (i <= 0) return i === 0 ? path[0][3] : path[path.length - 1][3];
+    if (i === 0) return path[0][3];
+    if (i < 0) return path[path.length - 1][3];  // deeper than the last survey point
     const t = (md - path[i - 1][0]) / (path[i][0] - path[i - 1][0] || 1);
     return path[i - 1][3] + t * (path[i][3] - path[i - 1][3]);
   };
@@ -164,15 +195,22 @@ function VerticalLog({ data, path, controls, stages: chosen }) {
   const inView = data.lithology.rows.filter(r => r[1] > from && r[0] < from + size);
   // more intervals than pixel rows (a long window): intervals sharing a pixel row are merged (counts summed, the mean
   // porosity, the best show), so the drawing stays light
-  const visible = inView.length <= plot ? inView : Object.values(inView.reduce((acc, r) => {
-    const py = Math.floor(y(r[0]));
-    const b = acc[py] || (acc[py] = [mdAt(py), mdAt(py + 1), r[2].map(() => 0), [], null]);
-    r[2].forEach((n, k) => { b[2][k] += n; });
-    if (r[3] != null) b[3].push(r[3]);
-    const rank = { Good: 3, Fair: 2, Poor: 1 };
-    if (r[4] && (rank[r[4]] || 0) > (rank[b[4]] || 0)) b[4] = r[4];
-    return acc;
-  }, {})).map(b => [b[0], b[1], b[2], b[3].length ? b[3].reduce((a, v) => a + v, 0) / b[3].length : null, b[4]]);
+  let visible = inView;
+  if (inView.length > plot) {
+    visible = Object.values(inView.reduce((acc, r) => {
+      const py = Math.floor(y(r[0]));
+      const b = acc[py] || (acc[py] = [mdAt(py), mdAt(py + 1), r[2].map(() => 0), [], null]);
+      r[2].forEach((n, k) => { b[2][k] += n; });
+      if (r[3] != null) b[3].push(r[3]);
+      const rank = { Good: 3, Fair: 2, Poor: 1 };
+      if (r[4] && (rank[r[4]] || 0) > (rank[b[4]] || 0)) b[4] = r[4];
+      return acc;
+    }, {})).map(b => {
+      let porosity = null;
+      if (b[3].length) porosity = b[3].reduce((a, v) => a + v, 0) / b[3].length;
+      return [b[0], b[1], b[2], porosity, b[4]];
+    });
+  }
   const formations = data.formations.filter(f => f.top_md >= from && f.top_md <= from + size);
   const stages = data.stages.filter(s => s.md >= from && s.md <= from + size);
   let x = 0;
@@ -188,7 +226,9 @@ function VerticalLog({ data, path, controls, stages: chosen }) {
     let d = "", last = null;
     rows.forEach((r, py) => {
       if (r[key] == null) return;
-      d += `${last != null && py - last <= gapPx ? "L" : "M"}${fx(r[key])},${HEAD + py + 0.5}`;
+      let command = "M";
+      if (last != null && py - last <= gapPx) command = "L";
+      d += `${command}${fx(r[key])},${HEAD + py + 0.5}`;
       last = py;
     });
     return d;
@@ -197,9 +237,15 @@ function VerticalLog({ data, path, controls, stages: chosen }) {
   const ticks = [];
   for (let m = Math.ceil(from / step) * step; m <= from + size; m += step) ticks.push(m);
   const scroll = dir => setTop(Math.max(extent[0], Math.min(extent[1] - size, from + dir * size * 0.5)));
-  const at = hover != null ? mdAt(hover) : null;
+  let at = null;
+  if (hover != null) at = mdAt(hover);
   const readout = readoutAt(data, at, tvdAt, chosen.intervals);
   const marked = chosen.intervals.filter(st => chosen.picked.includes(st.zone) && st.to > from && st.from < from + size);
+  const onPointerMove = e => {
+    const py = e.clientY - e.currentTarget.getBoundingClientRect().top - HEAD;
+    if (py >= 0 && py < plot) setHover(py);
+    else setHover(null);
+  };
 
   return (
     <div style={s.wrap}>
@@ -207,10 +253,13 @@ function VerticalLog({ data, path, controls, stages: chosen }) {
         {controls}
         <div style={s.chips} role="group" aria-label="Depth window">
           <span style={s.chipsLabel}>Depth</span>
-          {WINDOWS.map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={span === k} onClick={() => setSpan(k)}
-              style={{ ...ui.chip, ...(span === k ? ui.chipOn : {}) }}>{label}</button>
-          ))}
+          {WINDOWS.map(([k, label]) => {
+            const chipStyle = styleIf(ui.chip, span === k, ui.chipOn);
+            return (
+              <button key={k} type="button" aria-pressed={span === k} onClick={() => setSpan(k)}
+                style={chipStyle}>{label}</button>
+            );
+          })}
           <button type="button" style={ui.chip} aria-label="Up the hole" onClick={() => scroll(-1)} disabled={from <= extent[0]}><Icon as={ChevronUp} /></button>
           <button type="button" style={ui.chip} aria-label="Down the hole" onClick={() => scroll(1)} disabled={from + size >= extent[1]}><Icon as={ChevronDown} /></button>
         </div>
@@ -219,15 +268,19 @@ function VerticalLog({ data, path, controls, stages: chosen }) {
       <Readout fields={readout} />
       <div ref={box} style={s.box} onWheel={e => { setTop(Math.max(extent[0], Math.min(extent[1] - size, from + (e.deltaY / plot) * size))); }}>
         <svg width={width} height={height} style={s.svg} role="img" aria-label="Composite well log"
-          onPointerMove={e => { const py = e.clientY - e.currentTarget.getBoundingClientRect().top - HEAD; setHover(py >= 0 && py < plot ? py : null); }}
+          onPointerMove={onPointerMove}
           onPointerLeave={() => setHover(null)}>
-          {TRACKS.map(([name, w], k) => (
-            <g key={name}>
-              <rect x={left[k]} y={0} width={w} height={height} fill={k % 2 ? C.surface : C.bg} />
-              <text x={left[k] + 6} y={15} fill={C.text} fontSize={12} fontWeight={600}>{name}</text>
-              <line x1={left[k]} x2={left[k]} y1={0} y2={height} stroke={C.line} />
-            </g>
-          ))}
+          {TRACKS.map(([name, w], k) => {
+            let ground = C.bg;
+            if (k % 2) ground = C.surface;
+            return (
+              <g key={name}>
+                <rect x={left[k]} y={0} width={w} height={height} fill={ground} />
+                <text x={left[k] + 6} y={15} fill={C.text} fontSize={12} fontWeight={600}>{name}</text>
+                <line x1={left[k]} x2={left[k]} y1={0} y2={height} stroke={C.line} />
+              </g>
+            );
+          })}
           <line x1={0} x2={width} y1={HEAD} y2={HEAD} stroke={C.line} />
           {/* scales in the header, as on a printed log */}
           <Scale x={X("Gamma ray")} w={W("Gamma ray")} lo="0" hi={`${GR_MAX} API`} />
@@ -269,11 +322,14 @@ function VerticalLog({ data, path, controls, stages: chosen }) {
             });
           })}
           {/* gamma ray: shading from the cutoff to the curve (sand = yellow left of it, shale = grey right of it) */}
-          {rows.map((r, py) => r.Gamma == null ? null : (
-            <rect key={py} x={Math.min(lin("Gamma ray", r.Gamma, GR_MAX), lin("Gamma ray", GR_CUTOFF, GR_MAX))} y={HEAD + py}
-              width={Math.abs(lin("Gamma ray", r.Gamma, GR_MAX) - lin("Gamma ray", GR_CUTOFF, GR_MAX))} height={1}
-              fill={r.Gamma < GR_CUTOFF ? "var(--log-sand)" : "var(--log-shale)"} fillOpacity={0.45} />
-          ))}
+          {rows.map((r, py) => {
+            if (r.Gamma == null) return null;
+            const x = lin("Gamma ray", r.Gamma, GR_MAX), cutX = lin("Gamma ray", GR_CUTOFF, GR_MAX);
+            let fill = "var(--log-shale)";
+            if (r.Gamma < GR_CUTOFF) fill = "var(--log-sand)";
+            return <rect key={py} x={Math.min(x, cutX)} y={HEAD + py} width={Math.abs(x - cutX)} height={1} fill={fill}
+              fillOpacity={0.45} />;
+          })}
           <line x1={lin("Gamma ray", GR_CUTOFF, GR_MAX)} x2={lin("Gamma ray", GR_CUTOFF, GR_MAX)} y1={HEAD} y2={height}
             stroke={C.muted} strokeDasharray="3 3" />
           <path d={line("Gamma", v => lin("Gamma ray", v, GR_MAX))} stroke="var(--log-gamma)" strokeWidth={1.2} fill="none" />
@@ -337,10 +393,16 @@ function Scale({ x, w, lo, hi }) {
   );
 }
 
+// a legend key's mark: a square for an area, a short bar for a curve
+function keyShape(box) {
+  if (box) return s.swatch;
+  return s.lineKey;
+}
+
 export function Key({ colour, label, box }) {
   return (
     <span style={s.key}>
-      <span style={box ? { ...s.swatch, background: colour } : { ...s.lineKey, background: colour }} />{label}
+      <span style={{ ...keyShape(box), background: colour }} />{label}
     </span>
   );
 }

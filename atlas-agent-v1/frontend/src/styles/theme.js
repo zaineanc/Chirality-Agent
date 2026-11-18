@@ -34,6 +34,13 @@ export const C = {
 // A token at a share of its strength over what is behind it (zones, bands, soft fills)
 export const tint = (colour, percent) => `color-mix(in srgb, ${colour} ${percent}%, transparent)`;
 
+// `base` with `extra` laid over it when `when` holds: a picked chip or tab, a switched-off row.
+// Gives `base` itself otherwise, so an unchanged style keeps its identity.
+export function styleIf(base, when, extra) {
+  if (when) return { ...base, ...extra };
+  return base;
+}
+
 // IBM Plex Sans for the interface and reading; IBM Plex Sans Condensed for titles, big figures and the wordmark. Both
 // bundled in index.js (no font is fetched from the internet).
 export const FONT = "'IBM Plex Sans', 'Segoe UI', sans-serif";

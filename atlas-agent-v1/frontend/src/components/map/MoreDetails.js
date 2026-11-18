@@ -9,7 +9,7 @@ import { STATUS, markStyle } from "../../constants/map";
 import { postMapSelectionDetails, postMapCompare } from "../../api/client";
 import { DEAL_FACILITIES } from "../../utils/deals";
 import { BOE_D } from "../../utils/rate";
-import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
+import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";
 import { ChevronLeft, ChevronRight, RotateCcw, X } from "lucide-react";
 import Icon from "../common/Icon";
 import useRemembered from "../../hooks/useRemembered";
@@ -23,8 +23,17 @@ import useRemembered from "../../hooks/useRemembered";
 //   kind: "well" | "facility" | "selection" | "compare"; detail: the point's details; body: the selection's request
 //   (compare: the map's filters, /map/compare); result: its combined numbers (/map/selection); operators: compare's two
 //   ({ name, colour, shape }); onOpen(kind, id) opens a listed point's details (and closes this)
-const num = (v, digits = 0) => (v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits }));
+// a number with up to `digits` decimals, or a dash when it's missing
+const num = (v, digits = 0) => {
+  if (v == null) return "—";
+  return Number(v).toLocaleString(undefined, { maximumFractionDigits: digits });
+};
 const daysIn = m => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
+// a month's total from its per-day average (a missing month stays missing)
+const monthTotal = (v, month) => {
+  if (v == null) return null;
+  return v * daysIn(month);
+};
 const statusLabel = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
 const NARROW = 700;  // px: under this the window stacks (one column, the facts on their own page)
 // The charts' rate: average per day (as the charts are kept) or the month's total (the average × the month's days);
@@ -34,7 +43,7 @@ const perDay = chart => /\/d$/.test(chart.unit || "");
 function atRate(chart, rate) {
   if (!chart || rate !== "month" || !perDay(chart)) return chart;
   return { ...chart, unit: chart.unit.replace(/^avg /, "").replace(/\/d$/, "/mo"),
-           series: chart.series.map(x => ({ ...x, values: x.values.map((v, i) => (v == null ? null : v * daysIn(chart.months[i]))) })) };
+           series: chart.series.map(x => ({ ...x, values: x.values.map((v, i) => monthTotal(v, chart.months[i])) })) };
 }
 function RateSwitch({ chart, rate, onRate }) {
   if (!perDay(chart)) return null;
@@ -42,7 +51,7 @@ function RateSwitch({ chart, rate, onRate }) {
     <div style={s.chips} role="group" aria-label="Rate">
       {RATES.map(([k, label]) => (
         <button key={k} type="button" aria-pressed={rate === k} onClick={() => onRate(k)}
-          style={{ ...ui.chip, ...(rate === k ? ui.chipOn : {}) }}>{label}</button>
+          style={styleIf(ui.chip, rate === k, ui.chipOn)}>{label}</button>
       ))}
     </div>
   );
@@ -78,25 +87,37 @@ export default function MoreDetails({ kind, detail, body, result, operators, onO
   useEffect(() => {
     if (kind !== "selection" && kind !== "compare") return;
     let current = true;
-    const ask = kind === "compare" ? postMapCompare({ ...body, details: true }) : postMapSelectionDetails(body);
+    let ask;
+    if (kind === "compare") ask = postMapCompare({ ...body, details: true });
+    else ask = postMapSelectionDetails(body);
     ask.then(d => { if (current) setExtra({ data: d, error: null }); })
       .catch(e => { if (current) setExtra({ data: null, error: e.message }); });
     return () => { current = false; };
   }, [kind, JSON.stringify(body)]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  const view = withData(kind === "well" ? wellView(detail) : kind === "facility" ? facilityView(detail)
-    : extra.data ? (kind === "compare" ? compareView(extra.data, operators) : selectionView(result, extra.data)) : null);
-  const title = kind === "selection" ? "Selection" : kind === "compare" ? "Compare" : detail?.name || detail?.id;
-  const sub = kind === "well" ? `${detail.label || `WA ${detail.id}`} · ${detail.operator_name || detail.operator || "No operator"}`
-    : kind === "facility" ? `${detail.id} · ${detail.type || ""} · ${detail.operator_name || detail.operator || "No operator"}`
-    : view?.sub;
+  const view = withData(viewFor(kind, detail, result, extra.data, operators));
+  let title = detail?.name || detail?.id;
+  if (kind === "selection") title = "Selection";
+  else if (kind === "compare") title = "Compare";
+  // a point: its code, (type) and operator; a selection or compare: the view's own line
+  let sub = view?.sub;
+  if (kind === "well") {
+    sub = `${detail.label || `WA ${detail.id}`} · ${detail.operator_name || detail.operator || "No operator"}`;
+  } else if (kind === "facility") {
+    sub = `${detail.id} · ${detail.type || ""} · ${detail.operator_name || detail.operator || "No operator"}`;
+  }
   const narrow = stage.w > 0 && stage.w < NARROW;
-  const pages = view ? buildPages(view, narrow, rate, setRate) : [];
+  let pages = [];
+  if (view) pages = buildPages(view, narrow, rate, setRate);
   const page = pages.find(pg => pg.key === pageKey) || pages[0];
+  let stageRole;
+  if (page) stageRole = "tabpanel";
   const onTabKey = e => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
-    const k = pages.indexOf(page) + (e.key === "ArrowRight" ? 1 : -1);
+    let step = -1;
+    if (e.key === "ArrowRight") step = 1;
+    const k = pages.indexOf(page) + step;
     if (pages[k]) { setPageKey(pages[k].key); e.currentTarget.querySelectorAll("[role=tab]")[k]?.focus(); }
   };
 
@@ -113,13 +134,22 @@ export default function MoreDetails({ kind, detail, body, result, operators, onO
         </div>
         {pages.length > 1 && (
           <div style={s.tabs} role="tablist" aria-label="Pages" onKeyDown={onTabKey}>
-            {pages.map(pg => (
-              <button key={pg.key} type="button" role="tab" aria-selected={pg === page} tabIndex={pg === page ? 0 : -1}
-                onClick={() => setPageKey(pg.key)} style={{ ...s.tab, ...(pg === page ? s.tabOn : {}) }}>{pg.label}</button>
-            ))}
+            {pages.map(pg => {
+              // only the open tab is in the Tab order (← → move between tabs)
+              let tabIndex = -1;
+              let style = { ...s.tab };
+              if (pg === page) {
+                tabIndex = 0;
+                style = { ...s.tab, ...s.tabOn };
+              }
+              return (
+                <button key={pg.key} type="button" role="tab" aria-selected={pg === page} tabIndex={tabIndex}
+                  onClick={() => setPageKey(pg.key)} style={style}>{pg.label}</button>
+              );
+            })}
           </div>
         )}
-        <div ref={setStage} style={s.stage} role={page ? "tabpanel" : undefined} aria-label={page?.label}>
+        <div ref={setStage} style={s.stage} role={stageRole} aria-label={page?.label}>
           {extra.error && <div style={ui.alert}>{extra.error}</div>}
           {!view && !extra.error && <div style={ui.muted}>Loading…</div>}
           {page && page.render({ onOpen, narrow })}
@@ -128,6 +158,15 @@ export default function MoreDetails({ kind, detail, body, result, operators, onO
     </div>,
     document.body
   );
+}
+
+// the window's content for its kind (null while a selection's or compare's numbers load)
+function viewFor(kind, detail, result, extra, operators) {
+  if (kind === "well") return wellView(detail);
+  if (kind === "facility") return facilityView(detail);
+  if (!extra) return null;
+  if (kind === "compare") return compareView(extra, operators);
+  return selectionView(result, extra);
 }
 
 // Only what has data: a chart with no volume in any month, a tile marked `hide` (a total of nothing) and a list section
@@ -145,8 +184,11 @@ function withData(view) {
 function buildPages(view, narrow, rate, onRate) {
   const sections = view.sections.filter(Boolean);
   const facts = sections.find(sec => !sec.page);
+  let overviewFacts = facts;
+  if (narrow) overviewFacts = null;
   const pages = [{ key: "overview", label: "Overview",
-                   render: () => <Overview view={view} facts={narrow ? null : facts} narrow={narrow} rate={rate} onRate={onRate} /> }];
+                   render: () => (
+                     <Overview view={view} facts={overviewFacts} narrow={narrow} rate={rate} onRate={onRate} />) }];
   if (facts && narrow) pages.push({ key: "facts", label: facts.title, render: ({ onOpen }) => <Sections list={[facts]} narrow onOpen={onOpen} /> });
   if (view.charts.length) pages.push({ key: "charts", label: "Charts", render: () => <ChartCard charts={view.charts} marks={view.marks || []} rate={rate} onRate={onRate} /> });
   const groups = [];
@@ -164,12 +206,16 @@ function buildPages(view, narrow, rate, onRate) {
 // chart has the Charts page, where it gets the room)
 function Overview({ view, facts, narrow, rate, onRate }) {
   const [setPlot, plot] = useSize();
-  const chart = narrow ? null : atRate(view.charts[0], rate);
+  let chart = null;
+  if (!narrow) chart = atRate(view.charts[0], rate);
   const marks = view.marks || [];
+  // the chart beside the facts (two thirds, one third), or a single column
+  let columns = "minmax(0, 1fr)";
+  if (facts) columns = "minmax(0, 2fr) minmax(0, 1fr)";
   return (
     <div style={s.overview}>
       <StatTiles tiles={view.kpis} />
-      <div style={{ ...s.overviewMain, gridTemplateColumns: facts ? "minmax(0, 2fr) minmax(0, 1fr)" : "minmax(0, 1fr)" }}>
+      <div style={{ ...s.overviewMain, gridTemplateColumns: columns }}>
         {chart && (
           <section style={s.chartCard}>
             <div style={s.chartHead}>
@@ -191,8 +237,10 @@ function Overview({ view, facts, narrow, rate, onRate }) {
 
 // Sections side by side (stacked when narrow), each filling its share of the page
 function Sections({ list, narrow, onOpen }) {
+  let layout = { gridTemplateColumns: `repeat(${list.length}, minmax(0, 1fr))` };
+  if (narrow) layout = s.sectionsStacked;
   return (
-    <div style={{ ...s.sections, ...(narrow ? s.sectionsStacked : { gridTemplateColumns: `repeat(${list.length}, minmax(0, 1fr))` }) }}>
+    <div style={{ ...s.sections, ...layout }}>
       {list.map(sec => (
         <section key={sec.title} style={s.section}>
           <h3 style={s.sectionTitle}>{sec.title}</h3>
@@ -203,13 +251,19 @@ function Sections({ list, narrow, onOpen }) {
   );
 }
 
+// a series' key in the legend: its map mark (Compare's operators) or a short line in its colour
+function keyStyle(x) {
+  if (x.shape) return markStyle(x.shape, x.color, 10);
+  return { ...s.lineKey, background: x.color };
+}
+
 function Legend({ series, marks }) {
   if (series.length < 2 && !marks.length) return null;
   return (
     <div style={s.legend}>
       {series.length > 1 && series.map(x => (
         <span key={x.key} style={s.legendItem}>
-          <span style={x.shape ? markStyle(x.shape, x.color, 10) : { ...s.lineKey, background: x.color }} />{x.label}</span>
+          <span style={keyStyle(x)} />{x.label}</span>
       ))}
       {marks.length > 0 && (
         <span style={s.legendItem}><span style={{ ...s.lineKey, background: "none", borderTop: `2px dashed ${C.textSoft}`, height: 0 }} />
@@ -220,14 +274,23 @@ function Legend({ series, marks }) {
 }
 
 // a chart's y-axis title: its measure and unit ("Production (avg boe/d)"; a count's unit is its name: "Wells reporting")
-const axisTitle = chart => (!chart.unit || chart.unit === "wells" ? chart.label : `${chart.label} (${chart.unit})`);
+const axisTitle = chart => {
+  if (!chart.unit || chart.unit === "wells") return chart.label;
+  return `${chart.label} (${chart.unit})`;
+};
 
 function PlotOf({ chart, months, series, marks, height }) {
-  return chart.columns ? (
-    <ColumnChart months={months} height={height} series={series} marks={marks} formatValue={chart.format || whole}
-      yTitle={axisTitle(chart)} />
-  ) : (
-    <TimeSeriesChart months={months} height={height} series={series} unit={series.length === 1 ? chart.unit : ""} yTitle={axisTitle(chart)}
+  if (chart.columns) {
+    return (
+      <ColumnChart months={months} height={height} series={series} marks={marks} formatValue={chart.format || whole}
+        yTitle={axisTitle(chart)} />
+    );
+  }
+  // the unit goes to the chart only for a single line
+  let unit = "";
+  if (series.length === 1) unit = chart.unit;
+  return (
+    <TimeSeriesChart months={months} height={height} series={series} unit={unit} yTitle={axisTitle(chart)}
       formatValue={chart.format || whole} formatEnd={chart.formatEnd || compact} marks={marks} />
   );
 }
@@ -240,20 +303,28 @@ function ChartCard({ charts, marks, rate, onRate }) {
   const chart = atRate(picked, rate);
   const n = chart.months.length;
   const [range, setRange] = useState(null);   // [from, to] indexes, null = every month
-  const [from, to] = range && range[1] < n ? range : [0, n - 1];
+  // every month, unless a range is picked that fits this chart's months
+  let from = 0;
+  let to = n - 1;
+  if (range && range[1] < n) [from, to] = range;
   const cut = v => v.slice(from, to + 1);
   const months = cut(chart.months);
   const series = chart.series.map(x => ({ ...x, values: cut(x.values) }));
   const shownMarks = marks.filter(m => m.i >= from && m.i <= to).map(m => ({ ...m, i: m.i - from }));
   const total = chart.series[0].values;
   const [setPlot, plot] = useSize();
+  // the brush over every month means no range
+  const onBrush = (a, b) => {
+    if (a === 0 && b === n - 1) setRange(null);
+    else setRange([a, b]);
+  };
   return (
     <section style={{ ...s.chartCard, height: "100%" }}>
       <div style={s.chartHead}>
         <div style={s.chips} role="group" aria-label="Chart">
           {charts.map(c => (
             <button key={c.key} type="button" aria-pressed={c.key === chart.key} onClick={() => setKey(c.key)}
-              style={{ ...ui.chip, ...(c.key === chart.key ? ui.chipOn : {}) }}>{c.label}</button>
+              style={styleIf(ui.chip, c.key === chart.key, ui.chipOn)}>{c.label}</button>
           ))}
         </div>
         <span style={s.headRight}><RateSwitch chart={picked} rate={rate} onRate={onRate} />
@@ -266,7 +337,7 @@ function ChartCard({ charts, marks, rate, onRate }) {
       {n > 2 && (
         <div style={s.rangeRow}>
           <RangeBrush months={chart.months} values={total} from={from} to={to}
-            onChange={(a, b) => setRange(a === 0 && b === n - 1 ? null : [a, b])} />
+            onChange={onBrush} />
           <span style={s.rangeText}>{monthLabel(months[0])} – {monthLabel(months[months.length - 1])}</span>
           {range && <button type="button" style={ui.linkBtn} onClick={() => setRange(null)}><Icon as={RotateCcw} />All</button>}
         </div>
@@ -277,14 +348,18 @@ function ChartCard({ charts, marks, rate, onRate }) {
 
 // Per-day production charts from monthly volumes: { months, oil, cond, gas (10³m³), water } (totals, any may be absent)
 function productionCharts({ months, oil = [], cond = [], gas = [], water = [], boe }) {
-  const perDay = (v, f = 1) => v.map((x, i) => (x == null ? null : (x * f) / daysIn(months[i])));
+  const perDay = (v, f = 1) => v.map((x, i) => {
+    if (x == null) return null;
+    return (x * f) / daysIn(months[i]);
+  });
   const any = v => v.some(x => x > 0);
   const total = boe || months.map((m, i) => ((oil[i] || 0) + (cond[i] || 0)) * BBL_PER_M3 / daysIn(m) + (gas[i] || 0) * BOE_PER_E3M3 / daysIn(m));
-  const charts = [{ key: "boe", label: "Production", unit: BOE_D, months, series: onlyOne([
-    { key: "total", label: "Total", color: TOTAL, values: total },
-    ...(any(oil) ? [{ key: "oil", label: "Oil", color: BLUE, values: perDay(oil, BBL_PER_M3) }] : []),
-    ...(any(cond) ? [{ key: "cond", label: "Condensate", color: AQUA, values: perDay(cond, BBL_PER_M3) }] : []),
-    ...(any(gas) ? [{ key: "gas", label: "Gas (boe)", color: ORANGE, values: perDay(gas, BOE_PER_E3M3) }] : [])]) }];
+  // the Total line, then each product with any volume
+  const products = [{ key: "total", label: "Total", color: TOTAL, values: total }];
+  if (any(oil)) products.push({ key: "oil", label: "Oil", color: BLUE, values: perDay(oil, BBL_PER_M3) });
+  if (any(cond)) products.push({ key: "cond", label: "Condensate", color: AQUA, values: perDay(cond, BBL_PER_M3) });
+  if (any(gas)) products.push({ key: "gas", label: "Gas (boe)", color: ORANGE, values: perDay(gas, BOE_PER_E3M3) });
+  const charts = [{ key: "boe", label: "Production", unit: BOE_D, months, series: onlyOne(products) }];
   if (any(gas)) charts.push({ key: "gas", label: "Gas", unit: "10³m³/d", months, format: v => num(v, 1),
     series: [{ key: "gas", label: "Gas", color: BLUE, values: perDay(gas) }] });
   if (any(water)) charts.push({ key: "water", label: "Water", unit: "m³/d", months, format: v => num(v, 1),
@@ -293,12 +368,16 @@ function productionCharts({ months, oil = [], cond = [], gas = [], water = [], b
 }
 
 // A Total line that only repeats the one product under it is left out
-const onlyOne = series => (series.length === 2 && series[0].key === "total" ? series.slice(1) : series);
+const onlyOne = series => {
+  if (series.length === 2 && series[0].key === "total") return series.slice(1);
+  return series;
+};
 const sum = v => (v || []).reduce((t, x) => t + (x || 0), 0);
 const peak = (values, months) => {
   let at = -1;
   values.forEach((v, i) => { if (v != null && (at < 0 || v > values[at])) at = i; });
-  return at < 0 ? null : { value: values[at], month: months[at] };
+  if (at < 0) return null;  // no value in any month
+  return { value: values[at], month: months[at] };
 };
 
 function Rows({ rows }) {
@@ -315,28 +394,32 @@ function Rows({ rows }) {
 function List({ items, empty = "None.", rowHeight = 30 }) {
   const [setBox, box] = useSize();
   const [at, setAt] = useState(0);
-  const per = Math.max(1, Math.floor((box.h - (items.length * rowHeight > box.h ? 34 : 0)) / rowHeight) || 1);
+  // when the rows don't all fit, the pager takes 34 px of the box
+  let pagerHeight = 0;
+  if (items.length * rowHeight > box.h) pagerHeight = 34;
+  const per = Math.max(1, Math.floor((box.h - pagerHeight) / rowHeight) || 1);
   const pages = Math.max(1, Math.ceil(items.length / per));
   const first = Math.min(at, pages - 1) * per;
+  if (!items.length) {
+    return <div ref={setBox} style={s.listBox}><div style={ui.muted}>{empty}</div></div>;
+  }
   return (
     <div ref={setBox} style={s.listBox}>
-      {!items.length ? <div style={ui.muted}>{empty}</div> : (
-        <>
-          <div style={s.list}>
-            {box.h > 0 && items.slice(first, first + per).map((it, k) => (
-              <div key={first + k} style={{ ...s.listRow, height: rowHeight }}>{it}</div>
-            ))}
-          </div>
-          {pages > 1 && (
-            <div style={s.pager}>
-              <span style={s.pagerText}>{num(first + 1)}–{num(Math.min(first + per, items.length))} of {num(items.length)}</span>
-              <button type="button" style={s.pageButton} aria-label="Previous rows" disabled={first === 0}
-                onClick={() => setAt(Math.max(0, Math.min(at, pages - 1) - 1))}><Icon as={ChevronLeft} size={15} /></button>
-              <button type="button" style={s.pageButton} aria-label="Next rows" disabled={first + per >= items.length}
-                onClick={() => setAt(Math.min(pages - 1, Math.min(at, pages - 1) + 1))}><Icon as={ChevronRight} size={15} /></button>
-            </div>
-          )}
-        </>
+      <div style={s.list}>
+        {box.h > 0 && items.slice(first, first + per).map((it, k) => (
+          <div key={first + k} style={{ ...s.listRow, height: rowHeight }}>{it}</div>
+        ))}
+      </div>
+      {pages > 1 && (
+        <div style={s.pager}>
+          <span style={s.pagerText}>
+            {num(first + 1)}–{num(Math.min(first + per, items.length))} of {num(items.length)}</span>
+          <button type="button" style={s.pageButton} aria-label="Previous rows" disabled={first === 0}
+            onClick={() => setAt(Math.max(0, Math.min(at, pages - 1) - 1))}><Icon as={ChevronLeft} size={15} /></button>
+          <button type="button" style={s.pageButton} aria-label="Next rows" disabled={first + per >= items.length}
+            onClick={() => setAt(Math.min(pages - 1, Math.min(at, pages - 1) + 1))}>
+            <Icon as={ChevronRight} size={15} /></button>
+        </div>
       )}
     </div>
   );
@@ -346,11 +429,13 @@ function List({ items, empty = "None.", rowHeight = 30 }) {
 function Shares({ items, empty }) {
   return <List empty={empty} rowHeight={30} items={items.map(it => {
     const pct = it.share * 100;
+    let shown = pct.toFixed(0);
+    if (pct < 1) shown = "<1";
     return (
       <>
         <span style={s.shareLabel} title={it.label}>{it.label}</span>
         <span style={s.shareTrack}><span style={{ ...s.shareBar, width: `${Math.max(1, Math.min(100, pct))}%` }} /></span>
-        <span style={s.value}>{pct < 1 ? "<1" : pct.toFixed(0)}%</span>
+        <span style={s.value}>{shown}%</span>
       </>
     );
   })} />;
@@ -359,20 +444,42 @@ function Shares({ items, empty }) {
 function wellView(d) {
   const p = d.production || {};
   const months = p.months || [];
-  const charts = months.length ? productionCharts({ months, oil: p.oil_m3, cond: p.cond_m3, gas: p.gas_e3m3,
-                                                    water: p.water_m3, boe: p.boe_day }) : [];
+  let charts = [];
+  if (months.length) {
+    charts = productionCharts({ months, oil: p.oil_m3, cond: p.cond_m3, gas: p.gas_e3m3, water: p.water_m3,
+                                boe: p.boe_day });
+  }
   const boe = p.boe_day || [];
   const top = peak(boe, months);
   const producing = anyValue(boe);
   const liquids = (sum(p.oil_m3) + sum(p.cond_m3)) * BBL_PER_M3;
+  let latestLabel = "Prod.";
+  if (months.length) latestLabel = `Prod. · ${monthLabel(months[months.length - 1])}`;
+  let latest = null;
+  if (boe.length) latest = num(boe[boe.length - 1], 1);
+  let peakValue = null;
+  let peakSub = null;
+  if (top) {
+    peakValue = num(top.value, 1);
+    peakSub = `${BOE_D} · ${monthLabel(top.month)}`;
+  }
+  // the facts: the status with its fluid, Alberta's "inactive" or BC's "dormant" date, the fracs
+  let status = String(statusLabel[d.status] || d.status);
+  if (d.fluid) status = `${status} (${d.fluid})`;
+  let dormantLabel = "Dormant since";
+  if (d.dormant?.kind === "AB inactive") dormantLabel = "Inactive since";
+  let fractured = null;
+  if (d.fracs) {
+    let noun = "frac";
+    if (d.fracs > 1) noun = "fracs";
+    fractured = `${d.fracs} ${noun} since 2022`;
+  }
   return {
     kpis: [
-      { key: "latest", label: months.length ? `Prod. · ${monthLabel(months[months.length - 1])}` : "Prod.",
-        value: boe.length ? num(boe[boe.length - 1], 1) : null, unit: BOE_D, hide: !producing },
+      { key: "latest", label: latestLabel, value: latest, unit: BOE_D, hide: !producing },
       { key: "avg", label: "12-mo", value: num(d.boe_day_12m, 1), unit: BOE_D,
         hide: !producing || d.boe_day_12m == null },
-      { key: "peak", label: "Peak", value: top ? num(top.value, 1) : null,
-        sub: top ? `${BOE_D} · ${monthLabel(top.month)}` : null, hide: !producing },
+      { key: "peak", label: "Peak", value: peakValue, sub: peakSub, hide: !producing },
       { key: "gas", label: "Gas since 2022", value: num(sum(p.gas_e3m3)), unit: "10³m³", hide: !sum(p.gas_e3m3) },
       { key: "liquids", label: "Oil+cond. since 2022", value: num(liquids), unit: "bbl", hide: !liquids },
       { key: "water", label: "Water since 2022", value: num(sum(p.water_m3)), unit: "m³", hide: !sum(p.water_m3) }
@@ -380,10 +487,10 @@ function wellView(d) {
     charts,
     sections: [
       { title: "Well", render: () => <Rows rows={[
-        ["Status", `${statusLabel[d.status] || d.status}${d.fluid ? ` (${d.fluid})` : ""}`], ["Field", d.field],
+        ["Status", status], ["Field", d.field],
         ["Formations", d.formations?.join(", ")], ["Location", d.location], ["Group", d.group],
-        ["Spud", d.spud_dates?.join(", ")], [d.dormant?.kind === "AB inactive" ? "Inactive since" : "Dormant since", d.dormant?.dormancy_date],
-        ["Fractured", d.fracs ? `${d.fracs} frac${d.fracs > 1 ? "s" : ""} since 2022` : null],
+        ["Spud", d.spud_dates?.join(", ")], [dormantLabel, d.dormant?.dormancy_date],
+        ["Fractured", fractured],
         ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} /> },
       { title: "Site facilities", page: "Nearby", size: d.facilities.length, render: onOpen => <List items={d.facilities.map(f => (
         <button type="button" style={s.link} onClick={() => onOpen("facility", f.id)}>{f.name || f.id} ({f.id})</button>))} /> },
@@ -393,6 +500,12 @@ function wellView(d) {
     ]
   };
 }
+
+// an operator period's end (" – 2024-05"), or " – now" while it lasts
+const periodEnd = o => {
+  if (o.end) return ` – ${o.end}`;
+  return " – now";
+};
 
 function facilityView(d) {
   const p = d.production || {};
@@ -416,26 +529,39 @@ function facilityView(d) {
     lines: [`${ops[k].name || ops[k].operator} → ${o.name || o.operator}`] }));
   const gas = p.prod_gas || [];
   const last = months.length - 1;
+  let gasLabel = "Gas";
+  if (months.length) gasLabel = `Gas · ${monthLabel(months[last])}`;
+  let gasLatest = null;
+  if (gas.length) gasLatest = num(gas[last] / daysIn(months[last]), 1);
+  // YoY needs a month a year before the last
+  let gasYear = null;
+  if (gas.length > 12) gasYear = pctChange(gas[last], gas[last - 12]);
+  let opsSince = null;
+  if (ops.length) opsSince = `since ${ops[0].start}`;
   return {
     kpis: [
-      { key: "gas", label: months.length ? `Gas · ${monthLabel(months[last])}` : "Gas",
-        value: gas.length ? num(gas[last] / daysIn(months[last]), 1) : null, unit: "10³m³/d", hide: !anyValue(gas) },
-      { key: "gasyear", label: "Gas YoY", change: { pct: gas.length > 12 ? pctChange(gas[last], gas[last - 12]) : null },
-        hide: !anyValue(gas) },
+      { key: "gas", label: gasLabel, value: gasLatest, unit: "10³m³/d", hide: !anyValue(gas) },
+      { key: "gasyear", label: "Gas YoY", change: { pct: gasYear }, hide: !anyValue(gas) },
       { key: "flare", label: "Flared since 2022", value: num(sum(p.flare_gas), 1), unit: "10³m³", hide: !sum(p.flare_gas) },
-      { key: "ops", label: "Operators", value: num(ops.length), sub: ops.length ? `since ${ops[0].start}` : null, hide: !ops.length }
+      { key: "ops", label: "Operators", value: num(ops.length), sub: opsSince, hide: !ops.length }
     ],
     charts, marks,
     sections: [
       { title: "Facility", render: () => <Rows rows={[["Type", d.type], ["Status", d.status], ["Location", d.location],
                                                       ["Precision", d.precision]]} /> },
       { title: "Op. history", page: "History", size: ops.length, render: () => <List items={ops.slice().reverse().map(o => (
-        <><span style={s.grow}>{o.name || o.operator}</span><span style={ui.muted}>{o.start}{o.end ? ` – ${o.end}` : " – now"}</span></>))} /> },
+        <><span style={s.grow}>{o.name || o.operator}</span><span style={ui.muted}>{o.start}{periodEnd(o)}</span></>))} /> },
       { title: "Site wells", page: "History", size: d.wells.length, render: onOpen => <List items={d.wells.map(w => (
         <button type="button" style={s.link} onClick={() => onOpen("well", w.id)}>{w.name || w.id} (WA {w.id})</button>))} /> }
     ]
   };
 }
+
+// an incident's volume ("12.5 m³"), or nothing when none is reported
+const volumeText = i => {
+  if (i.volume_m3 == null) return "";
+  return `${num(i.volume_m3, 1)} m³`;
+};
 
 function selectionView(result, x) {
   const t = result?.totals || {};
@@ -446,40 +572,56 @@ function selectionView(result, x) {
   const water = (m.water_m3_day[last] || 0) * BBL_PER_M3;
   const producing = anyValue(m.boe_day);
   const byStatus = STATUS.filter(([k]) => t.by_status?.[k]);
-  const charts = months.length ? [
-    { key: "boe", label: "Production", unit: BOE_D, months, series: onlyOne([
+  const charts = [];
+  if (months.length) {
+    charts.push({ key: "boe", label: "Production", unit: BOE_D, months, series: onlyOne([
       { key: "total", label: "Total", color: TOTAL, values: m.boe_day },
       { key: "oil", label: "Oil", color: BLUE, values: m.oil_bbl_day },
       { key: "cond", label: "Condensate", color: AQUA, values: m.cond_bbl_day },
       { key: "gas", label: "Gas (boe)", color: ORANGE, values: m.gas_e3m3_day.map(v => v * BOE_PER_E3M3) }
-    ].filter(s => s.key === "total" || s.values.some(v => v > 0.5))) },
-    ...(x.operators_monthly.length > 1 ? [operatorChart(x.operators_monthly, m)] : []),
-    { key: "water", label: "Water", unit: "m³/d", months, format: v => num(v, 1),
-      series: [{ key: "water", label: "Water", color: BLUE, values: m.water_m3_day }] },
-    { key: "wells", label: "Wells reporting", unit: "wells", months, columns: true,
-      series: [{ key: "wells", label: "Wells reporting", color: BLUE, values: m.wells_reporting }] }
-  ] : [];
+    ].filter(s => s.key === "total" || s.values.some(v => v > 0.5))) });
+    // the operators' shares only when the selection has more than one
+    if (x.operators_monthly.length > 1) charts.push(operatorChart(x.operators_monthly, m));
+    charts.push(
+      { key: "water", label: "Water", unit: "m³/d", months, format: v => num(v, 1),
+        series: [{ key: "water", label: "Water", color: BLUE, values: m.water_m3_day }] },
+      { key: "wells", label: "Wells reporting", unit: "wells", months, columns: true,
+        series: [{ key: "wells", label: "Wells reporting", color: BLUE, values: m.wells_reporting }] }
+    );
+  }
   // operator changes on the chart: those of 10+ facilities (all of them when there are none), listed per month
   const at = new Map(months.map((mo, i) => [mo, i]));
   const byMonth = new Map();
   const big = x.moves.filter(mv => mv.facilities >= DEAL_FACILITIES);
-  for (const mv of big.length ? big : x.moves) {
+  let marked = x.moves;
+  if (big.length) marked = big;
+  for (const mv of marked) {
     if (!at.has(mv.month)) continue;
     const mark = byMonth.get(mv.month) || { i: at.get(mv.month), kind: "change", lines: [] };
-    mark.lines.push(`${mv.from_name || mv.from} → ${mv.to_name || mv.to}: ${num(mv.facilities)} facilit${mv.facilities === 1 ? "y" : "ies"}`);
+    let noun = "facilities";
+    if (mv.facilities === 1) noun = "facility";
+    mark.lines.push(`${mv.from_name || mv.from} → ${mv.to_name || mv.to}: ${num(mv.facilities)} ${noun}`);
     byMonth.set(mv.month, mark);
   }
+  let latestLabel = "Prod.";
+  if (months.length) latestLabel = `Prod. · ${monthLabel(months[last])}`;
+  // YoY needs a month a year before the last
+  let yearPct = null;
+  let yearSub = null;
+  if (last >= 12) {
+    yearPct = pctChange(m.boe_day[last], m.boe_day[last - 12]);
+    yearSub = `${num(m.boe_day[last - 12])} ${BOE_D} · ${monthLabel(months[last - 12])}`;
+  }
+  let cut = null;
+  if (water + liquids > 0) cut = `${((water / (water + liquids)) * 100).toFixed(0)}%`;
   return {
     sub: [t.wells != null && `${num(t.wells)} wells`, t.facilities != null && `${num(t.facilities)} facilities`]
       .filter(Boolean).join(" · "),
     kpis: [
-      { key: "boe", label: months.length ? `Prod. · ${monthLabel(months[last])}` : "Prod.",
-        value: num(m.boe_day[last]), unit: BOE_D, hide: !producing },
-      { key: "year", label: "YoY", change: { pct: last >= 12 ? pctChange(m.boe_day[last], m.boe_day[last - 12]) : null },
-        sub: last >= 12 ? `${num(m.boe_day[last - 12])} ${BOE_D} · ${monthLabel(months[last - 12])}` : null, hide: !producing },
+      { key: "boe", label: latestLabel, value: num(m.boe_day[last]), unit: BOE_D, hide: !producing },
+      { key: "year", label: "YoY", change: { pct: yearPct }, sub: yearSub, hide: !producing },
       { key: "wells", label: "Wells", value: num(t.wells), sub: `${num(t.by_status?.producing || 0)} producing`, hide: !t.wells },
-      { key: "cut", label: "WC", value: water + liquids > 0 ? `${((water / (water + liquids)) * 100).toFixed(0)}%` : null,
-        hide: !(water + liquids > 0) },
+      { key: "cut", label: "WC", value: cut, hide: !(water + liquids > 0) },
       { key: "inc", label: "Incidents 5-yr", value: num(t.incidents_5y), hide: !t.incidents_5y },
       { key: "moves", label: "Op. changes", value: num(t.moves_since_2022), hide: !t.moves_since_2022 }
     ],
@@ -503,7 +645,7 @@ function selectionView(result, x) {
       { title: "Incidents 5-yr", page: "Fac./incidents", size: x.incidents.length, render: onOpen => <List items={x.incidents.map(i => (
         <><button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("incident", i.id)}>
           {i.date} · {i.product || "Incident"}</button>
-          <span style={ui.muted}>{i.volume_m3 != null ? `${num(i.volume_m3, 1)} m³` : ""}</span></>))} /> },
+          <span style={ui.muted}>{volumeText(i)}</span></>))} /> },
       { title: "Op. changes since 2022", page: "Op. changes", size: x.moves.length, render: () => <List items={x.moves.slice().reverse().map(mv => (
         <><span style={s.grow}>{mv.from_name || mv.from} → {mv.to_name || mv.to}</span>
           <span style={ui.muted}>{monthLabel(mv.month)} · {num(mv.facilities)}</span></>))} /> }
@@ -524,16 +666,25 @@ function compareView(x, operators) {
   const ops = operators.map((o, k) => ({ ...o, m: g[k].monthly, d: g[k] }));
   const line = (o, values) => ({ key: o.name, label: o.name, color: o.colour, shape: o.shape, values: cut(values) });
   const both = f => ops.map(o => line(o, f(o.m)));
-  const perWell = m => m.boe_day.map((v, i) => (m.wells_reporting[i] ? v / m.wells_reporting[i] : null));
-  const charts = months.length ? [
-    { key: "boe", label: "Production", unit: BOE_D, months, series: both(m => m.boe_day) },
-    { key: "perwell", label: "Per well", unit: BOE_D, months, format: v => num(v, 1), series: both(perWell) },
-    { key: "liquids", label: "Liquids", unit: "bbl/d", months,
-      series: both(m => m.oil_bbl_day.map((v, i) => v + m.cond_bbl_day[i])) },
-    { key: "gas", label: "Gas", unit: "10³m³/d", months, format: v => num(v, 1), series: both(m => m.gas_e3m3_day) },
-    { key: "water", label: "Water", unit: "m³/d", months, format: v => num(v, 1), series: both(m => m.water_m3_day) },
-    { key: "wells", label: "Wells reporting", unit: "wells", months, series: both(m => m.wells_reporting) }
-  ] : [];
+  // boe/d per reporting well (none in a month without one)
+  const perWell = m => m.boe_day.map((v, i) => {
+    if (m.wells_reporting[i]) return v / m.wells_reporting[i];
+    return null;
+  });
+  let charts = [];
+  if (months.length) {
+    charts = [
+      { key: "boe", label: "Production", unit: BOE_D, months, series: both(m => m.boe_day) },
+      { key: "perwell", label: "Per well", unit: BOE_D, months, format: v => num(v, 1), series: both(perWell) },
+      { key: "liquids", label: "Liquids", unit: "bbl/d", months,
+        series: both(m => m.oil_bbl_day.map((v, i) => v + m.cond_bbl_day[i])) },
+      { key: "gas", label: "Gas", unit: "10³m³/d", months, format: v => num(v, 1),
+        series: both(m => m.gas_e3m3_day) },
+      { key: "water", label: "Water", unit: "m³/d", months, format: v => num(v, 1),
+        series: both(m => m.water_m3_day) },
+      { key: "wells", label: "Wells reporting", unit: "wells", months, series: both(m => m.wells_reporting) }
+    ];
+  }
   const last = months.length - 1, year = last - 12;
   // the last 12 months: shares from totals (per day × days), so months of different lengths weigh right
   const recent = months.map((mo, i) => [i, daysIn(mo)]).slice(-12);
@@ -542,27 +693,46 @@ function compareView(x, operators) {
     const m = o.m;
     const boe = total(m, (mm, i) => mm.boe_day[i]), liquids = total(m, (mm, i) => mm.oil_bbl_day[i] + mm.cond_bbl_day[i]);
     const water = total(m, (mm, i) => mm.water_m3_day[i]);
-    return {
-      latest: last >= 0 ? m.boe_day[last] : null,
-      year: year >= 0 ? pctChange(m.boe_day[last], m.boe_day[year]) : null,
-      avg: recent.length ? boe / recent.reduce((t, [, days]) => t + days, 0) : null,
-      perWell: last >= 0 && m.wells_reporting[last] ? m.boe_day[last] / m.wells_reporting[last] : null,
-      liquids: boe > 0 ? (liquids / boe) * 100 : null,
-      cut: water + liquids / BBL_PER_M3 > 0 ? (water / (water + liquids / BBL_PER_M3)) * 100 : null,
-      wells: o.d.wells, reporting: last >= 0 ? m.wells_reporting[last] : null
-    };
+    // each figure stays null without the months it needs
+    const figure = { latest: null, year: null, avg: null, perWell: null, liquids: null, cut: null,
+                     wells: o.d.wells, reporting: null };
+    if (last >= 0) {
+      figure.latest = m.boe_day[last];
+      figure.reporting = m.wells_reporting[last];
+      if (m.wells_reporting[last]) figure.perWell = m.boe_day[last] / m.wells_reporting[last];
+    }
+    if (year >= 0) figure.year = pctChange(m.boe_day[last], m.boe_day[year]);
+    if (recent.length) figure.avg = boe / recent.reduce((t, [, days]) => t + days, 0);
+    if (boe > 0) figure.liquids = (liquids / boe) * 100;
+    // water cut on volumes: liquids back to m³
+    const liquidsM3 = liquids / BBL_PER_M3;
+    if (water + liquidsM3 > 0) figure.cut = (water / (water + liquidsM3)) * 100;
+    return figure;
   });
-  const pct = v => (v == null ? "—" : `${v.toFixed(v < 10 ? 1 : 0)}%`);
-  const change = v => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
-  const at = last >= 0 ? monthLabel(months[last]) : "";
+  // a missing figure shows as a dash; a share has one decimal under 10 %
+  const pct = v => {
+    if (v == null) return "—";
+    if (v < 10) return `${v.toFixed(1)}%`;
+    return `${v.toFixed(0)}%`;
+  };
+  const change = v => {
+    if (v == null) return "—";
+    let sign = "";
+    if (v > 0) sign = "+";
+    return `${sign}${v.toFixed(1)}%`;
+  };
+  let at = "";
+  if (last >= 0) at = monthLabel(months[last]);
   const rows = [
     [`Prod. · ${at}`, BOE_D, f => num(f.latest)], ["YoY", null, f => change(f.year)],
-    ["12-mo", BOE_D, f => num(f.avg)], [`Per well · ${at}`, BOE_D, f => num(f.perWell, 1)],
-    ...(ops.some(o => anyValue(o.m.oil_bbl_day) || anyValue(o.m.cond_bbl_day))
-      ? [["Liquids", "% of boe, 12-mo", f => pct(f.liquids)]] : []),
-    ...(ops.some(o => anyValue(o.m.water_m3_day)) ? [["WC", "12-mo", f => pct(f.cut)]] : []),
-    ["Wells", null, f => num(f.wells)], [`Reporting · ${at}`, null, f => num(f.reporting)]
+    ["12-mo", BOE_D, f => num(f.avg)], [`Per well · ${at}`, BOE_D, f => num(f.perWell, 1)]
   ];
+  // the liquids and water rows only when either operator has some
+  if (ops.some(o => anyValue(o.m.oil_bbl_day) || anyValue(o.m.cond_bbl_day))) {
+    rows.push(["Liquids", "% of boe, 12-mo", f => pct(f.liquids)]);
+  }
+  if (ops.some(o => anyValue(o.m.water_m3_day))) rows.push(["WC", "12-mo", f => pct(f.cut)]);
+  rows.push(["Wells", null, f => num(f.wells)], [`Reporting · ${at}`, null, f => num(f.reporting)]);
   // one section per operator; `size` = its rows (an operator with none has no section there)
   const each = (title, page, size, render) => ops.map(o => ({ title: `${title} · ${o.name}`, page, size: size(o),
                                                               render: onOpen => render(o, onOpen) }));
@@ -605,9 +775,9 @@ function operatorChart(ops, m) {
   const colours = [BLUE, AQUA, ORANGE];
   const top = ops.slice(0, 3);
   const other = m.boe_day.map((v, i) => Math.max(0, v - top.reduce((t, o) => t + o.boe_day[i], 0)));
-  return { key: "operators", label: "By operator", unit: BOE_D, months: m.months, series: [
-    ...top.map((o, k) => ({ key: o.operator, label: o.name, color: colours[k], values: o.boe_day })),
-    ...(other.some(v => v > 0.5) ? [{ key: "other", label: "Other", color: TOTAL, values: other }] : [])] };
+  const series = top.map((o, k) => ({ key: o.operator, label: o.name, color: colours[k], values: o.boe_day }));
+  if (other.some(v => v > 0.5)) series.push({ key: "other", label: "Other", color: TOTAL, values: other });
+  return { key: "operators", label: "By operator", unit: BOE_D, months: m.months, series };
 }
 
 const s = {

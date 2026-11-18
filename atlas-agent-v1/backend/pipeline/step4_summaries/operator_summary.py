@@ -411,7 +411,9 @@ def _plain(value):
     """numpy/pandas values as plain Python values (None for missing), so any database driver accepts them."""
     if pd.isna(value):
         return None
-    return value.item() if hasattr(value, "item") else value
+    if hasattr(value, "item"):  # a numpy scalar
+        return value.item()
+    return value
 
 
 def _schema_current(engine, table=operator_summary):
@@ -465,12 +467,17 @@ def compute_company_summary(df, today=None):
     averaged). A code with no company yet is its own group."""
     today = today or date.today()
     members = _member_rows(df, today)
-    d = pd.concat([df, members], ignore_index=True) if len(members) else df.copy()
+    if len(members):
+        d = pd.concat([df, members], ignore_index=True)
+    else:
+        d = df.copy()
     d["group"] = d.group_ba_code.fillna(d.ba_code)
     with get_engine().connect() as conn:
         names = dict(conn.execute(select(companies.c.main_ba_code, companies.c.name)).all())
         loaded = {source for (source,) in conn.execute(select(loads.c.source).distinct())}
-        tops = _group_top_values(conn, dict(zip(d.ba_code, d.group)), today) if "aer_incidents" in loaded else {}
+        tops = {}  # the groups' top incident values need the AER incidents
+        if "aer_incidents" in loaded:
+            tops = _group_top_values(conn, dict(zip(d.ba_code, d.group)), today)
     by = d.groupby("group")
     out = by[SUM_COLUMNS].sum(min_count=1)  # stays blank where every member is blank (e.g. no GHGRP facility)
     out["members"] = by.size()
@@ -557,7 +564,9 @@ def summary_record(kind="operator"):
     engine = get_engine()
     with engine.connect() as conn:
         row = conn.execute(select(loads.c.loaded_at, loads.c.rows).where(loads.c.source == source)).first()
-    return {"built_at": row.loaded_at, "rows": row.rows} if row and _schema_current(engine, table) else None
+    if not row or not _schema_current(engine, table):
+        return None
+    return {"built_at": row.loaded_at, "rows": row.rows}
 
 
 def stored_summary(kind="operator"):
@@ -587,7 +596,10 @@ def target_summaries(targets):
     rows = []
     for target in targets:
         code = normalize(target["ba_code"])
-        codes = [code] if code else list(names.index[names.str.contains(search_term(target["name"]), regex=False)])
+        if code:
+            codes = [code]
+        else:
+            codes = list(names.index[names.str.contains(search_term(target["name"]), regex=False)])
         rows += [{"target_name": target["name"], "ba_code": c} for c in codes or [None]]
     operators = pd.DataFrame(rows, columns=["target_name", "ba_code"]).merge(ops, on="ba_code", how="left")
     matched = operators.dropna(subset=["group_id"])
@@ -635,6 +647,8 @@ def export_csv(path=None, company_path=None):
         os.makedirs(os.path.dirname(out), exist_ok=True)
         with open(out, "wb") as f:
             f.write(summary_csv(df))
-        what = "operators" if kind == "operator" else "company groups"
+        what = "company groups"
+        if kind == "operator":
+            what = "operators"
         print(f"Exported {len(df):,} {what} (built {df['built_at'].iloc[0]}) to {out}")
     return paths["operator"]

@@ -24,6 +24,15 @@ def _months_apart(a, b):
     return abs((int(a[:4]) * 12 + int(a[5:7])) - (int(b[:4]) * 12 + int(b[5:7])))
 
 
+def _plain(value):
+    """numpy/pandas values as plain Python values (None for missing), so any database driver accepts them."""
+    if pd.isna(value):
+        return None
+    if hasattr(value, "item"):  # a numpy scalar
+        return value.item()
+    return value
+
+
 def compute_transfers():
     """One row per month × from × to: how many facilities moved (and of which types), and what kind of move."""
     h = facility_operator_history.c
@@ -67,7 +76,9 @@ def compute_transfers():
             return "internal"
         when = merged_on.get(r.from_ba)
         amalgamated_into = when and _months_apart(when, r.month) <= MERGER_MONTHS and main_buyer.get(r.from_ba) == r.to_ba
-        return "merger" if amalgamated_into else "asset transfer"
+        if amalgamated_into:
+            return "merger"
+        return "asset transfer"
     out["kind"] = [kind(r) for r in out.itertuples()]
     return out[columns]
 
@@ -86,8 +97,7 @@ def _merger_months():
 def build_transfers():
     """Rebuild facility_transfers and its `loads` record in one transaction. Returns the number of rows."""
     df = compute_transfers()
-    records = [{k: (None if pd.isna(v) else (v.item() if hasattr(v, "item") else v)) for k, v in r.items()}
-               for r in df.to_dict("records")]
+    records = [{k: _plain(v) for k, v in r.items()} for r in df.to_dict("records")]
     with get_engine().begin() as conn:
         conn.execute(delete(facility_transfers))
         if records:

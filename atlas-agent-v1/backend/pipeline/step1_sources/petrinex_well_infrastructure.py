@@ -67,5 +67,5 @@ class WellInfrastructureSource(PipelineSource):
             quality.unique(w, ["well_id"]),
             quality.share_filled(w, "licensee_ba", 0.99, fail=True),
             quality.share_filled(ab, "field_name", 0.95),
-            quality.Check("spud dates are YYYY-MM-DD", "pass" if not bad_spud else "warn", f"{bad_spud} not", ""),
+            quality.Check("spud dates are YYYY-MM-DD", quality.pass_or(not bad_spud, "warn"), f"{bad_spud} not", ""),
         ]

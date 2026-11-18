@@ -23,11 +23,16 @@ function Dropdown({ label, text, active, children, title }) {
     document.addEventListener("keydown", key);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", key); };
   }, [open]);
+  let buttonStyle = s.button;
+  if (active) buttonStyle = { ...s.button, ...s.buttonActive };
+  // a plain choice is cut short to fit; richer content (the operator pills) lays itself out
+  let shown = text;
+  if (typeof text === "string") shown = <span style={s.text}>{text}</span>;
   return (
     <div ref={box} style={s.box}>
       <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={label} onClick={() => setOpen(o => !o)}
-        title={title} style={{ ...s.button, ...(active ? s.buttonActive : {}) }}>
-        {typeof text === "string" ? <span style={s.text}>{text}</span> : text}
+        title={title} style={buttonStyle}>
+        {shown}
         <Icon as={ChevronDown} size={15} />
       </button>
       {open && <div role="dialog" aria-label={label} style={s.panel}>{children(() => setOpen(false))}</div>}
@@ -47,26 +52,36 @@ export function OperatorPicker({ targets, value, onChange, max = 2, colours = []
     if (value.includes(name)) onChange(value.filter(n => n !== name));
     else if (!full) onChange([...value, name]);
   };
-  // the operators picked as pills in their map colours (the same as "colour by operator"), else "All operators"
-  const text = value.length ? (
-    <span style={s.pills}>
-      {value.map((name, i) => (
-        <span key={name} style={{ ...s.pill, borderColor: `${colours[i]}88` }}>
-          <span style={markStyle(OPERATOR_SHAPES[i], colours[i], 8)} aria-hidden="true" />
-          <span style={s.text}>{name}</span>
-        </span>
-      ))}
-    </span>
-  ) : "All";
+  // the operators picked as pills in their map colours (the same as "colour by operator"), else "All"
+  let text = "All";
+  if (value.length) {
+    text = (
+      <span style={s.pills}>
+        {value.map((name, i) => (
+          <span key={name} style={{ ...s.pill, borderColor: `${colours[i]}88` }}>
+            <span style={markStyle(OPERATOR_SHAPES[i], colours[i], 8)} aria-hidden="true" />
+            <span style={s.text}>{name}</span>
+          </span>
+        ))}
+      </span>
+    );
+  }
+  let pickedText = "";
+  if (value.length) pickedText = ` · ${value.length} picked`;
+  // once the maximum is picked, the others say why they can't be ticked
+  const listed = options.map(o => {
+    if (full && !value.includes(o.value)) return { ...o, hint: `max ${max}` };
+    return o;
+  });
   return (
     <Dropdown label="Operators" text={text} active={value.length > 0} title={value.join(" and ") || undefined}>
       {() => (
         <>
           <div style={s.head}>
-            <span style={ui.label}>Max {max}{value.length ? ` · ${value.length} picked` : ""}</span>
+            <span style={ui.label}>Max {max}{pickedText}</span>
             {value.length > 0 && <button type="button" style={ui.linkBtn} onClick={() => onChange([])}><Icon as={X} />Clear</button>}
           </div>
-          <PickList multi options={options.map(o => (full && !value.includes(o.value) ? { ...o, hint: `max ${max}` } : o))}
+          <PickList multi options={listed}
             selected={value} onToggle={toggle} placeholder="Search operators" autoFocus label="Operators" />
         </>
       )}
@@ -78,8 +93,11 @@ export function OperatorPicker({ targets, value, onChange, max = 2, colours = []
 function WellListPicker({ label, plural, items, value, onChange, show = n => n }) {
   const options = (items || []).map(([name, wells]) => ({ value: name, label: show(name), count: wells }));
   const lower = plural.toLowerCase();
+  let text = `No ${lower}`;
+  if (value) text = show(value);
+  else if (options.length) text = `All ${lower}`;
   return (
-    <Dropdown label={label} text={value ? show(value) : (options.length ? `All ${lower}` : `No ${lower}`)} active={!!value}>
+    <Dropdown label={label} text={text} active={!!value}>
       {close => (
         <>
           <div style={s.head}>
@@ -112,19 +130,28 @@ export function TickPicker({ label, plural, options, value, onChange, least = 0,
   const everything = all || options.map(o => o.value);
   const isAll = everything.length === value.length && everything.every(v => value.includes(v));
   const toggle = v => {
-    const next = value.includes(v) ? value.filter(x => x !== v) : [...value, v];
+    let next;
+    if (value.includes(v)) next = value.filter(x => x !== v);
+    else next = [...value, v];
     if (next.length >= least) onChange(next);
   };
-  const text = isAll && !all ? `All ${plural.toLowerCase()}`
-    : !ticked.length ? `No ${plural.toLowerCase()}`
-    : ticked.length <= 2 ? ticked.map(o => o.label).join(", ") : `${ticked.length}/${options.length} ${plural.toLowerCase()}`;
+  // "All" only when there are no defaults to tell apart; up to two ticks are named, more are counted
+  const lower = plural.toLowerCase();
+  let text;
+  if (isAll && !all) text = `All ${lower}`;
+  else if (!ticked.length) text = `No ${lower}`;
+  else if (ticked.length <= 2) text = ticked.map(o => o.label).join(", ");
+  else text = `${ticked.length}/${options.length} ${lower}`;
+  let resetText = "Show all";
+  if (all) resetText = "Defaults";
   return (
     <Dropdown label={label} text={text} active={!isAll} title={ticked.map(o => o.label).join(", ") || undefined}>
       {() => (
         <>
           <div style={s.head}>
             <span style={ui.label}>{ticked.length}/{options.length} ticked</span>
-            {!isAll && <button type="button" style={ui.linkBtn} onClick={() => onChange(everything)}><Icon as={X} />{all ? "Defaults" : "Show all"}</button>}
+            {!isAll && <button type="button" style={ui.linkBtn} onClick={() => onChange(everything)}>
+              <Icon as={X} />{resetText}</button>}
           </div>
           <PickList multi options={options} selected={value} onToggle={toggle} placeholder={`Search ${plural.toLowerCase()}`}
             label={plural} height={220} />
@@ -136,7 +163,9 @@ export function TickPicker({ label, plural, options, value, onChange, least = 0,
 
 // ‹ 3 of 267 › : steps through the points the filters keep (`total`; `at` = the one shown, null before the first step)
 export function StepThrough({ total, at, noun, onStep, busy }) {
-  const text = at == null ? `${total.toLocaleString()} ${noun}` : `${(at + 1).toLocaleString()} of ${total.toLocaleString()}`;
+  let text;
+  if (at == null) text = `${total.toLocaleString()} ${noun}`;
+  else text = `${(at + 1).toLocaleString()} of ${total.toLocaleString()}`;
   return (
     <div style={s.stepper} role="group" aria-label={`Step through the ${noun}`}>
       <button type="button" style={s.stepButton} disabled={!total || busy} onClick={() => onStep(-1)}

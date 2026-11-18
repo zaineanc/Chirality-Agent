@@ -24,7 +24,9 @@ def run_source(source):
     quality.record(source.key, source.checks(tables, links))
     rows = silver.replace(source.key, tables, links, fingerprint, source.provinces)
     print(f"[{source.key}] silver: {rows:,} rows saved in {time.time() - started:.0f} s")
-    return "updated" if previous else "new"
+    if previous:
+        return "updated"
+    return "new"
 
 
 def run_pipeline_sources(keys=None):

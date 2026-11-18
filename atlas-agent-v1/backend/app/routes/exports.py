@@ -18,7 +18,11 @@ def _export(kind, targets_only=False):
         targets = load_target_operators()
         if not targets:
             raise HTTPException(status_code=404, detail="No target list: add business_context/target_operators.csv.")
-        df = target_summaries(targets)[0 if kind == "operator" else 1]
+        summaries = target_summaries(targets)  # (operator summary, company summary)
+        if kind == "operator":
+            df = summaries[0]
+        else:
+            df = summaries[1]
         kind = f"target_{kind}"
     else:
         df = stored_summary(kind)

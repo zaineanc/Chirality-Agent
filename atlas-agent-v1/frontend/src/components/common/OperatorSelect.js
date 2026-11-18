@@ -7,7 +7,8 @@ import Icon from "./Icon";
 // The operator dropdown of the Data overview, Incidents and Acquisitions pages: the target list A–Z ("All operators"
 // first when `all`), with ‹ › to step to the previous / next operator. value = a target's name ("" = All operators).
 export default function OperatorSelect({ targets, value, onChange, all = false, labelClassName, style }) {
-  const names = [...(all ? [""] : []), ...sortedTargets(targets).map(t => t.name)];
+  let names = sortedTargets(targets).map(t => t.name);
+  if (all) names = ["", ...names];
   const at = names.indexOf(value);
   const step = d => {
     const next = names[at + d];
@@ -15,9 +16,17 @@ export default function OperatorSelect({ targets, value, onChange, all = false, 
   };
   const arrow = (d, label) => {
     const off = at < 0 || names[at + d] === undefined;
+    let look = s.step;
+    let title = names[at + d] || "All operators";  // the operator it steps to ("" = All operators)
+    if (off) {
+      look = { ...s.step, ...s.off };
+      title = undefined;
+    }
+    let icon = ChevronRight;
+    if (d < 0) icon = ChevronLeft;
     return (
-      <button type="button" style={{ ...s.step, ...(off ? s.off : {}) }} disabled={off} onClick={() => step(d)}
-        aria-label={label} title={off ? undefined : names[at + d] || "All operators"}><Icon as={d < 0 ? ChevronLeft : ChevronRight} /></button>
+      <button type="button" style={look} disabled={off} onClick={() => step(d)}
+        aria-label={label} title={title}><Icon as={icon} /></button>
     );
   };
   return (

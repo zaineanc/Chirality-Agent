@@ -87,12 +87,15 @@ def production_areas(target: str):
     key = (target, built)
     if key not in _area_cache:
         by_area = compute_breakdowns(chosen)[1]
-        areas = sorted(by_area.area.unique()) if len(by_area) else []
-        index = {a: i for i, a in enumerate(areas)}
-        days = [calendar.monthrange(int(m[:4]), int(m[5:7]))[1] for m in by_area.month]
-        rows = [[m, p, index[a], round(float(b) * d, 1), int(f)]
-                for m, p, a, b, d, f in zip(by_area.month, by_area.province, by_area.area, by_area.boe_per_day, days,
-                                            by_area.facilities)] if len(by_area) else []
+        areas, rows = [], []
+        if len(by_area):
+            areas = sorted(by_area.area.unique())
+            index = {a: i for i, a in enumerate(areas)}
+            days = [calendar.monthrange(int(m[:4]), int(m[5:7]))[1] for m in by_area.month]
+            # [month, province, area index, boe in the month (boe/day x its days), facilities]
+            rows = [[m, p, index[a], round(float(b) * d, 1), int(f)]
+                    for m, p, a, b, d, f in zip(by_area.month, by_area.province, by_area.area, by_area.boe_per_day,
+                                                days, by_area.facilities)]
         _area_cache.clear()  # one target at a time is enough; a new build changes the key anyway
         _area_cache[key] = {"target": target, "areas": areas, "rows": rows}
     return _area_cache[key]

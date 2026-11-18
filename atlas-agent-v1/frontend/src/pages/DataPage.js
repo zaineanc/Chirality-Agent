@@ -47,6 +47,18 @@ const SEARCH_HELP = (
   </>
 );
 const PHONE_CHART = 320;
+// Chart / Table, the stage's two ways to show a view
+const SHOW_AS = [[false, "Chart", ChartLine], [true, "Table", Table2]];
+// The province as the backend takes it: null for all of them
+const provinceOrNull = province => {
+  if (province === "All") return null;
+  return province;
+};
+// A legend's line: dashed for the deal marks, else a solid bar in the series' colour
+function lineKeyStyle(x) {
+  if (x.dashed) return { ...s.lineKey, background: "none", borderTop: `2px dashed ${x.color}`, height: 0 };
+  return { ...s.lineKey, background: x.color };
+}
 
 // The height of an element, following its size (the chart fills the room the stage leaves it)
 function useHeight() {
@@ -136,7 +148,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
     if (!target) return;
     let current = true;
     setWells(null);
-    getMapLayers([target], province === "All" ? null : province)
+    getMapLayers([target], provinceOrNull(province))
       .then(d => { if (current) setWells(d.counts?.statuses || {}); })
       .catch(() => { if (current) setWells({}); });
     return () => { current = false; };
@@ -144,7 +156,9 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
 
   const operatorRows = useMemo(() => (data?.rows || []).filter(r => r.province === province), [data, province]);
   const itemMonths = useMemo(() => itemRows(itemDetail), [itemDetail]);
-  const rows = item ? itemMonths : operatorRows;
+  // a well or facility open: its own months instead of the operator's
+  let rows = operatorRows;
+  if (item) rows = itemMonths;
   const itemLoading = !!item && !itemDetail && !itemError;
   // The months on show: a preset (the latest N), or the months picked with the brush (kept across operators by month;
   // all of them when none of those months exist for this operator)
@@ -154,21 +168,34 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
       if (picked.length) return picked;
     }
     const count = RANGES.find(([key]) => key === range.preset)?.[2];
-    return count ? rows.slice(-count) : rows;
+    if (count) return rows.slice(-count);
+    return rows;
   }, [rows, range]);
-  const startAt = shown.length ? rows.indexOf(shown[0]) : 0;
-  const end = shown.length ? startAt + shown.length - 1 : -1;
+  // the first and last month shown, as indexes in rows (0 and -1 when nothing is shown)
+  let startAt = 0, end = -1;
+  if (shown.length) {
+    startAt = rows.indexOf(shown[0]);
+    end = startAt + shown.length - 1;
+  }
   const months = shown.map(r => r.month);
   const areaList = useMemo(() => areaTotals(areas, shown, province, rate), [areas, shown, province, rate]);
   // the areas ranked over every month (not just the range shown): the pie's fixed colours
   const areaRank = useMemo(() => areaTotals(areas, rows, province, rate), [areas, rows, province, rate]);
-  const deals = useMemo(() => (item ? [] : province === "All" ? moves : moves.filter(r => r.get("province") === province)),
-    [moves, province, item]);
-  const itemName = item ? itemDetail?.name || item.label || item.id : null;
+  // the deal marks: the operator's facility moves in the province shown; none on one well or facility
+  const deals = useMemo(() => {
+    if (item) return [];
+    if (province === "All") return moves;
+    return moves.filter(r => r.get("province") === province);
+  }, [moves, province, item]);
+  let itemName = null;
+  if (item) itemName = itemDetail?.name || item.label || item.id;
+  // who the files are named after: the operator, or the operator and the well or facility open
+  let subject = target;
+  if (item) subject = `${target} ${itemName}`;
 
   // Every table's CSV is named operator, what, rate, province, months
-  const fileFor = (what, perDayOrMonth = true) => fileName(item ? `${target} ${itemName}` : target, what, perDayOrMonth && `per_${rate}`,
-    province === "All" ? null : province, months[0], months[months.length - 1]);
+  const fileFor = (what, perDayOrMonth = true) => fileName(subject, what, perDayOrMonth && `per_${rate}`,
+    provinceOrNull(province), months[0], months[months.length - 1]);
   const exportAll = async () => {
     setExportError(null);
     setExporting(true);
@@ -181,14 +208,21 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
     }
   };
   // an area picked in Production by area: the map for this operator in that area's province, on that field
-  const showArea = onShowOnMap && !item ? a => onShowOnMap({ targets: [target], province: a.province, area: a.name }) : null;
-  const ctx = { rows, shown, startAt, end, rate, province: item ? "All" : province, opts, item: itemDetail, areaList, areaRank, areasLoading, deals, fileFor, exportAll, exporting, showArea,
+  let showArea = null;
+  if (onShowOnMap && !item) showArea = a => onShowOnMap({ targets: [target], province: a.province, area: a.name });
+  // one well or facility has its own months, not split by province
+  let viewProvince = province;
+  if (item) viewProvince = "All";
+  const ctx = { rows, shown, startAt, end, rate, province: viewProvince, opts, item: itemDetail, areaList, areaRank, areasLoading, deals, fileFor, exportAll, exporting, showArea,
                 wells };
   // one well: no flaring (facilities report it); one facility: every item view
-  const builders = item ? ITEM_VIEWS.filter((_, k) => item.kind === "facility" || k < 3) : VIEWS;
+  let builders = VIEWS;
+  if (item) builders = ITEM_VIEWS.filter((_, k) => item.kind === "facility" || k < 3);
   // a view the operator (or item) has nothing for in any month is left out
-  const views = useMemo(() => (shown.length ? builders.map(build => build(ctx)).filter(v => v.has !== false) : []),
-    [rows, shown, rate, province, opts, areaList, areaRank, areasLoading, deals, exporting, target, wells, itemDetail]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const views = useMemo(() => {
+    if (!shown.length) return [];
+    return builders.map(build => build(ctx)).filter(v => v.has !== false);
+  }, [rows, shown, rate, province, opts, areaList, areaRank, areasLoading, deals, exporting, target, wells, itemDetail]);  // eslint-disable-line react-hooks/exhaustive-deps
   const current = views.find(v => v.key === view) || views[0];
   const brushValues = useMemo(() => rows.map(r => perRate(boeOf(r), r.days, rate)), [rows, rate]);
 
@@ -196,9 +230,13 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   // since 2022-01, one row for all provinces together plus one per province, volumes as Petrinex reports them and the
   // same in barrels / MMcf / boe, oldest month first
   const exportMonthly = () => {
-    const all = item ? itemMonths : data?.rows || [];
+    let all = data?.rows || [];
+    if (item) all = itemMonths;
     if (!all.length) return;
-    const round = (v, d = 1) => (v == null ? null : Number(v.toFixed(d)));
+    const round = (v, d = 1) => {
+      if (v == null) return null;
+      return Number(v.toFixed(d));
+    };
     const header = ["month", "province", "days", "oil_m3", "oil_bbl", "condensate_m3", "condensate_bbl", "gas_e3m3",
       "gas_mmcf", "gas_boe", "total_boe", "average_boe_per_day", "liquids_share", "water_produced_m3", "water_injected_m3",
       "source_water_m3", "steam_injected_m3", "flared_e3m3", "vented_e3m3", "fuel_e3m3", "wellbores_spudded",
@@ -211,7 +249,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
       round(r.water_produced_m3), round(r.water_injected_m3), round(r.source_water_m3), round(r.steam_injected_m3),
       round(r.flared_e3m3), round(r.vented_e3m3), round(r.fuel_e3m3), r.wells_spudded, r.facilities_acquired,
       r.facilities_divested, r.releases]);
-    const slug = (item ? `${target} ${itemName}` : target).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+    const slug = subject.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
     const all_months = all.map(r => r.month).sort();
     saveCsv(`${slug}_monthly_production_${all_months[0]}_${all_months[all_months.length - 1]}.csv`, [header, ...body]);
   };
@@ -222,17 +260,76 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
       business_context/target_operators.csv.</div></Card></div>;
   }
 
-  const group = data?.group_name && data.group_name.toUpperCase() !== target.toUpperCase() ? `${data.group_name} · ` : "";
+  // the company group's name, when it is not just the operator's
+  let group = "";
+  if (data?.group_name && data.group_name.toUpperCase() !== target.toUpperCase()) group = `${data.group_name} · `;
   const codes = data?.ba_codes?.length || 0;
-  const rangeKey = range.first ? null : range.preset;
+  let codesLabel = "BA codes";
+  if (codes === 1) codesLabel = "BA code";
+  // months picked with the brush: no preset chip is on
+  let rangeKey = range.preset;
+  if (range.first) rangeKey = null;
   // On a phone a chart gets a fixed height and the summary or a table its own; on a wide screen the canvas fills the stage
   const natural = phone && (asTable || current?.flow);
-  const canvasStyle = phone ? { ...s.canvas, flex: "none", height: natural ? "auto" : PHONE_CHART }
-    : { ...s.canvas, overflow: asTable ? "auto" : "hidden" };
-  const chartHeight = phone ? (natural ? undefined : PHONE_CHART) : Math.max(160, canvasHeight);
+  let canvasStyle;
+  let chartHeight;  // undefined: the chart's natural height
+  if (phone) {
+    let height = PHONE_CHART;
+    if (natural) height = "auto";
+    canvasStyle = { ...s.canvas, flex: "none", height };
+    if (!natural) chartHeight = PHONE_CHART;
+  } else {
+    let overflow = "hidden";
+    if (asTable) overflow = "auto";  // a table scrolls inside the stage
+    canvasStyle = { ...s.canvas, overflow };
+    chartHeight = Math.max(160, canvasHeight);
+  }
+  let pageStyle = s.page;
+  if (phone) pageStyle = s.pagePhone;
+  let bodyLayout = s.body;
+  if (phone) bodyLayout = s.bodyPhone;
+  let bodyOpacity = 1;
+  if (loading) bodyOpacity = 0.5;  // dimmed while another operator loads
+  let inProvince = "";
+  if (province !== "All") inProvince = ` in ${PROVINCES[province]}`;
+  let itemKind = "Facility";
+  if (item?.kind === "well") itemKind = "Well";
+  let searchTarget = null;
+  if (target) searchTarget = [target];
+  // Show on map: the open well or facility picked on Home, or the operator in the province shown
+  const showOnMap = () => {
+    if (item) {
+      onShowOnMap({ targets: [target], province: itemDetail?.province || null,
+                    pick: { kind: item.kind, id: item.id, lat: item.lat, lon: item.lon } });
+      return;
+    }
+    onShowOnMap({ targets: [target], province: provinceOrNull(province) });
+  };
+  // The brush over every month: back to the "All" preset when it covers them all, else the months picked
+  const pickMonths = (first, last) => {
+    if (first === 0 && last === rows.length - 1) setRange({ preset: "all" });
+    else setRange({ first: rows[first].month, last: rows[last].month });
+  };
+  // What fills the canvas: the view's table, why it is empty, or its chart (once the canvas has a height to give it)
+  let canvas = null;
+  if (current) {
+    if (asTable && current.table) {
+      let tableHeight = Math.max(160, canvasHeight - 96);
+      if (phone) tableHeight = 360;
+      canvas = (
+        <DataTable key={current.key} collapsible={false} columns={current.table.columns} rows={current.table.rows}
+          file={current.table.file} newestFirst={current.table.newestFirst} actions={current.table.actions}
+          height={tableHeight} />
+      );
+    } else if (current.empty) {
+      canvas = <div style={ui.muted}>{current.empty}</div>;
+    } else if (canvasHeight > 0 || phone) {
+      canvas = current.render(chartHeight);
+    }
+  }
 
   return (
-    <div style={phone ? s.pagePhone : s.page}>
+    <div style={pageStyle}>
       {/* The page's picks in one bar; on a phone each is a scrolling row with no label (global.css .data-filters) */}
       <div className="data-filters" style={s.bar} role="region" aria-label="Filters">
         <div style={s.barInner}>
@@ -240,7 +337,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
           <div style={s.control}>
             <span className="filter-label" style={ui.label}>Search</span>
             <div style={s.search}>
-              <SearchBox key={`${target}|${searchKey}`} target={target ? [target] : null} onChoose={setItem} />
+              <SearchBox key={`${target}|${searchKey}`} target={searchTarget} onChoose={setItem} />
               <InfoTip label="How to search">{SEARCH_HELP}</InfoTip>
               {item && (
                 <button type="button" style={s.clearItem} onClick={closeItem} aria-label={`Back to ${target}`}
@@ -268,9 +365,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
           <div style={s.who}>
             {onShowOnMap && (
               <Button variant="secondary" style={s.exportButton} disabled={!target}
-                onClick={() => onShowOnMap(item ? { targets: [target], province: itemDetail?.province || null,
-                  pick: { kind: item.kind, id: item.id, lat: item.lat, lon: item.lon } }
-                  : { targets: [target], province: province === "All" ? null : province })}>
+                onClick={showOnMap}>
                 <Icon as={MapPin} />Show on map
               </Button>
             )}
@@ -292,22 +387,25 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
         </div>
       )}
       {!item && data && !shown.length && (
-        <div style={{ ...ui.statusLine, padding: 24 }}>No data{province === "All" ? "" : ` in ${PROVINCES[province]}`}.</div>
+        <div style={{ ...ui.statusLine, padding: 24 }}>No data{inProvince}.</div>
       )}
 
       {current && (
-        <div style={{ ...(phone ? s.bodyPhone : s.body), opacity: loading ? 0.5 : 1 }}>
-          {phone ? (
+        <div style={{ ...bodyLayout, opacity: bodyOpacity }}>
+          {/* The views: a row of tabs on a phone, the rail beside the stage on a wide screen */}
+          {phone && (
             <ViewList views={views.map(v => ({ key: v.key, label: v.label }))} value={current.key} onChange={setView} horizontal />
-          ) : (
+          )}
+          {!phone && (
             <aside style={s.rail}>
-              {item ? (
+              {item && (
                 <div style={s.item}>
                   <div style={s.itemName}>{itemName}</div>
-                  <div style={s.itemSub}>{item.kind === "well" ? "Well" : "Facility"} · {itemDetail?.label || item.id}</div>
+                  <div style={s.itemSub}>{itemKind} · {itemDetail?.label || item.id}</div>
                   <button type="button" style={{ ...ui.linkBtn, alignSelf: "flex-start" }} onClick={closeItem}>Back to {target}</button>
                 </div>
-              ) : <div style={s.whoText}>{group}{codes} BA code{codes === 1 ? "" : "s"}</div>}
+              )}
+              {!item && <div style={s.whoText}>{group}{codes} {codesLabel}</div>}
               <ViewList views={views.map(v => ({ key: v.key, label: v.label, ...v.rail }))} value={current.key}
                 onChange={setView} />
               <a href="#/sources" style={s.credit}>Data: Petrinex (© Government of Alberta), AER, BCER,
@@ -326,11 +424,15 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
               </div>
               {current.table && (
                   <div style={s.segmented} role="group" aria-label="Show as">
-                    {[[false, "Chart"], [true, "Table"]].map(([table, label]) => (
-                      <button key={label} type="button" aria-pressed={asTable === table} onClick={() => setAsTable(table)}
-                        style={{ ...s.segment, ...ui.iconRow, ...(asTable === table ? s.segmentOn : {}) }}>
-                        <Icon as={table ? Table2 : ChartLine} />{label}</button>
-                    ))}
+                    {SHOW_AS.map(([table, label, icon]) => {
+                      let style = { ...s.segment, ...ui.iconRow };
+                      if (asTable === table) style = { ...style, ...s.segmentOn };
+                      return (
+                        <button key={label} type="button" aria-pressed={asTable === table}
+                          onClick={() => setAsTable(table)} style={style}>
+                          <Icon as={icon} />{label}</button>
+                      );
+                    })}
                   </div>
               )}
             </div>
@@ -340,28 +442,20 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
             {!asTable && current.legend?.length > 0 && (
               <div style={s.legend}>
                 {current.legend.map(x => (
-                  <span key={x.label} style={s.legendItem}><span style={x.dashed ? { ...s.lineKey, background: "none",
-                    borderTop: `2px dashed ${x.color}`, height: 0 } : { ...s.lineKey, background: x.color }} />{x.label}</span>
+                  <span key={x.label} style={s.legendItem}><span style={lineKeyStyle(x)} />{x.label}</span>
                 ))}
               </div>
             )}
 
             <div ref={canvasRef} style={canvasStyle}>
-              {asTable && current.table ? (
-                <DataTable key={current.key} collapsible={false} columns={current.table.columns} rows={current.table.rows}
-                  file={current.table.file} newestFirst={current.table.newestFirst} actions={current.table.actions}
-                  height={phone ? 360 : Math.max(160, canvasHeight - 96)} />
-              ) : current.empty ? (
-                <div style={ui.muted}>{current.empty}</div>
-              ) : (canvasHeight > 0 || phone) && current.render(chartHeight)}
+              {canvas}
             </div>
 
             <div style={s.rangeRow}>
               <Chips options={RANGES.map(([key, label]) => [key, label])} value={rangeKey}
                 onChange={preset => setRange({ preset })} />
               <RangeBrush months={rows.map(r => r.month)} values={brushValues} from={startAt} to={end}
-                onChange={(first, last) => setRange(first === 0 && last === rows.length - 1 ? { preset: "all" }
-                  : { first: rows[first].month, last: rows[last].month })} />
+                onChange={pickMonths} />
               <span style={s.rangeText}>{monthLabel(months[0])} – {monthLabel(months[months.length - 1])}
                 <span style={s.rangeCount}> · {months.length} mo</span></span>
             </div>
@@ -380,10 +474,14 @@ function Chips({ label, options, value, onChange, disabled = [], disabledTitle }
       {label && <span style={s.chipsLabel}>{label}</span>}
       {options.map(([key, text]) => {
         const off = disabled.includes(key);
+        let title;
+        if (off && disabledTitle) title = disabledTitle(key);
+        let style = { ...s.chip };
+        if (value === key) style = { ...style, ...s.chipOn };
+        if (off) style = { ...style, ...s.chipOff };
         return (
           <button key={key} type="button" onClick={() => !off && onChange(key)} aria-pressed={value === key}
-            disabled={off} title={off && disabledTitle ? disabledTitle(key) : undefined}
-            style={{ ...s.chip, ...(value === key ? s.chipOn : {}), ...(off ? s.chipOff : {}) }}>{text}</button>
+            disabled={off} title={title} style={style}>{text}</button>
         );
       })}
     </div>

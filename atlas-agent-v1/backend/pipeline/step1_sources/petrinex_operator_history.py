@@ -57,9 +57,10 @@ class FacilityOperatorHistorySource(PipelineSource):
             quality.min_rows(h[h.province == "SK"], 50_000, "Saskatchewan operator periods"),
             quality.unique(h, ["facility_id", "start_month"]),
             quality.share_filled(h, "operator_ba", 0.99, fail=True),
-            quality.Check("start months are YYYY-MM", "pass" if not bad_months else "fail", f"{bad_months} not", ""),
-            quality.Check("facilities with more than one current operator", "pass" if current.facility_id.is_unique else "warn",
+            quality.Check("start months are YYYY-MM", quality.pass_or(not bad_months), f"{bad_months} not", ""),
+            quality.Check("facilities with more than one current operator",
+                          quality.pass_or(current.facility_id.is_unique, "warn"),
                           f"{int(current.facility_id.duplicated().sum())}", "each facility should have one open period"),
-            quality.Check("BA codes have 4 characters (AB) or 5 (SK)", "pass" if not bad_codes else "warn",
+            quality.Check("BA codes have 4 characters (AB) or 5 (SK)", quality.pass_or(not bad_codes, "warn"),
                           f"{bad_codes} not", "leading zeros must be kept"),
         ]

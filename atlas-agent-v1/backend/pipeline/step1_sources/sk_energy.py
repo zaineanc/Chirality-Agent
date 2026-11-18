@@ -72,6 +72,13 @@ def _incidents(content):
     g = pd.DataFrame([f.get("geometry") or {} for f in features], columns=["x", "y"])
     volumes = a[[c for c in SUBSTANCES if c in a]].apply(pd.to_numeric, errors="coerce")
     largest = volumes.fillna(0).idxmax(axis=1).map(SUBSTANCES).where(volumes.fillna(0).max(axis=1) > 0)
+    # the status and version columns are optional in the layer
+    incident_status = None
+    if "INCIDENTSTATUS" in a:
+        incident_status = _text(a.INCIDENTSTATUS, 20)
+    version = 0
+    if "INCIDENTVERSION" in a:
+        version = a.INCIDENTVERSION.map(VERSION_ORDER).fillna(-1)
     df = pd.DataFrame({
         "incident_id": a.INCIDENTREFID.astype("string").str.strip(), "date": _epoch_date(a.OCCURRENCEDATE).values,
         "incident_type": _text(a.INCIDENTTYPE, 150), "site_type": _text(a.INCIDENTSOURCEID, 40),
@@ -79,9 +86,9 @@ def _incidents(content):
         "licence": _text(a.SOURCELICENCENUMBER, 20), "substance": largest.values,
         "volume_released": pd.to_numeric(a.TOTALVOLUMEOFTHESPILLEDRELEASE, errors="coerce"),
         "volume_recovered": pd.to_numeric(a.TOTALVOLUMERECOVERED, errors="coerce"),
-        "location": _text(a.LANDDLSID, 20), "status": _text(a.INCIDENTSTATUS, 20) if "INCIDENTSTATUS" in a else None,
+        "location": _text(a.LANDDLSID, 20), "status": incident_status,
         "latitude": pd.to_numeric(g.y, errors="coerce"), "longitude": pd.to_numeric(g.x, errors="coerce"),
-        "_version": a.INCIDENTVERSION.map(VERSION_ORDER).fillna(-1) if "INCIDENTVERSION" in a else 0,
+        "_version": version,
     })
     return (df.dropna(subset=["incident_id"]).sort_values(["incident_id", "_version"])
             .drop_duplicates("incident_id", keep="last").drop(columns="_version"))
@@ -101,7 +108,10 @@ def _pipelines(*contents):
             "operator_name": _text(a.OWNERNAME, 150), "name": _text(a.PIPELINENAME, 150),
             "paths": [route((f.get("geometry") or {}).get("paths")) for f in features],
         }))
-    df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=[c.name for c in sk_pipelines.columns])
+    if frames:
+        df = pd.concat(frames, ignore_index=True)
+    else:
+        df = pd.DataFrame(columns=[c.name for c in sk_pipelines.columns])
     return df.dropna(subset=["segment_id"]).drop_duplicates("segment_id", keep="last")
 
 
@@ -121,11 +131,11 @@ class SKEnergySource(PipelineSource):
 
     def checks(self, tables, links):
         w, i, p = tables[sk_well_locations], tables[sk_incidents], tables[sk_pipelines]
-        placed = float(w.latitude.notna().mean()) if len(w) else 0.0
+        placed = quality.share(w.latitude.notna(), empty=0.0)
         return [
             quality.min_rows(w, MIN_WELLS, "SK well completions"),
             quality.min_rows(i, MIN_INCIDENTS, "SK incidents"),
             quality.min_rows(p, MIN_PIPELINES, "SK pipelines and flowlines"),
-            quality.Check("SK wells placed", "pass" if placed >= 0.95 else "warn", f"{placed:.1%} of {len(w):,}",
+            quality.Check("SK wells placed", quality.pass_or(placed >= 0.95, "warn"), f"{placed:.1%} of {len(w):,}",
                           "completions with surface coordinates inside Saskatchewan"),
         ]

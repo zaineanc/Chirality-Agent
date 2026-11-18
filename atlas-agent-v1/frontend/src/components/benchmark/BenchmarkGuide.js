@@ -14,8 +14,14 @@ import { C, FONT_DISPLAY, R } from "../../styles/theme";
 const CHART_NAMES = [["box", "Box"], ["histogram", "Histogram"], ["cross", "Cross-plot"], ["years", "History"],
                      ["wells", "Wells"], ["count", "Count"]];
 
+// The tab to open on: `start` when it names a page, else the first page
+function openingPage(start) {
+  if (PAGES.some(p => p.key === start)) return start;
+  return PAGES[0].key;
+}
+
 export default function BenchmarkGuide({ metrics, onClose, start }) {
-  const [page, setPage] = useState(PAGES.some(p => p.key === start) ? start : PAGES[0].key);
+  const [page, setPage] = useState(openingPage(start));
   const narrow = useMediaQuery("(max-width: 640px)");  // the metrics table stacks each formula under its name
   const box = useRef(null);
   useEffect(() => {
@@ -28,7 +34,9 @@ export default function BenchmarkGuide({ metrics, onClose, start }) {
   const onTabKey = e => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
-    const k = PAGES.indexOf(current) + (e.key === "ArrowRight" ? 1 : -1);
+    let step = -1;
+    if (e.key === "ArrowRight") step = 1;
+    const k = PAGES.indexOf(current) + step;
     if (PAGES[k]) { setPage(PAGES[k].key); e.currentTarget.querySelectorAll("[role=tab]")[k]?.focus(); }
   };
   return createPortal(
@@ -39,10 +47,20 @@ export default function BenchmarkGuide({ metrics, onClose, start }) {
           <button type="button" style={s.close} onClick={onClose} aria-label="Close"><Icon as={X} size={20} /></button>
         </div>
         <div style={s.tabs} role="tablist" aria-label="Topics" onKeyDown={onTabKey}>
-          {PAGES.map(p => (
-            <button key={p.key} type="button" role="tab" aria-selected={p === current} tabIndex={p === current ? 0 : -1}
-              onClick={() => setPage(p.key)} style={{ ...s.tab, ...(p === current ? s.tabOn : {}) }}>{p.label}</button>
-          ))}
+          {PAGES.map(p => {
+            // only the open tab is in the Tab order; the arrow keys move between tabs
+            const on = p === current;
+            let tabIndex = -1;
+            let style = s.tab;
+            if (on) {
+              tabIndex = 0;
+              style = { ...s.tab, ...s.tabOn };
+            }
+            return (
+              <button key={p.key} type="button" role="tab" aria-selected={on} tabIndex={tabIndex}
+                onClick={() => setPage(p.key)} style={style}>{p.label}</button>
+            );
+          })}
         </div>
         <div style={s.body} role="tabpanel" aria-label={current.label}>{current.render({ metrics, narrow })}</div>
       </div>
@@ -57,6 +75,9 @@ function Part({ title, children }) {
 }
 const Formula = ({ children }) => <div style={s.formula}>{children}</div>;
 const Example = ({ children }) => <div style={s.example}><b style={s.exampleHead}>Example</b>{children}</div>;
+
+// The Best column's word per direction; a metric with neither is a design choice
+const BEST_WORDS = { low: "Low", high: "High" };
 
 const PAGES = [
   { key: "peers", label: "Peers", render: () => (
@@ -85,31 +106,42 @@ const PAGES = [
       </Part>
     </>
   ) },
-  { key: "metrics", label: "Metrics", render: ({ metrics, narrow }) => (
-    <>
-      <div style={s.table} role="table" aria-label="Metrics">
-        <div role="row" style={{ ...s.row, ...(narrow ? s.rowNarrow : {}), ...s.rowHead }}>
-          <span role="columnheader">Metric</span><span role="columnheader">Unit</span>
-          {!narrow && <span role="columnheader">Formula</span>}<span role="columnheader">Best</span>
+  { key: "metrics", label: "Metrics", render: ({ metrics, narrow }) => {
+    // narrow: the formula goes on its own line under the other cells
+    let rowStyle = s.row;
+    let formulaStyle;
+    if (narrow) {
+      rowStyle = { ...s.row, ...s.rowNarrow };
+      formulaStyle = s.formulaNarrow;
+    }
+    return (
+      <>
+        <div style={s.table} role="table" aria-label="Metrics">
+          <div role="row" style={{ ...rowStyle, ...s.rowHead }}>
+            <span role="columnheader">Metric</span><span role="columnheader">Unit</span>
+            {!narrow && <span role="columnheader">Formula</span>}<span role="columnheader">Best</span>
+          </div>
+          {metrics.map((m, i) => (
+            <React.Fragment key={m.key}>
+              {m.group !== metrics[i - 1]?.group && (
+                <div role="row" style={s.groupRow}><span role="cell">{m.group}</span></div>
+              )}
+              <div role="row" style={rowStyle}>
+                <span role="cell" style={s.metric}>{m.label}</span>
+                <span role="cell" style={s.unit}>{m.unit}</span>
+                <span role="cell" style={formulaStyle}>{METRIC_HELP[m.key]}</span>
+                <span role="cell" style={s.unit}>{BEST_WORDS[m.better] || "Design"}</span>
+              </div>
+            </React.Fragment>
+          ))}
         </div>
-        {metrics.map((m, i) => (
-          <React.Fragment key={m.key}>
-            {m.group !== metrics[i - 1]?.group && <div role="row" style={s.groupRow}><span role="cell">{m.group}</span></div>}
-            <div role="row" style={{ ...s.row, ...(narrow ? s.rowNarrow : {}) }}>
-              <span role="cell" style={s.metric}>{m.label}</span>
-              <span role="cell" style={s.unit}>{m.unit}</span>
-              <span role="cell" style={narrow ? s.formulaNarrow : undefined}>{METRIC_HELP[m.key]}</span>
-              <span role="cell" style={s.unit}>{m.better === "low" ? "Low" : m.better === "high" ? "High" : "Design"}</span>
-            </div>
-          </React.Fragment>
-        ))}
-      </div>
-      <Part title="Design">
-        Design metrics describe how a well was built, so they are compared with the peers but never scored, ranked or given a
-        quartile.
-      </Part>
-    </>
-  ) },
+        <Part title="Design">
+          Design metrics describe how a well was built, so they are compared with the peers but never scored, ranked or
+          given a quartile.
+        </Part>
+      </>
+    );
+  } },
   { key: "scores", label: "Scores", render: () => (
     <>
       <Part title="Percentile">

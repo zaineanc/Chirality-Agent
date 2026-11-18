@@ -135,7 +135,9 @@ def load_record(key):
     """The dataset's `loads` row as a dict ({} if never loaded)."""
     with get_engine().connect() as conn:
         row = conn.execute(select(loads).where(loads.c.source == key)).first()
-    return dict(row._mapping) if row else {}
+    if not row:
+        return {}
+    return dict(row._mapping)
 
 
 def _stored_columns(conn, table):
@@ -172,7 +174,9 @@ def update_dataset(key):
     name, url, _, table, parse, min_rows = DATASETS[key]
     previous = load_record(key)
     rebuild = columns_changed(table)  # new columns in backend/db: load the file again even if it didn't change
-    since = datetime.fromisoformat(previous["loaded_at"]).astimezone() if previous and not rebuild else None
+    since = None  # never loaded, or rebuilding: download the file whatever its date
+    if previous and not rebuild:
+        since = datetime.fromisoformat(previous["loaded_at"]).astimezone()
     content = fetch(url, since=since)
     if content is None:
         return "unchanged"
@@ -185,7 +189,9 @@ def update_dataset(key):
     if len(rows) < min_rows:
         raise ValueError(f"only {len(rows):,} usable rows (expected at least {min_rows:,}); the file may be incomplete")
     save_snapshot(key, table, rows, fingerprint)
-    return "updated" if previous else "new"
+    if previous:
+        return "updated"
+    return "new"
 
 
 def update_aer(keys=None):

@@ -4,8 +4,10 @@ import { C, FONT_DISPLAY, ui } from "../../styles/theme";
 // A row of headline figures (label, value, optional note), in hairline-divided cells that wrap on narrow screens.
 //   items: [{ label, value, note }] (an item with no value is left out)
 export default function Figures({ items, dim = false, size = 26 }) {
+  let opacity = 1;
+  if (dim) opacity = 0.5;
   return (
-    <div style={{ ...s.row, opacity: dim ? 0.5 : 1 }}>
+    <div style={{ ...s.row, opacity }}>
       {items.filter(i => i.value != null).map(i => (
         <div key={i.label} style={s.cell}>
           <span style={ui.label}>{i.label}</span>

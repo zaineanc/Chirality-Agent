@@ -22,7 +22,9 @@ def _decode_table(text):
     for attempt in (text, None):
         if attempt is None:
             end = text.find("\n}")  # the table's closing brace: repair only the table, never the report after it
-            fixed = _repair_unquoted(text[:end + 2]) if end > 0 else text
+            fixed = text  # no closing brace found: nothing to repair
+            if end > 0:
+                fixed = _repair_unquoted(text[:end + 2])
             if fixed == text[:end + 2]:
                 return None
             attempt = fixed + text[end + 2:]
@@ -42,8 +44,14 @@ def split_answer(answer):
     """Split an LLM answer into (table, report). The prompt asks for JSON first, then Markdown.
     Conversational answers have no JSON and come back as ({"operators": []}, answer)."""
     # A space before each, so "pressure【VOLUMES-2】【GHGRP-1】" doesn't run into the word once linked
-    answer = _CJK_CITATION.sub(lambda m: f"{'' if m.start() == 0 or answer[m.start() - 1].isspace() else ' '}[{m.group(1)}]",
-                               answer)
+    def bracketed(m):
+        """The citation as [SOURCE], after a space unless it starts the answer or follows one."""
+        space = " "
+        if m.start() == 0 or answer[m.start() - 1].isspace():
+            space = ""
+        return f"{space}[{m.group(1)}]"
+
+    answer = _CJK_CITATION.sub(bracketed, answer)
     text = answer.strip()
     fenced = re.match(r"^```(?:json)?\s*", text)
     if fenced:

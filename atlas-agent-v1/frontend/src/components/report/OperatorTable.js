@@ -13,11 +13,15 @@ export default function OperatorTable({ rows }) {
           <tr>{keys.map(k => <th key={k} style={s.th}>{toHeader(k)}</th>)}</tr>
         </thead>
         <tbody>
-          {rows.map((row, i) => (
-            <tr key={i} style={{ background: i % 2 === 0 ? C.surface : C.raised }}>
-              {keys.map(k => <td key={k} style={s.td}>{row[k]}</td>)}
-            </tr>
-          ))}
+          {rows.map((row, i) => {
+            let background = C.raised;  // striped rows
+            if (i % 2 === 0) background = C.surface;
+            return (
+              <tr key={i} style={{ background }}>
+                {keys.map(k => <td key={k} style={s.td}>{row[k]}</td>)}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

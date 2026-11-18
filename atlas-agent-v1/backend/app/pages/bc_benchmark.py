@@ -64,7 +64,10 @@ def _placed(med, values, better):
     below it), a level well counting half."""
     if not len(values):
         return None
-    beaten = (values > med).mean() if better == "low" else (values < med).mean()
+    if better == "low":
+        beaten = (values > med).mean()
+    else:
+        beaten = (values < med).mean()
     return int(round(100 * (beaten + (values == med).mean() / 2)))
 
 
@@ -72,7 +75,13 @@ def _quartile(percentile):
     """1 = the best quarter of the peer wells (P75 and up), 2 = P50-75, 3 = P25-50, 4 = below P25."""
     if percentile is None:
         return None
-    return 1 if percentile >= 75 else 2 if percentile >= 50 else 3 if percentile >= 25 else 4
+    if percentile >= 75:
+        return 1
+    if percentile >= 50:
+        return 2
+    if percentile >= 25:
+        return 3
+    return 4
 
 
 def _league(stats, wells_by_company, group_name):
@@ -92,12 +101,21 @@ def _league(stats, wells_by_company, group_name):
             continue
         scores = [[p for g, p in got if g == group] for group in groups]
         overall = int(round(sum(p for _, p in got) / len(got)))
+        # the average percentile per metric group; None for a group with none of its metrics listed
+        group_scores = []
+        for s in scores:
+            if s:
+                group_scores.append(int(round(sum(s) / len(s))))
+            else:
+                group_scores.append(None)
         rows.append({"operator": company, "wells": int(wells_by_company.get(company, 0)), "mine": company == group_name,
-                     "scores": [int(round(sum(s) / len(s))) if s else None for s in scores], "overall": overall,
-                     "metrics": len(got)})
+                     "scores": group_scores, "overall": overall, "metrics": len(got)})
     rows.sort(key=lambda r: (-r["overall"], not r["mine"], r["operator"]))
     for k, r in enumerate(rows):
-        r["rank"] = rows[k - 1]["rank"] if k and r["overall"] == rows[k - 1]["overall"] else k + 1
+        if k and r["overall"] == rows[k - 1]["overall"]:
+            r["rank"] = rows[k - 1]["rank"]  # a level score shares the rank above
+        else:
+            r["rank"] = k + 1
         r["quartile"] = min(4, (r["rank"] - 1) * 4 // len(rows) + 1)
     return {"groups": groups, "metrics": len(ranked), "rows": rows}
 
@@ -115,7 +133,10 @@ def _histogram(values, own):
         hi = lo + 1
     edges = np.linspace(lo, hi, HIST_BINS + 1)
     count = lambda x: np.histogram(np.clip(x, lo, hi), bins=edges)[0].astype(int).tolist()
-    return {"edges": [round(float(e), 4) for e in edges], "peer": count(values), "own": count(own) if len(own) else [0] * HIST_BINS}
+    own_counts = [0] * HIST_BINS
+    if len(own):
+        own_counts = count(own)
+    return {"edges": [round(float(e), 4) for e in edges], "peer": count(values), "own": own_counts}
 
 
 def _single_well(peers, mine, wa_num):
@@ -134,9 +155,16 @@ def _single_well(peers, mine, wa_num):
             continue
         value = float(value)
         pct = _placed(value, v, better)
-        ahead = int((v < value).sum() if better == "low" else (v > value).sum()) if better else None
-        metrics[key] = {"value": _round(value, digits), "percentile": pct, "quartile": _quartile(pct) if better else None,
-                        "rank": ahead + 1 if better else None, "of": int(len(v)) + 1,
+        # a design choice (better is None) gets a percentile but no quartile or rank
+        quartile, rank = None, None
+        if better:
+            if better == "low":
+                ahead = int((v < value).sum())
+            else:
+                ahead = int((v > value).sum())
+            quartile, rank = _quartile(pct), ahead + 1
+        metrics[key] = {"value": _round(value, digits), "percentile": pct, "quartile": quartile,
+                        "rank": rank, "of": int(len(v)) + 1,
                         "peer_p50": _round(_pct(v, 50), digits)}
     return {"wa_num": wa_num, "name": row.get("well_name"), "spud_date": row.get("spud_date"),
             "field": row.get("field_name"), "peers": int(len(others)), "metrics": metrics}
@@ -151,18 +179,29 @@ def _points(peers, group_name):
     digits = {k: d for k, _, _, _, d, _ in METRICS}
     rows = []
     for rec in peers[["company", "wa_num"] + keys].itertuples(index=False):
-        values = [None if pd.isna(x) else _round(x, digits[k] + 1) for k, x in zip(keys, rec[2:])]
+        # one more digit than the tables show; _round gives None for a missing value
+        values = [_round(x, digits[k] + 1) for k, x in zip(keys, rec[2:])]
         own = rec[0] == group_name
-        rows.append([index[rec[0]], own, *values, rec[1] if own else None])
+        wa_num = None
+        if own:
+            wa_num = rec[1]
+        rows.append([index[rec[0]], own, *values, wa_num])
     return {"operators": names, "fields": keys, "rows": rows}
 
 
 def _pct(values, q):
-    return float(np.percentile(values, q)) if len(values) else None
+    if not len(values):
+        return None
+    return float(np.percentile(values, q))
 
 
 def _round(v, digits):
-    return None if v is None or pd.isna(v) else (round(float(v)) if digits == 0 else round(float(v), digits))
+    """`v` rounded to `digits` (a whole number at 0), or None where it is missing."""
+    if v is None or pd.isna(v):
+        return None
+    if digits == 0:
+        return round(float(v))
+    return round(float(v), digits)
 
 
 def benchmark(codes, group_name, formation=None, field=None, first_year=None, last_year=None, names=False, well=None):
@@ -179,13 +218,26 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
     mine_all = m[m.operator_ba.isin(codes)]
     formations = mine_all.target_formation.value_counts()
     if formation not in formations.index:
-        formation = formations.index[0] if len(formations) else "5000"
+        if len(formations):
+            formation = formations.index[0]
+        else:
+            formation = "5000"
     own_years = mine_all[mine_all.target_formation == formation].year.dropna()
-    span = [int(own_years.min()), int(own_years.max())] if len(own_years) else None
+    span = None
+    if len(own_years):
+        span = [int(own_years.min()), int(own_years.max())]
     if first_year is None:  # from DEFAULT_FIRST_YEAR, never before its first spud year there or after its last
-        first_year = DEFAULT_FIRST_YEAR if not span else max(span[0], min(DEFAULT_FIRST_YEAR, span[1]))
+        if span:
+            first_year = max(span[0], min(DEFAULT_FIRST_YEAR, span[1]))
+        else:
+            first_year = DEFAULT_FIRST_YEAR
     first_year = int(first_year)
-    last_year = int(last_year or (span[1] if span else date.today().year))
+    if not last_year:  # its last spud year there, else this year
+        if span:
+            last_year = span[1]
+        else:
+            last_year = date.today().year
+    last_year = int(last_year)
     in_formation = m[m.target_formation == formation]
     in_years = in_formation[in_formation.year.between(first_year, last_year)]
     fields = in_years[in_years.operator_ba.isin(codes)].field_name.value_counts()
@@ -198,7 +250,10 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
     # an operator = its company group (the chosen one: its codes); peers anonymized by well count unless asked
     company = peers.operator_ba.map(lambda c: groups.get(c) or legal.get(c) or c).where(~mine, group_name)
     order = company[~mine].value_counts().index
-    label = {c: (c if names else f"Operator {k + 1}") for k, c in enumerate(order)}
+    if names:
+        label = {c: c for c in order}
+    else:
+        label = {c: f"Operator {k + 1}" for k, c in enumerate(order)}
     label[group_name] = group_name
     peers = peers.assign(company=company.map(label))
 
@@ -207,18 +262,23 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
         values = peers[["company", "year", key]].dropna()
         v = values[key].values
         peer = {"n": int(len(v)), **{f"p{q}": _round(_pct(v, q), digits) for q in (10, 25, 50, 75, 90)},
-                "min": _round(v.min(), digits) if len(v) else None, "mean": _round(v.mean(), digits) if len(v) else None,
-                "max": _round(v.max(), digits) if len(v) else None}
-        # Rushmore's table order: P10 = the best tenth (the high end when higher is better)
-        flip = better == "high"
-        peer["perf"] = {f"p{q}": peer[f"p{100 - q if flip else q}"] for q in (10, 25, 50, 75, 90)}
+                "min": None, "mean": None, "max": None}
+        if len(v):
+            peer.update(min=_round(v.min(), digits), mean=_round(v.mean(), digits), max=_round(v.max(), digits))
+        # Rushmore's table order: P10 = the best tenth (the high end when higher is better, so the P-values flip)
+        if better == "high":
+            peer["perf"] = {f"p{q}": peer[f"p{100 - q}"] for q in (10, 25, 50, 75, 90)}
+        else:
+            peer["perf"] = {f"p{q}": peer[f"p{q}"] for q in (10, 25, 50, 75, 90)}
         by = values.groupby("company")[key]
         listed = by.size()[lambda s: s >= MIN_WELLS].index
         # [name, wells, P25, median, P75, is the chosen one, percentile among peer wells, quartile (ranked metrics),
         #  P10, P90 (box whiskers)]
         ops = []
         for c in listed:
-            placed = _placed(float(by.median()[c]), v, better) if better else None
+            placed = None  # only ranked metrics place the operators
+            if better:
+                placed = _placed(float(by.median()[c]), v, better)
             ops.append([c, int(by.size()[c]), _round(by.quantile(0.25)[c], digits), _round(by.median()[c], digits),
                         _round(by.quantile(0.75)[c], digits), c == group_name, placed, _quartile(placed),
                         _round(by.quantile(0.1)[c], digits), _round(by.quantile(0.9)[c], digits)])
@@ -229,9 +289,11 @@ def benchmark(codes, group_name, formation=None, field=None, first_year=None, la
         if len(own):
             med = float(own.median())
             percentile = _placed(med, v, better)
+            quartile = None
+            if better:
+                quartile = _quartile(percentile)
             target.update(n=int(len(own)), median=_round(med, digits), p25=_round(own.quantile(0.25), digits),
-                          p75=_round(own.quantile(0.75), digits), percentile=percentile,
-                          quartile=_quartile(percentile) if better else None)
+                          p75=_round(own.quantile(0.75), digits), percentile=percentile, quartile=quartile)
             if better and group_name in listed:
                 target.update(rank=[o[0] for o in ops].index(group_name) + 1, ranked=len(ops))
         stats[key] = {"peer": peer, "target": target, "operators": ops}

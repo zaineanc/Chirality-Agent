@@ -460,6 +460,7 @@ One file per area, so one area can be run on its own (e.g. `python -m pytest tes
 | `test_companies.py` | Company IDs and groups: confirmed links, candidates and the review file, Saskatchewan same-company links, the report through company groups |
 | `test_gold.py` | Gold tables and exports: operator and company summaries, target-list exports, monthly series, the export database |
 | `test_app.py` | Running Atlas: the terminal menu, the web panel's API and jobs, menu 2, the run lock, error codes and the error-report email, the database connection, the table listing |
+| `test_style.py` | Code style: no conditional expressions (`a if c else b`) anywhere in `backend/`, `tests/` or `main.py` |
 | `conftest.py` | Shared fixtures: the safety checks every test gets (nothing written, no network, LLM or email) and the temp databases with made-up companies |
 | `helpers.py` | Shared made-up test data and small helpers |
 
@@ -542,7 +543,7 @@ atlas-agent-v1/
 │       ├── api/client.js          # Every call to the backend
 │       ├── constants/             # Pages, source descriptions and links, operator fields (match report/prompt.py), menu actions
 │       ├── utils/format.js        # Headers, times, durations
-│       └── styles/                # theme.js (palette, font, shared styles), global.css
+│       └── styles/                # tokens.css (light and dark colours), theme.js (fonts, shared styles), global.css
 ├── reference/                     # Hand-checked, committed: company_review.csv (company links), README
 ├── tests/                         # pytest suite
 └── data/                          # Generated, git-ignored
@@ -552,6 +553,23 @@ atlas-agent-v1/
     ├── logs/                      # Raw LLM answer of each report
     └── exports/                   # operator_summary_<date>.csv..., monthly_<date>/ (menu 5)
 ```
+
+## Code style
+
+Written for the next person to read it:
+
+- **No ternary operators**, in Python (`a if c else b`) or JavaScript (`a ? b : c`). Write an `if` / `else`
+  statement, a lookup (dict / object) when one value picks among several, or a small named helper when the same
+  choice is made in several places. `x or default` / `x || default` and `x ?? default` are fine when they mean exactly
+  that. Shared helpers for the common cases: `styleIf(base, when, extra)` in `frontend/src/styles/theme.js` for a
+  picked or switched-off look, and `pass_or` / `share` in `backend/pipeline/common/quality.py` for quality checks.
+  In JSX, `{condition && <Thing />}` needs a true boolean condition (a `0` would render as text). Enforced by
+  `tests/test_style.py` and eslint `no-ternary` (`frontend/package.json`; `CI=true npx react-scripts build` fails on
+  it).
+- **Comments say why**, in plain sentences above the code; don't restate what the line does. Keep them true when the
+  code changes.
+- Lines up to 120 characters. Python computes every number; the frontend never hard-codes a colour (add a token with a
+  light and a dark value to `frontend/src/styles/tokens.css`).
 
 ## Adding a data source
 

@@ -72,7 +72,8 @@ def read(zf, stem_suffix, encoding=None):
     cpg = [n for n in zf.namelist() if n.lower() == f"{stem}.cpg".lower()]
     if cpg and not encoding:
         encoding = zf.read(cpg[0]).decode("ascii", "replace").strip() or None
-        encoding = {"UTF-8": "utf-8", "UTF8": "utf-8"}.get(encoding.upper(), encoding) if encoding else None
+        if encoding:  # Python's name for the codec
+            encoding = {"UTF-8": "utf-8", "UTF8": "utf-8"}.get(encoding.upper(), encoding)
     attributes, keep = read_dbf(zf.read(f"{stem}.dbf"), encoding)
     geometries = read_shp(zf.read(shp))
     if len(geometries) != len(keep):

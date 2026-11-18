@@ -237,6 +237,7 @@ def test_saskatchewan_amalgamations_become_successor_links(temp_companies):
         "a chain: the companies it was amalgamated into are added"
     assert rows.loc["10004", "parent_company_id"] == "CO-T001", "a confirmed review row wins"
     assert sorted(rows.loc[["10005", "10006"], "parent_company_id"].dropna()) == ["CO-10006"], "one side of a loop only"
-    assert pd_isna(rows.loc["T003", "parent_company_id"]) if "T003" in rows.index else True, "Alberta's aren't applied"
+    if "T003" in rows.index:
+        assert pd_isna(rows.loc["T003", "parent_company_id"]), "Alberta's aren't applied"
     check = {c.name: c for c in checks}["official amalgamations applied"]
     assert check.value == "3 (SK)" and check.status == "warn" and "1 kept a confirmed review link" in check.detail

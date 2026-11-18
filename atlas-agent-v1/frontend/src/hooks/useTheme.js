@@ -12,7 +12,8 @@ export function initialTheme() {
     const saved = localStorage.getItem(KEY);
     if (THEMES.includes(saved)) return saved;
   } catch (e) { /* storage blocked: follow the computer */ }
-  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
+  return "light";
 }
 
 export const applyTheme = theme => { document.documentElement.dataset.theme = theme; };
@@ -35,5 +36,6 @@ export function useThemeState() {
 // A colour token's value right now ("var(--surface-panel)" → "#ffffff"), for what can't read CSS (three.js)
 export function cssColor(value) {
   const m = /^var\((--[\w-]+)\)$/.exec(value || "");
-  return m ? getComputedStyle(document.documentElement).getPropertyValue(m[1]).trim() || "#000000" : value;
+  if (!m) return value;  // already a plain colour
+  return getComputedStyle(document.documentElement).getPropertyValue(m[1]).trim() || "#000000";
 }

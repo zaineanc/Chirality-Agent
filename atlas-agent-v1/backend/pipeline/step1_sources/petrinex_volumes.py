@@ -31,19 +31,26 @@ WELL_SOURCE = "petrinex_well_volumes"  # the same for the per-well volumes (adde
 PROVINCES = {"AB": "Alberta", "SK": "Saskatchewan"}
 
 
+def _province_key(base, province):
+    """`base` for Alberta (the first province, so its keys carry no suffix), `base`_<province> for another."""
+    if province == "AB":
+        return base
+    return f"{base}_{province.lower()}"
+
+
 def source_key(province="AB"):
     """The `loads` key of a province's volumes: petrinex_volumetric (Alberta), petrinex_volumetric_sk..."""
-    return SOURCE if province == "AB" else f"{SOURCE}_{province.lower()}"
+    return _province_key(SOURCE, province)
 
 
 def facility_source_key(province="AB"):
     """The `loads` key of a province's facility-level volumes: petrinex_facility_volumes, ..._sk."""
-    return FACILITY_SOURCE if province == "AB" else f"{FACILITY_SOURCE}_{province.lower()}"
+    return _province_key(FACILITY_SOURCE, province)
 
 
 def well_source_key(province="AB"):
     """The `loads` key of a province's per-well volumes: petrinex_well_volumes, ..._sk."""
-    return WELL_SOURCE if province == "AB" else f"{WELL_SOURCE}_{province.lower()}"
+    return _province_key(WELL_SOURCE, province)
 
 
 KEY_COLUMNS = ["ProductionMonth", "OperatorBAID", "OperatorName", "ActivityID", "ProductID"]
@@ -71,7 +78,10 @@ def _months(first, last):
     months = []
     while f"{year:04d}-{month:02d}" <= last:
         months.append(f"{year:04d}-{month:02d}")
-        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+        if month == 12:
+            year, month = year + 1, 1
+        else:
+            month += 1
     return months
 
 
@@ -235,15 +245,21 @@ def update_volumetric(today=None, province="AB"):
     manifest = load_manifest(province)
     facility_months = _months_with_files(province)
     this_month = (today or date.today()).strftime("%Y-%m")
-    label = "petrinex volumetric" + ("" if province == "AB" else f" {province}")
+    label = "petrinex volumetric"
+    if province != "AB":
+        label += f" {province}"
 
     stored = sorted(manifest)
     missing = [m for m in _months(FIRST_MONTH, this_month) if m not in stored]
-    refresh = stored[-REFRESH_MONTHS:] if REFRESH_MONTHS else []  # ([-0:] would be every month)
+    refresh = []
+    if REFRESH_MONTHS:  # ([-0:] would be every month)
+        refresh = stored[-REFRESH_MONTHS:]
     backfill = [m for m in stored if m not in facility_months and m not in refresh]
-    print(f"[{label}] {len(stored)} months stored; downloading {len(missing)} missing, "
-          + (f"{len(backfill)} for their facility and well totals, " if backfill else "")
-          + f"refreshing the last {len(refresh)}...")
+    backfilling = ""
+    if backfill:
+        backfilling = f"{len(backfill)} for their facility and well totals, "
+    print(f"[{label}] {len(stored)} months stored; downloading {len(missing)} missing, {backfilling}"
+          f"refreshing the last {len(refresh)}...")
 
     new, updated, unchanged, unpublished, failed = [], [], [], [], []
     todo = missing + backfill + refresh
@@ -251,9 +267,15 @@ def update_volumetric(today=None, province="AB"):
         _download_months(todo, province, label, manifest, facility_months, bar, new, updated, unchanged, unpublished,
                          failed)
     stored = sorted(load_manifest(province))
+    failed_months = ""
+    if failed:
+        failed_months = f" ({', '.join(failed)})"
+    stored_span = ""
+    if stored:
+        stored_span = f", {stored[0]} to {stored[-1]}"
     print(f"[{label}] Done: {len(new)} new, {len(updated)} updated, {len(unchanged)} unchanged, "
-          f"{len(failed)} failed{' (' + ', '.join(failed) + ')' if failed else ''}. "
-          f"Stored: {len(stored)} months" + (f", {stored[0]} to {stored[-1]}" if stored else ""))
+          f"{len(failed)} failed{failed_months}. "
+          f"Stored: {len(stored)} months{stored_span}")
     # Only the current month (or last month, early in the month) is normally unpublished; older gaps are worth knowing
     gaps = [m for m in unpublished if stored and m < stored[-1]]
     if gaps:
@@ -281,7 +303,10 @@ def _download_months(todo, province, label, manifest, facility_months, bar, new,
             wells = _well_totals(df)
             # per month: an interrupted update keeps its work
             save_month(month, summary, sha, province=province, facilities=facilities, details=details, wells=wells)
-            (updated if month in manifest else new).append(month)
+            if month in manifest:
+                updated.append(month)
+            else:
+                new.append(month)
             print(f"[{label}] {month}: {len(summary):,} totals, {len(facilities):,} facility totals, "
                   f"{len(wells):,} wells saved")
         except Exception as e:

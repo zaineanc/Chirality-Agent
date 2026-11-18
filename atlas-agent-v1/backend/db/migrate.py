@@ -14,7 +14,9 @@ def _add_missing_columns(engine):
     inspector = inspect(engine)
     for table, column, sql_type, default in ADDED_COLUMNS:
         if inspector.has_table(table) and column not in {c["name"] for c in inspector.get_columns(table)}:
-            add = "ADD COLUMN" if engine.dialect.name == "sqlite" else "ADD"  # SQL Server has no COLUMN keyword
+            add = "ADD"  # SQL Server has no COLUMN keyword
+            if engine.dialect.name == "sqlite":
+                add = "ADD COLUMN"
             with engine.begin() as conn:
                 conn.execute(text(f"ALTER TABLE {table} {add} {column} {sql_type} NOT NULL DEFAULT {default}"))
 
@@ -55,8 +57,10 @@ def _add_missing_keys(engine):
             except BaseException:
                 conn.exec_driver_sql("ROLLBACK")
                 raise
-        print(f"[db] {table.name}: primary key ({', '.join(wanted)}) added, {after:,} rows"
-              + (f", {before - after:,} repeated keys left out" if before != after else ""))
+        message = f"[db] {table.name}: primary key ({', '.join(wanted)}) added, {after:,} rows"
+        if before != after:
+            message += f", {before - after:,} repeated keys left out"
+        print(message)
 
 
 def _recreate_stale_empty_tables(engine):

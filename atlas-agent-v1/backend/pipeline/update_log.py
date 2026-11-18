@@ -90,6 +90,22 @@ def _month(m):
     return datetime.strptime(m, "%Y-%m").strftime("%b %Y")
 
 
+def _row_count(record):
+    """A snapshot record's row count (None when the source had no record)."""
+    if record:
+        return record["rows"]
+    return None
+
+
+def _result(failed, changed):
+    """A source's result in this update: "failed", "changed" or "unchanged"."""
+    if failed:
+        return "failed"
+    if changed:
+        return "changed"
+    return "unchanged"
+
+
 def _entries(before, after, failures, ran=None):
     """(per-source rows, failure lines for the later steps): only the sources the run ran (`ran`; None = every one)."""
     failed = {}
@@ -103,9 +119,8 @@ def _entries(before, after, failures, ran=None):
         b, a = before.get(key), after.get(key)
         new_months = sorted(u for u in (a or {}).get("units", set()) - (b or {}).get("units", set()) if MONTH.match(u))
         changed = a is not None and (b is None or a["loaded_at"] > b["loaded_at"])
-        result = "failed" if key in failed else "changed" if changed else "unchanged"
-        rows.append({"source": key, "result": result, "rows_before": b["rows"] if b else None,
-                     "rows_after": a["rows"] if a else None, "months_new": "; ".join(new_months) or None,
+        rows.append({"source": key, "result": _result(key in failed, changed), "rows_before": _row_count(b),
+                     "rows_after": _row_count(a), "months_new": "; ".join(new_months) or None,
                      "error_code": failed.get(key)})
     steps = [(STEPS.get(k, k), code) for k, code in failed.items() if k not in LABELS]
     return rows, steps
@@ -122,7 +137,10 @@ def _lines(rows, steps):
             months.append(f"{', '.join(_month(m) for m in r['months_new'].split('; '))} volumes added: {label}")
         elif r["result"] == "changed":
             delta = (r["rows_after"] or 0) - (r["rows_before"] or 0)
-            updated.append(f"{label} updated ({delta:+,} rows)" if delta else f"{label} updated")
+            if delta:
+                updated.append(f"{label} updated ({delta:+,} rows)")
+            else:
+                updated.append(f"{label} updated")
     failures += [f"{label} failed [{code}]" for label, code in steps]
     return months + updated + failures or ["No new data: every source was unchanged"]
 
@@ -150,7 +168,9 @@ def history(engine, limit=20):
     with engine.connect() as conn:
         runs = conn.execute(select(update_runs).order_by(update_runs.c.run_id.desc()).limit(limit)).mappings().all()
         ids = [r["run_id"] for r in runs]
-        entries = conn.execute(select(update_log).where(update_log.c.run_id.in_(ids))).mappings().all() if ids else []
+        entries = []
+        if ids:
+            entries = conn.execute(select(update_log).where(update_log.c.run_id.in_(ids))).mappings().all()
     order = {key: i for i, (key, _, _) in enumerate(SOURCES)}
     out = []
     for r in runs:
@@ -181,7 +201,9 @@ def freshness(engine, now=None):
     out = []
     for key, label, days in SOURCES:
         last = max(filter(None, [changed.get(key), files.get(key)]), default=None)
-        since = (now - datetime.fromisoformat(last)).days if last else None
+        since = None  # never loaded
+        if last:
+            since = (now - datetime.fromisoformat(last)).days
         checked = checks.get(key) or checked_files.get(key)
         out.append({"source": key, "label": label, "last_changed": last, "last_checked": checked,
                     "expected_days": days, "days_since_change": since,

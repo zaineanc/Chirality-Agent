@@ -836,13 +836,19 @@ def _fake_registers(monkeypatch, incidents, dormant_rows, page=2000, pipelines=(
 
     def fake_fetch(url, since=None, timeout=600, params=None, **kwargs):
         if url in (R.INCIDENTS_URL, R.PIPELINES_URL):
-            features = incidents if url == R.INCIDENTS_URL else list(pipelines)
+            if url == R.INCIDENTS_URL:
+                features = incidents
+            else:
+                features = list(pipelines)
             offset = params["resultOffset"]
             if url == R.INCIDENTS_URL:
                 asked.append(offset)
             chunk = features[offset:offset + params["resultRecordCount"]]
             more = offset + len(chunk) < len(features)
-            return json.dumps({"features": chunk, **({"exceededTransferLimit": True} if more else {})}).encode()
+            page = {"features": chunk}
+            if more:  # ArcGIS flags a page that isn't the last
+                page["exceededTransferLimit"] = True
+            return json.dumps(page).encode()
         return ("\n".join([DORMANT_HEADER, *dormant_rows]) + "\n").encode()
     monkeypatch.setattr(R, "fetch", fake_fetch)
     return asked

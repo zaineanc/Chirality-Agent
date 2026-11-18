@@ -8,9 +8,11 @@ import { QUARTILES } from "./quartiles";
 export function QuartileTag({ q, long = false }) {
   if (!q) return <span style={s.mutedCell}>Design</span>;
   const x = QUARTILES[q];
+  let word = x.short;
+  if (long) word = x.name;
   return (
     <span style={{ ...s.tag, color: x.colour }}>
-      <span aria-hidden="true" style={{ ...s.swatch, background: x.colour }} />{long ? x.name : x.short}
+      <span aria-hidden="true" style={{ ...s.swatch, background: x.colour }} />{word}
     </span>
   );
 }
@@ -21,8 +23,47 @@ export function QuartileTag({ q, long = false }) {
 //   rows: [{ key, label, group, unit, mine, quartile, rank, ranked, perf: [p10..p90], min, mean, max, wells }]
 const PEER_COLS = ["P10", "P25", "P50", "P75", "P90", "Min", "Mean", "Max", "Wells"];
 
+// A right-aligned figure; the first peer column (P10) carries the line between the operator's columns and the peers'
+const peerColStyle = first => {
+  if (first) return { ...s.num, ...s.split };
+  return s.num;
+};
+
+// One metric row's contents: a two-line card on a phone, the table's cells otherwise
+function MetricCells({ r, rank, phone }) {
+  if (phone) {
+    let rankText = "";
+    if (r.rank) rankText = ` · #${rank}`;
+    return (
+      <>
+        <span style={s.cardTop}><span style={s.metric}>{r.label}</span><QuartileTag q={r.quartile} /></span>
+        <span style={s.cardFigures}>
+          <span><b style={s.figure}>{r.mine}</b> <span style={s.unit}>{r.unit}</span></span>
+          <span style={s.mutedCell}>Peer P50 {r.perf[2]}{rankText}</span>
+        </span>
+      </>
+    );
+  }
+  return (
+    <>
+      <span role="cell" style={s.metric}>{r.label}<span style={s.unit}> {r.unit}</span></span>
+      <span role="cell" style={{ ...s.num, ...s.figure }}>{r.mine}</span>
+      <span role="cell"><QuartileTag q={r.quartile} /></span>
+      <span role="cell" style={{ ...s.num, color: C.textSoft }}>{rank}</span>
+      {[...r.perf, r.min, r.mean, r.max, r.wells].map((v, k) => {
+        // the peer P50 (third column) stands out
+        let color = C.textSoft;
+        if (k === 2) color = C.text;
+        return <span key={PEER_COLS[k]} role="cell" style={{ ...peerColStyle(k === 0), color }}>{v}</span>;
+      })}
+    </>
+  );
+}
+
 export default function MetricsTable({ rows, operator, onOpen, phone, ownLabel = "Own" }) {
   const groups = [...new Set(rows.map(r => r.group))];
+  let rowStyle = { ...s.mrow, ...s.body };
+  if (phone) rowStyle = s.card;
   return (
     <div style={s.tableWrap} role="table" aria-label={`${operator}: metrics`}>
       {!phone && (
@@ -31,37 +72,19 @@ export default function MetricsTable({ rows, operator, onOpen, phone, ownLabel =
           <span role="columnheader" style={s.num}>{ownLabel}</span>
           <span role="columnheader">Quartile</span>
           <span role="columnheader" style={s.num}>Rank</span>
-          {PEER_COLS.map(c => <span key={c} role="columnheader" style={{ ...s.num, ...(c === "P10" ? s.split : {}) }}>{c}</span>)}
+          {PEER_COLS.map(c => <span key={c} role="columnheader" style={peerColStyle(c === "P10")}>{c}</span>)}
         </div>
       )}
       {groups.map(group => (
         <div key={group} role="rowgroup" style={s.group}>
           <div role="row" style={s.groupHead}><span role="rowheader">{group}</span></div>
           {rows.filter(r => r.group === group).map(r => {
-            const rank = r.rank ? `${r.rank}/${r.ranked}` : "—";
+            let rank = "—";
+            if (r.rank) rank = `${r.rank}/${r.ranked}`;
             return (
               <button key={r.key} type="button" role="row" onClick={() => onOpen(r.key)} className="bench-row"
-                style={phone ? s.card : { ...s.mrow, ...s.body }} aria-label={`Open ${r.label}`}>
-                {phone ? (
-                  <>
-                    <span style={s.cardTop}><span style={s.metric}>{r.label}</span><QuartileTag q={r.quartile} /></span>
-                    <span style={s.cardFigures}>
-                      <span><b style={s.figure}>{r.mine}</b> <span style={s.unit}>{r.unit}</span></span>
-                      <span style={s.mutedCell}>Peer P50 {r.perf[2]}{r.rank ? ` · #${rank}` : ""}</span>
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span role="cell" style={s.metric}>{r.label}<span style={s.unit}> {r.unit}</span></span>
-                    <span role="cell" style={{ ...s.num, ...s.figure }}>{r.mine}</span>
-                    <span role="cell"><QuartileTag q={r.quartile} /></span>
-                    <span role="cell" style={{ ...s.num, color: C.textSoft }}>{rank}</span>
-                    {[...r.perf, r.min, r.mean, r.max, r.wells].map((v, k) => (
-                      <span key={PEER_COLS[k]} role="cell" style={{ ...s.num, color: k === 2 ? C.text : C.textSoft,
-                                                                     ...(k === 0 ? s.split : {}) }}>{v}</span>
-                    ))}
-                  </>
-                )}
+                style={rowStyle} aria-label={`Open ${r.label}`}>
+                <MetricCells r={r} rank={rank} phone={phone} />
               </button>
             );
           })}
@@ -74,8 +97,54 @@ export default function MetricsTable({ rows, operator, onOpen, phone, ownLabel =
 // League table: the operators ranked on every ranked metric together (an operator's score = the average percentile of
 // its medians among the peer wells), per metric group and overall, best first, the chosen operator highlighted
 //   league: { groups, metrics, rows: [{ operator, wells, mine, scores, overall, quartile, rank, metrics }] }
+// The overall score: the bare figure on a phone, a bar coloured by quartile beside it otherwise
+function OverallCell({ r, phone }) {
+  if (phone) return <span role="cell" style={{ ...s.num, ...s.figure }}>P{r.overall}</span>;
+  return (
+    <span role="cell" style={s.scoreCell}>
+      <span style={s.scoreTrack}>
+        <span style={{ ...s.scoreBar, width: `${r.overall}%`, background: QUARTILES[r.quartile].colour }} />
+      </span>
+      <b style={s.figure}>P{r.overall}</b>
+    </span>
+  );
+}
+
+// One operator's row; the chosen operator (mine) is highlighted, bold and shown under its own name when one is given
+function LeagueRow({ r, groups, columns, phone, name }) {
+  let rowStyle = { ...s.row, ...s.leagueRow, gridTemplateColumns: columns };
+  let fontWeight = 500;
+  let shownName = r.operator;
+  if (r.mine) {
+    rowStyle = { ...rowStyle, ...s.mine };
+    fontWeight = 700;
+    if (name) shownName = name;
+  }
+  return (
+    <div role="row" style={rowStyle}>
+      <span role="cell" style={{ ...s.num, ...s.figure }}>{r.rank}</span>
+      <span role="cell" style={{ ...s.metric, fontWeight, overflow: "hidden", textOverflow: "ellipsis",
+                                 whiteSpace: "nowrap" }} title={r.operator}>{shownName}</span>
+      {!phone && <span role="cell" style={{ ...s.num, color: C.textSoft }}>{r.wells.toLocaleString()}</span>}
+      {!phone && r.scores.map((v, k) => {
+        // a dash where the operator has no score in that group
+        let score = "—";
+        if (v != null) score = `P${v}`;
+        return <span key={groups[k]} role="cell" style={{ ...s.num, color: C.textSoft }}>{score}</span>;
+      })}
+      <OverallCell r={r} phone={phone} />
+      <span role="cell"><QuartileTag q={r.quartile} /></span>
+    </div>
+  );
+}
+
 export function LeagueTable({ league, phone, name }) {
-  const columns = phone ? "34px minmax(0, 1fr) 54px 64px" : `44px minmax(160px, 1.6fr) 70px ${league.groups.map(() => "92px").join(" ")} minmax(140px, 1.2fr) 60px`;
+  let columns = `44px minmax(160px, 1.6fr) 70px ${league.groups.map(() => "92px").join(" ")} minmax(140px, 1.2fr) 60px`;
+  let overallHeadStyle;
+  if (phone) {
+    columns = "34px minmax(0, 1fr) 54px 64px";
+    overallHeadStyle = s.num;
+  }
   return (
     <div style={s.wrap} role="table" aria-label="Operators ranked on every ranked metric">
       <div role="row" style={{ ...s.row, ...s.head, gridTemplateColumns: columns }}>
@@ -83,26 +152,11 @@ export function LeagueTable({ league, phone, name }) {
         <span role="columnheader">Operator</span>
         {!phone && <span role="columnheader" style={s.num}>Wells</span>}
         {!phone && league.groups.map(g => <span key={g} role="columnheader" style={s.num}>{g}</span>)}
-        <span role="columnheader" style={phone ? s.num : undefined}>Overall</span>
+        <span role="columnheader" style={overallHeadStyle}>Overall</span>
         <span role="columnheader">Q</span>
       </div>
       {league.rows.map(r => (
-        <div key={r.operator} role="row" style={{ ...s.row, ...s.leagueRow, gridTemplateColumns: columns,
-                                                  ...(r.mine ? s.mine : {}) }}>
-          <span role="cell" style={{ ...s.num, ...s.figure }}>{r.rank}</span>
-          <span role="cell" style={{ ...s.metric, fontWeight: r.mine ? 700 : 500, overflow: "hidden", textOverflow: "ellipsis",
-                                     whiteSpace: "nowrap" }} title={r.operator}>{r.mine && name ? name : r.operator}</span>
-          {!phone && <span role="cell" style={{ ...s.num, color: C.textSoft }}>{r.wells.toLocaleString()}</span>}
-          {!phone && r.scores.map((v, k) => <span key={league.groups[k]} role="cell" style={{ ...s.num, color: C.textSoft }}>
-            {v == null ? "—" : `P${v}`}</span>)}
-          {phone ? <span role="cell" style={{ ...s.num, ...s.figure }}>P{r.overall}</span> : (
-            <span role="cell" style={s.scoreCell}>
-              <span style={s.scoreTrack}><span style={{ ...s.scoreBar, width: `${r.overall}%`, background: QUARTILES[r.quartile].colour }} /></span>
-              <b style={s.figure}>P{r.overall}</b>
-            </span>
-          )}
-          <span role="cell"><QuartileTag q={r.quartile} /></span>
-        </div>
+        <LeagueRow key={r.operator} r={r} groups={league.groups} columns={columns} phone={phone} name={name} />
       ))}
     </div>
   );

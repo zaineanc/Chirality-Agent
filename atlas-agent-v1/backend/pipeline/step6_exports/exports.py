@@ -231,14 +231,20 @@ def incidents():
 # ── Summaries and the target list ───────────────────────────────────────────────────────────────────────────────
 
 def _summary(kind):
-    return lambda: S.stored_summary(kind) if S.summary_record(kind) else None
+    def build():
+        if not S.summary_record(kind):  # never built
+            return None
+        return S.stored_summary(kind)
+    return build
 
 
 def _targets(which):
     def build():
         from ...core.targets import load_target_operators
         targets = load_target_operators()
-        return S.target_summaries(targets)[which] if targets else None
+        if not targets:
+            return None
+        return S.target_summaries(targets)[which]
     return build
 
 
@@ -350,11 +356,20 @@ def read_manifest(folder=None):
     with open(path, encoding="utf-8") as fh:
         index = json.load(fh)
     order = [e.key for e in EXPORTS]
-    index["exports"] = dict(sorted(index.get("exports", {}).items(), key=lambda kv: order.index(kv[0]) if kv[0] in order else 99))
+
+    def position(item):
+        """An export's place in EXPORTS; one no longer listed goes last."""
+        key = item[0]
+        if key in order:
+            return order.index(key)
+        return 99
+    index["exports"] = dict(sorted(index.get("exports", {}).items(), key=position))
     return index
 
 
 def export_file(key, folder=None):
     """The path of a built export's file, or None."""
     path = os.path.join(folder or LATEST_DIR, f"{key}.csv.gz")
-    return path if key in EXPORTS_BY_KEY and os.path.isfile(path) else None
+    if key in EXPORTS_BY_KEY and os.path.isfile(path):
+        return path
+    return None

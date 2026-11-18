@@ -11,6 +11,15 @@ from ...pipeline.step1_sources.aer import DATASETS as AER_DATASETS, operator_row
 from .common import _counts, _top
 
 
+def _site_kind(site_type):
+    """A release's site type as the report's three groups: pipelines, wells, or facilities/other."""
+    if "Pipeline" in site_type:
+        return "pipelines"
+    if "Well" in site_type:
+        return "wells"
+    return "facilities/other"
+
+
 def _aer_evidence(aer_loads, ba_codes, number, today):
     """Well licences, integrity events (releases) and inactive wells from AER, as totals over every row for the
     operator's BA codes. `aer_loads` is {dataset key: its loads record}."""
@@ -44,8 +53,7 @@ def _aer_evidence(aer_loads, ba_codes, number, today):
             recent_years = [str(y) for y in range(today.year - 5, today.year + 1)]
             recent = rows[years.isin(recent_years)]
             by_year = ", ".join(f"{y} {int((years == y).sum())}" for y in recent_years)
-            kinds = recent["site_type"].fillna("").map(
-                lambda s: "pipelines" if "Pipeline" in s else "wells" if "Well" in s else "facilities/other")
+            kinds = recent["site_type"].fillna("").map(_site_kind)
             this_year, elapsed = int((years == str(today.year)).sum()), (today - date(today.year, 1, 1)).days + 1
             text += (f" since {years.min()}. By year: {by_year} ({today.year} is partial: {elapsed} days to date, "
                      f"about {this_year * 365 / elapsed:.0f} for a full year at that pace).")
@@ -63,15 +71,19 @@ def _aer_evidence(aer_loads, ba_codes, number, today):
                 top = liquid.sort_values(["volume_released", "date", "incident_id"], ascending=False).iloc[0]
                 text += (f" Largest liquid release in the last 12 months: {top['volume_released']:,.0f} m³ of "
                          f"{top['substance']} ({top['date']}, {top['site_type']}).")
-        sections.append(text + ("" if len(rows) else "."))
+        if not len(rows):
+            text += "."  # no releases: the sentence ends at the count
+        sections.append(text)
 
     if aer_loads.get("aer_inactive_wells"):
         rows = aer_rows("aer_inactive_wells", ba_codes)
         no_status = int(rows["compliance_status"].isna().sum())
-        sections.append(f"Inactive wells [{cite('aer_inactive_wells', 'INACTIVE')}]: {len(rows):,} on the Directive 013 list. "
-                        f"Compliance: {_counts(Counter(rows['compliance_status'].dropna()))}"
-                        + (f", no compliance status given in AER's list {no_status:,}" if no_status else "") + ". "
-                        f"AER risk class: {_counts(Counter(rows['aer_risk_class'].dropna()))}.")
+        line = (f"Inactive wells [{cite('aer_inactive_wells', 'INACTIVE')}]: {len(rows):,} on the Directive 013 list. "
+                f"Compliance: {_counts(Counter(rows['compliance_status'].dropna()))}")
+        if no_status:
+            line += f", no compliance status given in AER's list {no_status:,}"
+        line += f". AER risk class: {_counts(Counter(rows['aer_risk_class'].dropna()))}."
+        sections.append(line)
     return "\n".join(sections), sources
 
 
@@ -98,10 +110,11 @@ def _insitu_evidence(ba_codes, number):
     meaning in the vector DB. Nothing for operators without a thermal in-situ scheme."""
     from ...documents.retrieval import search  # loads the vector DB on first use
     p = insitu_presentations.c
+    decks = pd.DataFrame()
     with get_engine().connect() as conn:
-        decks = pd.read_sql(select(p.approval, p.scheme, p.year).where(p.holder_ba.in_(sorted(ba_codes))
-                                                                       & (p.chars > 0)), conn) \
-            if ba_codes else pd.DataFrame()
+        if ba_codes:
+            decks = pd.read_sql(select(p.approval, p.scheme, p.year).where(p.holder_ba.in_(sorted(ba_codes))
+                                                                           & (p.chars > 0)), conn)
     if decks.empty:
         return "", {}
     # The latest deck with text per scheme (a scanned deck has none)
@@ -121,8 +134,9 @@ def _insitu_evidence(ba_codes, number):
         sources[source_id] = {"source": f"{hit['title']}, p. {hit['page']}", "url": f"{hit['url']}#page={hit['page']}",
                               "retrieved_at": hit.get("retrieved_at")}
         text = " ".join(hit["text"].split())
-        lines.append(f"- {topic} [{source_id}] ({hit['scheme']} {hit['year']}, p. {hit['page']}): "
-                     + (text[:INSITU_CHARS] + "…" if len(text) > INSITU_CHARS else text))
+        if len(text) > INSITU_CHARS:
+            text = text[:INSITU_CHARS] + "…"
+        lines.append(f"- {topic} [{source_id}] ({hit['scheme']} {hit['year']}, p. {hit['page']}): " + text)
     schemes = "; ".join(f"{r.scheme} ({r.approval}) {r.year}" for r in latest.itertuples())
     if not lines:
         return (f"AER in-situ performance presentations: decks exist ({schemes}) but their text isn't in the vector "

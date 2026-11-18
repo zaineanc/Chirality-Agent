@@ -10,7 +10,7 @@ from ...core.metrics import BC_NOT_BUILT
 from ...core import geo
 from ..common import quality
 from ..common.base import PipelineSource
-from ..common.bronze import fetch
+from ..common.bronze import fetch, last_fetched
 from ..common.silver import text, number
 
 # BC Energy Regulator (BCER) public downloads, https://www.bcogc.ca/data-centre/ : three files, all answer
@@ -99,7 +99,10 @@ def read_member(content, name=None, nrows=None, usecols=None):
     """A BCER CSV as text columns: `content` is the zip's bytes and `name` a member (name None = `content` is the CSV
     itself). Skips the title line, reads cp1252 and strips the column names; `usecols` = the (stripped) names to keep.
     A zip member is streamed, so `nrows` reads only its first lines (the production members are ~110 MB)."""
-    keep = (lambda c: c.strip() in usecols) if usecols else None
+    keep = None  # every column
+    if usecols:
+        def keep(column):
+            return column.strip() in usecols
     # compl_wo.csv holds bytes cp1252 doesn't define (0x9d, in free-text summaries): replaced rather than failing the load
     kwargs = dict(skiprows=1, encoding="cp1252", encoding_errors="replace", dtype=str, keep_default_na=False, nrows=nrows,
                   usecols=keep)
@@ -325,6 +328,15 @@ def _facility_volumes(receipts):
                          "activity_id": kind.str[0], "product_id": kind.str[1], "volume": sums.volume, "province": "BC"})
 
 
+def _part_text(parts, index):
+    """Item `index` of each geo.dls_parts tuple in `parts`, as text (None where the location isn't DLS)."""
+    def pick(part):
+        if part:
+            return str(part[index])
+        return None
+    return parts.map(pick)
+
+
 def _volume_facilities(facility_volumes, facilities):
     """volume_facilities rows (BC) for the facilities in `facility_volumes`, from bc_facilities rows: BCER's type text as
     subtype_desc (no Petrinex type), the location (DLS with W6 added) and, for a DLS location, township, range and
@@ -337,8 +349,8 @@ def _volume_facilities(facility_volumes, facilities):
         "facility_id": last.index, "province": "BC", "facility_type": None, "subtype": None,
         "subtype_desc": f.facility_type.str[:80].values, "facility_name": f.facility_name.str[:150].values,
         "location": f.location.where(~dls, f.location + "W6").str[:30].values,
-        "township": parts.map(lambda p: str(p[2]) if p else None).values,
-        "range_number": parts.map(lambda p: str(p[3]) if p else None).values,
+        "township": _part_text(parts, 2).values,
+        "range_number": _part_text(parts, 3).values,
         "meridian": dls.map({True: "6", False: None}).values, "last_month": last.values})
 
 
@@ -553,6 +565,13 @@ def _period(periods):
     return (p.str[:4] + "-" + p.str[4:6]).where(p != "", None)
 
 
+def _client_code(client_id):
+    """bc_code of a filled client id; None for a blank or missing one."""
+    if isinstance(client_id, str) and client_id.strip():
+        return bc_code(client_id)
+    return None
+
+
 def _facility_history(drill, facindex):
     """facility_operator_history rows for BC: one per facility x operator period. Name and type text come from
     facindex.csv (Petrinex's two-letter facility_type stays empty: BC's text is not mapped to it), else the name from
@@ -569,7 +588,7 @@ def _facility_history(drill, facindex):
     operator = periods["Oper Id"].map(bc_code)
     # clients.csv lacks some operators (18% of periods): facindex.csv also names a facility's operator, used when its
     # code is this period's operator
-    index_operator = code.map(index["Operator Code"]).map(lambda c: bc_code(c) if isinstance(c, str) and c.strip() else None)
+    index_operator = code.map(index["Operator Code"]).map(_client_code)
     operator_name = operator.map(names).astype("string")
     operator_name = operator_name.where(
         operator_name.notna(), code.map(index["Operator Name"]).where(index_operator == operator).astype("string"))
@@ -593,7 +612,7 @@ class BCERSource(PipelineSource):
     # 12: production per facility; 13: frac stages and well metrics (drilling and completions benchmark)
 
     def fetch(self, previous):
-        return {name: (url, fetch(url, since=previous[name]["fetched_at"] if name in previous else None, timeout=600))
+        return {name: (url, fetch(url, since=last_fetched(previous, name), timeout=600))
                 for name, url in FILES.items()}
 
     def _check_headers(self, raw):
@@ -618,7 +637,9 @@ class BCERSource(PipelineSource):
         metrics = _well_metrics(raw["drill_csv.zip"], stages, _early_production(monthly))
         # the drilling zip is weekly, production monthly: months after production's latest wait for it, so BC never
         # shows a month with flaring or injection but no production
-        last = production.month.max() if len(production) else None
+        last = None
+        if len(production):
+            last = production.month.max()
         injection = _injection(raw["drill_csv.zip"])
         receipts = _receipts(raw["drill_csv.zip"])
         if last:
@@ -645,20 +666,24 @@ class BCERSource(PipelineSource):
         """Checks on the production tables; `today` is injectable so tests don't depend on the date."""
         p, v = tables[bc_well_production], tables[volumes]
         today = today or date.today()
-        last = p.month.max() if len(p) else None
-        age = (today.year - int(last[:4])) * 12 + today.month - int(last[5:]) if last else None
+        last, age = None, None  # the latest month and its age in months
+        if len(p):
+            last = p.month.max()
+        if last:
+            age = (today.year - int(last[:4])) * 12 + today.month - int(last[5:])
         produced = v[(v.activity_id == "PROD") & (v.product_id == "GAS")]  # flared and vented gas are GAS too
         gas_file, gas_volumes = float(p.gas_e3m3.sum()), float(produced.volume.sum())
         orphans = int((p.operator_ba == NO_OPERATOR).sum())
         return [
             quality.min_rows(p, MIN_PROD_ROWS, "BC production rows"),
             quality.unique(p, ["wa_num", "event", "month"], "BC production unique well event month"),
-            quality.Check("BC production current", "pass" if age is not None and age <= 3 else "fail", last,
+            quality.Check("BC production current", quality.pass_or(age is not None and age <= 3), last,
                           "last month within 3 months of today"),
             quality.Check("BC production gas equals volumes",
-                          "pass" if abs(gas_file - gas_volumes) <= 1e-4 * max(gas_file, 1) else "fail",
+                          quality.pass_or(abs(gas_file - gas_volumes) <= 1e-4 * max(gas_file, 1)),
                           f"{gas_volumes:,.1f} vs {gas_file:,.1f}", "gas in volumes must equal gas in bc_well_production (0.01%)"),
-            quality.Check("BC production without an operator", "pass" if not orphans else "warn", f"{orphans:,} rows",
+            quality.Check("BC production without an operator", quality.pass_or(not orphans, "warn"),
+                          f"{orphans:,} rows",
                           "wells missing from wells.csv are credited to BC00000"),
         ]
 
@@ -667,9 +692,9 @@ class BCERSource(PipelineSource):
         lost = float(v[v.activity_id.isin(["FLARE", "VENT"]) & (v.operator_ba_id == NO_OPERATOR)].volume.sum())
         fuel = int((v.activity_id == "FUEL").sum())
         return [
-            quality.Check("BC flaring without an operator", "pass" if not lost else "warn", f"{lost:,.1f} 10³m³",
+            quality.Check("BC flaring without an operator", quality.pass_or(not lost, "warn"), f"{lost:,.1f} 10³m³",
                           "facility months no operator period covers are credited to BC00000"),
-            quality.Check("BC fuel gas not loaded", "pass" if not fuel else "fail", f"{fuel} rows",
+            quality.Check("BC fuel gas not loaded", quality.pass_or(not fuel), f"{fuel} rows",
                           "BCER's lease fuel is unreliable and must not reach volumes"),
         ]
 
@@ -679,62 +704,77 @@ class BCERSource(PipelineSource):
         extra = int((current > 1).sum())
         unnamed = int(h.operator_name.isna().sum())
         return [
-            quality.Check("BC facility periods without an operator name", "pass" if not unnamed else "warn", f"{unnamed:,} periods",
+            quality.Check("BC facility periods without an operator name", quality.pass_or(not unnamed, "warn"),
+                          f"{unnamed:,} periods",
                           "operator in neither clients.csv nor facindex.csv"),
             quality.min_rows(h, MIN_FACILITY_PERIODS, "BC facility operator periods"),
-            quality.Check("BC facility one current operator", "pass" if not extra else "fail", f"{extra:,} facilities",
+            quality.Check("BC facility one current operator", quality.pass_or(not extra), f"{extra:,} facilities",
                           "a facility has at most one period with no end"),
         ]
 
     def location_checks(self, tables):
         w = tables[bc_well_locations]
         placed = w.dropna(subset=["latitude", "longitude"])
-        filled = len(placed) / len(w) if len(w) else 0.0
+        filled = 0.0
+        if len(w):
+            filled = len(placed) / len(w)
         inside = placed.latitude.between(48.2, 60.1) & placed.longitude.between(-139.1, -114.0)
-        share = float(inside.mean()) if len(placed) else 1.0
-        return [
+        share = quality.share(inside)
+        checks = [
             quality.min_rows(w, MIN_WELLS, "BC well locations"),
             quality.unique(w, ["wa_num"], "BC well locations unique well"),
-            quality.Check("BC wells with coordinates", "pass" if filled >= MIN_PLACED_SHARE else "fail",
+            quality.Check("BC wells with coordinates", quality.pass_or(filled >= MIN_PLACED_SHARE),
                           f"{filled:.2%} of {len(w):,}", f"at least {MIN_PLACED_SHARE:.0%} expected"),
-            quality.Check("BC well coordinates inside BC", "pass" if share >= 0.99 else "fail", f"{share:.2%} of {len(placed):,}",
+            quality.Check("BC well coordinates inside BC", quality.pass_or(share >= 0.99),
+                          f"{share:.2%} of {len(placed):,}",
                           "48.2-60.1 N, 114.0-139.1 W"),
-        ] + (self.facility_checks(tables) if bc_facilities in tables else [])
+        ]
+        if bc_facilities in tables:
+            checks += self.facility_checks(tables)
+        return checks
 
     def facility_checks(self, tables):
         f = tables[bc_facilities]
         built = f[f.status != BC_NOT_BUILT]
-        placed = float(built.latitude.notna().mean()) if len(built) else 1.0
+        placed = quality.share(built.latitude.notna())
         return [
             quality.unique(f, ["facility_id"], "BC facilities unique"),
-            quality.Check("BC facilities placed", "pass" if placed >= 0.95 else "warn", f"{placed:.2%} of {len(built):,}",
+            quality.Check("BC facilities placed", quality.pass_or(placed >= 0.95, "warn"),
+                          f"{placed:.2%} of {len(built):,}",
                           "facilities (cancelled permits left out) with coordinates"),
         ]
 
     def metric_checks(self, tables):
         m, s = tables[bc_well_metrics], tables[bc_frac_stages]
         recent = m[(m.spud_date.fillna("") >= "2015") & (m.horizontal == 1)]
-        fracked = float((recent.frac_stages > 0).mean()) if len(recent) else 1.0
+        fracked = quality.share(recent.frac_stages > 0)
         return [
             quality.min_rows(m, MIN_METRIC_WELLS, "BC well metrics"),
             quality.unique(m, ["wa_num"], "BC well metrics unique well"),
             quality.unique(s, ["work_key"], "BC frac stages unique"),
-            quality.Check("BC horizontal wells since 2015 with frac stages", "pass" if fracked >= 0.8 else "warn",
+            quality.Check("BC horizontal wells since 2015 with frac stages", quality.pass_or(fracked >= 0.8, "warn"),
                           f"{fracked:.1%} of {len(recent):,}", "most horizontal wells are fracked"),
         ]
 
     def checks(self, tables, links):
         b, w = tables[business_associates], tables[well_infrastructure]
         other = sum(int((df.province != "BC").sum()) for df in tables.values() if "province" in df.columns)
-        return [
+        checks = [
             quality.min_rows(b, MIN_OPERATORS, "BC operators"),
             quality.unique(b, ["ba_code"]),
             quality.min_rows(w, MIN_WELLS, "BC well events"),
             quality.unique(w, ["well_id"]),
             quality.share_filled(w, "licensee_ba", 1.0, fail=True),
-            quality.Check("only BC rows in shared tables", "pass" if not other else "fail", f"{other} not BC",
+            quality.Check("only BC rows in shared tables", quality.pass_or(not other), f"{other} not BC",
                           "a scoped source must never write another province's rows"),
-        ] + (self.production_checks(tables) + self.flaring_checks(tables) if bc_well_production in tables else []) \
-            + (self.facility_history_checks(tables) if facility_operator_history in tables else []) \
-            + (self.location_checks(tables) if bc_well_locations in tables else []) \
-            + (self.metric_checks(tables) if bc_well_metrics in tables else [])
+        ]
+        # each group of checks runs only when its tables are present
+        if bc_well_production in tables:
+            checks += self.production_checks(tables) + self.flaring_checks(tables)
+        if facility_operator_history in tables:
+            checks += self.facility_history_checks(tables)
+        if bc_well_locations in tables:
+            checks += self.location_checks(tables)
+        if bc_well_metrics in tables:
+            checks += self.metric_checks(tables)
+        return checks

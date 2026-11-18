@@ -442,8 +442,15 @@ def test_report_evidence_for_a_three_province_group(temp_companies, monkeypatch)
              for n, (mode, kind, area, spud) in enumerate([("ACT", "PROD", "Montney", "2026-03-01"),
                                                           ("ACT", "PROD", "Montney", None), ("SUSP", "PROD", "Horn River", None),
                                                           ("ABAN", "PROD", None, None)])]
-    ghgrp = [dict(ghgrp_id=f"G{n}", year=2024, province=p, facility_name=f"Plant {n}", city=None if p == "BC" else "Town", naics_code="211113",
-                  company_legal_name="Northwind Resources Incorporated", total_co2e_t=t, ch4_co2e_t=t / 10)
+
+    def city(province):  # the BC facility gives no city
+        if province == "BC":
+            return None
+        return "Town"
+
+    ghgrp = [dict(ghgrp_id=f"G{n}", year=2024, province=p, facility_name=f"Plant {n}", city=city(p),
+                  naics_code="211113", company_legal_name="Northwind Resources Incorporated",
+                  total_co2e_t=t, ch4_co2e_t=t / 10)
              for n, (p, t) in enumerate([("AB", 1000.0), ("SK", 200.0), ("BC", 300.0)])]
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.volumes), [

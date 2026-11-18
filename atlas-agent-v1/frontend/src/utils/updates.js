@@ -5,7 +5,8 @@ export function ago(iso, now = new Date()) {
   const days = Math.floor((now - new Date(iso)) / 86400000);
   if (days <= 0) {
     const hours = Math.floor((now - new Date(iso)) / 3600000);
-    return hours <= 0 ? "just now" : `${hours} h ago`;
+    if (hours <= 0) return "just now";
+    return `${hours} h ago`;
   }
   if (days === 1) return "yesterday";
   if (days < 45) return `${days} d ago`;
@@ -14,7 +15,8 @@ export function ago(iso, now = new Date()) {
 }
 
 export function when(iso) {
-  return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+  if (!iso) return "";
+  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function rhythm(days) {

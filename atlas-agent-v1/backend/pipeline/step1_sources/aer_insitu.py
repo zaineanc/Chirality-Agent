@@ -48,8 +48,17 @@ def parse_name(url):
     year = re.search(r"(20\d\d)", name)
     approval = re.search(r"(\d{3,5})\.pdf$", name)
     rest = re.sub(r"^20\d\d-?((athabasca|coldlake|cold-lake|peace-river|peaceriver)-)?", "", name)
-    token = re.split(r"[-.]", rest)[0] if rest else ""
-    return (year.group(1) if year else None), (approval.group(1) if approval else None), token
+    token = ""
+    if rest:
+        token = re.split(r"[-.]", rest)[0]
+    return _group(year), _group(approval), token
+
+
+def _group(match):
+    """A regex match's first group, or None without a match."""
+    if match:
+        return match.group(1)
+    return None
 
 
 def scheme_from_name(url, token):
@@ -64,7 +73,9 @@ def list_presentations(html):
     """Absolute URLs of every presentation PDF linked from the AER page."""
     urls = []
     for href in _pdf_link.findall(html):
-        url = href if href.startswith("http") else SITE + href
+        url = href
+        if not href.startswith("http"):  # a link relative to the AER site
+            url = SITE + href
         if "insitu-presentations" in url.lower() and url not in urls:
             urls.append(url)
     return urls
@@ -83,7 +94,13 @@ def approval_holders(xlsx_bytes):
     df.columns = [" ".join(str(c).split()) for c in df.columns]
     df["number"] = df["Approval No."].str.extract(r"^(\d+)")[0]
     df = df.dropna(subset=["number", "Current Approval Holder ID"])
-    most = lambda s: s.dropna().mode().iat[0] if s.notna().any() else None
+
+    def most(values):
+        """The most common value (None when every value is blank)."""
+        if not values.notna().any():
+            return None
+        return values.dropna().mode().iat[0]
+
     out = df.groupby("number").agg(ba=("Current Approval Holder ID", most), name=("Current Approval Holder Name", most),
                                    scheme=("Scheme Name", most))
     return {n: (r.ba.strip().upper(), r["name"], r.scheme) for n, r in out.iterrows()}
@@ -143,7 +160,9 @@ class AerInsituSource(Source):
             new = 1
         year, approval, token = parse_name(url)
         ba, holder, scheme = holders.get(approval, (None, None, None))
-        via = "AER approval list" if ba else None
+        via = None  # where the holder came from
+        if ba:
+            via = "AER approval list"
         if not ba and token in FILE_NAME_HOLDERS:
             ba, via = FILE_NAME_HOLDERS[token], "file name"
         scheme = scheme or scheme_from_name(url, token)

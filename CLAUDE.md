@@ -132,8 +132,8 @@ need a `RUN_LABELS` entry.
   `constants/`, `utils/`, `demo/` (guided demo with anonymized names).
 - Styling: inline style objects. Colours are CSS custom properties in `styles/tokens.css` (light `:root`, dark
   `[data-theme="dark"]`); `styles/theme.js` maps them (`C` = `var(--…)`, `tint()` = color-mix), plus `FONT` IBM Plex Sans,
-  `FONT_DISPLAY` IBM Plex Sans Condensed, `R`, `ui`. Never write a literal colour in a component: add a token with both
-  values. Hover/media rules in `styles/global.css`. No Tailwind or component kit. Icons lucide-react (`common/Icon.js`),
+  `FONT_DISPLAY` IBM Plex Sans Condensed, `R`, `ui`, `styleIf(base, when, extra)` (a picked / switched-off look: e.g.
+  `styleIf(ui.chip, on, ui.chipOn)`). Never write a literal colour in a component: add a token with both values. Hover/media rules in `styles/global.css`. No Tailwind or component kit. Icons lucide-react (`common/Icon.js`),
   toasts sonner, map MapLibre GL 4.7.1, 3D well view three.js on demand (`utils/lazyWithReload.js`; it reads colours with
   `cssColor`). The map's own colours (`constants/map.js`, MapView paint) are the same in both themes.
 - Look (user, 2026-11-18: the Atlas Design Kit, "professional" light + dark): neutral surfaces, ink text, the main
@@ -170,6 +170,10 @@ need a `RUN_LABELS` entry.
 - **Ask before changes that could fundamentally break the app** (removing a pipeline, changing a source or how it
   loads, anything the user said to keep).
 - Keep heavy imports lazy: no import may load the embedding model. The vector DB stays FAISS files.
+- **No ternary operators** (user, 2026-11-18: "for the sake of human readability"): never `a ? b : c` or
+  `a if c else b`; write if / else, a lookup, a small named helper, or `||` / `??` / `or` when exactly equivalent.
+  Readable and maintainable first; comments say why. Enforced: eslint `no-ternary` (frontend `package.json`, fails
+  the CI build) and `tests/test_style.py`. Rules in `atlas-agent-v1/README.md` "Code style".
 - **Frontend text stays lean**: no explanatory notes or ⓘ boxes; explain in the conversation.
 - **No data, no option** (user, 2026-11-16, app-wide): a tab, view, menu option, chip, chart or figure with no data for the
   selected operator (or well, facility, selection) is left out, not shown empty or greyed. Decide on the operator's whole
@@ -329,6 +333,13 @@ need a `RUN_LABELS` entry.
   the favicon; display face IBM Plex Sans Condensed (Roboto Condensed removed). The 3D scene re-colours on a switch;
   Home's light / dark base map follows the theme. Dark series colours re-validated (dataviz checks, both surfaces).
   Checked: build, eslint, every page in both themes at 1400 and 390 px (no overflow, no console errors).
+- 2026-11-18: **No ternaries anywhere** (user: readability). ~1,320 in the frontend and ~480 in Python rewritten as
+  if / else, lookups and small named helpers, behaviour unchanged, with "why" comments added. Shared helpers:
+  `styleIf` (`styles/theme.js`), `pass_or` / `share` (`pipeline/common/quality.py`), `last_fetched`
+  (`pipeline/common/bronze.py`); no `rules_version` changed (same data). Enforced by eslint `no-ternary` and
+  `tests/test_style.py`; rules in `atlas-agent-v1/README.md` "Code style". Checked: 337 tests pass (only the known
+  data-age `test_data_status_staleness` fails), build and eslint clean, every page, the 28-step demo and a click-through
+  of every Benchmarks / Operators view in both themes with no console errors.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

@@ -39,7 +39,9 @@ def _enabled(stream):
 
 def _clock(seconds):
     seconds = int(seconds)
-    return f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}" if seconds >= 3600 else f"{seconds // 60}:{seconds % 60:02d}"
+    if seconds >= 3600:
+        return f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+    return f"{seconds // 60}:{seconds % 60:02d}"
 
 
 class _Proxy:
@@ -82,10 +84,17 @@ def _line():
     """The display line for the current frames."""
     out = _state["out"]
     fancy = _unicode_ok(out)
-    spin = (FRAMES_UNICODE if fancy else FRAMES_ASCII)[int(time.monotonic() / REFRESH) % (10 if fancy else 4)]
+    # a terminal that can't print the Unicode spinner and bar gets ASCII ones
+    frames, bar_full, bar_empty, joiner = FRAMES_ASCII, "#", "-", " > "
+    if fancy:
+        frames, bar_full, bar_empty, joiner = FRAMES_UNICODE, "█", "░", " › "
+    spin = frames[int(time.monotonic() / REFRESH) % len(frames)]
     parts = []
     for frame in _frames[:-1]:  # outer frames: their label and step
-        parts.append(f"{frame.label} {frame.done + 1}/{frame.total}" if frame.total else frame.label)
+        if frame.total:
+            parts.append(f"{frame.label} {frame.done + 1}/{frame.total}")
+        else:
+            parts.append(frame.label)
     inner = _frames[-1]
     elapsed = time.monotonic() - inner.started
     text = inner.label
@@ -93,7 +102,7 @@ def _line():
         share = min(inner.done / inner.total, 1.0)
         width = 15
         filled = int(round(share * width))
-        bar = ("█" * filled + "░" * (width - filled)) if fancy else ("#" * filled + "-" * (width - filled))
+        bar = bar_full * filled + bar_empty * (width - filled)
         text += f" [{bar}] {inner.done}/{inner.total} {share:.0%}"
     if inner.current:
         text += f" · {inner.current}"
@@ -101,11 +110,15 @@ def _line():
     if inner.total and 0 < inner.done < inner.total:
         text += f" · ~{_clock(elapsed / inner.done * (inner.total - inner.done))} left"
     parts.append(text)
-    joiner = " › " if fancy else " > "
     width = shutil.get_terminal_size((100, 20)).columns - 1
     line = f"{spin} " + joiner.join(parts)
     if len(line) > width:  # too long: the outer displays shrink to their step count, the inner one stays whole
-        outer = [f"{f.done + 1}/{f.total}" if f.total else "…" for f in _frames[:-1]]
+        outer = []
+        for f in _frames[:-1]:
+            if f.total:
+                outer.append(f"{f.done + 1}/{f.total}")
+            else:
+                outer.append("…")
         line = f"{spin} " + joiner.join(outer + [text])
     return line[:width]
 
@@ -163,7 +176,9 @@ class progress:
     def item(self, current):
         """What it's working on now (shown after the bar)."""
         with _lock:
-            self.current = str(current) if current is not None else None
+            if current is not None:
+                current = str(current)
+            self.current = current
             self._redraw()
 
     def advance(self, n=1):

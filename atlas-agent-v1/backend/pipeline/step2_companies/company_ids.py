@@ -228,25 +228,28 @@ def compute_companies(review_path=REVIEW_FILE):
 
     bns = identifiers[identifiers.id_type == "business_number"].assign(group=lambda d: d.company_id.map(groups))
     bn_groups = bns.groupby("value").group.nunique()
+    loops_skipped = ""
+    if amal_loops:
+        loops_skipped = f"; loops skipped: {', '.join(amal_loops)}"[:250]
     checks = [
         quality.Check("companies", "pass", f"{len(df):,}", f"{(df.parent_company_id.notna()).sum()} with a parent (confirmed, amalgamated or same company)"),
-        quality.Check("every Petrinex reporter has a company", "pass" if set(reported) <= set(df.main_ba_code) else "fail",
+        quality.Check("every Petrinex reporter has a company", quality.pass_or(set(reported) <= set(df.main_ba_code)),
                       f"{len(set(reported) - set(df.main_ba_code))} missing", ""),
-        quality.Check("no cycles in parent links", "fail" if cycles else "pass", f"{len(cycles)} companies",
+        quality.Check("no cycles in parent links", quality.pass_or(not cycles), f"{len(cycles)} companies",
                       ", ".join(sorted(cycles))[:300]),
-        quality.Check("review rows applied", "warn" if unusable else "pass",
+        quality.Check("review rows applied", quality.pass_or(not unusable, "warn"),
                       f"{len(confirmed) - len(unusable)} of {len(confirmed)} confirmed", "; ".join(unusable)[:300]),
         quality.Check("Saskatchewan codes linked to an Alberta company", "pass", f"{linked['SK']} of {reporters['SK']}",
                       "same cleaned name as exactly one Alberta code"),
         quality.Check("British Columbia codes linked to an Alberta company", "pass", f"{linked['BC']} of {reporters['BC']}",
                       "same cleaned name as exactly one Alberta code"),
-        quality.Check("official amalgamations applied", "warn" if amal_loops else "pass",
+        quality.Check("official amalgamations applied", quality.pass_or(not amal_loops, "warn"),
                       f"{amal_applied} ({', '.join(AMALGAMATION_PROVINCES)})",
-                      f"{amal_kept} kept a confirmed review link" + (f"; loops skipped: {', '.join(amal_loops)}"[:250]
-                                                                     if amal_loops else "")),
-        quality.Check("business number in one group only", "warn" if (bn_groups > 1).any() else "pass",
+                      f"{amal_kept} kept a confirmed review link{loops_skipped}"),
+        quality.Check("business number in one group only", quality.pass_or(not (bn_groups > 1).any(), "warn"),
                       f"{int((bn_groups > 1).sum())} shared", ", ".join(bn_groups[bn_groups > 1].index)[:300]),
-        quality.Check("placeholder business numbers", "warn" if bns.value.isin(PLACEHOLDER_BNS).any() else "pass",
+        quality.Check("placeholder business numbers",
+                      quality.pass_or(not bns.value.isin(PLACEHOLDER_BNS).any(), "warn"),
                       str(int(bns.value.isin(PLACEHOLDER_BNS).sum())), "e.g. 123456789: not a real BN"),
     ]
     return df, identifiers, checks

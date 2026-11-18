@@ -14,26 +14,32 @@ export default function LoadProgress({ label, steps, share = null, variant = "in
   }, [delay]);
   if (!shown) return null;
 
-  const fill = share == null ? null : Math.max(0.04, Math.min(1, share));
-  const bar = (style) => (
-    <div style={style} aria-hidden="true">
-      {fill == null ? <div className="load-progress-sweep" style={s.sweep} />
-        : <div style={{ ...s.fill, width: `${Math.round(fill * 100)}%` }} />}
-    </div>
-  );
+  let fill = null;  // at least a sliver, so a started bar shows
+  if (share != null) fill = Math.max(0.04, Math.min(1, share));
+  const bar = (style) => {
+    let inside = <div className="load-progress-sweep" style={s.sweep} />;
+    if (fill != null) inside = <div style={{ ...s.fill, width: `${Math.round(fill * 100)}%` }} />;
+    return <div style={style} aria-hidden="true">{inside}</div>;
+  };
+  let pillStyle = s.pill;
+  if (variant === "floating") pillStyle = { ...s.pill, ...s.floating };
   const pill = (
-    <div style={{ ...s.pill, ...(variant === "floating" ? s.floating : {}) }} role="status" aria-live="polite">
+    <div style={pillStyle} role="status" aria-live="polite">
       <div style={s.head}>
         <span className="loading-spinner" style={s.spinner} aria-hidden="true" />
         <span style={s.label}>{label}</span>
       </div>
       {steps?.length > 0 && (
         <ul style={s.steps}>
-          {steps.map(step => (
-            <li key={step.label} style={{ ...s.step, ...(step.state === "waiting" ? s.waiting : {}) }}>
-              <Mark state={step.state} />{step.label}
-            </li>
-          ))}
+          {steps.map(step => {
+            let stepStyle = s.step;
+            if (step.state === "waiting") stepStyle = { ...s.step, ...s.waiting };
+            return (
+              <li key={step.label} style={stepStyle}>
+                <Mark state={step.state} />{step.label}
+              </li>
+            );
+          })}
         </ul>
       )}
       {bar(s.track)}
@@ -45,9 +51,15 @@ export default function LoadProgress({ label, steps, share = null, variant = "in
 
 function Mark({ state }) {
   if (state === "running") return <span className="loading-spinner" style={s.small} aria-hidden="true" />;
-  const glyph = state === "done" ? "✓" : state === "error" ? "!" : "•";
-  return <span style={{ ...s.mark, color: state === "done" ? C.good : state === "error" ? C.bad : C.muted }}
-    aria-hidden="true">{glyph}</span>;
+  let glyph = "•", color = C.muted;  // waiting
+  if (state === "done") {
+    glyph = "✓";
+    color = C.good;
+  } else if (state === "error") {
+    glyph = "!";
+    color = C.bad;
+  }
+  return <span style={{ ...s.mark, color }} aria-hidden="true">{glyph}</span>;
 }
 
 const s = {

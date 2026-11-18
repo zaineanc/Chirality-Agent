@@ -73,7 +73,9 @@ def incident_rows(ba_codes, source=None):
     i = incident_events.c
     query = select(incident_events).where(i.operator_ba.in_(sorted(ba_codes)))
     with get_engine().connect() as conn:
-        return pd.read_sql(query.where(i.source == source) if source else query, conn)
+        if source:
+            query = query.where(i.source == source)
+        return pd.read_sql(query, conn)
 
 
 def build_conformed(engine=None):

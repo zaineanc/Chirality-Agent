@@ -26,14 +26,20 @@ function Counts({ run }) {
 
 const UPDATING = ["update", "update_report"];
 // an action button: ink (the main one) or quiet, faded when it can't be used
-const button = (main, disabled) => ({ ...st.button, ...(main ? st.buttonMain : st.buttonQuiet), ...(disabled ? st.disabled : {}) });
+const button = (main, disabled) => {
+  let look = { ...st.button, ...st.buttonQuiet };
+  if (main) look = { ...st.button, ...st.buttonMain };
+  if (disabled) look = { ...look, ...st.disabled };
+  return look;
+};
 
 // "2 min 05 s" from seconds
 function duration(seconds) {
   const s = Math.max(0, Math.round(seconds));
   if (s < 60) return `${s} s`;
   const m = Math.floor(s / 60);
-  return m < 60 ? `${m} min ${String(s % 60).padStart(2, "0")} s` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+  if (m < 60) return `${m} min ${String(s % 60).padStart(2, "0")} s`;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
 }
 const clock = iso => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
 
@@ -53,24 +59,35 @@ function UpdateLog({ job, scope }) {
     if (running && open && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [job.log.length, running, open]);
   const started = new Date(job.started_at).getTime();
-  const ended = job.finished_at ? new Date(job.finished_at).getTime() : now;
+  let ended = now;  // still running
+  if (job.finished_at) ended = new Date(job.finished_at).getTime();
   const failed = job.status === "failed" || (job.failures || []).length > 0;
-  const state = running ? { label: "Running", variant: "accent" }
-    : failed ? { label: job.status === "failed" ? "Stopped" : `${job.failures.length} failed`, variant: "destructive" }
-    : { label: "Finished", variant: "success" };
+  // a failed job stopped on an error; a finished one with failures names how many sources failed
+  let state = { label: "Finished", variant: "success" };
+  if (running) {
+    state = { label: "Running", variant: "accent" };
+  } else if (failed) {
+    let label = `${job.failures.length} failed`;
+    if (job.status === "failed") label = "Stopped";
+    state = { label, variant: "destructive" };
+  }
+  let timing;
+  if (running) timing = ` · running for ${duration((now - started) / 1000)}`;
+  else timing = ` · took ${duration((ended - started) / 1000)} · finished ${clock(job.finished_at)}`;
+  let logLabel = "Log";
+  if (open) logLabel = "Hide log";
   return (
     <div style={st.log} aria-label="Update log">
       <div style={st.logHead}>
         <Badge variant={state.variant}>{state.label}</Badge>
         <span style={{ ...st.small, fontVariantNumeric: "tabular-nums" }}>
           Started {clock(job.started_at)}
-          {running ? ` · running for ${duration((now - started) / 1000)}`
-            : ` · took ${duration((ended - started) / 1000)} · finished ${clock(job.finished_at)}`}
+          {timing}
         </span>
         <span style={{ ...st.small, ...st.truncate }} title={scope}>{scope}</span>
         <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)}
           style={{ ...st.link, fontSize: 12, marginLeft: "auto" }}>
-          {open ? "Hide log" : "Log"}
+          {logLabel}
         </button>
       </div>
       {open && (
@@ -85,6 +102,9 @@ function UpdateLog({ job, scope }) {
 export function UpdateHistory({ runs, loaded }) {
   const [open, setOpen] = useState(null);
   const latest = runs[0];
+  let newsNote = "Loading…";
+  if (latest) newsNote = `Finished ${when(latest.finished_at)} (${ago(latest.finished_at)})`;
+  else if (loaded) newsNote = "No update yet";
   return (
     <div style={{ ...st.column, gap: 16 }}>
       <section aria-label="What's new" style={st.news}>
@@ -92,32 +112,45 @@ export function UpdateHistory({ runs, loaded }) {
           <span style={{ fontSize: 14, fontWeight: 600, color: C.text }}>What's new</span>
           {latest && <Counts run={latest} />}
           <span style={{ ...st.small, marginLeft: "auto" }}>
-            {latest ? `Finished ${when(latest.finished_at)} (${ago(latest.finished_at)})` : loaded ? "No update yet" : "Loading…"}
+            {newsNote}
           </span>
         </div>
         {latest && <WhatsNewLines lines={latest.lines} />}
       </section>
       <ul style={st.list} aria-label="Update history">
-        {runs.slice(0, HISTORY).map(run => (
-          <li key={run.run_id} style={st.rule}>
-            <button type="button" aria-expanded={open === run.run_id}
-              onClick={() => setOpen(open === run.run_id ? null : run.run_id)}
-              className="history-row" style={st.historyRow}>
-              {open === run.run_id ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
-              <span style={{ fontSize: 14, fontWeight: 500, fontVariantNumeric: "tabular-nums" }}>{when(run.finished_at || run.started_at)}</span>
-              <Counts run={run} />
-              <span style={{ ...st.small, ...st.truncate, marginLeft: "auto" }}>{run.lines[0]}</span>
-            </button>
-            {open === run.run_id && <WhatsNewLines lines={run.lines} style={{ padding: "0 40px 12px" }} />}
-          </li>
-        ))}
+        {runs.slice(0, HISTORY).map(run => {
+          const isOpen = open === run.run_id;
+          let Chevron = ChevronRight;
+          if (isOpen) Chevron = ChevronDown;
+          // one update open at a time: clicking the open one closes it
+          const toggle = () => {
+            if (isOpen) setOpen(null);
+            else setOpen(run.run_id);
+          };
+          return (
+            <li key={run.run_id} style={st.rule}>
+              <button type="button" aria-expanded={isOpen} onClick={toggle} className="history-row"
+                style={st.historyRow}>
+                <Chevron size={16} aria-hidden="true" />
+                <span style={{ fontSize: 14, fontWeight: 500, fontVariantNumeric: "tabular-nums" }}>
+                  {when(run.finished_at || run.started_at)}
+                </span>
+                <Counts run={run} />
+                <span style={{ ...st.small, ...st.truncate, marginLeft: "auto" }}>{run.lines[0]}</span>
+              </button>
+              {isOpen && <WhatsNewLines lines={run.lines} style={{ padding: "0 40px 12px" }} />}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
 }
 
 export function UpdateSources({ sources, retry = [], jobState: given }) {
-  const jobState = isAdmin(useAccount()) ? given : null;   // updates are the admin's (mock sign-in): a member only reads
+  const admin = isAdmin(useAccount());
+  let jobState = null;   // updates are the admin's (mock sign-in): a member only reads
+  if (admin) jobState = given;
   const [ticked, setTicked] = useState(() => new Set());
   const [error, setError] = useState(null);
   const job = jobState?.job;
@@ -129,25 +162,36 @@ export function UpdateSources({ sources, retry = [], jobState: given }) {
   const start = keys => {
     setError(null);
     // no keys = every source (the same as Home's Update data and menu 3)
-    const text = keys ? keys.map(label).join(", ") : "All sources";
+    let text = "All sources";
+    if (keys) text = keys.map(label).join(", ");
     startJob({ kind: "update", email: false, sources: keys || null })
       .then(j => { jobState.setJob(j); setScope({ started_at: j.started_at, text }); })
       .catch(e => setError(e.message));
   };
   // the log shows for an update job (started here or on Home); its sources: as picked here, else every source
-  const logJob = job && UPDATING.includes(job.kind) ? job : null;
-  const logScope = !logJob ? null
-    : scope && scope.started_at === logJob.started_at ? scope.text
-    : logJob.result?.sources ? logJob.result.sources.map(label).join(", ")
-    : logJob.kind === "update_report" ? "All sources + report" : "All sources";
+  let logJob = null;
+  if (job && UPDATING.includes(job.kind)) logJob = job;
+  // as picked here, else as the job reports them, else every source (and the report for Update + Report)
+  const scopeOf = j => {
+    if (scope && scope.started_at === j.started_at) return scope.text;
+    if (j.result?.sources) return j.result.sources.map(label).join(", ");
+    if (j.kind === "update_report") return "All sources + report";
+    return "All sources";
+  };
+  let logScope = null;
+  if (logJob) logScope = scopeOf(logJob);
   const tick = key => setTicked(t => { const n = new Set(t); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+  let retryTitle;  // the sources it would update
+  if (retry.length) retryTitle = retry.map(label).join(", ");
+  let busyText = "Busy";  // another action (a report) is running
+  if (updating) busyText = "Updating…";
   return (
     <div style={{ ...st.column, gap: 12 }}>
       {jobState && (
         <div style={st.actions}>
           <button type="button" style={button(true, busy || !retry.length)}
             disabled={busy || !retry.length} onClick={() => start(retry)}
-            title={retry.length ? retry.map(label).join(", ") : undefined}>
+            title={retryTitle}>
             <RefreshCw size={14} aria-hidden="true" />Update failed/unchecked ({retry.length})
           </button>
           <button type="button" style={button(false, busy || !ticked.size)}
@@ -164,7 +208,7 @@ export function UpdateSources({ sources, retry = [], jobState: given }) {
           )}
           {busy && (
             <span style={{ fontSize: 14, color: C.muted }} role="status">
-              {updating ? "Updating…" : "Busy"}
+              {busyText}
             </span>
           )}
           {error && <span style={{ fontSize: 14, color: C.bad }} role="alert">{error}</span>}
@@ -176,16 +220,21 @@ export function UpdateSources({ sources, retry = [], jobState: given }) {
           const state = sourceState(s);
           const on = ticked.has(s.source);
           const off = busy || !jobState;
+          let tickStyle = st.tick;
+          if (on) tickStyle = { ...tickStyle, ...st.tickOn };
+          if (off) tickStyle = { ...tickStyle, ...st.disabled };
+          let changedTitle;
+          if (s.last_changed) changedTitle = when(s.last_changed);
           return (
             <li key={s.source} className="source-row" style={st.rule}>
               <button type="button" role="checkbox" aria-checked={on} aria-label={`Update ${s.label}`} disabled={off}
                 onClick={() => tick(s.source)}
-                style={{ ...st.tick, ...(on ? st.tickOn : {}), ...(off ? st.disabled : {}) }}>
+                style={tickStyle}>
                 {on && <Check size={11} strokeWidth={3} aria-hidden="true" />}
               </button>
               <span style={{ ...st.truncate, fontSize: 14, fontWeight: 500, color: C.text }} title={s.label}>{s.label}</span>
               <span style={{ justifySelf: "start" }}><Badge variant={state.variant}>{state.label}</Badge></span>
-              <span className="source-changed" style={st.small} title={s.last_changed ? when(s.last_changed) : undefined}>
+              <span className="source-changed" style={st.small} title={changedTitle}>
                 Changed {ago(s.last_changed)}
               </span>
               <span style={st.small}>Usually {rhythm(s.expected_days)}</span>

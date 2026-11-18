@@ -46,16 +46,19 @@ const PROVINCE_NAMES = { AB: "Alberta", SK: "Saskatchewan", BC: "British Columbi
 // get one; while one is being written, it says so.
 export default function ReportPage({ report, job, reportRunning }) {
   if (!report) {
+    // a report being written, the last one that failed, or none yet
+    let message = <div style={ui.statusLine}>No report yet.</div>;
+    if (reportRunning) {
+      message = <div style={ui.statusLine}>Writing… (started {shortDateTime(job.started_at)})</div>;
+    } else if (job?.status === "failed" && ["report", "update_report"].includes(job.kind)) {
+      let codePrefix = "";
+      if (job.error_code) codePrefix = `[${job.error_code}] `;
+      message = <div style={ui.alert}>Last report failed: {codePrefix}{job.error}</div>;
+    }
     return (
       <div style={ui.page}>
         <Card title="Report">
-          {reportRunning ? (
-            <div style={ui.statusLine}>Writing… (started {shortDateTime(job.started_at)})</div>
-          ) : job?.status === "failed" && ["report", "update_report"].includes(job.kind) ? (
-            <div style={ui.alert}>Last report failed: {job.error_code ? `[${job.error_code}] ` : ""}{job.error}</div>
-          ) : (
-            <div style={ui.statusLine}>No report yet.</div>
-          )}
+          {message}
           <a href="#/" style={s.linkButton}>Open Home</a>
         </Card>
       </div>
@@ -72,17 +75,23 @@ export default function ReportPage({ report, job, reportRunning }) {
     ...sections.map(sec => ({ id: sec.id, label: sec.title })),
     hasSources && { id: "report-sources", label: "Sources" }
   ].filter(Boolean);
+  let title = "Report";
+  if (operators.length) title = operators.join(" · ");
+  let provinceSuffix = "";
+  if (PROVINCE_NAMES[result.province]) provinceSuffix = ` · ${PROVINCE_NAMES[result.province]}`;
+  let emailNote = "Not emailed";
+  if (result.emailed) emailNote = `Emailed to ${(result.recipients || []).join(", ")}`;
 
   return (
     <>
       <div className="no-print"><SectionNav sections={nav} /></div>
       <div style={ui.page}>
         <header style={s.header}>
-          <h1 style={s.title}>{operators.length ? operators.join(" · ") : "Report"}
-            {PROVINCE_NAMES[result.province] ? ` · ${PROVINCE_NAMES[result.province]}` : ""}</h1>
+          <h1 style={s.title}>{title}
+            {provinceSuffix}</h1>
           <div style={s.meta}>
             <span>Finished {shortDateTime(report.finished_at || report.started_at)}</span>
-            <span>{result.emailed ? `Emailed to ${(result.recipients || []).join(", ")}` : "Not emailed"}</span>
+            <span>{emailNote}</span>
           </div>
           {result.data_note && <div style={s.dataNote}>{result.data_note}</div>}
           {reportRunning && <div style={ui.warning}>New report in progress; it will replace this one.</div>}

@@ -11,7 +11,15 @@ const polar = (r, a) => [r * Math.sin(a), -r * Math.cos(a)];
 function arc(r, from, to) {
   if (to - from >= 0.9999) return `M0,${-r}A${r},${r} 0 1 1 0,${r}A${r},${r} 0 1 1 0,${-r}Z`;  // one slice: the whole disc
   const [x0, y0] = polar(r, from * 2 * Math.PI), [x1, y1] = polar(r, to * 2 * Math.PI);
-  return `M0,0L${x0},${y0}A${r},${r} 0 ${to - from > 0.5 ? 1 : 0} 1 ${x1},${y1}Z`;
+  let largeArc = 0;  // SVG's large-arc flag: a slice over half the pie takes the long way round
+  if (to - from > 0.5) largeArc = 1;
+  return `M0,0L${x0},${y0}A${r},${r} 0 ${largeArc} 1 ${x1},${y1}Z`;
+}
+
+// A legend share: whole percent, "<1" for a sliver
+function shareText(share) {
+  if (share < 1) return "<1";
+  return share.toFixed(0);
 }
 
 export default function PieChart({ slices, format, unit, size = 240, label = "Share of production" }) {
@@ -25,32 +33,52 @@ export default function PieChart({ slices, format, unit, size = 240, label = "Sh
     return piece;
   });
   const focus = drawn.find(s => s.key === at);
+  let readout = " ";  // a no-break space keeps the row's height while nothing is hovered
+  if (focus) {
+    readout = <><b style={s.readName}>{focus.label}</b> {format(focus.value)} {unit} · {focus.share.toFixed(1)}%</>;
+  }
   return (
     <div style={s.wrap}>
       <svg width={size} height={size} viewBox={`${-size / 2} ${-size / 2} ${size} ${size}`} role="img"
         aria-label={`${label}: ${slices.map(x => `${x.label} ${x.share.toFixed(0)}%`).join(", ")}`} style={s.svg}>
-        {drawn.filter(x => x.share >= 0.5).map(x => (
-          <path key={x.key} d={arc(x.key === at ? r + 3 : r, x.from, x.to)} fill={x.color}
-            stroke={C.surface} strokeWidth={2} strokeLinejoin="round"
-            opacity={at && x.key !== at ? 0.55 : 1}
-            onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)} onClick={x.onClick || undefined}
-            style={{ cursor: x.onClick ? "pointer" : "default" }} />
-        ))}
+        {drawn.filter(x => x.share >= 0.5).map(x => {
+          // The hovered slice stands out a little and the others fade
+          let radius = r, opacity = 1, cursor = "default";
+          if (x.key === at) radius = r + 3;
+          if (at && x.key !== at) opacity = 0.55;
+          if (x.onClick) cursor = "pointer";
+          return (
+            <path key={x.key} d={arc(radius, x.from, x.to)} fill={x.color}
+              stroke={C.surface} strokeWidth={2} strokeLinejoin="round"
+              opacity={opacity}
+              onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)} onClick={x.onClick || undefined}
+              style={{ cursor }} />
+          );
+        })}
       </svg>
       <div style={s.readout} aria-live="polite">
-        {focus ? <><b style={s.readName}>{focus.label}</b> {format(focus.value)} {unit} · {focus.share.toFixed(1)}%</> : " "}
+        {readout}
       </div>
       <ul style={s.legend}>
-        {slices.map(x => (
-          <li key={x.key} style={{ ...s.item, ...(at === x.key ? s.itemOn : {}), ...(x.onClick ? { cursor: "pointer" } : {}) }} tabIndex={0}
-            onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)} onFocus={() => setAt(x.key)} onBlur={() => setAt(null)}
-            onClick={x.onClick || undefined} onKeyDown={x.onClick ? e => { if (e.key === "Enter") x.onClick(); } : undefined}
-            title={x.onClick ? "Show on the map" : undefined}>
-            <span style={{ ...s.swatch, background: x.color }} aria-hidden="true" />
-            <span style={{ ...s.name, ...(x.muted ? s.muted : {}) }} title={x.label}>{x.label}</span>
-            <span style={s.share}>{x.share < 1 ? "<1" : x.share.toFixed(0)}%</span>
-          </li>
-        ))}
+        {slices.map(x => {
+          // A row that opens its slice does so on Enter too
+          let onKeyDown, title;
+          if (x.onClick) {
+            onKeyDown = e => { if (e.key === "Enter") x.onClick(); };
+            title = "Show on the map";
+          }
+          return (
+            <li key={x.key} tabIndex={0}
+              style={{ ...s.item, ...(at === x.key && s.itemOn), ...(x.onClick && { cursor: "pointer" }) }}
+              onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)}
+              onFocus={() => setAt(x.key)} onBlur={() => setAt(null)}
+              onClick={x.onClick || undefined} onKeyDown={onKeyDown} title={title}>
+              <span style={{ ...s.swatch, background: x.color }} aria-hidden="true" />
+              <span style={{ ...s.name, ...(x.muted && s.muted) }} title={x.label}>{x.label}</span>
+              <span style={s.share}>{shareText(x.share)}%</span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

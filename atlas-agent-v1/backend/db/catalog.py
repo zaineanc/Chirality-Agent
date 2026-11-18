@@ -87,13 +87,25 @@ TABLES = {
 
 
 def _sqlite_path(engine):
-    return engine.url.database if engine.url.get_backend_name() == "sqlite" else None
+    if engine.url.get_backend_name() == "sqlite":
+        return engine.url.database
+    return None
 
 
 def _size(path):
+    """Bytes in a file, or in every file under a folder; 0 when it doesn't exist."""
     if os.path.isfile(path):
         return os.path.getsize(path)
-    return sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(path) for f in files) if os.path.isdir(path) else 0
+    if not os.path.isdir(path):
+        return 0
+    return sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(path) for f in files)
+
+
+def _table_order(name):
+    """Sort key for menu 7: the table's layer in LAYERS order (tables backend/db doesn't describe last), then name."""
+    if name in TABLES:
+        return LAYERS.index(TABLES[name][0]), name
+    return 99, name
 
 
 def table_rows(engine):
@@ -111,13 +123,15 @@ def table_rows(engine):
             for name in VS.LAKE_TABLES:
                 parts = VS.partitions(conn, metadata.tables[name], kind="parquet")
                 folder = os.path.join(VS.lake_dir(engine), name)
-                old = (f"; the old copy {name}_before_parquet is still in the database, unused (menu 12 removes it)"
-                       if f"{name}_before_parquet" in present else "")
+                old = ""
+                if f"{name}_before_parquet" in present:
+                    old = (f"; the old copy {name}_before_parquet is still in the database, unused "
+                           "(menu 12 removes it)")
                 lake[name] = (sum(parts.values()), f" (Parquet files: {len(parts)} files, "
                                                    f"{_size(folder) / 1e6:,.1f} MB, {folder}{old})")
                 counts[name] = lake[name][0]
     out = []
-    for name in sorted(set(metadata.tables) | present, key=lambda n: (LAYERS.index(TABLES[n][0]) if n in TABLES else 99, n)):
+    for name in sorted(set(metadata.tables) | present, key=_table_order):
         layer, keys, purpose = TABLES.get(name, ("Not used by Atlas", [], "Not defined in backend/db/: left over from "
                                                  "an earlier version, or created by hand"))
         if name.endswith("_before_parquet") and name[:-len("_before_parquet")] in VS.LAKE_TABLES:
@@ -125,9 +139,12 @@ def table_rows(engine):
         if name in metadata.tables and name not in TABLES:
             layer, purpose = "Bookkeeping", "(no description yet: add one to TABLES in backend/db/catalog.py)"
         dates = [updated[k] for k in keys if updated.get(k)]
+        last_loaded = ""
+        if dates:
+            last_loaded = max(dates)[:16].replace("T", " ")
         if name in lake:
             purpose += lake[name][1]
-        out.append((name, layer, counts.get(name), max(dates)[:16].replace("T", " ") if dates else "", purpose))
+        out.append((name, layer, counts.get(name), last_loaded, purpose))
     return out
 
 
@@ -146,13 +163,19 @@ def list_tables(settings=None):
         if this_layer != layer:
             layer = this_layer
             print(f"\n{layer}")
-        shown = "not created yet" if count is None else f"{count:,} rows"
+        if count is None:
+            shown = "not created yet"
+        else:
+            shown = f"{count:,} rows"
         print(f"  {name:<26} {shown:>16}  {updated or '':<16}  {purpose}")
     extra = [r[0] for r in rows if r[1] == "Not used by Atlas"]
     missing = [r[0] for r in rows if r[2] is None]
-    print(f"\n{len(rows) - len(missing)} tables, {sum(r[2] or 0 for r in rows):,} rows."
-          + (f" Not used by Atlas: {', '.join(extra)}." if extra else "")
-          + (f" Not created yet (menu 3 creates them): {', '.join(missing)}." if missing else ""))
+    summary = f"\n{len(rows) - len(missing)} tables, {sum(r[2] or 0 for r in rows):,} rows."
+    if extra:
+        summary += f" Not used by Atlas: {', '.join(extra)}."
+    if missing:
+        summary += f" Not created yet (menu 3 creates them): {', '.join(missing)}."
+    print(summary)
     if path:
         print(f"Database file: {_size(path) / 1e6:,.0f} MB ({path})")
     vector_db = os.path.join(DATA_DIR, "vector_db")

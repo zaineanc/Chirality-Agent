@@ -24,7 +24,9 @@ def accounts():
 def require_account(request: Request):
     """The signed-in account (from HEADER), or 401."""
     wanted = request.headers.get(HEADER)
-    account = next((a for a in accounts() if a.get("id") == wanted), None) if wanted else None
+    account = None
+    if wanted:
+        account = next((a for a in accounts() if a.get("id") == wanted), None)
     if account is None:
         raise HTTPException(status_code=401, detail="Sign in first")
     return account

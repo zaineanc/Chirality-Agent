@@ -30,18 +30,38 @@ export default function ExportsCard({ id, status, compact = false }) {
   };
 
   // One download button; all are disabled while any download runs
-  const button = (kind, text, ok, download) => (
-    <Button variant="secondary" style={s.button} disabled={!ok || !!exporting} onClick={() => run(kind, download)}>
-      {exporting === kind ? "Exporting…" : <><DownloadIcon />{text}</>}
-    </Button>
-  );
+  const button = (kind, text, ok, download) => {
+    let content = <><DownloadIcon />{text}</>;
+    if (exporting === kind) content = "Exporting…";
+    return (
+      <Button variant="secondary" style={s.button} disabled={!ok || !!exporting} onClick={() => run(kind, download)}>
+        {content}
+      </Button>
+    );
+  };
   const summaryButton = (kind, record, text, ok = true) =>
     button(kind, text, !!record && ok, () => downloadSummary(kind, record.built_at));
-  const count = n => (n == null ? "…" : n.toLocaleString());
+  const count = n => {
+    if (n == null) return "…";  // not known yet
+    return n.toLocaleString();
+  };
+  // compact (inside another panel): no title or card background
+  let cardTitle = "Exports", cardStyle;
+  if (compact) {
+    cardTitle = undefined;
+    cardStyle = { background: "transparent", padding: 0 };
+  }
+  let emptyText = "…";  // the status is still loading
+  if (status) emptyText = "Nothing yet";
+  let targetsNote = "No target list", monthlyNote = "No target list";
+  if (hasTargets) {
+    targetsNote = `${targets.length} targets`;
+    monthlyNote = "Since Jan 2022";
+  }
 
   return (
-    <Card id={id} title={compact ? undefined : "Exports"} style={compact ? { background: "transparent", padding: 0 } : undefined}>
-      {!summary && <div style={ui.muted}>{status ? "Nothing yet" : "…"}</div>}
+    <Card id={id} title={cardTitle} style={cardStyle}>
+      {!summary && <div style={ui.muted}>{emptyText}</div>}
       {summary && (
         <div style={s.panels}>
           <section style={s.panel}>
@@ -55,7 +75,7 @@ export default function ExportsCard({ id, status, compact = false }) {
 
           <section style={s.panel}>
             <div style={s.title}>Target list</div>
-            <div style={s.sub}>{hasTargets ? `${targets.length} targets` : "No target list"}</div>
+            <div style={s.sub}>{targetsNote}</div>
             <div style={s.actions}>
               {summaryButton("target_operator", summary, "Operators", hasTargets)}
               {summaryButton("target_company", companies, "Companies", hasTargets)}
@@ -64,7 +84,7 @@ export default function ExportsCard({ id, status, compact = false }) {
 
           <section style={s.panel}>
             <div style={s.title}>Monthly</div>
-            <div style={s.sub}>{hasTargets ? "Since Jan 2022" : "No target list"}</div>
+            <div style={s.sub}>{monthlyNote}</div>
             <div style={s.actions}>
               <select style={s.select} value={monthlyTarget} disabled={!hasTargets || !!exporting}
                 onChange={e => setMonthlyTarget(e.target.value)} aria-label="Target for the monthly export">

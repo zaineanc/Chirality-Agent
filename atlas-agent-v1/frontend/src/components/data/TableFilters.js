@@ -39,7 +39,8 @@ export function columnKinds(columns, rows) {
 const parseNumber = text => {
   const t = String(text ?? "").replace(/[,\s%]/g, "").replace(/−/g, "-");
   const n = Number(t);
-  return t === "" || Number.isNaN(n) ? null : n;
+  if (t === "" || Number.isNaN(n)) return null;
+  return n;
 };
 const decimals = n => (String(n).split(".")[1] || "").length;
 
@@ -64,14 +65,23 @@ export function filterTest(f, column, display) {
 
 // A filter as chip text, in the column's own format: "Share of production ≥ 5.0%", "Month: Jan 2025 – Dec 2025"
 export function describe(f, column) {
-  const fmt = v => (column.format ? column.format(v) : v);
+  const fmt = v => {
+    if (column.format) return column.format(v);
+    return v;
+  };
   switch (f.op) {
     case "between": return `${column.label} ${fmt(Math.min(f.a, f.b))} – ${fmt(Math.max(f.a, f.b))}`;
     case "months": return `${column.label}: ${fmt(f.a)} – ${fmt(f.b)}`;
-    case "dates": return !f.b ? `${column.label} from ${fmt(f.a)}` : !f.a ? `${column.label} until ${fmt(f.b)}`
-      : `${column.label}: ${fmt(f.a)} – ${fmt(f.b)}`;
-    case "in": return `${column.label}: ${f.values.slice(0, SHOWN_VALUES).join(", ")}${f.values.length > SHOWN_VALUES
-      ? ` +${f.values.length - SHOWN_VALUES} more` : ""}`;
+    case "dates":
+      // Either end can be left open
+      if (!f.b) return `${column.label} from ${fmt(f.a)}`;
+      if (!f.a) return `${column.label} until ${fmt(f.b)}`;
+      return `${column.label}: ${fmt(f.a)} – ${fmt(f.b)}`;
+    case "in": {
+      let more = "";
+      if (f.values.length > SHOWN_VALUES) more = ` +${f.values.length - SHOWN_VALUES} more`;
+      return `${column.label}: ${f.values.slice(0, SHOWN_VALUES).join(", ")}${more}`;
+    }
     case "contains": return `${column.label} contains “${f.text.trim()}”`;
     default: return `${column.label} ${SYMBOL[f.op]} ${fmt(f.a)}`;
   }
@@ -85,11 +95,27 @@ function fresh(column, kind) {
   return { key: column.key, op: "in", values: [], text: "" };
 }
 
+// Whether a draft can be applied: a number typed (both ends for between), a value ticked or text typed, a date at
+// either end; a month range always can
+function isReady(kind, draft, a, b) {
+  if (kind.kind === "number") return a != null && (draft.op !== "between" || b != null);
+  if (kind.kind === "values") {
+    if (draft.op === "in") return draft.values.length > 0;
+    return (draft.text || "").trim() !== "";
+  }
+  if (kind.kind === "date") return draft.a !== "" || draft.b !== "";
+  return true;
+}
+
+const END_LABEL = { a: "From", b: "To" };
+
 // The panel that adds or edits one filter. Enter applies, Esc or a click outside cancels.
 export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCancel }) {
-  const [draft, setDraft] = useState(() => (initial
-    ? { ...initial, a: initial.a ?? "", b: initial.b ?? "" }
-    : fresh(columns[0], kinds[columns[0].key])));
+  // Editing starts from the filter (an empty end as ""); a new filter from the first column
+  const [draft, setDraft] = useState(() => {
+    if (initial) return { ...initial, a: initial.a ?? "", b: initial.b ?? "" };
+    return fresh(columns[0], kinds[columns[0].key]);
+  });
   const ref = useRef(null);
   const first = useRef(null);
   const [picking, setPicking] = useState(!initial);  // a new filter starts by choosing its column
@@ -116,23 +142,43 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
   };
   const columnOptions = columns.map(c => ({ value: c.key, label: c.label, hint: c.group }));
   const a = parseNumber(draft.a), b = parseNumber(draft.b);
-  const ready = kind.kind === "number" ? a != null && (draft.op !== "between" || b != null)
-    : kind.kind === "values" ? (draft.op === "in" ? draft.values.length > 0 : (draft.text || "").trim() !== "")
-        : kind.kind === "date" ? draft.a !== "" || draft.b !== "" : true;
+  const ready = isReady(kind, draft, a, b);
+  // Numbers are applied parsed (only between keeps a second one); month and date ends go in order, whichever was
+  // picked first
   const apply = e => {
     e.preventDefault();
     if (!ready) return;
-    if (kind.kind === "number") onApply({ ...draft, a, b: draft.op === "between" ? b : null });
-    else if (kind.kind === "date" && draft.a && draft.b && draft.a > draft.b) onApply({ ...draft, a: draft.b, b: draft.a });
-    else if (kind.kind === "month") onApply({ ...draft, a: draft.a <= draft.b ? draft.a : draft.b, b: draft.a <= draft.b ? draft.b : draft.a });
-    else onApply(draft);
+    if (kind.kind === "number") {
+      let upper = null;
+      if (draft.op === "between") upper = b;
+      onApply({ ...draft, a, b: upper });
+    } else if (kind.kind === "date" && draft.a && draft.b && draft.a > draft.b) {
+      onApply({ ...draft, a: draft.b, b: draft.a });
+    } else if (kind.kind === "month" && draft.a > draft.b) {
+      onApply({ ...draft, a: draft.b, b: draft.a });
+    } else {
+      onApply(draft);
+    }
   };
-  const toggle = value => set({ values: draft.values.includes(value) ? draft.values.filter(v => v !== value) : [...draft.values, value] });
-  const setMany = (values, on) => set({ values: on ? [...new Set([...draft.values, ...values])]
-    : draft.values.filter(v => !values.includes(v)) });
+  // Ticks or unticks one value of "is one of"
+  const toggle = value => {
+    if (draft.values.includes(value)) set({ values: draft.values.filter(v => v !== value) });
+    else set({ values: [...draft.values, value] });
+  };
+  const setMany = (values, on) => {
+    if (on) set({ values: [...new Set([...draft.values, ...values])] });
+    else set({ values: draft.values.filter(v => !values.includes(v)) });
+  };
+  let title = "Add a filter", applyLabel = "Apply";
+  if (initial) {
+    title = "Edit filter";
+    applyLabel = "Update";
+  }
+  let valueLabel = "Value";
+  if (draft.op === "between") valueLabel = "From";
 
   return (
-    <form ref={ref} style={s.panel} onSubmit={apply} role="dialog" aria-label={initial ? "Edit filter" : "Add a filter"}>
+    <form ref={ref} style={s.panel} onSubmit={apply} role="dialog" aria-label={title}>
       <div style={s.fields}>
         <div style={s.field}>
           <span style={ui.label}>Column</span>
@@ -157,8 +203,9 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
               </select>
             </label>
             <label style={s.field}>
-              <span style={ui.label}>{draft.op === "between" ? "From" : "Value"}</span>
-              <input style={{ ...s.input, ...s.number }} inputMode="decimal" aria-label={draft.op === "between" ? "From" : "Value"} value={draft.a} onChange={e => set({ a: e.target.value })} />
+              <span style={ui.label}>{valueLabel}</span>
+              <input style={{ ...s.input, ...s.number }} inputMode="decimal" aria-label={valueLabel} value={draft.a}
+                onChange={e => set({ a: e.target.value })} />
             </label>
             {draft.op === "between" && (
               <label style={s.field}>
@@ -171,16 +218,16 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
 
         {!picking && kind.kind === "month" && ["a", "b"].map(end => (
           <div key={end} style={s.field}>
-            <span style={ui.label}>{end === "a" ? "From" : "To"}</span>
-            <MonthPicker label={end === "a" ? "From" : "To"} value={draft[end]} options={kind.options}
+            <span style={ui.label}>{END_LABEL[end]}</span>
+            <MonthPicker label={END_LABEL[end]} value={draft[end]} options={kind.options}
               rangeFrom={draft.a} rangeTo={draft.b} onChange={m => set({ [end]: m })} />
           </div>
         ))}
 
         {!picking && kind.kind === "date" && ["a", "b"].map(end => (
           <label key={end} style={s.field}>
-            <span style={ui.label}>{end === "a" ? "From" : "To"}</span>
-            <input type="date" style={{ ...s.input, colorScheme: "dark" }} aria-label={end === "a" ? "From" : "To"}
+            <span style={ui.label}>{END_LABEL[end]}</span>
+            <input type="date" style={{ ...s.input, colorScheme: "dark" }} aria-label={END_LABEL[end]}
               min={kind.min} max={kind.max} value={draft[end]} onChange={e => set({ [end]: e.target.value })} />
           </label>
         ))}
@@ -190,13 +237,14 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
             <div style={s.modes} role="group" aria-label="Match">
               {[["in", "Is one of"], ["contains", "Contains"]].map(([op, label]) => (
                 <button key={op} type="button" aria-pressed={draft.op === op} onClick={() => set({ op })}
-                  style={{ ...ui.chip, padding: "4px 11px", ...(draft.op === op ? ui.chipOn : {}) }}>{label}</button>
+                  style={{ ...ui.chip, padding: "4px 11px", ...(draft.op === op && ui.chipOn) }}>{label}</button>
               ))}
             </div>
-            {draft.op === "in" ? (
+            {draft.op === "in" && (
               <PickList options={kind.options} multi selected={draft.values} onToggle={toggle} onSetMany={setMany} autoFocus
                 placeholder={`Search ${column.label.toLowerCase()}`} label={`${column.label} values`} />
-            ) : (
+            )}
+            {draft.op !== "in" && (
               <input style={s.input} aria-label="Contains" value={draft.text || ""} autoFocus placeholder="Text"
                 onChange={e => set({ text: e.target.value })} />
             )}
@@ -207,7 +255,7 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
       <div style={s.buttons}>
         {initial && <button type="button" style={{ ...ui.linkBtn, marginRight: "auto" }} onClick={onRemove}><Icon as={Trash2} />Remove</button>}
         <button type="button" style={ui.linkBtn} onClick={onCancel}><Icon as={X} />Cancel</button>
-        <Button type="submit" style={s.apply} disabled={!ready}><Icon as={Check} />{initial ? "Update" : "Apply"}</Button>
+        <Button type="submit" style={s.apply} disabled={!ready}><Icon as={Check} />{applyLabel}</Button>
       </div>
     </form>
   );

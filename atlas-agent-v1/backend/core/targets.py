@@ -16,7 +16,10 @@ def load_target_operators():
     for file in TARGET_LIST_FILES:
         path = os.path.join(BUSINESS_CONTEXT_DIR, file)
         if os.path.isfile(path):
-            df = pd.read_csv(path, dtype=str) if file.endswith(".csv") else pd.read_excel(path, dtype=str)
+            if file.endswith(".csv"):
+                df = pd.read_csv(path, dtype=str)
+            else:
+                df = pd.read_excel(path, dtype=str)
             break
     else:
         return []

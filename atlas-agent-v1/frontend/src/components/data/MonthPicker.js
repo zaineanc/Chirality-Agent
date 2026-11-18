@@ -8,7 +8,11 @@ import { C, R, ui, tint } from "../../styles/theme";
 // a month (↑ ↓ a row), Enter picks, Esc closes (without closing the panel around it).
 //   value / options / rangeFrom / rangeTo: "YYYY-MM"; options = the months that can be picked
 const NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const labelOf = m => (m ? `${NAMES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}` : "Month");
+// The button's text: "Jan 2025", or "Month" when none is chosen
+const labelOf = m => {
+  if (!m) return "Month";
+  return `${NAMES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+};
 const ym = (y, i) => `${y}-${String(i + 1).padStart(2, "0")}`;
 
 export default function MonthPicker({ value, options, onChange, label, rangeFrom, rangeTo }) {
@@ -38,6 +42,16 @@ export default function MonthPicker({ value, options, onChange, label, rangeFrom
     setOpen(true);
   };
   const pick = m => { onChange(m); setOpen(false); };
+  const toggle = () => {
+    if (open) setOpen(false);
+    else show();
+  };
+  // The chosen range's ends in order, whichever was picked first
+  let rangeLo = rangeTo, rangeHi = rangeFrom;
+  if (rangeFrom < rangeTo) {
+    rangeLo = rangeFrom;
+    rangeHi = rangeTo;
+  }
   const onKey = e => {
     if (e.key === "Escape") { e.stopPropagation(); setOpen(false); return; }
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3 }[e.key];
@@ -52,7 +66,7 @@ export default function MonthPicker({ value, options, onChange, label, rangeFrom
   return (
     <div ref={box} style={s.wrap}>
       <button type="button" style={s.button} aria-haspopup="dialog" aria-expanded={open} aria-label={`${label}: ${labelOf(value)}`}
-        onClick={() => (open ? setOpen(false) : show())}>
+        onClick={toggle}>
         <Icon as={CalendarDays} /><span style={s.value}>{labelOf(value)}</span><Icon as={ChevronDown} />
       </button>
       {open && (
@@ -68,13 +82,17 @@ export default function MonthPicker({ value, options, onChange, label, rangeFrom
             {NAMES.map((name, i) => {
               const m = ym(year, i);
               const has = available.has(m), on = m === value;
-              const inRange = rangeFrom && rangeTo && m >= (rangeFrom < rangeTo ? rangeFrom : rangeTo)
-                && m <= (rangeFrom < rangeTo ? rangeTo : rangeFrom);
+              const inRange = Boolean(rangeFrom && rangeTo && m >= rangeLo && m <= rangeHi);
+              // Only the keyboard's month is in the Tab order (arrows move between months)
+              let tabIndex = -1;
+              if (m === focus) tabIndex = 0;
+              let noData = "";
+              if (!has) noData = " (no data)";
               return (
-                <button key={m} type="button" data-month={m} disabled={!has} tabIndex={m === focus ? 0 : -1}
-                  aria-pressed={on} aria-label={`${name} ${year}${has ? "" : " (no data)"}`}
+                <button key={m} type="button" data-month={m} disabled={!has} tabIndex={tabIndex}
+                  aria-pressed={on} aria-label={`${name} ${year}${noData}`}
                   onClick={() => pick(m)} onFocus={() => setFocus(m)}
-                  style={{ ...s.month, ...(inRange ? s.inRange : {}), ...(on ? s.on : {}), ...(!has ? s.off : {}) }}>
+                  style={{ ...s.month, ...(inRange && s.inRange), ...(on && s.on), ...(!has && s.off) }}>
                   {name}
                 </button>
               );

@@ -3,5 +3,10 @@
 export function namedRows(table) {
   if (!table) return [];
   const at = Object.fromEntries(table.fields.map((f, i) => [f, i]));
-  return table.rows.map(a => ({ get: field => (field in at ? a[at[field]] : null) }));
+  return table.rows.map(a => ({
+    get: field => {
+      if (field in at) return a[at[field]];
+      return null;
+    }
+  }));
 }

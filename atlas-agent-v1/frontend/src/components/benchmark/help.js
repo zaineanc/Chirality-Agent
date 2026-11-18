@@ -44,11 +44,16 @@ export const METRIC_HELP = {
   water_per_boe_12: "12-mo water (m³) ÷ 12-mo boe."
 };
 // how a metric is scored: the percentile's direction, then quartile and rank
-export const scoreHelp = (meta, well) => (!meta.better
-  ? "Design choice: compared, not scored."
-  : `${PCT} Beaten = a ${meta.better === "low" ? "higher" : "lower"} value. ${well
-    ? "At the well's value, among the other operators' wells; Rank = 1 + their wells that beat it."
-    : "At the operator's P50, among every well in the group; Rank = place by P50 among operators with 5+ wells."} ${QUART}`);
+export const scoreHelp = (meta, well) => {
+  if (!meta.better) return "Design choice: compared, not scored.";
+  // a peer well is beaten when it sits on the worse side
+  let worse = "lower";
+  if (meta.better === "low") worse = "higher";
+  let basis = "At the operator's P50, among every well in the group; Rank = place by P50 among operators with 5+ "
+    + "wells.";
+  if (well) basis = "At the well's value, among the other operators' wells; Rank = 1 + their wells that beat it.";
+  return `${PCT} Beaten = a ${worse} value. ${basis} ${QUART}`;
+};
 // how to read and use each chart: [the operator, a picked well]
 export const CHART_HELP = {
   box: ["Each operator's wells: whiskers P10–P90, box P25–P75, bar P50; ranked by P50, best first. Tints = the peer wells' "

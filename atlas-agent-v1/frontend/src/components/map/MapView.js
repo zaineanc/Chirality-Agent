@@ -43,6 +43,11 @@ function features(table, idField = "id") {
 }
 
 const empty = { type: "FeatureCollection", features: [] };
+// a layer's layout visibility for a switch
+const visibility = on => {
+  if (on) return "visible";
+  return "none";
+};
 const VIEW_MARGIN = 0.1;  // the view asked for reaches this share beyond the screen, so a small pan needs no new points
 const GRID_COLOURS = () => ["match", ["get", "layer"], "wells", STATUS[0][2], "facilities", FACILITY_COLOUR,
                             "incidents", INCIDENT_COLOUR, "dormant", DORMANT_COLOUR, "moves", MOVE_COLOUR, OTHER_COLOUR];
@@ -68,7 +73,7 @@ function addTerrain(m, shaded = true) {
                paint: { "hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"], 4, 0.8, 10, 0.55],
                         "hillshade-shadow-color": "#000000", "hillshade-highlight-color": "rgba(255, 255, 255, 0.22)",
                         "hillshade-accent-color": "#000000", "hillshade-illumination-direction": 315 },
-               layout: { visibility: shaded ? "visible" : "none" } }, under);
+               layout: { visibility: visibility(shaded) } }, under);
 }
 export const FIT_PADDING = 24;
 
@@ -80,30 +85,51 @@ const LIGHT = { background: "#f2f3f0", water: "#c3d5e2", waterLine: "#a3bfd3", l
 function lightPaint({ id, type, sourceLayer }) {
   const water = sourceLayer === "water" || sourceLayer === "waterway";
   if (type === "background") return { "background-color": LIGHT.background };
-  if (type === "fill") return { "fill-color": water ? LIGHT.water : sourceLayer === "building" ? LIGHT.building
-    : /park|wood|grass|landcover/.test(`${sourceLayer} ${id}`) ? LIGHT.park : LIGHT.land };
-  if (type === "line") return { "line-color": water ? LIGHT.waterLine : sourceLayer === "boundary" ? LIGHT.boundary
-    : /rail/.test(id) ? LIGHT.rail : /casing/.test(id) ? LIGHT.casing : LIGHT.road };
+  if (type === "fill") {
+    let colour = LIGHT.land;
+    if (water) colour = LIGHT.water;
+    else if (sourceLayer === "building") colour = LIGHT.building;
+    else if (/park|wood|grass|landcover/.test(`${sourceLayer} ${id}`)) colour = LIGHT.park;
+    return { "fill-color": colour };
+  }
+  if (type === "line") {
+    let colour = LIGHT.road;
+    if (water) colour = LIGHT.waterLine;
+    else if (sourceLayer === "boundary") colour = LIGHT.boundary;
+    else if (/rail/.test(id)) colour = LIGHT.rail;
+    else if (/casing/.test(id)) colour = LIGHT.casing;
+    return { "line-color": colour };
+  }
   if (type === "symbol") return { "text-color": LIGHT.text, "text-halo-color": LIGHT.halo };
   if (type === "raster") return { "raster-opacity": 0.25 };
   return {};
 }
-// Atlas's own layers drawn for a light ground (lines and labels darker, the hill shading softer), and back for the
-// dark ones
+// Atlas's own colours for a light ground (lines and labels darker, the hill shading softer) or a dark one
+function groundTones(light) {
+  if (light) {
+    return { shade: "#6b7480", exaggeration: ["interpolate", ["linear"], ["zoom"], 4, 0.45, 10, 0.3],
+             pipeline: "#5d6877", border: "#6f7c8c", grid: "#7b8794", gridText: "#3d4652", gridHalo: "#ffffff",
+             name: "#1d2838", nameHalo: "#ffffff" };
+  }
+  return { shade: "#000000", exaggeration: ["interpolate", ["linear"], ["zoom"], 4, 0.8, 10, 0.55],
+           pipeline: PIPELINE_COLOUR, border: BORDER_COLOUR, grid: GRID_COLOUR, gridText: GRID_COLOUR,
+           gridHalo: "#0b0f14", name: "#d3dbe4", nameHalo: "#0b0f14" };
+}
+// Atlas's own layers drawn for a light ground, and back for the dark ones
 function atlasOnGround(m, light) {
   const set = (id, prop, value) => m.getLayer(id) && m.setPaintProperty(id, prop, value);
-  set("terrain-shade", "hillshade-shadow-color", light ? "#6b7480" : "#000000");
-  set("terrain-shade", "hillshade-accent-color", light ? "#6b7480" : "#000000");
-  set("terrain-shade", "hillshade-exaggeration", light ? ["interpolate", ["linear"], ["zoom"], 4, 0.45, 10, 0.3]
-    : ["interpolate", ["linear"], ["zoom"], 4, 0.8, 10, 0.55]);
-  ["pipelines", "pipelines-old"].forEach(id => set(id, "line-color", light ? "#5d6877" : PIPELINE_COLOUR));
-  ["borders-province", "borders-country"].forEach(id => set(id, "line-color", light ? "#6f7c8c" : BORDER_COLOUR));
-  set("survey-grid", "line-color", light ? "#7b8794" : GRID_COLOUR);
-  set("survey-grid-labels", "text-color", light ? "#3d4652" : GRID_COLOUR);
-  set("survey-grid-labels", "text-halo-color", light ? "#ffffff" : "#0b0f14");
+  const tones = groundTones(light);
+  set("terrain-shade", "hillshade-shadow-color", tones.shade);
+  set("terrain-shade", "hillshade-accent-color", tones.shade);
+  set("terrain-shade", "hillshade-exaggeration", tones.exaggeration);
+  ["pipelines", "pipelines-old"].forEach(id => set(id, "line-color", tones.pipeline));
+  ["borders-province", "borders-country"].forEach(id => set(id, "line-color", tones.border));
+  set("survey-grid", "line-color", tones.grid);
+  set("survey-grid-labels", "text-color", tones.gridText);
+  set("survey-grid-labels", "text-halo-color", tones.gridHalo);
   ["well-operator", "facility-operator", "pipeline-operator"].forEach(id => {
-    set(id, "text-color", light ? "#1d2838" : "#d3dbe4");
-    set(id, "text-halo-color", light ? "#ffffff" : "#0b0f14");
+    set(id, "text-color", tones.name);
+    set(id, "text-halo-color", tones.nameHalo);
   });
 }
 
@@ -127,11 +153,16 @@ const polygon = coords => ({ type: "Feature", properties: {}, geometry: { type: 
 
 export function wellColour(colourBy, operatorColours) {
   if (colourBy === "production") {
-    return ["step", ["coalesce", ["get", "boe_day"], 0], ...PRODUCTION.flatMap(([at, , c], i) => (i ? [at, c] : [c]))];
+    // a step expression: the first band's colour, then each next band's lower bound and colour
+    return ["step", ["coalesce", ["get", "boe_day"], 0], ...PRODUCTION.flatMap(([at, , c], i) => {
+      if (i) return [at, c];
+      return [c];
+    })];
   }
   if (colourBy === "operator") {
     const pairs = Object.entries(operatorColours).flat();
-    return pairs.length ? ["match", ["get", "operator"], ...pairs, OTHER_COLOUR] : OTHER_COLOUR;
+    if (pairs.length) return ["match", ["get", "operator"], ...pairs, OTHER_COLOUR];
+    return OTHER_COLOUR;  // no operator picked: a match expression needs at least one pair
   }
   return ["match", ["get", "status"], ...STATUS.slice(0, -1).flatMap(([k, , c]) => [k, c]), STATUS[STATUS.length - 1][2]];
 }
@@ -179,7 +210,8 @@ function hollowSquare(size, ring, edge, thickness = 2) {
 // One pipeline's route, highlighted, with its start and end (the first and last points of its route as BCER records it)
 function pipeHighlight(feature) {
   if (!feature) return empty;
-  const lines = feature.geometry.type === "MultiLineString" ? feature.geometry.coordinates : [feature.geometry.coordinates];
+  let lines = [feature.geometry.coordinates];
+  if (feature.geometry.type === "MultiLineString") lines = feature.geometry.coordinates;
   const first = lines[0]?.[0], last = lines[lines.length - 1]?.[lines[lines.length - 1].length - 1];
   if (!first || !last) return empty;
   const point = (coordinates, end) => ({ type: "Feature", properties: { end }, geometry: { type: "Point", coordinates } });
@@ -190,7 +222,11 @@ function pipeHighlight(feature) {
 // Wells and facilities drawn on top of each other: a small list over the map to pick one from (opened by clicking
 // them, or a stacked dot's number). items: [{ kind: "well" | "facility", id, p (its properties) }]
 const STATUS_NAME = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// "1 well", "3 wells"
+const plural = (n, one, many) => {
+  if (n === 1) return `${n} ${one}`;
+  return `${n} ${many}`;
+};
 function hereText(items) {
   const wells = items.filter(i => i.kind === "well").length, facilities = items.length - wells;
   return [wells && plural(wells, "well", "wells"), facilities && plural(facilities, "facility", "facilities")]
@@ -203,18 +239,29 @@ function pointChooser(items, onChoose) {
   title.textContent = `${hereText(items)} here`;
   box.append(title);
   items.forEach(({ kind, id, p }) => {
+    // a well by its name (else its licence), with its licence, status and rate; a facility by its name, with its code
+    let label, details;
+    if (kind === "well") {
+      label = p.name || p.label || id;
+      let licence = null, rateText = null;
+      if (p.name) licence = p.label;
+      if (p.boe_day) rateText = `${Math.round(p.boe_day).toLocaleString()} ${BOE_D}`;
+      details = ["Well", licence, STATUS_NAME[p.status] || p.status, rateText];
+    } else {
+      label = p.name || id;
+      let code = null;
+      if (p.name) code = id;
+      details = ["Facility", code, p.type, p.status];
+    }
     const row = document.createElement("button");
     row.type = "button";
     row.className = "map-chooser-row";
     const name = document.createElement("span");
     name.className = "map-chooser-name";
-    name.textContent = kind === "well" ? p.name || p.label || id : p.name || id;
+    name.textContent = label;
     const sub = document.createElement("span");
     sub.className = "map-chooser-sub";
-    sub.textContent = (kind === "well"
-      ? ["Well", p.name ? p.label : null, STATUS_NAME[p.status] || p.status,
-         p.boe_day ? `${Math.round(p.boe_day).toLocaleString()} ${BOE_D}` : null]
-      : ["Facility", p.name ? id : null, p.type, p.status]).filter(Boolean).join(" · ");
+    sub.textContent = details.filter(Boolean).join(" · ");
     row.append(name, sub);
     row.addEventListener("click", () => onChoose(kind, id));
     box.append(row);
@@ -461,7 +508,13 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       if (core) return { kind: "well", id: core.properties._id, f: core };
       for (const [layer, kind] of CLICKABLE) {
         const f = found.find(x => x.layer.id === layer);
-        if (f) return { kind, id: layer === "moves" ? f.properties.facility_id : kind === "pipeline" ? f.properties.id : f.properties._id, f };
+        if (f) {
+          // an operator change opens its facility; a pipeline goes by its own id
+          let id = f.properties._id;
+          if (layer === "moves") id = f.properties.facility_id;
+          else if (kind === "pipeline") id = f.properties.id;
+          return { kind, id, f };
+        }
       }
       // the number beside a stacked dot (drawn without taking clicks): a click near it counts as on the dot
       if (layers.includes("wells")) {
@@ -473,7 +526,8 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       return null;
     };
     const drawDraft = cursor => {
-      const pts = cursor ? [...draft.current, cursor] : draft.current;
+      let pts = draft.current;
+      if (cursor) pts = [...draft.current, cursor];
       const fs = pts.map(c => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: c } }));
       if (pts.length > 1) fs.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: pts } });
       m.getSource("draft")?.setData({ type: "FeatureCollection", features: fs });
@@ -490,16 +544,28 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       const seen = new Set(), items = [];
       m.queryRenderedFeatures([[at.x - OVERLAP_PX, at.y - OVERLAP_PX], [at.x + OVERLAP_PX, at.y + OVERLAP_PX]], { layers })
         .forEach(f => {
-          const kind = f.layer.id === "facilities" ? "facility" : "well", key = `${kind}:${f.properties._id}`;
+          let kind = "well";
+          if (f.layer.id === "facilities") kind = "facility";
+          const key = `${kind}:${f.properties._id}`;
           const q = m.project(f.geometry.coordinates);
           if (seen.has(key) || Math.hypot(q.x - at.x, q.y - at.y) > OVERLAP_PX) return;
           seen.add(key);
           items.push({ kind, id: f.properties._id, p: f.properties });
         });
-      return items.sort((a, b) => (a.kind === b.kind ? (b.p.boe_day || 0) - (a.p.boe_day || 0) : a.kind === "facility" ? -1 : 1));
+      // facilities first, then the wells busiest first
+      return items.sort((a, b) => {
+        if (a.kind === b.kind) return (b.p.boe_day || 0) - (a.p.boe_day || 0);
+        if (a.kind === "facility") return -1;
+        return 1;
+      });
     };
-    const overlapping = hit => (hit && (hit.kind === "well" || hit.kind === "facility") && hit.f.geometry.type === "Point"
-      ? pointsAt(m.project(hit.f.geometry.coordinates)) : []);
+    // the wells and facilities drawn on the point hit (none for a pipeline or an incident)
+    const overlapping = hit => {
+      if (hit && (hit.kind === "well" || hit.kind === "facility") && hit.f.geometry.type === "Point") {
+        return pointsAt(m.project(hit.f.geometry.coordinates));
+      }
+      return [];
+    };
     m.on("click", e => {
       if (ruler.current?.active) return;
       if (handlers.current.drawing) {
@@ -511,7 +577,8 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       }
       const hit = near(e);
       // wells and facilities on top of each other: choose which one (Shift+click still adds the one hit to the selection)
-      const here = e.originalEvent.shiftKey ? [] : overlapping(hit);
+      let here = [];
+      if (!e.originalEvent.shiftKey) here = overlapping(hit);
       if (here.length > 1) {
         tip.remove();
         return chooser.setLngLat(hit.f.geometry.coordinates).setDOMContent(pointChooser(here, (kind, id) => {
@@ -541,13 +608,17 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       }
       const hit = ready.current && near(e);
       const cell = !hit && ready.current && m.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ["grid"] })[0];
-      m.getCanvas().style.cursor = hit || cell ? "pointer" : "";
+      let cursor = "";
+      if (hit || cell) cursor = "pointer";
+      m.getCanvas().style.cursor = cursor;
       if (cell) {
         const label = { wells: "wells", facilities: "facilities", incidents: "incidents", dormant: "inactive or dormant wells",
                         moves: "operator changes" }[cell.properties.layer];
         return tip.setLngLat(cell.geometry.coordinates).setText(`${cell.properties.count.toLocaleString()} ${label} · click to zoom in`).addTo(m);
       }
-      const pipe = hit && hit.kind === "pipeline" ? hit.id : pinnedPipe.current;
+      // the pipeline under the pointer is highlighted, else the picked one stays
+      let pipe = pinnedPipe.current;
+      if (hit && hit.kind === "pipeline") pipe = hit.id;
       if (pipe !== m._atlasPipe) {
         m._atlasPipe = pipe;
         m.getSource("pipe-highlight")?.setData(pipeHighlight(pipeById.current.get(pipe)));
@@ -555,14 +626,32 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       if (!hit) return tip.remove();
       const p = hit.f.properties;
       const here = overlapping(hit);
-      const choose = here.length > 1 ? `${hereText(here)} · click to choose · ` : "";
-      const line = hit.kind === "pipeline"
-        ? `${p.type || "Pipeline"} · ${p.operator_name || ""} · ${((p.length_m || 0) / 1000).toFixed(1)} km${PIPELINE_IN_SERVICE.includes(p.status) ? "" : ` · ${p.status}`}`
-        : hit.kind === "incident" ? `${p.date || ""} · ${p.product || "Incident"}`
-        : hit.f.layer.id === "moves" ? `${p.month}: ${p.from} → ${p.to}`
-        : hit.kind === "facility" ? `${choose}${p.name || p._id} · ${p.type || ""}`
-        : `${choose}${p.name || p._id} · ${p.status}${p.boe_day ? ` · ${Math.round(avgAtRate(p.boe_day, rateNow.current)).toLocaleString()} ${rateNow.current === "month" ? "boe/mo (12-mo avg)" : `${BOE_D} (12-mo)`}` : ""}`;
-      tip.setLngLat(hit.f.geometry.type === "Point" ? hit.f.geometry.coordinates : e.lngLat).setText(line).addTo(m);  // a line: at the pointer
+      let choose = "";
+      if (here.length > 1) choose = `${hereText(here)} · click to choose · `;
+      let line;
+      if (hit.kind === "pipeline") {
+        let statusText = "";  // only a pipeline out of service says its status
+        if (!PIPELINE_IN_SERVICE.includes(p.status)) statusText = ` · ${p.status}`;
+        const km = ((p.length_m || 0) / 1000).toFixed(1);
+        line = `${p.type || "Pipeline"} · ${p.operator_name || ""} · ${km} km${statusText}`;
+      } else if (hit.kind === "incident") {
+        line = `${p.date || ""} · ${p.product || "Incident"}`;
+      } else if (hit.f.layer.id === "moves") {
+        line = `${p.month}: ${p.from} → ${p.to}`;
+      } else if (hit.kind === "facility") {
+        line = `${choose}${p.name || p._id} · ${p.type || ""}`;
+      } else {
+        let rateText = "";
+        if (p.boe_day) {
+          let unit = `${BOE_D} (12-mo)`;
+          if (rateNow.current === "month") unit = "boe/mo (12-mo avg)";
+          rateText = ` · ${Math.round(avgAtRate(p.boe_day, rateNow.current)).toLocaleString()} ${unit}`;
+        }
+        line = `${choose}${p.name || p._id} · ${p.status}${rateText}`;
+      }
+      let tipAt = e.lngLat;  // a line: at the pointer
+      if (hit.f.geometry.type === "Point") tipAt = hit.f.geometry.coordinates;
+      tip.setLngLat(tipAt).setText(line).addTo(m);
     });
     m.getCanvas().addEventListener("mouseleave", () => {
       tip.remove();
@@ -598,8 +687,10 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
   const framed = useRef(undefined);
   useEffect(() => whenReady(m => {
     if (extent && framed.current !== fitKey) {
-      const first = framed.current === undefined;
-      m.fitBounds([[extent[0], extent[1]], [extent[2], extent[3]]], { padding: fitPadding, duration: first ? 0 : 900 });
+      // the first framing jumps there; a later one (another province) flies
+      let duration = 900;
+      if (framed.current === undefined) duration = 0;
+      m.fitBounds([[extent[0], extent[1]], [extent[2], extent[3]]], { padding: fitPadding, duration });
       framed.current = fitKey;
     }
   }), [extent]);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -608,7 +699,8 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     m.getSource("grid").setData(gridCells(data?.grids));
     // each well carries its current operator's name, for the label under it when zoomed in
     const byCode = data?.operators || {};
-    const wells = data ? stacks(features(data.wells)) : empty;
+    let wells = empty;
+    if (data) wells = stacks(features(data.wells));
     // the wells sharing each point (for the chooser), busiest first
     const shared = new Map();
     wells.features.forEach(f => {
@@ -620,12 +712,19 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       .flatMap(list => { list.sort((a, b) => (b.boe_day || 0) - (a.boe_day || 0)); return list.map(w => [w._id, list]); }));
     wells.features.forEach(f => { f.properties.opname = byCode[f.properties.operator]?.[0] || f.properties.operator || ""; });
     m.getSource("wells").setData(wells);
-    const facilities = data ? withKinds(features(data.facilities)) : empty;
+    let facilities = empty;
+    if (data) facilities = withKinds(features(data.facilities));
     facilities.features.forEach(f => { f.properties.opname = byCode[f.properties.operator]?.[0] || f.properties.operator || ""; });
     m.getSource("facilities").setData(facilities);
-    m.getSource("incidents").setData(data ? features(data.incidents) : empty);
-    m.getSource("dormant").setData(data ? features(data.dormant) : empty);
-    m.getSource("moves").setData(data ? features(data.moves, "facility_id") : empty);
+    let incidents = empty, dormant = empty, moves = empty;
+    if (data) {
+      incidents = features(data.incidents);
+      dormant = features(data.dormant);
+      moves = features(data.moves, "facility_id");
+    }
+    m.getSource("incidents").setData(incidents);
+    m.getSource("dormant").setData(dormant);
+    m.getSource("moves").setData(moves);
     if (data) m.once("idle", () => { addTerrain(m, groundNow.current); atlasOnGround(m, lightNow.current); });
   }), [data]);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -641,17 +740,19 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
   useEffect(() => whenReady(m => m.getSource("survey-grid").setData(grid || empty)), [grid]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
-    SOURCES.forEach(id => m.setLayoutProperty(id, "visibility", show[id] ? "visible" : "none"));
-    m.setLayoutProperty("wells-alt", "visibility", show.wells ? "visible" : "none");
+    SOURCES.forEach(id => m.setLayoutProperty(id, "visibility", visibility(show[id])));
+    m.setLayoutProperty("wells-alt", "visibility", visibility(show.wells));
     ["pipelines", "pipelines-old", "pipe-casing", "pipe-line", "pipe-ends", "pipe-end-labels"]
-      .forEach(id => m.setLayoutProperty(id, "visibility", show.pipelines ? "visible" : "none"));
-    ["survey-grid", "survey-grid-labels", "ats-detail"].forEach(id => m.setLayoutProperty(id, "visibility", show.grid ? "visible" : "none"));
-    ["borders-province", "borders-country"].forEach(id => m.getLayer(id) && m.setLayoutProperty(id, "visibility", show.borders ? "visible" : "none"));
-    m.setLayoutProperty("selected", "visibility", show.wells ? "visible" : "none");
-    ["well-stack", "related"].forEach(id => m.setLayoutProperty(id, "visibility", show.wells ? "visible" : "none"));
+      .forEach(id => m.setLayoutProperty(id, "visibility", visibility(show.pipelines)));
+    ["survey-grid", "survey-grid-labels", "ats-detail"]
+      .forEach(id => m.setLayoutProperty(id, "visibility", visibility(show.grid)));
+    ["borders-province", "borders-country"]
+      .forEach(id => m.getLayer(id) && m.setLayoutProperty(id, "visibility", visibility(show.borders)));
+    m.setLayoutProperty("selected", "visibility", visibility(show.wells));
+    ["well-stack", "related"].forEach(id => m.setLayoutProperty(id, "visibility", visibility(show.wells)));
     Object.entries(NAME_LAYERS).forEach(([layer, id]) => m.getLayer(id)
-      && m.setLayoutProperty(id, "visibility", show[layer] && names[layer] !== false ? "visible" : "none"));
-    m.setLayoutProperty("selected-facilities", "visibility", show.facilities ? "visible" : "none");
+      && m.setLayoutProperty(id, "visibility", visibility(show[layer] && names[layer] !== false)));
+    m.setLayoutProperty("selected-facilities", "visibility", visibility(show.facilities));
   }), [show, names]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
@@ -674,9 +775,14 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     const light = basemap === "light", none = basemap === "none";
     baseLayers.current.forEach(l => {
       if (!m.getLayer(l.id)) return;
-      Object.keys(l.light).forEach(k => m.setPaintProperty(l.id, k, light ? l.light[k] : l.own[k]));
+      // light mode's colours, or the style's own to go back to
+      let paint = l.own;
+      if (light) paint = l.light;
+      Object.keys(l.light).forEach(k => m.setPaintProperty(l.id, k, paint[k]));
       const hide = (none && l.type !== "background") || (satellite && (l.type === "fill" || l.type === "fill-extrusion"));
-      m.setLayoutProperty(l.id, "visibility", hide ? "none" : l.visibility);
+      let shown = l.visibility;
+      if (hide) shown = "none";
+      m.setLayoutProperty(l.id, "visibility", shown);
     });
     atlasOnGround(m, light);
     if (satellite && !m.getSource("satellite")) {
@@ -685,11 +791,13 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       const first = baseLayers.current.find(l => l.type !== "background")?.id;
       m.addLayer({ id: "satellite", type: "raster", source: "satellite", paint: { "raster-fade-duration": 0 } }, first);
     }
-    if (m.getLayer("satellite")) m.setLayoutProperty("satellite", "visibility", satellite ? "visible" : "none");
-    if (m.getLayer("terrain-shade")) m.setLayoutProperty("terrain-shade", "visibility", groundNow.current ? "visible" : "none");
+    if (m.getLayer("satellite")) m.setLayoutProperty("satellite", "visibility", visibility(satellite));
+    if (m.getLayer("terrain-shade")) m.setLayoutProperty("terrain-shade", "visibility", visibility(groundNow.current));
+    let edge = 0;
+    if (satellite || light) edge = 0.8;
     m.setPaintProperty("wells", "circle-stroke-color", "#0b0f14");
-    m.setPaintProperty("wells", "circle-stroke-width", satellite || light ? 0.8 : 0);
-    m.setPaintProperty("wells-alt", "icon-halo-width", satellite || light ? 0.8 : 0);
+    m.setPaintProperty("wells", "circle-stroke-width", edge);
+    m.setPaintProperty("wells-alt", "icon-halo-width", edge);
   }), [basemap]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
@@ -719,18 +827,25 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
   // kept mounted while another page shows: back on Home, the map takes its size again
   useEffect(() => { if (visible) map.current?.resize(); }, [visible]);
 
-  useEffect(() => whenReady(m => m.getSource("focus").setData(focus ? {
-    type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [focus.lon, focus.lat] } }]
-  } : empty)), [focus?.lat, focus?.lon]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => whenReady(m => {
+    let point = empty;
+    if (focus) {
+      const geometry = { type: "Point", coordinates: [focus.lon, focus.lat] };
+      point = { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry }] };
+    }
+    m.getSource("focus").setData(point);
+  }), [focus?.lat, focus?.lon]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // flyTo {lat, lon}: to zoom 11 at least; with zoomIn, a slight zoom from where the view is (1.5 levels, 9 to 12.5),
   // the point landing in the room between the floating panels
   useEffect(() => {
     if (!flyTo) return;
-    whenReady(m => m.flyTo({
-      center: [flyTo.lon, flyTo.lat], padding: fitPadding, duration: 1200, essential: true,
-      zoom: flyTo.zoomIn ? Math.min(Math.max(m.getZoom() + 1.5, 9), 12.5) : Math.max(m.getZoom(), 11)
-    }));
+    whenReady(m => {
+      let zoom;
+      if (flyTo.zoomIn) zoom = Math.min(Math.max(m.getZoom() + 1.5, 9), 12.5);
+      else zoom = Math.max(m.getZoom(), 11);
+      m.flyTo({ center: [flyTo.lon, flyTo.lat], padding: fitPadding, duration: 1200, essential: true, zoom });
+    });
   }, [flyTo]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   return <div ref={box} className="map-canvas" role="region" aria-label="Map" />;

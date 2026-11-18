@@ -19,6 +19,11 @@ export default function CoverageMatrix({ brief, sources }) {
     else providers.push({ name: src.provider, count: 1 });
   }
   const lit = (row, col) => hover.row === row || hover.col === col;
+  // a column that starts a new provider gets a rule on its left
+  const groupRule = c => {
+    if (c > 0 && sources[c].provider !== sources[c - 1].provider) return s.groupStart;
+    return {};
+  };
 
   return (
     <div style={s.wrap} onPointerLeave={() => setHover({ row: null, col: null })}>
@@ -26,26 +31,32 @@ export default function CoverageMatrix({ brief, sources }) {
         <thead>
           <tr>
             <th className="matrix-var" style={s.corner} rowSpan={2}>Variable</th>
-            {providers.map((p, i) => (
-              <th key={p.name} colSpan={p.count} style={{ ...s.provider, ...(i ? s.groupStart : {}) }}>{p.name}</th>
-            ))}
+            {providers.map((p, i) => {
+              let look = s.provider;
+              if (i > 0) look = { ...s.provider, ...s.groupStart };
+              return <th key={p.name} colSpan={p.count} style={look}>{p.name}</th>;
+            })}
           </tr>
           <tr>
-            {sources.map((src, c) => (
-              <th key={src.name} title={src.name} onPointerEnter={() => setHover({ row: null, col: c })}
-                style={{ ...s.colHead, ...(c && src.provider !== sources[c - 1].provider ? s.groupStart : {}),
-                         ...(hover.col === c ? s.lit : {}) }}>
-                {src.short}
-              </th>
-            ))}
+            {sources.map((src, c) => {
+              let look = { ...s.colHead, ...groupRule(c) };
+              if (hover.col === c) look = { ...look, ...s.lit };
+              return (
+                <th key={src.name} title={src.name} onPointerEnter={() => setHover({ row: null, col: c })} style={look}>
+                  {src.short}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
           {brief.map((v, r) => {
             const st = STATUS[v.status];
+            let headStyle = s.rowHead;
+            if (hover.row === r) headStyle = { ...s.rowHead, ...s.litSolid };
             return (
               <tr key={v.key}>
-                <th scope="row" className="matrix-var" style={{ ...s.rowHead, ...(hover.row === r ? s.litSolid : {}) }}
+                <th scope="row" className="matrix-var" style={headStyle}
                   onPointerEnter={() => setHover({ row: r, col: null })} title={v.note}>
                   <span style={s.rowTop}>
                     <span style={s.varName}>{v.label}</span>
@@ -56,12 +67,17 @@ export default function CoverageMatrix({ brief, sources }) {
                 </th>
                 {sources.map((src, c) => {
                   const on = src.feeds.includes(v.key);
+                  let look = { ...s.cell, ...groupRule(c) };
+                  if (lit(r, c)) look = { ...look, ...s.lit };
+                  // a dot where the source feeds the variable, else a faint point
+                  let title, mark = <span style={s.empty} aria-hidden="true" />;
+                  if (on) {
+                    title = `${src.name} feeds ${v.label.toLowerCase()}`;
+                    mark = <span style={s.dot} aria-label={`${src.short}: yes`} />;
+                  }
                   return (
-                    <td key={src.name} onPointerEnter={() => setHover({ row: r, col: c })}
-                      title={on ? `${src.name} feeds ${v.label.toLowerCase()}` : undefined}
-                      style={{ ...s.cell, ...(c && src.provider !== sources[c - 1].provider ? s.groupStart : {}),
-                               ...(lit(r, c) ? s.lit : {}) }}>
-                      {on ? <span style={s.dot} aria-label={`${src.short}: yes`} /> : <span style={s.empty} aria-hidden="true" />}
+                    <td key={src.name} onPointerEnter={() => setHover({ row: r, col: c })} title={title} style={look}>
+                      {mark}
                     </td>
                   );
                 })}

@@ -17,28 +17,41 @@ export default function SideNav({ items, active, onActive, panels, footer, compa
     return () => window.removeEventListener("keydown", key);
   }, [active, onActive]);
   const current = items.find(i => i.key === active);
+  // desktop: a rail on the left and a side panel; phone: a tab bar along the bottom and a sheet above it
+  let navClass = "side-rail";
+  let panelClass = "side-panel float-panel";
+  let iconSize = 20;
+  if (compact) {
+    navClass = "side-tabs";
+    panelClass = "side-sheet float-panel";
+    iconSize = 19;
+  }
+  // clicking the open panel's icon again closes it
+  const toggle = key => {
+    if (active === key) onActive(null);
+    else onActive(key);
+  };
   return (
     <>
-      <nav className={compact ? "side-tabs" : "side-rail"} aria-label="Map panels">
+      <nav className={navClass} aria-label="Map panels">
         {items.map(({ key, label, icon, badge, lit }) => (
-          <button key={key} type="button" className={`side-rail-button${lit ? " lit" : ""}`} aria-pressed={active === key} title={label}
-            aria-label={label} onClick={() => onActive(active === key ? null : key)}>
-            <Icon as={icon} size={compact ? 19 : 20} />
+          <button key={key} type="button" className={buttonClass("side-rail-button", lit)} aria-pressed={active === key}
+            title={label} aria-label={label} onClick={() => toggle(key)}>
+            <Icon as={icon} size={iconSize} />
             {compact && <span className="side-tab-label">{label.split(" ")[0]}</span>}
-            {badge ? <span className="side-badge" style={typeof badge === "number" ? (lit ? s.litCount : s.count) : s.dot}>
-              {typeof badge === "number" ? badge : ""}</span> : null}
+            <Badge badge={badge} lit={lit} />
           </button>
         ))}
         {footer && (
-          <button type="button" className={`side-rail-button side-rail-footer${footer.lit ? " lit" : ""}`} title={footer.label}
-            aria-label={footer.label} onClick={footer.onClick}>
-            <Icon as={footer.icon} size={compact ? 19 : 20} />
+          <button type="button" className={buttonClass("side-rail-button side-rail-footer", footer.lit)}
+            title={footer.label} aria-label={footer.label} onClick={footer.onClick}>
+            <Icon as={footer.icon} size={iconSize} />
             {compact && <span className="side-tab-label">{footer.label}</span>}
           </button>
         )}
       </nav>
       {current && (
-        <section className={compact ? "side-sheet float-panel" : "side-panel float-panel"} aria-label={current.label}>
+        <section className={panelClass} aria-label={current.label}>
           <div style={s.head}>
             <span style={s.title}><Icon as={current.icon} />{current.label}</span>
             <button type="button" style={s.close} onClick={() => onActive(null)} aria-label={`Close ${current.label}`}>
@@ -50,6 +63,21 @@ export default function SideNav({ items, active, onActive, panels, footer, compa
       )}
     </>
   );
+}
+
+// a rail button's classes; "lit" draws its icon in ink
+function buttonClass(base, lit) {
+  if (lit) return `${base} lit`;
+  return base;
+}
+
+// a number badge is a count (subject blue while lit), `true` a dot; no badge (or 0) shows nothing
+function Badge({ badge, lit }) {
+  if (!badge) return null;
+  if (typeof badge !== "number") return <span className="side-badge" style={s.dot} />;
+  let style = s.count;
+  if (lit) style = s.litCount;
+  return <span className="side-badge" style={style}>{badge}</span>;
 }
 
 const s = {

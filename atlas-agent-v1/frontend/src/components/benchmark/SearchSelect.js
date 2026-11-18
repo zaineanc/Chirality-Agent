@@ -14,7 +14,8 @@ export default function SearchSelect({ label, value, options, onChange, placehol
   const picked = options.find(o => o[0] === value);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? options.filter(o => o[1].toLowerCase().includes(q)) : options;
+    if (!q) return options;
+    return options.filter(o => o[1].toLowerCase().includes(q));
   }, [options, query]);
 
   useEffect(() => {
@@ -31,8 +32,13 @@ export default function SearchSelect({ label, value, options, onChange, placehol
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!open) return start();
-      const step = e.key === "ArrowDown" ? 1 : -1;
-      setActive(a => (shown.length ? (a + step + shown.length) % shown.length : 0));
+      let step = -1;
+      if (e.key === "ArrowDown") step = 1;
+      // wrap around the ends of the list
+      setActive(a => {
+        if (!shown.length) return 0;
+        return (a + step + shown.length) % shown.length;
+      });
     } else if (e.key === "Enter" && open && shown[active]) {
       e.preventDefault();
       pick(shown[active]);
@@ -42,25 +48,42 @@ export default function SearchSelect({ label, value, options, onChange, placehol
     }
   };
 
+  // While open the box holds the typed query; closed, it shows the picked option's name.
+  let activeId;
+  if (open && shown[active]) activeId = `${id}-${active}`;
+  let placeholderText = "";
+  if (open) placeholderText = placeholder;
+  let text = "";
+  if (open) text = query;
+  else if (picked) text = picked[1];
+
+  // one option row: highlighted when active (keys or pointer), bold when picked
+  const optionRow = (o, i) => {
+    let style = s.option;
+    if (i === active) style = { ...style, ...s.optionActive };
+    if (o[0] === value) style = { ...style, ...s.optionPicked };
+    return (
+      <li key={o[0]} id={`${id}-${i}`} role="option" aria-selected={o[0] === value}
+        onPointerDown={e => { e.preventDefault(); pick(o); }} onPointerEnter={() => setActive(i)} style={style}>
+        <span style={s.optionText}>{o[1]}</span>
+        {o[2] != null && <span style={s.count}>{o[2].toLocaleString()}</span>}
+      </li>
+    );
+  };
+
   return (
     <div ref={box} style={{ ...s.control, width }}>
       <label htmlFor={id} className="filter-label" style={ui.label}>{label}</label>
       <input id={id} role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list"
-        aria-activedescendant={open && shown[active] ? `${id}-${active}` : undefined} autoComplete="off"
-        style={s.input} placeholder={open ? placeholder : ""} value={open ? query : picked ? picked[1] : ""}
+        aria-activedescendant={activeId} autoComplete="off"
+        style={s.input} placeholder={placeholderText} value={text}
         onFocus={start} onClick={() => !open && start()} onKeyDown={onKey}
         onChange={e => { setQuery(e.target.value); setActive(0); if (!open) setOpen(true); }} />
       <span aria-hidden="true" style={s.caret}>▾</span>
       {open && (
         <ul ref={list} id={`${id}-list`} role="listbox" aria-label={label} style={s.list}>
-          {shown.length ? shown.map((o, i) => (
-            <li key={o[0]} id={`${id}-${i}`} role="option" aria-selected={o[0] === value}
-              onPointerDown={e => { e.preventDefault(); pick(o); }} onPointerEnter={() => setActive(i)}
-              style={{ ...s.option, ...(i === active ? s.optionActive : {}), ...(o[0] === value ? s.optionPicked : {}) }}>
-              <span style={s.optionText}>{o[1]}</span>
-              {o[2] != null && <span style={s.count}>{o[2].toLocaleString()}</span>}
-            </li>
-          )) : <li style={{ ...s.option, color: C.muted, cursor: "default" }}>No match</li>}
+          {shown.length > 0 && shown.map(optionRow)}
+          {shown.length === 0 && <li style={{ ...s.option, color: C.muted, cursor: "default" }}>No match</li>}
         </ul>
       )}
     </div>

@@ -8,6 +8,11 @@ import Icon from "../common/Icon";
 // (included / not included / how to read them) behind a toggle. `open` starts it expanded (the Source info page).
 export default function CoverageNote({ open: startOpen = false }) {
   const [open, setOpen] = useState(startOpen);
+  let chevron = ChevronRight, toggleLabel = "Details";
+  if (open) {
+    chevron = ChevronDown;
+    toggleLabel = "Hide";
+  }
   return (
     <section style={s.box} aria-label="What these production numbers cover">
       <div style={s.head}>
@@ -15,7 +20,7 @@ export default function CoverageNote({ open: startOpen = false }) {
           {PRODUCTION_COVERAGE.summary.map(line => <li key={line} style={s.summaryItem}>{line}</li>)}
         </ul>
         <button type="button" style={{ ...ui.linkBtn, marginLeft: "auto" }} onClick={() => setOpen(v => !v)} aria-expanded={open}>
-          <Icon as={open ? ChevronDown : ChevronRight} />{open ? "Hide" : "Details"}
+          <Icon as={chevron} />{toggleLabel}
         </button>
       </div>
       {open && (
@@ -35,18 +40,20 @@ function Column({ title, items }) {
     <div style={s.column}>
       <div style={ui.label}>{title}</div>
       <ul style={s.list}>
-        {items.map(item => (
-          <li key={item.text} style={s.item}>
-            {item.text}{" "}
-            <span style={s.sources}>
-              {item.sources.length
-                ? item.sources.map((src, i) => (
-                  <React.Fragment key={src.url}>{i > 0 && " · "}<a href={src.url} target="_blank" rel="noreferrer" style={s.link}>{src.label}</a></React.Fragment>
-                ))
-                : "Atlas"}
-            </span>
-          </li>
-        ))}
+        {items.map(item => {
+          let sources = "Atlas";
+          if (item.sources.length) {
+            sources = item.sources.map((src, i) => (
+              <React.Fragment key={src.url}>{i > 0 && " · "}<a href={src.url} target="_blank" rel="noreferrer" style={s.link}>{src.label}</a></React.Fragment>
+            ));
+          }
+          return (
+            <li key={item.text} style={s.item}>
+              {item.text}{" "}
+              <span style={s.sources}>{sources}</span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

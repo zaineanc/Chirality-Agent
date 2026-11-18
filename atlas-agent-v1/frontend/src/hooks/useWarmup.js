@@ -19,16 +19,29 @@ export default function useWarmup() {
       getWarmup()
         .then(w => {
           if (stop) return;
-          const phase = w.done ? "ready" : booted ? "refreshing" : "warming";
-          setState(prev => ({ phase, warmup: w, waited: Date.now() - started, first: prev.first ?? prev.phase === "checking",
-                              version: w.done ? w.version : prev.version }));
+          // not done: the first start-up, or (once it has been ready) preparing the pages again after an update
+          let phase = "warming";
+          if (w.done) phase = "ready";
+          else if (booted) phase = "refreshing";
+          setState(prev => {
+            let version = prev.version;  // the last finished warm-up's until this one finishes
+            if (w.done) version = w.version;
+            return { phase, warmup: w, waited: Date.now() - started, first: prev.first ?? prev.phase === "checking",
+                     version };
+          });
           if (w.done) booted = true;
-          timer = setTimeout(poll, w.done ? IDLE : booted ? REFRESHING : STARTING);
+          let wait = STARTING;
+          if (w.done) wait = IDLE;
+          else if (booted) wait = REFRESHING;
+          timer = setTimeout(poll, wait);
         })
         .catch(() => {
           if (stop) return;
           if (!booted) setState(prev => ({ ...prev, phase: "starting", waited: Date.now() - started }));
-          timer = setTimeout(poll, booted ? IDLE / 3 : STARTING);
+          // no answer: a backend that was up retries every few seconds, one still starting keeps polling fast
+          let wait = STARTING;
+          if (booted) wait = IDLE / 3;
+          timer = setTimeout(poll, wait);
         });
     };
     poll();

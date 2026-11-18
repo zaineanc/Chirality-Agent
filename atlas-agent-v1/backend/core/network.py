@@ -19,7 +19,9 @@ def _ipv6_allowed(env):
 def prefer_ipv4(env=None):
     """Make every `requests` / urllib3 connection resolve IPv4 addresses only. Returns True if applied (False when
     ATLAS_IPV6 is set)."""
-    if _ipv6_allowed(os.environ if env is None else env):
+    if env is None:
+        env = os.environ
+    if _ipv6_allowed(env):
         return False
     import urllib3.util.connection as connection
     connection.allowed_gai_family = lambda: socket.AF_INET
@@ -29,5 +31,9 @@ def prefer_ipv4(env=None):
 def http_client(timeout, env=None):
     """An httpx client (for the LLM's OpenAI-compatible client) that connects over IPv4, unless ATLAS_IPV6 is set."""
     import httpx
-    local = None if _ipv6_allowed(os.environ if env is None else env) else IPV4_ANY
+    if env is None:
+        env = os.environ
+    local = IPV4_ANY
+    if _ipv6_allowed(env):
+        local = None  # let the system choose
     return httpx.Client(timeout=timeout, transport=httpx.HTTPTransport(local_address=local))

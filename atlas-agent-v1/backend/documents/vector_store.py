@@ -51,7 +51,10 @@ def load_db(key):
     with open(chunks_file, encoding="utf-8") as f:
         data = json.load(f)
     # Older DBs stored a bare list of chunks, without the model name
-    chunks, embedding_model = (data, None) if isinstance(data, list) else (data["chunks"], data["embedding_model"])
+    if isinstance(data, list):
+        chunks, embedding_model = data, None
+    else:
+        chunks, embedding_model = data["chunks"], data["embedding_model"]
 
     if index.ntotal != len(chunks):
         raise ValueError(f"{key}: vector DB is out of sync ({index.ntotal} vectors, {len(chunks)} chunks) — re-run the update (menu 3)")

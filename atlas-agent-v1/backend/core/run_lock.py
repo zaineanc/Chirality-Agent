@@ -66,8 +66,9 @@ class RunLock:
         if not _lock(f):
             f.close()
             h = holder(self.path)
-            who = (f"{h['action']} from the {h['where']}, started {h['started_at'][11:16]}" if h
-                   else "another Atlas action")
+            who = "another Atlas action"  # when the lock file says nothing about its holder
+            if h:
+                who = f"{h['action']} from the {h['where']}, started {h['started_at'][11:16]}"
             raise Busy(f"Another Atlas action is running ({who}). Wait until it finishes, then try again: "
                        "one action at a time keeps the database consistent.")
         self.file = f

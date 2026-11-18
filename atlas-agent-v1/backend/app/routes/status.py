@@ -65,7 +65,9 @@ def run_warmup(readers):
 
 
 def _warm_pages(version=None):
-    reset_warmup(version if version is not None else _data_version())
+    if version is None:
+        version = _data_version()
+    reset_warmup(version)
 
     def warm():
         from ..pages.incident_log import incident_log

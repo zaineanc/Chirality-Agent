@@ -8,11 +8,16 @@ import { C, R } from "../../styles/theme";
 export default function ThemeToggle() {
   const { theme, setTheme } = useTheme();
   const dark = theme === "dark";
-  const label = dark ? "Light mode" : "Dark mode";
+  let label = "Dark mode", next = "dark", icon = Moon;
+  if (dark) {
+    label = "Light mode";
+    next = "light";
+    icon = Sun;
+  }
   return (
-    <button type="button" className="icon-button" style={s.button} onClick={() => setTheme(dark ? "light" : "dark")}
+    <button type="button" className="icon-button" style={s.button} onClick={() => setTheme(next)}
       aria-label={label} title={label}>
-      <Icon as={dark ? Sun : Moon} size={17} />
+      <Icon as={icon} size={17} />
     </button>
   );
 }

@@ -25,7 +25,12 @@ const PAGE_SIZE = 100;
 
 // Saves rows (header first) as a CSV file; text with a comma, quote or line break is quoted
 export function saveCsv(name, rows) {
-  const cell = v => (v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : String(v));
+  const cell = v => {
+    if (v == null) return "";
+    const text = String(v);
+    if (/[",\n]/.test(text)) return `"${text.replaceAll('"', '""')}"`;  // inner quotes doubled
+    return text;
+  };
   saveBlob(name, new Blob([rows.map(r => r.map(cell).join(",")).join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" }));
 }
 
@@ -33,7 +38,13 @@ export function saveCsv(name, rows) {
 export const fileName = (...parts) => parts.filter(Boolean)
   .map(p => String(p).toLowerCase().replace(/[^a-z0-9-]+/g, "_").replace(/^_|_$/g, "")).join("_");
 
-const display = (c, v) => (v == null || v === "" ? "—" : c.format ? c.format(v) : v);
+// A cell's text: a dash when blank, else the column's format (or the value as is)
+const display = (c, v) => {
+  if (v == null || v === "") return "—";
+  if (c.format) return c.format(v);
+  return v;
+};
+const ARIA_SORT = { asc: "ascending", desc: "descending" };
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 // Sorts rows by a column: numbers by value, text A–Z (numbers inside text in order); blanks always last
@@ -42,10 +53,19 @@ function sortRows(rows, column, dir) {
   const blank = v => v == null || v === "";
   keyed.sort(([a], [b]) => {
     if (blank(a) || blank(b)) return blank(a) - blank(b);
-    const order = typeof a === "number" && typeof b === "number" ? a - b : collator.compare(String(a), String(b));
-    return dir === "asc" ? order : -order;
+    let order;
+    if (typeof a === "number" && typeof b === "number") order = a - b;
+    else order = collator.compare(String(a), String(b));
+    if (dir === "asc") return order;
+    return -order;
   });
   return keyed.map(([, r]) => r);
+}
+
+// The first column stays in view while scrolling sideways
+function stickyClass(index) {
+  if (index === 0) return "sticky-col";
+  return undefined;
 }
 
 export default function DataTable({ columns, rows, file, newestFirst = false, actions = null, collapsible = true,
@@ -78,35 +98,63 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
         return String(display(c, v)).toLowerCase().includes(needle) || String(v ?? "").toLowerCase().includes(needle);
       }));
     }
-    return tests.length ? rows.filter(r => tests.every(t => t(r))) : rows;
+    if (!tests.length) return rows;
+    return rows.filter(r => tests.every(t => t(r)));
   }, [rows, columns, filters, search, hidden]);  // eslint-disable-line react-hooks/exhaustive-deps
-  const ordered = useMemo(() => (sortColumn ? sortRows(kept, sortColumn, sort.dir) : newestFirst ? [...kept].reverse() : kept),
-    [kept, sortColumn, sort, newestFirst]);
+  const ordered = useMemo(() => {
+    if (sortColumn) return sortRows(kept, sortColumn, sort.dir);
+    if (newestFirst) return [...kept].reverse();
+    return kept;
+  }, [kept, sortColumn, sort, newestFirst]);
 
   const pages = Math.max(1, Math.ceil(ordered.length / PAGE_SIZE));
   const current = Math.min(page, pages - 1);  // the rows can shrink under a page (a filter, a shorter range)
   const pageRows = ordered.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
   const narrowed = live.length > 0 || search.trim() !== "";
 
+  // An edited filter replaces itself; a new one is added with the next id
   const save = f => {
-    setFilters(fs => (f.id ? fs.map(x => (x.id === f.id ? f : x)) : [...fs, { ...f, id: nextId.current++ }]));
+    if (f.id) {
+      setFilters(fs => fs.map(x => {
+        if (x.id === f.id) return f;
+        return x;
+      }));
+    } else {
+      setFilters(fs => [...fs, { ...f, id: nextId.current++ }]);
+    }
     setEditing(null);
     setPage(0);
   };
   const remove = id => { setFilters(fs => fs.filter(x => x.id !== id)); setEditing(null); setPage(0); };
   const clearAll = () => { setFilters([]); setSearch(""); setEditing(null); setPage(0); };
-  const editingFilter = typeof editing === "number" ? live.find(f => f.id === editing) : null;
+  let editingFilter = null;
+  if (typeof editing === "number") editingFilter = live.find(f => f.id === editing);
+  // Opens a menu ("new", "columns" or a filter's id), or closes it when it is already open
+  const toggleEditing = what => {
+    if (editing === what) setEditing(null);
+    else setEditing(what);
+  };
   // Header click: numbers largest first, text A–Z; again: the other way; a third time: back to the table's own order
   const sortBy = c => {
-    const first = numeric[c.key] ? "desc" : "asc";
-    setSort(s => (!s || s.key !== c.key ? { key: c.key, dir: first }
-      : s.dir === first ? { key: c.key, dir: first === "asc" ? "desc" : "asc" } : null));
+    let first = "asc", second = "desc";
+    if (numeric[c.key]) {
+      first = "desc";
+      second = "asc";
+    }
+    setSort(s => {
+      if (!s || s.key !== c.key) return { key: c.key, dir: first };
+      if (s.dir === first) return { key: c.key, dir: second };
+      return null;
+    });
     setPage(0);
   };
   // Columns: show or hide one column, several at once, or a whole group; at least one column always stays
   const setColumns = (keys, show) => setHidden(h => {
-    const next = show ? h.filter(k => !keys.includes(k)) : [...new Set([...h, ...keys])];
-    return next.length >= tableColumns.length ? h : next;
+    let next;
+    if (show) next = h.filter(k => !keys.includes(k));
+    else next = [...new Set([...h, ...keys])];
+    if (next.length >= tableColumns.length) return h;
+    return next;
   });
   const toggleColumn = key => setColumns([key], hidden.includes(key));
   const groupKeys = g => tableColumns.filter(c => c.group === g).map(c => c.key);
@@ -114,7 +162,11 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
 
   const exportCsv = () => {
     const out = columns.filter(c => c.csvOnly || !hidden.includes(c.key));
-    const raw = (c, v) => (typeof v === "number" ? Number(v.toFixed(c.digits ?? 1)) : v);
+    // Numbers rounded to the column's decimals; text as is
+    const raw = (c, v) => {
+      if (typeof v === "number") return Number(v.toFixed(c.digits ?? 1));
+      return v;
+    };
     saveCsv(`${file}.csv`, [out.map(c => c.label), ...ordered.map(r => out.map(c => raw(c, c.value(r))))]);
   };
 
@@ -126,16 +178,29 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
     else bands.push({ group: c.group || "", span: 1 });
   }
   const pageButton = (label, to, off, aria) => (
-    <button type="button" style={{ ...ui.linkBtn, ...(off ? s.off : {}) }} disabled={off} aria-label={aria}
+    <button type="button" style={{ ...ui.linkBtn, ...(off && s.off) }} disabled={off} aria-label={aria}
       onClick={() => setPage(to)}>{label}</button>
   );
+  // Number columns are right-aligned
+  const headStyle = c => {
+    if (numeric[c.key]) return s.thNum;
+    return s.th;
+  };
+  const cellStyle = c => {
+    if (numeric[c.key]) return s.tdNum;
+    return s.td;
+  };
+  let toggleLabel = "Table";
+  if (open) toggleLabel = "Hide table";
+  let rowCount = `${rows.length.toLocaleString()} rows`;
+  if (narrowed) rowCount = `${kept.length.toLocaleString()} of ${rows.length.toLocaleString()} rows`;
 
   return (
     <>
       {collapsible && (
         <div style={s.bar}>
           <button type="button" style={ui.linkBtn} onClick={() => setOpen(v => !v)} aria-expanded={open}>
-            <Icon as={Table2} />{open ? "Hide table" : "Table"}
+            <Icon as={Table2} />{toggleLabel}
           </button>
         </div>
       )}
@@ -144,26 +209,28 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
           <div style={s.toolbar}>
             <input type="search" style={s.search} value={search} placeholder="Search"
               onChange={e => { setSearch(e.target.value); setPage(0); }} aria-label="Search the table" />
-            <button type="button" data-filter-trigger style={{ ...s.tool, ...ui.iconRow, ...(editing === "new" ? s.on : {}) }}
-              onClick={() => setEditing(editing === "new" ? null : "new")} aria-expanded={editing === "new"}>
+            <button type="button" data-filter-trigger
+              style={{ ...s.tool, ...ui.iconRow, ...(editing === "new" && s.on) }}
+              onClick={() => toggleEditing("new")} aria-expanded={editing === "new"}>
               <Icon as={ListFilter} />Filter</button>
             {tableColumns.length > 1 && (
-              <button type="button" data-filter-trigger style={{ ...s.tool, ...ui.iconRow, ...(editing === "columns" ? s.on : {}) }}
-                onClick={() => setEditing(editing === "columns" ? null : "columns")} aria-expanded={editing === "columns"}>
-                <Icon as={Columns3} />Columns{hidden.length ? ` (${shown.length} of ${tableColumns.length})` : ""}
+              <button type="button" data-filter-trigger
+                style={{ ...s.tool, ...ui.iconRow, ...(editing === "columns" && s.on) }}
+                onClick={() => toggleEditing("columns")} aria-expanded={editing === "columns"}>
+                <Icon as={Columns3} />Columns{hidden.length > 0 && ` (${shown.length} of ${tableColumns.length})`}
               </button>
             )}
             {live.map(f => (
-              <span key={f.id} style={{ ...s.chip, ...(editing === f.id ? s.on : {}) }}>
+              <span key={f.id} style={{ ...s.chip, ...(editing === f.id && s.on) }}>
                 <button type="button" data-filter-trigger style={s.chipText} title="Edit filter"
-                  onClick={() => setEditing(editing === f.id ? null : f.id)}>
+                  onClick={() => toggleEditing(f.id)}>
                   {describe(f, tableColumns.find(c => c.key === f.key))}
                 </button>
                 <button type="button" style={s.chipX} onClick={() => remove(f.id)} aria-label="Remove filter"><Icon as={X} size={12} /></button>
               </span>
             ))}
             <span style={s.count}>
-              {narrowed ? `${kept.length.toLocaleString()} of ${rows.length.toLocaleString()} rows` : `${rows.length.toLocaleString()} rows`}
+              {rowCount}
               {narrowed && <button type="button" style={ui.linkBtn} onClick={clearAll}><Icon as={X} />Clear</button>}
             </span>
           </div>
@@ -174,7 +241,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
                   <span style={ui.label}>Groups</span>
                   {groups.map(g => (
                     <button key={g} type="button" aria-pressed={groupShown(g)} onClick={() => setColumns(groupKeys(g), !groupShown(g))}
-                      style={{ ...ui.chip, padding: "4px 11px", ...(groupShown(g) ? ui.chipOn : {}) }}>{g}</button>
+                      style={{ ...ui.chip, padding: "4px 11px", ...(groupShown(g) && ui.chipOn) }}>{g}</button>
                   ))}
                 </div>
               )}
@@ -198,20 +265,25 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
                   <tr>
                     {bands.map((b, i) => (
                       <th key={i} colSpan={b.span}
-                        style={{ ...s.band, ...(b.group ? {} : s.bandEmpty) }}>{b.group}</th>
+                        style={{ ...s.band, ...(!b.group && s.bandEmpty) }}>{b.group}</th>
                     ))}
                   </tr>
                 )}
                 <tr>
                   {shown.map((c, i) => {
                     const on = sort?.key === c.key;
+                    // An unsorted column shows a faint ▼; the sorted one its direction at full strength
+                    let ariaSort = "none", arrow = "▼", arrowOpacity = 0.25;
+                    if (on) {
+                      ariaSort = ARIA_SORT[sort.dir];
+                      arrowOpacity = 1;
+                      if (sort.dir === "asc") arrow = "▲";
+                    }
                     return (
-                      <th key={c.key} className={i === 0 ? "sticky-col" : undefined}
-                        style={numeric[c.key] ? s.thNum : s.th}
-                        aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
-                        <button type="button" style={{ ...s.sortBtn, ...(numeric[c.key] ? s.sortRight : {}) }}
+                      <th key={c.key} className={stickyClass(i)} style={headStyle(c)} aria-sort={ariaSort}>
+                        <button type="button" style={{ ...s.sortBtn, ...(numeric[c.key] && s.sortRight) }}
                           onClick={() => sortBy(c)} title={`Sort by ${c.label}`}>
-                          {c.label}<span aria-hidden="true" style={{ ...s.arrow, opacity: on ? 1 : 0.25 }}>{on && sort.dir === "asc" ? "▲" : "▼"}</span>
+                          {c.label}<span aria-hidden="true" style={{ ...s.arrow, opacity: arrowOpacity }}>{arrow}</span>
                         </button>
                       </th>
                     );
@@ -222,7 +294,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
                 {pageRows.map((r, i) => (
                   <tr key={i}>
                     {shown.map((c, j) => (
-                      <td key={c.key} className={j === 0 ? "sticky-col" : undefined} style={numeric[c.key] ? s.tdNum : s.td}>
+                      <td key={c.key} className={stickyClass(j)} style={cellStyle(c)}>
                         {display(c, c.value(r))}
                       </td>
                     ))}

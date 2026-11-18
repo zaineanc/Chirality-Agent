@@ -12,7 +12,8 @@ const KIND = {
 };
 
 export default function WhatsNewLines({ lines, limit, style }) {
-  const shown = limit ? lines.slice(0, limit) : lines;
+  let shown = lines;
+  if (limit) shown = lines.slice(0, limit);
   return (
     <ul style={{ ...s.list, ...style }}>
       {shown.map(line => {

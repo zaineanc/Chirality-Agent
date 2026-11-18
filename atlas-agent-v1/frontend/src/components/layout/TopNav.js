@@ -24,18 +24,30 @@ export default function TopNav({ active, badges = {}, overMap = false, bell = nu
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+  // over the map the bar is translucent, and the logo's cut-out matches the panels instead of the page
+  let barStyle = s.bar, logoCut = C.bg;
+  if (overMap) {
+    barStyle = { ...s.bar, ...s.overMap };
+    logoCut = C.surface;
+  }
   return (
-    <header ref={bar} className="topnav" style={{ ...s.bar, ...(overMap ? s.overMap : {}) }}>
-      <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo size={24} fontSize={20} cut={overMap ? C.surface : C.bg} /></a>
+    <header ref={bar} className="topnav" style={barStyle}>
+      <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo size={24} fontSize={20} cut={logoCut} /></a>
 
       <nav className="topnav-links" style={s.nav}>
-        {PAGES.map(page => (
-          <a key={page.key} href={`#/${page.path}`} style={{ ...s.link, ...(page.key === active ? s.linkActive : {}) }}
-            aria-current={page.key === active ? "page" : undefined}>
-            {page.label}
-            {badges[page.key] && <span style={s.navBadge}>{badges[page.key]}</span>}
-          </a>
-        ))}
+        {PAGES.map(page => {
+          let look = s.link, ariaCurrent;
+          if (page.key === active) {
+            look = { ...s.link, ...s.linkActive };
+            ariaCurrent = "page";
+          }
+          return (
+            <a key={page.key} href={`#/${page.path}`} style={look} aria-current={ariaCurrent}>
+              {page.label}
+              {badges[page.key] && <span style={s.navBadge}>{badges[page.key]}</span>}
+            </a>
+          );
+        })}
       </nav>
 
       <div style={s.right}>

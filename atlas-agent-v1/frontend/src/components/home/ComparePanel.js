@@ -17,7 +17,11 @@ import { C, ui } from "../../styles/theme";
 const MEASURES = [["boe", "Total", "boe"], ["liquids", "Liquids", "bbl"], ["gas", "Gas", "10³m³"], ["water", "Water", "m³"]];
 const RANGES = [["12", "1-yr", 12], ["36", "3-yr", 36], ["all", "All", null]];
 const daysIn = m => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
-const share = (part, total) => (total > 0 ? (part / total) * 100 : null);
+// a part's share of the total in %, or null without a total
+const share = (part, total) => {
+  if (total > 0) return (part / total) * 100;
+  return null;
+};
 
 export default function ComparePanel({ operators, picked = [], query, rate, dataVersion, picker, onMore }) {
   const [data, setData] = useState(null);
@@ -52,7 +56,9 @@ export default function ComparePanel({ operators, picked = [], query, rate, data
     while (last >= 0 && !reported(last)) last--;
     const all = data.months.slice(0, last + 1);
     const count = RANGES.find(([k]) => k === range)[2];
-    const from = count ? Math.max(0, all.length - count) : 0;
+    // the range's first month (All starts at the first)
+    let from = 0;
+    if (count) from = Math.max(0, all.length - count);
     // the measures either operator has any volume of, over all its months (Total always)
     const has = new Set(MEASURES.map(([k]) => k).filter(k => k === "boe" || per.some(p => p.some(r => r[k] > 0))));
     return { per, all, from, has, wells: data.groups.map(g => g.wells) };
@@ -60,19 +66,28 @@ export default function ComparePanel({ operators, picked = [], query, rate, data
 
   if (!ready) {
     // what's missing: every operator is on the map (none picked), or one more is needed; the same picks as Filters
-    const ask = picked.length === 1 ? `Pick one more operator.` : "Pick two operators.";
+    let ask = "Pick two operators.";
+    if (picked.length === 1) ask = "Pick one more operator.";
     return <div style={s.stack}><span style={ui.muted}>{ask}</span>{picker}</div>;
   }
   if (error) return <div style={s.stack}><div style={ui.alert}>{error}</div></div>;
   if (!view) return <div style={s.stack}><span style={ui.muted}>Loading…</span></div>;
   const { per, all, from, has, wells } = view;
-  const measure = has.has(chosenMeasure) ? chosenMeasure : "boe";  // a measure neither operator has falls back to Total
+  // a measure neither operator has falls back to Total
+  let measure = "boe";
+  if (has.has(chosenMeasure)) measure = chosenMeasure;
   if (!all.length) return <div style={s.stack}><span style={ui.muted}>No prod. from either on the map.</span></div>;
 
   const months = all.slice(from);
   const [, , unitBase] = MEASURES.find(([k]) => k === measure);
-  const unit = rate === "day" ? `${unitBase}/d` : `${unitBase}/mo`;
-  const scaled = (v, i) => (v == null ? null : rate === "day" ? v : v * daysIn(all[i]));
+  let unit = `${unitBase}/mo`;
+  if (rate === "day") unit = `${unitBase}/d`;
+  // the series are per day; a monthly rate multiplies by the month's days
+  const scaled = (v, i) => {
+    if (v == null) return null;
+    if (rate === "day") return v;
+    return v * daysIn(all[i]);
+  };
   const at = (o, i, k = measure) => scaled(per[o][i][k], i);
   const lines = operators.map((op, o) => ({ key: op.name, label: op.name, color: op.colour,
                                             values: months.map((_, j) => at(o, from + j)) }));
@@ -82,28 +97,48 @@ export default function ComparePanel({ operators, picked = [], query, rate, data
   const days = months.reduce((t, m) => t + daysIn(m), 0);
   const figures = operators.map((_, o) => {
     const boe = sum(o, "boe"), liquids = sum(o, "liquids"), water = sum(o, "water");
+    // YoY needs a month a year before the last
+    let year = null;
+    if (yearAgo >= 0) year = pctChange(at(o, end), at(o, yearAgo));
+    // the average: per day over the range's days, or per month over its months
+    const total = sum(o, measure);
+    let average = total / months.length;
+    if (rate === "day") average = total / days;
     return {
       latest: at(o, end),
-      year: yearAgo >= 0 ? pctChange(at(o, end), at(o, yearAgo)) : null,
-      average: rate === "day" ? sum(o, measure) / days : sum(o, measure) / months.length,
+      year,
+      average,
       liquids: share(liquids, boe),
       cut: share(water, water + liquids / BBL_PER_M3),
       wells: wells[o],
       reporting: per[o][end].reporting
     };
   });
-  const pct = v => (v == null ? "—" : `${v.toFixed(v < 10 ? 1 : 0)}%`);
-  const num = v => (v == null ? "—" : whole(v));
+  // a missing figure shows as a dash; a share has one decimal under 10 %
+  const pct = v => {
+    if (v == null) return "—";
+    if (v < 10) return `${v.toFixed(1)}%`;
+    return `${v.toFixed(0)}%`;
+  };
+  const num = v => {
+    if (v == null) return "—";
+    return whole(v);
+  };
+  const change = v => {
+    if (v == null) return "—";
+    return signedPct(v);
+  };
   const rows = [
     { label: monthLabel(all[end]), sub: unit, cells: figures.map(f => num(f.latest)) },
-    { label: "YoY", cells: figures.map(f => (f.year == null ? "—" : signedPct(f.year))),
+    { label: "YoY", cells: figures.map(f => change(f.year)),
       colours: figures.map(f => changeColor(f.year, measure !== "water")) },
-    { label: "Avg", sub: unit, cells: figures.map(f => num(f.average)) },
-    ...(has.has("liquids") ? [{ label: "Liquids", sub: "% of boe", cells: figures.map(f => pct(f.liquids)) }] : []),
-    ...(has.has("water") ? [{ label: "WC", sub: null, cells: figures.map(f => pct(f.cut)) }] : []),
-    { label: "Wells · reporting", sub: monthLabel(all[end]),
-      cells: figures.map(f => `${whole(f.wells)} · ${whole(f.reporting)}`) }
+    { label: "Avg", sub: unit, cells: figures.map(f => num(f.average)) }
   ];
+  // the liquids and water rows only when either operator has some
+  if (has.has("liquids")) rows.push({ label: "Liquids", sub: "% of boe", cells: figures.map(f => pct(f.liquids)) });
+  if (has.has("water")) rows.push({ label: "WC", sub: null, cells: figures.map(f => pct(f.cut)) });
+  rows.push({ label: "Wells · reporting", sub: monthLabel(all[end]),
+              cells: figures.map(f => `${whole(f.wells)} · ${whole(f.reporting)}`) });
 
   return (
     <div style={s.stack}>
@@ -140,10 +175,14 @@ export default function ComparePanel({ operators, picked = [], query, rate, data
 function Chips({ label, options, value, onChange }) {
   return (
     <div style={s.chips} role="group" aria-label={label}>
-      {options.map(([key, text]) => (
-        <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}
-          style={{ ...ui.chip, padding: "3px 10px", ...(value === key ? ui.chipOn : {}) }}>{text}</button>
-      ))}
+      {options.map(([key, text]) => {
+        let style = { ...ui.chip, padding: "3px 10px" };
+        if (value === key) style = { ...style, ...ui.chipOn };
+        return (
+          <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}
+            style={style}>{text}</button>
+        );
+      })}
     </div>
   );
 }

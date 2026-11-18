@@ -41,12 +41,19 @@ export default function LoginPage({ onSignIn }) {
         {accounts?.length > 0 && (
           <div style={s.dev}>
             <span style={ui.label}>Test accounts</span>
-            {accounts.map(a => (
-              <button key={a.id} type="button" className="bench-row" style={s.account} onClick={() => onSignIn(a)}>
-                <span style={s.org}>{a.organization}</span>
-                <span style={{ ...s.role, ...(a.role === "admin" ? s.admin : {}) }}>{a.role === "admin" ? "Admin" : "Member"}</span>
-              </button>
-            ))}
+            {accounts.map(a => {
+              let roleStyle = s.role, roleLabel = "Member";
+              if (a.role === "admin") {
+                roleStyle = { ...s.role, ...s.admin };
+                roleLabel = "Admin";
+              }
+              return (
+                <button key={a.id} type="button" className="bench-row" style={s.account} onClick={() => onSignIn(a)}>
+                  <span style={s.org}>{a.organization}</span>
+                  <span style={roleStyle}>{roleLabel}</span>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

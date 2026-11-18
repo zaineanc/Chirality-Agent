@@ -27,23 +27,56 @@ import InfoTip from "../common/InfoTip";
 // item (a well's or facility's /map/detail when one is open instead of the whole operator; rows are then its months) }
 export const PROVINCES = { All: "All", AB: "Alberta", SK: "Saskatchewan", BC: "British Columbia" };
 const MEASURES = [["production", "Total"], ["oil", "Oil"], ["gas", "Gas"], ["water", "Water"]];
+// The column that tells whether the operator has each measure (total production is always offered)
+const MEASURE_COLUMN = { oil: "oil_m3", gas: "gas_e3m3", water: "water_produced_m3" };
 const COMPARE = [["value", "Value"], ["change", "MoM"], ["pct", "MoM %"]];
 const DEAL_KEY = { label: "Deal (10+ fac. or merger)", color: C.textSoft, dashed: true };
-const at = (series, i) => (i >= 0 && i < series.length ? series[i] : null);
+// series[i], or null outside the series (before its first month or after its last)
+const at = (series, i) => {
+  if (i >= 0 && i < series.length) return series[i];
+  return null;
+};
+// format(v), or null when there is no value (the tile or rail then shows its blank)
+const formatOrNull = (v, format) => {
+  if (v == null) return null;
+  return format(v);
+};
+// "+" before a positive number (a negative one carries its own "-")
+const plus = v => {
+  if (v > 0) return "+";
+  return "";
+};
+// The decimals a tick label needs at this step between ticks: one below 1, none above
+const tickDigits = step => {
+  if (step < 1) return 1;
+  return 0;
+};
+// The same for a ratio's ticks, which can be finer still
+const ratioDigits = step => {
+  if (step < 0.1) return 2;
+  return tickDigits(step);
+};
+// The rate's short unit: "d" per day, "mo" per month
+const rateSuffix = rate => {
+  if (rate === "day") return "d";
+  return "mo";
+};
 const ratio = v => v.toFixed(2);
 const pct2 = v => `${v.toFixed(2)}%`;
 const MONTH = { key: "month", label: "Month", value: ({ r }) => r.month, format: monthLabel };
 const monthRows = shown => shown.map((r, i) => ({ r, i }));
 const lastMonth = ctx => monthLabel(ctx.rows[ctx.end].month);
+// The latest two months are preliminary (operators still revise them)
+const isPreliminary = ctx => ctx.end >= ctx.rows.length - 2;
 const anyIn = (rows, ...keys) => rows.some(r => keys.some(k => r[k] > 0));  // any month (of all) with one of these
 // the measures the operator has (total production always)
-const measuresOf = rows => MEASURES.filter(([key]) => key === "production" || (key === "oil" ? anyIn(rows, "oil_m3")
-  : key === "gas" ? anyIn(rows, "gas_e3m3") : anyIn(rows, "water_produced_m3")));
+const measuresOf = rows => MEASURES.filter(([key]) => key === "production" || anyIn(rows, MEASURE_COLUMN[key]));
 const hasDeals = ctx => !ctx.item && dealMarks(ctx.deals || [], ctx.rows.map(r => r.month)).length > 0;
 const rangeText = ctx => `${monthLabel(ctx.shown[0].month)} – ${monthLabel(ctx.shown[ctx.shown.length - 1].month)}`;
 const waterCutOf = r => {  // water ÷ (water + oil + condensate), by volume
   const w = r.water_produced_m3, l = r.oil_m3 + r.condensate_m3;
-  return w + l > 0 ? (w / (w + l)) * 100 : null;
+  if (w + l > 0) return (w / (w + l)) * 100;
+  return null;
 };
 
 // The four tiles of a monthly quantity: the last month shown, its change vs the month before and vs the same month a
@@ -53,14 +86,20 @@ function quantityTiles(ctx, { label, total, unit, upIsGood = true }) {
   const series = rows.map(r => perRate(total(r), r.days, rate));
   const latest = at(series, end), prev = at(series, end - 1), year = at(series, end - 12);
   const u = unitFor(unit, rate), short = u.replace("average ", "");
-  const changeTile = (key, against, row) => ({
-    key, label: key === "month" ? "MoM" : "YoY",
-    change: { pct: latest != null && against ? pctChange(latest, against) : null, upIsGood },
-    sub: latest != null && against != null ? `${signed(latest - against)} ${short}` : "n/a"
-  });
+  const changeTile = (key, against, row) => {
+    let tileLabel = "YoY";
+    if (key === "month") tileLabel = "MoM";
+    // no % change from a zero month; the difference still shows
+    let pct = null;
+    if (latest != null && against) pct = pctChange(latest, against);
+    let sub = "n/a";
+    if (latest != null && against != null) sub = `${signed(latest - against)} ${short}`;
+    return { key, label: tileLabel, change: { pct, upIsGood }, sub };
+  };
+  let badge = null;
+  if (isPreliminary(ctx)) badge = "prelim.";
   return [
-    { key: "latest", label: `${label} · ${lastMonth(ctx)}`, value: latest == null ? null : whole(latest), unit: u,
-      badge: end >= rows.length - 2 ? "prelim." : null },
+    { key: "latest", label: `${label} · ${lastMonth(ctx)}`, value: formatOrNull(latest, whole), unit: u, badge },
     changeTile("month", prev, rows[end - 1]),
     changeTile("year", year, rows[end - 12]),
     { key: "avg", label: "Avg", value: whole(rangeRate(shown.reduce((t, r) => t + total(r), 0), shown, rate)),
@@ -73,9 +112,10 @@ const PRODUCTS = [
   { key: "total", label: "Total", unit: "boe", of: boeOf },
   { key: "oil", label: "Oil", unit: "bbl", of: r => r.oil_m3 * BBL_PER_M3 },
   { key: "cond", label: "Condensate", unit: "bbl", of: r => r.condensate_m3 * BBL_PER_M3, cond: true },
-  { key: "gas", label: "Gas", unit: "10³m³", of: r => r.gas_e3m3, sub: (v, rate) => `≈ ${whole(v * MCF_PER_E3M3 / 1000)} MMcf/${rate === "day" ? "d" : "mo"}` },
+  { key: "gas", label: "Gas", unit: "10³m³", of: r => r.gas_e3m3,
+    sub: (v, rate) => `≈ ${whole(v * MCF_PER_E3M3 / 1000)} MMcf/${rateSuffix(rate)}` },
   { key: "water", label: "Water", unit: "bbl", of: r => r.water_produced_m3 * BBL_PER_M3, upIsGood: false,
-    sub: (v, rate, row) => { const cut = waterCutOf(row); return cut == null ? null : `WC ${cut.toFixed(0)}%`; } }
+    sub: (v, rate, row) => formatOrNull(waterCutOf(row), cut => `WC ${cut.toFixed(0)}%`) }
 ];
 
 function summary(ctx) {
@@ -84,10 +124,15 @@ function summary(ctx) {
   const months = shown.map(r => r.month);
   const figures = PRODUCTS.filter(p => p.key === "total" || rows.some(r => p.of(r) > 0)).map(p => {
     const series = rows.map(r => perRate(p.of(r), r.days, rate));
-    const change = (a, b) => (a != null && b != null ? { pct: pctChange(a, b), abs: a - b } : null);
+    const change = (a, b) => {
+      if (a == null || b == null) return null;
+      return { pct: pctChange(a, b), abs: a - b };
+    };
+    let latestSub = null;
+    if (p.sub) latestSub = p.sub(at(series, end), rate, endRow);
     return {
       key: p.key, label: p.label, unit: unitFor(p.unit, rate),
-      latest: at(series, end), latestSub: p.sub ? p.sub(at(series, end), rate, endRow) : null,
+      latest: at(series, end), latestSub,
       vsMonth: change(at(series, end), at(series, end - 1)), vsYear: change(at(series, end), at(series, end - 12)),
       range: rangeRate(shown.reduce((t, r) => t + p.of(r), 0), shown, rate),
       trend: series.slice(startAt, end + 1), trendMonths: months, upIsGood: p.upIsGood !== false
@@ -101,33 +146,53 @@ function summary(ctx) {
     mixOf(monthLabel(endRow.month), endRow.oil_m3 * BBL_PER_M3, endRow.condensate_m3 * BBL_PER_M3, endRow.gas_e3m3 * BOE_PER_E3M3),
     mixOf("Range", sumOf(r => r.oil_m3) * BBL_PER_M3, sumOf(r => r.condensate_m3) * BBL_PER_M3, sumOf(r => r.gas_e3m3) * BOE_PER_E3M3)
   ];
-  // The mix as numbers: each product's boe in the last month shown and over the range, and its share
+  // The mix as numbers: each product's boe in the last month shown and over the range, and its share (of the Total
+  // row, the last one; no share when that total is zero)
   const mixRows = [
     ...mix[0].parts.map((part, k) => ({ label: part.label, values: mix.map(bar => bar.parts[k].value) })),
     { label: "Total", values: mix.map(bar => bar.parts.reduce((t, p) => t + p.value, 0)) }
   ].filter(row => row.values.some(v => v > 0)).map((row, _, all) => ({
-    ...row, shares: row.values.map((v, b) => { const sum = all[all.length - 1].values[b]; return sum > 0 ? (v / sum) * 100 : null; })
+    ...row, shares: row.values.map((v, b) => {
+      const sum = all[all.length - 1].values[b];
+      if (sum > 0) return (v / sum) * 100;
+      return null;
+    })
   }));
   const total = figures[0];
-  // Active wells = producing + injection / disposal, by current status (one per licence, as on the map)
+  // Active wells = producing + injection / disposal, by current status (one per licence, as on the map): "…" while they
+  // load, nothing when they couldn't be loaded (an empty object)
   const w = ctx.wells, n = k => (w && w[k]) || 0;
+  let wellsValue = null, wellsSub = null;
+  if (w == null) {
+    wellsValue = "…";
+  } else if (Object.keys(w).length) {
+    wellsValue = whole(n("producing") + n("injection"));
+    wellsSub = `${whole(n("producing"))} prod. · ${whole(n("injection"))} inj./disp.`;
+  }
   const wellTiles = [{
     key: "wells", label: <>Active wells<InfoTip label="About active wells">Producing + injection/disposal, by current status; one per licence, as on the map.</InfoTip></>,
-    value: w == null ? "…" : Object.keys(w).length ? whole(n("producing") + n("injection")) : null,
-    sub: w && Object.keys(w).length ? `${whole(n("producing"))} prod. · ${whole(n("injection"))} inj./disp.` : null
+    value: wellsValue,
+    sub: wellsSub
   }];
-  const kpis = ctx.item ? itemTiles(ctx.item) : wellTiles;
+  // one well or facility: its own tiles instead of the operator's wells
+  let kpis = wellTiles;
+  if (ctx.item) kpis = itemTiles(ctx.item);
   const liquids = mix[0].parts.slice(0, 2).reduce((t, p) => t + p.value, 0) / (mix[0].parts.reduce((t, p) => t + p.value, 0) || 1);
   return {
     key: "summary", label: "Summary",
-    rail: { value: total.latest == null ? null : whole(total.latest), sub: `${total.unit} · ${lastMonth(ctx)}` },
+    rail: { value: formatOrNull(total.latest, whole), sub: `${total.unit} · ${lastMonth(ctx)}` },
     kpis, flow: true,
-    render: height => (
-      <div style={height ? { ...s.summary, height, overflowY: "auto" } : s.summary}>
-        <KeyFigures rows={figures} columns={{ latest: lastMonth(ctx), preliminary: end >= rows.length - 2 }} />
-        <MixBars title={`Mix (boe) · liquids ${(liquids * 100).toFixed(0)}% · ${lastMonth(ctx)}`} bars={mix} />
-      </div>
-    ),
+    render: height => {
+      // in the stage it scrolls inside the height given; on a phone (no height) it takes its own
+      let style = s.summary;
+      if (height) style = { ...s.summary, height, overflowY: "auto" };
+      return (
+        <div style={style}>
+          <KeyFigures rows={figures} columns={{ latest: lastMonth(ctx), preliminary: isPreliminary(ctx) }} />
+          <MixBars title={`Mix (boe) · liquids ${(liquids * 100).toFixed(0)}% · ${lastMonth(ctx)}`} bars={mix} />
+        </div>
+      );
+    },
     table: {
       file: ctx.fileFor("production_mix", false), rows: mixRows,
       columns: [
@@ -145,15 +210,23 @@ function summary(ctx) {
 // it is (a facility)
 export function itemTiles(d) {
   const tile = (key, label, value, sub) => ({ key, label, value: value || "—", sub, text: true });
-  const status = tile("status", "Status", d.status && d.status[0].toUpperCase() + d.status.slice(1),
-                      d.province ? PROVINCES[d.province] : null);
-  const operator = tile("operator", "Operator", d.operator_name || d.operator, d.operator_name ? d.operator : null);
+  let provinceName = null;
+  if (d.province) provinceName = PROVINCES[d.province];
+  const status = tile("status", "Status", d.status && d.status[0].toUpperCase() + d.status.slice(1), provinceName);
+  // the operator's name over its code; the code alone when there is no name
+  let operatorCode = null;
+  if (d.operator_name) operatorCode = d.operator;
+  const operator = tile("operator", "Operator", d.operator_name || d.operator, operatorCode);
   if (d.kind === "facility") {
+    let wellCount = null;
+    if (d.wells?.length) wellCount = whole(d.wells.length);
     return [status, operator, tile("type", "Type", d.type, d.id),
-            { ...tile("wells", "Wells", d.wells?.length ? whole(d.wells.length) : null, d.location), text: false }];
+            { ...tile("wells", "Wells", wellCount, d.location), text: false }];
   }
   const spud = d.spud_dates?.[0];
-  return [status, operator, tile("field", "Field", d.field, d.formations?.length ? d.formations.join(", ") : null),
+  let formations = null;
+  if (d.formations?.length) formations = d.formations.join(", ");
+  return [status, operator, tile("field", "Field", d.field, formations),
           tile("spud", "Spud", spud, d.location)];
 }
 
@@ -161,7 +234,8 @@ export function itemTiles(d) {
 const vsLastMonth = (values, mode) => values.map((v, i) => {
   if (i === 0 || v == null || values[i - 1] == null) return null;
   if (mode === "change") return v - values[i - 1];
-  return values[i - 1] ? ((v - values[i - 1]) / values[i - 1]) * 100 : null;
+  if (!values[i - 1]) return null;  // no % change from a zero month
+  return ((v - values[i - 1]) / values[i - 1]) * 100;
 });
 
 function productionLines(measure, rows, rate) {
@@ -187,61 +261,105 @@ const QUANTITY = {
   water: { label: "Water", unit: "m³", total: r => r.water_produced_m3, upIsGood: false }
 };
 
+// How each Compare mode draws the chart and fills the table: the values themselves, their change vs the month before
+// (in the measure's unit) or that change in %. name: the measure's label, unit: its unit
+function compareMode(mode, name, unit) {
+  if (mode === "value") {
+    return { format: whole, formatEnd: compact, tickFormat: undefined, chartUnit: unit, yTitle: `${name} (${unit})`,
+             suffix: "", digits: 1 };
+  }
+  if (mode === "change") {
+    return { format: signed, formatEnd: v => `${plus(v)}${compact(v)}`,
+             tickFormat: (v, step) => `${plus(v)}${tickLabel(v, step)}`, chartUnit: unit,
+             yTitle: `${name} MoM (${unit})`, suffix: " MoM", digits: 1 };
+  }
+  return { format: signedPct, formatEnd: signedPct,
+           tickFormat: (v, step) => `${plus(v)}${v.toFixed(tickDigits(step))}%`, chartUnit: "",
+           yTitle: `${name} MoM (%)`, suffix: " MoM %", digits: 2 };
+}
+
 function production(ctx) {
   const { rows, shown, startAt, end, rate, opts } = ctx;
   const measures = measuresOf(rows);
-  const measure = measures.some(([key]) => key === opts.measure) ? opts.measure : "production", mode = opts.compare;
+  // the measure picked, or total production when this operator (or item) doesn't have it
+  let measure = "production";
+  if (measures.some(([key]) => key === opts.measure)) measure = opts.measure;
+  const mode = opts.compare;
   const deals = hasDeals(ctx);
   const full = productionLines(measure, rows, rate);
   const cut = values => values.slice(startAt, end + 1);
-  const series = full.series.map(x => ({ ...x, values: cut(mode === "value" ? x.values : vsLastMonth(x.values, mode)) }));
+  // the change is taken over every month, so the first month of the range still has one
+  const series = full.series.map(x => {
+    let values = x.values;
+    if (mode !== "value") values = vsLastMonth(x.values, mode);
+    return { ...x, values: cut(values) };
+  });
   const pcts = Object.fromEntries(full.series.map(x => [x.key, { values: cut(x.values), pct: cut(vsLastMonth(x.values, "pct")) }]));
-  const format = mode === "value" ? whole : mode === "change" ? signed : signedPct;
-  const tickFormat = mode === "pct" ? (v, step) => `${v > 0 ? "+" : ""}${v.toFixed(step < 1 ? 1 : 0)}%`
-    : mode === "change" ? (v, step) => `${v > 0 ? "+" : ""}${tickLabel(v, step)}` : undefined;
+  const shownAs = compareMode(mode, QUANTITY[measure].label, full.unit);
+  const format = shownAs.format;
+  // The hover's second line: beside a value its MoM %; beside a change the value it is a change of
   const detail = (key, i) => {
     const c = pcts[key];
     if (!c) return null;
-    if (mode === "value") return c.pct[i] == null ? null : `${signedPct(c.pct[i])} MoM`;
-    return c.values[i] == null ? null : `of ${whole(c.values[i])}`;
+    if (mode === "value") return formatOrNull(c.pct[i], pct => `${signedPct(pct)} MoM`);
+    return formatOrNull(c.values[i], value => `of ${whole(value)}`);
   };
   const totalSeries = rows.map(r => perRate(boeOf(r), r.days, rate));
   const yearChange = pctChange(at(totalSeries, end), at(totalSeries, end - 12));
   const months = shown.map(r => r.month);
-  const suffix = mode === "value" ? "" : mode === "change" ? " MoM" : " MoM %";
   const has = shown.some(r => boeOf(r) || r.water_produced_m3);
-  const marks = deals && opts.deals === "on" ? dealMarks(ctx.deals, months) : [];
+  let marks = [];
+  if (deals && opts.deals === "on") marks = dealMarks(ctx.deals, months);
+  // Show only when there is more than one measure to pick; Deals only when the range has deal marks to show
+  const controls = [];
+  if (measures.length > 1) controls.push({ key: "measure", label: "Show", options: measures, value: measure });
+  controls.push({ key: "compare", label: "Compare", options: COMPARE, value: mode });
+  if (deals) {
+    controls.push({ key: "deals", label: "Deals", options: [["on", "On"], ["off", "Off"]], value: opts.deals });
+  }
+  const legend = [];
+  if (series.length > 1) legend.push(...series);
+  if (marks.length) legend.push(DEAL_KEY);
+  let where = "";
+  if (ctx.province !== "All") where = ` in ${ctx.province}`;
+  let empty = null;
+  if (!has) empty = `No prod.${where} in range.`;
+  let file = `${measure}_${mode}`;
+  if (mode === "value") file = measure;
+  let actions = null;
+  if (!ctx.item) {  // the full monthly files are the operator's: none for one well or facility
+    let exportLabel = "All columns (zip)";
+    if (ctx.exporting) exportLabel = "Exporting…";
+    actions = (
+      <button type="button" style={ui.linkBtn} disabled={ctx.exporting} onClick={ctx.exportAll}>
+        <Icon as={FileArchive} />{exportLabel}
+      </button>
+    );
+  }
   return {
     key: "production", label: "Production",
-    rail: { value: yearChange == null ? null : signedPct(yearChange), sub: "total YoY",
+    rail: { value: formatOrNull(yearChange, signedPct), sub: "total YoY",
             trend: cut(totalSeries) },
     has: rows.some(r => boeOf(r) > 0 || r.water_produced_m3 > 0),
     kpis: quantityTiles(ctx, QUANTITY[measure]),
-    controls: [...(measures.length > 1 ? [{ key: "measure", label: "Show", options: measures, value: measure }] : []),
-               { key: "compare", label: "Compare", options: COMPARE, value: mode },
-               ...(deals ? [{ key: "deals", label: "Deals", options: [["on", "On"], ["off", "Off"]], value: opts.deals }] : [])],
-    legend: [...(series.length > 1 ? series : []), ...(marks.length ? [DEAL_KEY] : [])],
-    empty: has ? null : `No prod.${ctx.province === "All" ? "" : ` in ${ctx.province}`} in range.`,
+    controls,
+    legend,
+    empty,
     render: height => (
-      <TimeSeriesChart months={months} series={series} unit={mode === "pct" ? "" : full.unit} formatValue={format}
-        yTitle={mode === "pct" ? `${QUANTITY[measure].label} MoM (%)` : mode === "change" ? `${QUANTITY[measure].label} MoM (${full.unit})`
-          : `${QUANTITY[measure].label} (${full.unit})`}
-        includeZero={mode !== "value"} tickFormat={tickFormat} detail={detail} height={height} marks={marks}
-        formatEnd={mode === "pct" ? signedPct : mode === "change" ? v => `${v > 0 ? "+" : ""}${compact(v)}` : compact} />
+      <TimeSeriesChart months={months} series={series} unit={shownAs.chartUnit} formatValue={format}
+        yTitle={shownAs.yTitle}
+        includeZero={mode !== "value"} tickFormat={shownAs.tickFormat} detail={detail} height={height} marks={marks}
+        formatEnd={shownAs.formatEnd} />
     ),
     table: {
-      file: ctx.fileFor(mode === "value" ? measure : `${measure}_${mode}`), rows: monthRows(shown), newestFirst: true,
+      file: ctx.fileFor(file), rows: monthRows(shown), newestFirst: true,
       columns: [
         MONTH,
         { key: "province", label: "Province", value: () => PROVINCES[ctx.province], csvOnly: true },
-        ...series.map(x => ({ key: x.key, label: `${x.label} (${full.unit})${suffix}`, value: ({ i }) => x.values[i], format,
-                              digits: mode === "pct" ? 2 : 1 }))
+        ...series.map(x => ({ key: x.key, label: `${x.label} (${full.unit})${shownAs.suffix}`,
+                              value: ({ i }) => x.values[i], format, digits: shownAs.digits }))
       ],
-      actions: ctx.item ? null : (
-        <button type="button" style={ui.linkBtn} disabled={ctx.exporting} onClick={ctx.exportAll}>
-          <Icon as={FileArchive} />{ctx.exporting ? "Exporting…" : "All columns (zip)"}
-        </button>
-      )
+      actions
     }
   };
 }
@@ -265,7 +383,11 @@ export function areaTotals(areas, shown, province, rate) {
     totals.set(key, t);
   }
   const days = shown.reduce((sum, r) => sum + r.days, 0);
-  const scale = total => (rate === "day" ? total / days : total / shown.length);
+  // per day: the range's total over its days; per month: over its months
+  const scale = total => {
+    if (rate === "day") return total / days;
+    return total / shown.length;
+  };
   const sum = [...totals.values()].reduce((t, a) => t + Math.max(0, a.boe), 0);
   return [...totals.values()].filter(t => t.boe > 0).sort((a, b) => b.boe - a.boe)
     .map(a => ({ ...a, value: scale(a.boe), share: (a.boe / sum) * 100 }));
@@ -277,28 +399,54 @@ function areas(ctx) {
   const both = new Set(all.map(a => a.province)).size > 1;
   const top3 = all.slice(0, 3).reduce((t, a) => t + a.share, 0);
   const facilities = all.reduce((t, a) => t + (a.facilities || 0), 0);
-  const label = a => (both ? `${a.name} (${a.province})` : a.name);
+  // an area's name, with its province when the areas span more than one
+  const label = a => {
+    if (both) return `${a.name} (${a.province})`;
+    return a.name;
+  };
   const latest = lastMonth(ctx);
-  return {
-    key: "areas", label: "Areas", has: ctx.areasLoading || areaRank.length > 0,
-    rail: all.length ? { value: all[0].name, sub: `${all[0].share.toFixed(0)}% of prod.` }
-      : { value: ctx.areasLoading ? "Loading…" : null, sub: "top area" },
-    kpis: all.length ? [
+  // a click on an area opens it on the map, when the page can
+  const clickOf = a => {
+    if (!ctx.showArea) return null;
+    return () => ctx.showArea(a);
+  };
+  // The top area on the rail and the tiles; while the areas load (or when there are none) only the rail's line is left
+  let rail = { value: null, sub: "top area" };
+  let kpis = [];
+  let empty = "No area data in range.";
+  if (all.length) {
+    rail = { value: all[0].name, sub: `${all[0].share.toFixed(0)}% of prod.` };
+    kpis = [
       { key: "count", label: "Areas", value: whole(all.length), sub: rangeText(ctx) },
       { key: "top", label: "Top area", value: label(all[0]), sub: `${all[0].share.toFixed(1)}% · ${whole(all[0].value)} ${unit}` },
       { key: "top3", label: "Top 3", value: `${top3.toFixed(0)}%`, sub: "of prod." },
       { key: "fac", label: `Reporting fac. · ${latest}`, value: whole(facilities) }
-    ] : [],
-    empty: all.length ? null : ctx.areasLoading ? "Loading areas…" : "No area data in range.",
+    ];
+    empty = null;
+  } else if (ctx.areasLoading) {
+    rail = { value: "Loading…", sub: "top area" };
+    empty = "Loading areas…";
+  }
+  return {
+    key: "areas", label: "Areas", has: ctx.areasLoading || areaRank.length > 0,
+    rail,
+    kpis,
+    empty,
     flow: true,  // on a phone the pie and the bars stack at their own height (the page scrolls)
     render: height => {
-      const fit = height ? Math.max(4, Math.floor((height - 8) / 25) - 1) : 10;  // rows of ~25px, one kept for "Other"
-      const items = all.slice(0, fit).map((a, k) => ({
-        key: `${a.name}|${a.province}`, label: label(a), value: a.value, share: a.share / 100,
-        detail: [`${a.province} · #${k + 1} of ${whole(all.length)} · ${rangeText(ctx)}`,
-                 `${a.facilities ? whole(a.facilities) : "No"} reporting fac. · ${latest}`],
-        onClick: ctx.showArea ? () => ctx.showArea(a) : null
-      }));
+      // as many rows of ~25px as fit, one kept for "Other"; ten on a phone
+      let fit = 10;
+      if (height) fit = Math.max(4, Math.floor((height - 8) / 25) - 1);
+      const items = all.slice(0, fit).map((a, k) => {
+        let reporting = "No";
+        if (a.facilities) reporting = whole(a.facilities);
+        return {
+          key: `${a.name}|${a.province}`, label: label(a), value: a.value, share: a.share / 100,
+          detail: [`${a.province} · #${k + 1} of ${whole(all.length)} · ${rangeText(ctx)}`,
+                   `${reporting} reporting fac. · ${latest}`],
+          onClick: clickOf(a)
+        };
+      });
       const rest = all.slice(fit);
       if (rest.length) {
         const boe = rest.reduce((t, a) => t + a.value, 0), share = rest.reduce((t, a) => t + a.share, 0);
@@ -313,14 +461,16 @@ function areas(ctx) {
       const own = all.filter(a => coloured.has(keyOf(a)))
         .sort((a, b) => PIE_COLOURS.indexOf(coloured.get(keyOf(a))) - PIE_COLOURS.indexOf(coloured.get(keyOf(b))));
       const others = all.filter(a => !coloured.has(keyOf(a)));
-      const slices = [
-        ...own.map(a => ({ key: keyOf(a), label: label(a), value: a.value, share: a.share, color: coloured.get(keyOf(a)),
-                           onClick: ctx.showArea ? () => ctx.showArea(a) : null })),
-        ...(others.length ? [{ key: "other", label: `Other (${others.length} areas)`, muted: true, color: PIE_OTHER,
-          value: others.reduce((t, a) => t + a.value, 0), share: others.reduce((t, a) => t + a.share, 0) }] : [])
-      ];
-      // the pie as large as the space leaves beside its legend (rows of ~25 px, the readout line and gaps)
-      const size = height ? Math.max(120, Math.min(260, height - 26 * slices.length - 56)) : 220;
+      const slices = own.map(a => ({ key: keyOf(a), label: label(a), value: a.value, share: a.share,
+                                     color: coloured.get(keyOf(a)), onClick: clickOf(a) }));
+      if (others.length) {
+        slices.push({ key: "other", label: `Other (${others.length} areas)`, muted: true, color: PIE_OTHER,
+          value: others.reduce((t, a) => t + a.value, 0), share: others.reduce((t, a) => t + a.share, 0) });
+      }
+      // the pie as large as the space leaves beside its legend (rows of ~25 px, the readout line and gaps); 220 on a
+      // phone
+      let size = 220;
+      if (height) size = Math.max(120, Math.min(260, height - 26 * slices.length - 56));
       return (
         <div style={s.areas}>
           <div style={s.pie}><PieChart slices={slices} format={whole} unit={unit} size={size} /></div>
@@ -352,48 +502,87 @@ function water(ctx) {
     { key: "water_injected_m3", label: "Injected", color: ORANGE },
     { key: "source_water_m3", label: "Source (fresh+brackish)", color: AQUA }
   ].filter(l => has(l.key)).map(l => ({ ...l, values: shown.map(r => perRate(r[l.key] || 0, r.days, rate)) }));
-  const perBoe = r => { const b = boeOf(r); return b > 0 ? (r.water_produced_m3 * BBL_PER_M3) / b : null; };
-  const sorOf = r => (r.oil_m3 > 0 && r.steam_injected_m3 > 0 ? r.steam_injected_m3 / r.oil_m3 : null);
+  const perBoe = r => {
+    const b = boeOf(r);
+    if (b > 0) return (r.water_produced_m3 * BBL_PER_M3) / b;
+    return null;
+  };
+  const sorOf = r => {  // steam injected ÷ oil, in months with both
+    if (r.oil_m3 > 0 && r.steam_injected_m3 > 0) return r.steam_injected_m3 / r.oil_m3;
+    return null;
+  };
   const steam = has("steam_injected_m3");
   const endRow = rows[end];
   const cut = waterCutOf(endRow), perBoeNow = perBoe(endRow);
   const latestOf = key => perRate(endRow[key] || 0, endRow.days, rate);
   const produced = has("water_produced_m3");
-  const options = [["volumes", "Volumes"], ...(produced ? [["perboe", "Water/boe"]] : []),
-                   ...(steam ? [["sor", "SOR"]] : [])];
-  const show = options.some(([key]) => key === opts.water) ? opts.water : "volumes";
+  const options = [["volumes", "Volumes"]];
+  if (produced) options.push(["perboe", "Water/boe"]);
+  if (steam) options.push(["sor", "SOR"]);
+  let show = "volumes";
+  if (options.some(([key]) => key === opts.water)) show = opts.water;
+  const volumes = show === "volumes";
   const ratioLine = (key, label, of) => [{ key, label, color: BLUE, values: shown.map(of) }];
-  const chartSeries = show === "perboe" ? ratioLine("perboe", "Water/boe (bbl/boe)", perBoe)
-    : show === "sor" ? ratioLine("sor", "SOR", sorOf) : lines;
+  // The chart: the volumes, or one ratio line (water per boe, or the SOR) with a ratio's decimals
+  let chartSeries = lines;
+  let yTitle = `Water (${unit})`;
+  if (show === "perboe") {
+    chartSeries = ratioLine("perboe", "Water/boe (bbl/boe)", perBoe);
+    yTitle = "Water/boe (bbl/boe)";
+  } else if (show === "sor") {
+    chartSeries = ratioLine("sor", "SOR", sorOf);
+    yTitle = "SOR";
+  }
+  let chartUnit = "";
+  if (volumes && lines.length === 1) chartUnit = unit;  // one volume line: its unit on the chart
+  let formatValue = ratio, formatEnd = ratio, tickFormat = (v, step) => v.toFixed(ratioDigits(step));
+  if (volumes) {
+    formatValue = whole;
+    formatEnd = compact;
+    tickFormat = undefined;
+  }
+  // the last tile: the steam-oil ratio for a thermal operator, else the water injected
+  let lastTile;
+  if (steam) {
+    lastTile = { key: "sor", label: "SOR", value: formatOrNull(sorOf(endRow), ratio) };
+  } else {
+    lastTile = { key: "injected", label: "Inj. water", value: whole(latestOf("water_injected_m3")), unit };
+  }
+  let controls = [];
+  if (options.length > 1) controls = [{ key: "water", label: "Show", options, value: show }];
+  let legend = null;
+  if (volumes && lines.length > 1) legend = lines;
+  let empty = null;
+  if (!lines.length) empty = "No water in range.";
+  const tableColumns = [
+    MONTH,
+    ...lines.map(l => ({ key: l.key, label: `${l.label} (${unit})`, value: ({ i }) => l.values[i], format: whole })),
+    { key: "perboe", label: "Water/boe (bbl/boe)", value: ({ r }) => perBoe(r), format: ratio, digits: 3 }
+  ];
+  if (steam) tableColumns.push({ key: "sor", label: "SOR", value: ({ r }) => sorOf(r), format: ratio, digits: 3 });
   return {
     key: "water", label: "Water", has: lines.length > 0,
-    rail: { value: cut == null ? null : `${cut.toFixed(0)}%`, sub: `WC · ${lastMonth(ctx)}`,
+    rail: { value: formatOrNull(cut, c => `${c.toFixed(0)}%`), sub: `WC · ${lastMonth(ctx)}`,
             trend: rows.slice(startAt, end + 1).map(waterCutOf) },
     kpis: [
       { key: "produced", label: `Water · ${lastMonth(ctx)}`, value: whole(latestOf("water_produced_m3")), unit },
-      { key: "cut", label: "WC", value: cut == null ? null : `${cut.toFixed(1)}%` },
-      { key: "perboe", label: "Water/boe", value: perBoeNow == null ? null : ratio(perBoeNow), unit: "bbl/boe" },
-      steam ? { key: "sor", label: "SOR", value: sorOf(endRow) == null ? null : ratio(sorOf(endRow)) }
-        : { key: "injected", label: "Inj. water", value: whole(latestOf("water_injected_m3")), unit }
+      { key: "cut", label: "WC", value: formatOrNull(cut, c => `${c.toFixed(1)}%`) },
+      { key: "perboe", label: "Water/boe", value: formatOrNull(perBoeNow, ratio), unit: "bbl/boe" },
+      lastTile
     ],
-    controls: options.length > 1 ? [{ key: "water", label: "Show", options, value: show }] : [],
-    legend: show === "volumes" && lines.length > 1 ? lines : null,
-    empty: lines.length ? null : "No water in range.",
+    controls,
+    legend,
+    empty,
     render: height => (
       <TimeSeriesChart months={months} series={chartSeries} height={height}
-        unit={show === "volumes" ? (lines.length === 1 ? unit : "") : ""}
-        yTitle={show === "volumes" ? `Water (${unit})` : show === "perboe" ? "Water/boe (bbl/boe)" : "SOR"}
-        formatValue={show === "volumes" ? whole : ratio} formatEnd={show === "volumes" ? compact : ratio}
-        tickFormat={show === "volumes" ? undefined : (v, step) => v.toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0)} />
+        unit={chartUnit}
+        yTitle={yTitle}
+        formatValue={formatValue} formatEnd={formatEnd}
+        tickFormat={tickFormat} />
     ),
     table: {
       file: ctx.fileFor("water"), rows: monthRows(shown), newestFirst: true,
-      columns: [
-        MONTH,
-        ...lines.map(l => ({ key: l.key, label: `${l.label} (${unit})`, value: ({ i }) => l.values[i], format: whole })),
-        { key: "perboe", label: "Water/boe (bbl/boe)", value: ({ r }) => perBoe(r), format: ratio, digits: 3 },
-        ...(steam ? [{ key: "sor", label: "SOR", value: ({ r }) => sorOf(r), format: ratio, digits: 3 }] : [])
-      ]
+      columns: tableColumns
     }
   };
 }
@@ -409,33 +598,56 @@ function flaring(ctx) {
     { key: "fuel_e3m3", label: "Fuel", color: AQUA }
   ].filter(l => anyIn(rows, l.key)).map(l => ({ ...l, values: shown.map(r => perRate(r[l.key] || 0, r.days, rate)) }));
   const gas = anyIn(rows, "gas_e3m3");
-  const shareOf = r => (r.gas_e3m3 > 0 ? ((r.flared_e3m3 + r.vented_e3m3) / r.gas_e3m3) * 100 : null);
+  const shareOf = r => {  // flared + vented as a % of the gas produced, in months with gas
+    if (r.gas_e3m3 > 0) return ((r.flared_e3m3 + r.vented_e3m3) / r.gas_e3m3) * 100;
+    return null;
+  };
   const endRow = rows[end];
   const latestOf = key => whole(perRate(endRow[key] || 0, endRow.days, rate));
-  const share = shareOf(endRow), shareYear = rows[end - 12] ? shareOf(rows[end - 12]) : null;
+  const share = shareOf(endRow);
+  let shareYear = null;
+  if (rows[end - 12]) shareYear = shareOf(rows[end - 12]);
   const any = shown.some(r => r.flared_e3m3 || r.vented_e3m3 || r.fuel_e3m3);
-  const show = gas ? opts.flaring : "volumes";
+  // "% of gas" only for an operator with gas
+  let show = "volumes";
+  if (gas) show = opts.flaring;
+  let shareSub = "of gas";
+  if (shareYear != null) shareSub = `of gas · ${pct2(shareYear)} yr ago`;
+  let controls = [];
+  if (gas) {
+    const options = [["volumes", "Volumes"], ["share", "% of gas"]];
+    controls = [{ key: "flaring", label: "Show", options, value: show }];
+  }
+  let legend = null;
+  if (show === "volumes" && lines.length > 1) legend = lines;
+  let empty = null;
+  if (!any) empty = "No flare, vent or fuel gas in range.";
   return {
     key: "flaring", label: "Flaring", has: lines.length > 0,
-    rail: { value: share == null ? null : pct2(share), sub: "flared+vented", trend: rows.slice(startAt, end + 1).map(shareOf) },
+    rail: { value: formatOrNull(share, pct2), sub: "flared+vented", trend: rows.slice(startAt, end + 1).map(shareOf) },
     kpis: [
       { key: "flared", label: `Flared · ${lastMonth(ctx)}`, value: latestOf("flared_e3m3"), unit },
       { key: "vented", label: "Vented", value: latestOf("vented_e3m3"), unit },
       { key: "fuel", label: "Fuel", value: latestOf("fuel_e3m3"), unit },
-      { key: "share", label: "Flared+vented", value: share == null ? null : pct2(share),
-        sub: shareYear == null ? "of gas" : `of gas · ${pct2(shareYear)} yr ago` }
+      { key: "share", label: "Flared+vented", value: formatOrNull(share, pct2), sub: shareSub }
     ],
-    controls: gas ? [{ key: "flaring", label: "Show", options: [["volumes", "Volumes"], ["share", "% of gas"]], value: show }] : [],
-    legend: show === "volumes" && lines.length > 1 ? lines : null,
-    empty: any ? null : "No flare, vent or fuel gas in range.",
-    render: height => show === "share" ? (
-      <TimeSeriesChart months={months} height={height} unit="" formatValue={pct2} formatEnd={pct2} yTitle="Flared+vented (% of gas)"
-        tickFormat={(v, step) => `${v.toFixed(step < 1 ? 1 : 0)}%`}
-        series={[{ key: "share", label: "Flared+vented % of gas", color: BLUE, values: shown.map(shareOf) }]} />
-    ) : (
-      <TimeSeriesChart months={months} series={lines} unit="" formatValue={whole} formatEnd={compact} height={height}
-        yTitle={`Gas (${unit})`} />
-    ),
+    controls,
+    legend,
+    empty,
+    render: height => {
+      if (show === "share") {
+        return (
+          <TimeSeriesChart months={months} height={height} unit="" formatValue={pct2} formatEnd={pct2}
+            yTitle="Flared+vented (% of gas)"
+            tickFormat={(v, step) => `${v.toFixed(tickDigits(step))}%`}
+            series={[{ key: "share", label: "Flared+vented % of gas", color: BLUE, values: shown.map(shareOf) }]} />
+        );
+      }
+      return (
+        <TimeSeriesChart months={months} series={lines} unit="" formatValue={whole} formatEnd={compact} height={height}
+          yTitle={`Gas (${unit})`} />
+      );
+    },
     table: {
       file: ctx.fileFor("flaring_venting_fuel"), rows: monthRows(shown), newestFirst: true,
       columns: [
@@ -448,17 +660,25 @@ function flaring(ctx) {
 }
 
 // --- Activity: wellbores spudded, facilities bought and sold, AER releases (Alberta only), per month
+// The chart's y-axis title for each Show pick
+const ACTIVITY_TITLE = { drilling: "Wells spudded", deals: "Facilities", releases: "Releases" };
 function activity(ctx) {
   const { rows, shown, province, opts } = ctx;
   const months = shown.map(r => r.month);
   const total = key => shown.reduce((t, r) => t + (r[key] || 0), 0);
   const series = key => shown.map(r => r[key] || 0);
   const releases = province !== "SK" && province !== "BC" && anyIn(rows, "releases");
-  const options = [...(anyIn(rows, "wells_spudded") ? [["drilling", "Spuds"]] : []),
-    ...(anyIn(rows, "facilities_acquired", "facilities_divested") ? [["deals", "Deals"]] : []),
-    ...(releases ? [["releases", "Releases"]] : [])];
-  const show = options.some(([key]) => key === opts.activity) ? opts.activity : options[0]?.[0] || "drilling";
-  const dealLegend = show === "deals" && dealMarks(ctx.deals || [], months).length ? [DEAL_KEY] : [];
+  // Show: only what the operator has in some month
+  const options = [];
+  if (anyIn(rows, "wells_spudded")) options.push(["drilling", "Spuds"]);
+  if (anyIn(rows, "facilities_acquired", "facilities_divested")) options.push(["deals", "Deals"]);
+  if (releases) options.push(["releases", "Releases"]);
+  // the pick, or the first option there is
+  let show = options[0]?.[0] || "drilling";
+  if (options.some(([key]) => key === opts.activity)) show = opts.activity;
+  const deals = show === "deals";
+  let dealLegend = [];
+  if (deals && dealMarks(ctx.deals || [], months).length) dealLegend = [DEAL_KEY];
   const perMonth = key => `${(total(key) / Math.max(1, shown.length)).toFixed(1)}/mo`;
   const count = (key, label) => ({ key, label, value: ({ r }) => r[key] || 0, format: whole, digits: 0 });
   const chart = {
@@ -467,25 +687,35 @@ function activity(ctx) {
             { key: "sold", label: "Fac. sold", color: ORANGE, values: series("facilities_divested"), down: true }],
     releases: [{ key: "rel", label: "AER releases", color: BLUE, values: series("releases") }]
   }[show];
+  const kpis = [
+    { key: "spud", label: "Spuds", value: whole(total("wells_spudded")), sub: perMonth("wells_spudded") },
+    { key: "bought", label: "Fac. bought", value: whole(total("facilities_acquired")), sub: rangeText(ctx) },
+    { key: "sold", label: "Fac. sold", value: whole(total("facilities_divested")), sub: rangeText(ctx) }
+  ];
+  if (releases) {
+    kpis.push({ key: "rel", label: "AER releases", value: whole(total("releases")), sub: perMonth("releases") });
+  }
+  let controls = [];
+  if (options.length > 1) controls = [{ key: "activity", label: "Show", value: show, options }];
+  let legend = null;
+  if (deals) legend = [{ label: "Bought", color: BLUE }, { label: "Sold", color: ORANGE }, ...dealLegend];
+  const columns = [MONTH, count("wells_spudded", "Spuds"), count("facilities_acquired", "Fac. bought"),
+    count("facilities_divested", "Fac. sold")];
+  if (releases) columns.push(count("releases", "AER releases"));
   return {
     key: "activity", label: "Activity", has: options.length > 0,
     rail: { value: whole(total("wells_spudded")), sub: "spuds", trend: series("wells_spudded") },
-    kpis: [
-      { key: "spud", label: "Spuds", value: whole(total("wells_spudded")), sub: perMonth("wells_spudded") },
-      { key: "bought", label: "Fac. bought", value: whole(total("facilities_acquired")), sub: rangeText(ctx) },
-      { key: "sold", label: "Fac. sold", value: whole(total("facilities_divested")), sub: rangeText(ctx) },
-      ...(releases ? [{ key: "rel", label: "AER releases", value: whole(total("releases")), sub: perMonth("releases") }] : [])
-    ],
-    controls: options.length > 1 ? [{ key: "activity", label: "Show", value: show, options }] : [],
-    legend: show === "deals" ? [{ label: "Bought", color: BLUE }, { label: "Sold", color: ORANGE },
-      ...dealLegend] : null,
-    render: height => <ColumnChart months={months} height={height} series={chart}
-      yTitle={show === "deals" ? "Facilities" : show === "releases" ? "Releases" : "Wells spudded"}
-      marks={show === "deals" ? dealMarks(ctx.deals, months) : []} />,
+    kpis,
+    controls,
+    legend,
+    render: height => {
+      let marks = [];
+      if (deals) marks = dealMarks(ctx.deals, months);
+      return <ColumnChart months={months} height={height} series={chart} yTitle={ACTIVITY_TITLE[show]} marks={marks} />;
+    },
     table: {
       file: ctx.fileFor("activity", false), rows: monthRows(shown), newestFirst: true,
-      columns: [MONTH, count("wells_spudded", "Spuds"), count("facilities_acquired", "Fac. bought"),
-        count("facilities_divested", "Fac. sold"), ...(releases ? [count("releases", "AER releases")] : [])]
+      columns
     }
   };
 }

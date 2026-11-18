@@ -15,7 +15,7 @@ import useMediaQuery from "../hooks/useMediaQuery";
 import { namedRows } from "../utils/rows";
 import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapGrid, getMapStep, postMapSelection, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
 import { STATUS, OPERATOR_COLOURS, OPERATOR_SHAPES, FACILITY_STATUS, PIPELINE_STATUS } from "../constants/map";
-import { C, ui } from "../styles/theme";
+import { C, ui, styleIf } from "../styles/theme";
 import { useTheme } from "../hooks/useTheme";
 import { FileText, GitCompareArrows, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
 import { DEMO_LICENCE } from "../demo/steps";
@@ -42,7 +42,10 @@ const MAP_PROVINCES = [["BC", "British Columbia"], ["AB", "Alberta"], ["SK", "Sa
 const FIRST_PROVINCE = "BC";
 const MAP_TARGETS = 2;  // operators shown on the map at once
 // pipelines sent for a view: zoomed out (a province or more) the longest few thousand, the trunk lines, else up to 10,000
-const pipeLimit = zoom => (zoom < 7 ? 3000 : 10000);
+const pipeLimit = zoom => {
+  if (zoom < 7) return 3000;
+  return 10000;
+};
 // The pipelines asked for cover the view snapped outward to a grid (a quarter of a map tile at that zoom), so small
 // pans keep the same request and the lines already loaded; routes come thinned for the zoom (whole levels)
 function pipeView(bbox, zoom) {
@@ -61,7 +64,11 @@ const sameStatuses = (a, b) => a.size === b.size && [...a].every(k => b.has(k));
 // facility and pipeline status groups: every one shown at first (the map as before the filters existed)
 const ALL_FACILITY_STATUSES = new Set(FACILITY_STATUS.map(([k]) => k));
 const ALL_PIPELINE_STATUSES = new Set(PIPELINE_STATUS.map(([k]) => k));
-const groupParam = (chosen, all) => (chosen.size === all.size ? null : [...chosen].sort().join(","));  // null = all
+// a status filter as a request sends it: the chosen keys, sorted and joined, or null when every one is chosen (= all)
+const groupParam = (chosen, all) => {
+  if (chosen.size === all.size) return null;
+  return [...chosen].sort().join(",");
+};
 const NO_SELECTION = { wells: [], facilities: [] };
 const FIRST_TYPE = "wells";  // the map opens on wells (and Clear filters goes back to them)
 const FIRST_BASEMAP = "satellite";  // the base map the map opens on (Reset to defaults in Layers goes back to it)
@@ -115,7 +122,11 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const targets = useMemo(() => status?.target_operators || [], [status]);
   // the map's operators: up to MAP_TARGETS target-list names (none = every operator), remembered between visits
   const [mapTargets, setMapTargets] = useRemembered("atlas.map.operators", []);
-  const pickedTargets = useMemo(() => (Array.isArray(mapTargets) ? mapTargets : []), [mapTargets]);
+  // a remembered value that isn't a list counts as no operator picked
+  const pickedTargets = useMemo(() => {
+    if (Array.isArray(mapTargets)) return mapTargets;
+    return [];
+  }, [mapTargets]);
   const target = pickedTargets;  // what the map's requests send (an empty list = every operator)
   const targetKey = pickedTargets.join("|");
   const [formation, setFormation] = useState(null);  // wells with this formation only (null = every well)
@@ -161,7 +172,11 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // the side navbar's open panel (null = only the icons): Filters at first on a wide screen; on a phone none
   const [panel, setPanel] = useRemembered("atlas.home.side", "filters");
   const [sheet, setSheet] = useState(null);
-  const openPanel = key => (phone ? setSheet(key) : setPanel(key));
+  // a panel opens as a sheet on a phone, beside the rail otherwise
+  const openPanel = key => {
+    if (phone) setSheet(key);
+    else setPanel(key);
+  };
   const [tableOpen, setTableOpen] = useRemembered("atlas.home.table", false);   // the table drawer at the bottom
   const [tableHeight, setTableHeight] = useRemembered("atlas.home.tableHeight", TABLE_HEIGHT);
   const asked = useRef(0);
@@ -188,7 +203,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // (a new data version, after an update: the old map stays until the new one arrives)
   // the points in the view, for the layers switched on and the statuses shown (asked again after each move)
   const shownPoints = POINT_LAYERS.filter(k => show[k]).join(",");
-  const shownStatuses = statuses.size === ALL_STATUSES.size ? null : [...statuses].sort().join(",");
+  const shownStatuses = groupParam(statuses, ALL_STATUSES);
   useEffect(() => {
     if (!view) return;
     const control = new AbortController();  // a newer view cancels this one's request
@@ -200,12 +215,21 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     }, VIEW_WAIT);
     return () => { control.abort(); clearTimeout(timer); };
   }, [view, targetKey, mapProvince, formation, field, shownPoints, shownStatuses, shownFacilityStatuses, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
-  const data = useMemo(() => (points && summary ? { ...points, operators: summary.operators } : null), [points, summary]);
+  const data = useMemo(() => {
+    if (!points || !summary) return null;
+    return { ...points, operators: summary.operators };
+  }, [points, summary]);
 
   // the pipelines of the view: one request at a time (a newer view cancels the older one), retried once when the
   // connection drops (e.g. while the backend restarts); a failure shows its own note and clears on the next success
-  const pv = view ? pipeView(view.bbox, view.zoom) : null;
-  const pipeKey = pv ? `${targetKey}|${mapProvince}|${pv.bbox.join(",")}|${pv.zoom}|${pipeLimit(pv.zoom)}|${shownPipelineStatuses || ""}|${dataVersion}` : null;
+  // (none before the map has reported its view)
+  let pv = null;
+  let pipeKey = null;
+  if (view) {
+    pv = pipeView(view.bbox, view.zoom);
+    pipeKey = `${targetKey}|${mapProvince}|${pv.bbox.join(",")}|${pv.zoom}|${pipeLimit(pv.zoom)}`
+      + `|${shownPipelineStatuses || ""}|${dataVersion}`;
+  }
   useEffect(() => {
     if (!show.pipelines || !pipeKey || pipes.key === pipeKey) return;
     const control = new AbortController();
@@ -214,7 +238,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     const timer = setTimeout(() => {
       ask().catch(e => {
         if (aborted(e) || !(e instanceof TypeError)) throw e;  // TypeError = no answer at all ("Failed to fetch")
-        return new Promise(resolve => setTimeout(resolve, 1500)).then(() => (control.signal.aborted ? null : ask()));
+        return new Promise(resolve => setTimeout(resolve, 1500)).then(() => {
+          if (control.signal.aborted) return null;
+          return ask();
+        });
       })
         .then(d => { if (d) { setPipes({ key: pipeKey, data: d }); setPipeError(null); } })
         .catch(e => { if (!aborted(e)) setPipeError(e.message); });
@@ -244,13 +271,17 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // filters back as the map opens, the province too; Reset to defaults in Layers does the same for the layers' own
   // settings; ‹ › steps through the wells and facilities they keep, best producers first, flying to each and opening
   // its details
-  const pointType = show.wells && show.facilities ? "all" : show.wells ? "wells" : show.facilities ? "facilities" : "none";
+  // the point layers on: "wells", "facilities", both ("all") or neither ("none")
+  let pointType = "none";
+  if (show.wells && show.facilities) pointType = "all";
+  else if (show.wells) pointType = "wells";
+  else if (show.facilities) pointType = "facilities";
   const layersChanged = SHOWN_LAYERS.some(k => !!show[k] !== !!FIRST_SHOW[k]);
   const filtered = pickedTargets.length > 0 || !!formation || !!field || !!shownFacilityStatuses || !!shownPipelineStatuses
     || mapProvince !== FIRST_PROVINCE;
-  // the Filters icon's badge: how many filters differ from the defaults
-  const activeFilters = pickedTargets.length + (formation ? 1 : 0) + (field ? 1 : 0)
-    + (shownFacilityStatuses ? 1 : 0) + (shownPipelineStatuses ? 1 : 0) + (mapProvince !== FIRST_PROVINCE ? 1 : 0);
+  // the Filters icon's badge: how many filters differ from the defaults (each operator picked counts as one)
+  const otherFilters = [formation, field, shownFacilityStatuses, shownPipelineStatuses, mapProvince !== FIRST_PROVINCE];
+  const activeFilters = pickedTargets.length + otherFilters.filter(Boolean).length;
   // the Layers panel's own settings at their defaults: switches, statuses, colouring, base map
   const layersAtDefault = !layersChanged && sameStatuses(statuses, FIRST_STATUSES) && !shownFacilityStatuses
     && !shownPipelineStatuses && colourBy === "status" && basemap === FIRST_BASEMAP
@@ -288,15 +319,21 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       setField(null);
       pendingField.current = mapRequest.area || null;
       if (same) resolveFormation(summary);  // nothing else changes: the map's list is already here
-    } else {
-      setField(same && mapRequest.area ? fieldNamed(summary?.fields, mapRequest.area) || null : null);
-      pendingField.current = same ? null : mapRequest.area || null;  // else: once the map's list for them arrives
+    } else if (same) {  // the map's list of fields is already here
+      let match = null;
+      if (mapRequest.area) match = fieldNamed(summary?.fields, mapRequest.area) || null;
+      setField(match);
+      pendingField.current = null;
+    } else {  // the field waits for the map's list for the new operators or province
+      setField(null);
+      pendingField.current = mapRequest.area || null;
     }
     const p = mapRequest.pick;  // a well or facility opened in Operator Data: picked, flown to, its Details open
     if (p) {
       setPicked({ kind: p.kind, id: p.id });
       // the map frames the operator once its summary arrives: fly after that, or now when nothing changes
-      const place = p.lat != null && p.lon != null ? { lat: p.lat, lon: p.lon, zoomIn: true } : null;
+      let place = null;
+      if (p.lat != null && p.lon != null) place = { lat: p.lat, lon: p.lon, zoomIn: true };
       if (same && !formation && !field && !mapRequest.formation) setFlyTo(place);
       else pendingFly.current = place;
       openPanel("details");
@@ -357,7 +394,11 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     return () => control.abort();
   }, [stepKey]);  // eslint-disable-line react-hooks/exhaustive-deps
   const stepBy = delta => {
-    const next = stepping.at == null ? (delta > 0 ? 0 : -1) : stepping.at + delta;
+    // from the current point; the first step goes to the first point (›) or the last (‹, index -1)
+    let next;
+    if (stepping.at != null) next = stepping.at + delta;
+    else if (delta > 0) next = 0;
+    else next = -1;
     setStepping(v => ({ ...v, busy: true }));
     getMapStep({ ...stepQuery, index: next }).then(d => {
       setStepping({ key: stepKey, total: d.total, at: d.index, busy: false });
@@ -366,15 +407,26 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       setPicked({ kind: d.item.kind, id: d.item.id });
     }).catch(e => { setStepping(v => ({ ...v, busy: false })); setError(e.message); });
   };
-  const stepNoun = pointType === "wells" ? "wells" : pointType === "facilities" ? "facilities" : "wells/fac.";
+  let stepNoun = "wells/fac.";
+  if (pointType === "wells" || pointType === "facilities") stepNoun = pointType;
+  // the stepper's count and place, once they belong to the current filters
+  const stepCurrent = stepping.key === stepKey;
+  let stepTotal = 0;
+  let stepAt = null;
+  if (stepCurrent) {
+    stepTotal = stepping.total;
+    stepAt = stepping.at;
+  }
 
   // ---- the table (bottom drawer): the same filters' wells or facilities, 100 a page; a cell flies to its point
   // a kind with no point under the filters gets no tab (both kept when neither has any: the table then says so)
   const tableKinds = useMemo(() => {
     const on = ["wells", "facilities"].filter(k => show[k]);
     const raw = summary?.counts;
-    const has = raw ? on.filter(k => (raw[k] || 0) + (summary.unplaced?.[k] || 0) > 0) : on;
-    return has.length ? has : on;
+    let has = on;
+    if (raw) has = on.filter(k => (raw[k] || 0) + (summary.unplaced?.[k] || 0) > 0);
+    if (has.length) return has;
+    return on;
   }, [show.wells, show.facilities, summary]);  // eslint-disable-line react-hooks/exhaustive-deps
   const tableQuery = { target, statuses: shownStatuses, province: mapProvince, formation, field,
                        facility_statuses: shownFacilityStatuses };
@@ -382,17 +434,23 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     if (lat != null && lon != null) setFlyTo({ lat, lon, zoomIn: true });
     setPicked({ kind, id });
   };
-  const tableLabel = stepping.key === stepKey && !stepping.busy ? `${stepping.total.toLocaleString()} ${stepNoun}` : null;
+  // the closed table's bar: the stepper's count, once it has loaded for the current filters
+  let tableLabel = null;
+  if (stepCurrent && !stepping.busy) tableLabel = `${stepping.total.toLocaleString()} ${stepNoun}`;
   const [showSelection, setShowSelection] = useState(0);  // "Show in table" on the selection panel (a counter: each click)
   const tableSelection = useMemo(() => ({ ...selection, shapes }), [selection, shapes]);
   const tableProps = { rate, kinds: tableKinds, query: tableQuery, view, onGo: goTo, picked, dataVersion, closedLabel: tableLabel,
                        selection: tableSelection, showSelection };
 
-  // only what the map shows counts: the statuses and layers switched on
+  // only what the map shows counts: the statuses and layers switched on (facility and pipeline statuses: null = all)
+  let facilityStatusList = null;
+  if (shownFacilityStatuses) facilityStatusList = [...facilityStatuses];
+  let pipelineStatusList = null;
+  if (shownPipelineStatuses) pipelineStatusList = [...pipelineStatuses];
   const body = { ...selection, shapes, target, statuses: [...statuses], province: mapProvince, formation, field,
                  layers: Object.keys(show).filter(k => show[k]),
-                 facility_statuses: shownFacilityStatuses ? [...facilityStatuses] : null,
-                 pipeline_statuses: shownPipelineStatuses ? [...pipelineStatuses] : null };
+                 facility_statuses: facilityStatusList,
+                 pipeline_statuses: pipelineStatusList };
   const selecting = selection.wells.length + selection.facilities.length + shapes.length > 0;
   useEffect(() => {
     if (!selecting) return setCombined({ data: null, loading: false, error: null });
@@ -412,19 +470,27 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     const c = summary?.counts || {};
     const picked = (summary?.targets || []).map((t, i) => ({ name: t.name, codes: t.codes, colour: OPERATOR_COLOURS[i],
                                                               shape: OPERATOR_SHAPES[i] }));
-    // the Wells count follows the status ticks too (the statuses shown), as the stepper and the table do
-    const shownWells = statuses.size === ALL_STATUSES.size || !c.statuses ? c.wells
-      : [...statuses].reduce((n, k) => n + (c.statuses[k] || 0), 0);
-    // the Facilities and Pipelines counts follow their status ticks the same way
-    const shownOf = (chosen, all, total, byGroup) => (chosen.size === all.size || !byGroup ? total
-      : [...chosen].reduce((n, k) => n + (byGroup[k] || 0), 0));
+    // a layer's count under its status ticks: the whole total while every status is ticked (or no breakdown came),
+    // else the ticked statuses' counts added up
+    const shownOf = (chosen, all, total, byGroup) => {
+      if (chosen.size === all.size || !byGroup) return total;
+      return [...chosen].reduce((n, k) => n + (byGroup[k] || 0), 0);
+    };
+    // the Wells count follows the status ticks too (the statuses shown), as the stepper and the table do; the
+    // Facilities and Pipelines counts follow their own ticks the same way
+    const shownWells = shownOf(statuses, ALL_STATUSES, c.wells, c.statuses);
+    // each operator picked in its colour, else the operators with most wells on the map
+    let coloured = picked;
+    if (!picked.length) {
+      coloured = (summary?.top_operators || []).slice(0, OPERATOR_COLOURS.length)
+        .map((ba, i) => ({ name: summary.operators[ba]?.[0] || ba, codes: [ba], colour: OPERATOR_COLOURS[i] }));
+    }
     return {
       counts: { wells: shownWells, facilities: shownOf(facilityStatuses, ALL_FACILITY_STATUSES, c.facilities, c.facility_statuses),
                 incidents: c.incidents, dormant: c.dormant, moves: c.moves, status: c.statuses || {},
                 pipelines: shownOf(pipelineStatuses, ALL_PIPELINE_STATUSES, c.pipelines, c.pipeline_statuses),
                 facility_status: c.facility_statuses || {}, pipeline_status: c.pipeline_statuses || {} },
-      operators: picked.length ? picked : (summary?.top_operators || []).slice(0, OPERATOR_COLOURS.length)
-        .map((ba, i) => ({ name: summary.operators[ba]?.[0] || ba, codes: [ba], colour: OPERATOR_COLOURS[i] }))
+      operators: coloured
     };
   }, [summary, statuses, facilityStatuses, pipelineStatuses]);
   const operatorColours = useMemo(() => Object.fromEntries(operators.flatMap(o => o.codes.map(c => [c, o.colour]))), [operators]);
@@ -474,12 +540,14 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     });
     return at;
   }, [data]);
-  const siblings = picked?.kind === "well" && places.get(`well:${picked.id}`)
-    ? (sameSpot.get(`${places.get(`well:${picked.id}`).lat},${places.get(`well:${picked.id}`).lon}`) || []).filter(w => w.id !== picked.id)
-    : [];
+  let siblings = [];
+  const wellPlace = picked?.kind === "well" && places.get(`well:${picked.id}`);
+  if (wellPlace) siblings = (sameSpot.get(`${wellPlace.lat},${wellPlace.lon}`) || []).filter(w => w.id !== picked.id);
   // the picked facility's listed wells, ringed on the map
-  const related = useMemo(() => (picked?.kind === "facility" && detail.data?.kind === "facility"
-    ? detail.data.wells.map(w => w.id) : []), [picked, detail.data]);
+  const related = useMemo(() => {
+    if (picked?.kind === "facility" && detail.data?.kind === "facility") return detail.data.wells.map(w => w.id);
+    return [];
+  }, [picked, detail.data]);
   // a picked facility's links to its listed wells: a line to each well drawn elsewhere, and its "N wells" tag
   const links = useMemo(() => {
     const at = picked?.kind === "facility" && places.get(`facility:${picked.id}`);
@@ -488,12 +556,21 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     const lines = related.map(id => places.get(`well:${id}`)).filter(Boolean)
       .filter(w => metresApart(w, at) >= LINK_MIN_M)  // wells beside the facility need no line
       .map(w => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [from, [w.lon, w.lat]] } }));
-    const label = { type: "Feature", properties: { label: `${related.length} well${related.length > 1 ? "s" : ""}` },
+    let noun = "well";
+    if (related.length > 1) noun = "wells";
+    const label = { type: "Feature", properties: { label: `${related.length} ${noun}` },
                     geometry: { type: "Point", coordinates: from } };
     return { type: "FeatureCollection", features: [...lines, label] };
   }, [picked, related, places]);
-  const focus = !picked ? null : places.get(`${picked.kind}:${picked.id}`)
-    || (detail.data?.kind === picked.kind && detail.data.lat != null ? { lat: detail.data.lat, lon: detail.data.lon } : null);
+  // the picked point's place: from the map's layers, else from its details (a point outside the view)
+  let focus = null;
+  if (picked) {
+    const place = places.get(`${picked.kind}:${picked.id}`);
+    if (place) focus = place;
+    else if (detail.data?.kind === picked.kind && detail.data.lat != null) {
+      focus = { lat: detail.data.lat, lon: detail.data.lon };
+    }
+  }
   // a point picked in the More details window: its details in the side panel, highlighted, the camera flying to it
   const openFromWindow = (kind, id) => {
     setMore(null);
@@ -505,12 +582,21 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
 
   const pick = (kind, id, shift) => {
     if (shift && (kind === "well" || kind === "facility")) {
-      const key = kind === "well" ? "wells" : "facilities";
-      setSelection(sel => ({ ...sel, [key]: sel[key].includes(id) ? sel[key].filter(x => x !== id) : [...sel[key], id] }));
+      let key = "facilities";
+      if (kind === "well") key = "wells";
+      // Shift+click adds the point to the selection, or takes it out when it's already in
+      setSelection(sel => {
+        let list;
+        if (sel[key].includes(id)) list = sel[key].filter(x => x !== id);
+        else list = [...sel[key], id];
+        return { ...sel, [key]: list };
+      });
       return;
     }
-    setPicked(kind ? { kind, id } : null);
-    if (kind) openPanel("details");  // a point clicked on the map opens its details in the side navbar
+    if (kind) {
+      setPicked({ kind, id });
+      openPanel("details");  // a point clicked on the map opens its details in the side navbar
+    } else setPicked(null);
   };
   const clear = () => {
     setSelection(NO_SELECTION);
@@ -533,7 +619,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [demoMeasure, setDemoMeasure] = useState(null);
   const demoRun = demo?.run;
   // the demo's operators: its own; for Compare, it and the first other BC operator on the target list
-  const demoPeer = demo ? targets.find(t => t.name !== demo.operator && (t.provinces || []).includes("BC"))?.name : null;
+  let demoPeer = null;
+  if (demo) demoPeer = targets.find(t => t.name !== demo.operator && (t.provinces || []).includes("BC"))?.name;
   const resetHome = province => {
     clearFilters();
     setMapProvince(province);
@@ -546,7 +633,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   };
   useEffect(() => {
     if (!demoRun) return undefined;
-    resetHome(demo.well ? "BC" : "AB");
+    // the demo well is in BC; without one the demo starts in Alberta, at the example well
+    let demoProvince = "AB";
+    if (demo.well) demoProvince = "BC";
+    resetHome(demoProvince);
     setChosen(status?.report_operators ?? null);  // the report's operators, under their made-up names
     let current = true;
     const well = list => list.filter(f => f.kind === "well");
@@ -577,12 +667,17 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     if (!step.home) { setMore(null); return; }  // another page's step: Home's windows (on the page's body) close
     const h = step.home;
     // the operators: the demo operator's wells, or it and a peer (Compare); a change re-frames the map, so a fly waits for it
-    const wanted = [demo.operator, ...(h.operators === "compare" && demoPeer ? [demoPeer] : [])].filter(Boolean);
+    const wantedNames = [demo.operator];
+    if (h.operators === "compare" && demoPeer) wantedNames.push(demoPeer);
+    const wanted = wantedNames.filter(Boolean);
     const reframe = wanted.join("|") !== targetKey;
     pickOperators(wanted);  // always: the demo's start has just cleared them in the same pass
     openPanel(h.panel);
-    const pickWell = h.example ? exampleWell : demoWell;
-    setDemoSearch(h.search && demoWell ? { text: demo.well, at: Date.now() } : null);
+    let pickWell = demoWell;
+    if (h.example) pickWell = exampleWell;
+    // the Search step types the demo well's number into Search
+    if (h.search && demoWell) setDemoSearch({ text: demo.well, at: Date.now() });
+    else setDemoSearch(null);
     if (h.pick && pickWell) {
       if (picked?.id !== pickWell.id || reframe) {
         const place = { lat: pickWell.lat, lon: pickWell.lon };
@@ -590,8 +685,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         setPicked({ kind: pickWell.kind, id: pickWell.id });
       }
     } else if (!h.pick) setPicked(null);
-    setDemoMeasure(h.ruler && demoWell ? demoLegs(demoWell) : null);
-    setShapes(h.select && demoWell ? [demoBox(demoWell)] : []);
+    if (h.ruler && demoWell) setDemoMeasure(demoLegs(demoWell));
+    else setDemoMeasure(null);
+    if (h.select && demoWell) setShapes([demoBox(demoWell)]);
+    else setShapes([]);
     setSelection(NO_SELECTION);
     setDrawing(false);
     setMore(h.more || null);
@@ -601,16 +698,25 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   }, [step, demoWell, exampleWell]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- the pieces, placed below for a wide screen or a phone
-  const composer = targets.length > 0 && chosen ? (
-    <ReportComposer operators={targets} defaults={status.report_operators} selected={chosen} onChange={setChosen}
-      province={province} onProvinceChange={p => {
-        // a picked operator with no data in the new province drops out of the report
-        setProvince(p);
-        if (p) setChosen(c => (c || []).filter(n => (targets.find(t => t.name === n)?.provinces || []).includes(p)));
-      }}
-      max={status?.max_operators ?? 2} running={running} job={job} status={status} emailOn={emailOn} onEmailChange={setEmail}
-      recipientsText={recipientsText} onRecipientsChange={setRecipientsText} onStart={start} error={startError} compact />
-  ) : <div style={ui.muted}>{status ? "No target list" : "…"}</div>;
+  // the next report's choices, once the target list and the report's operators are in
+  let composer;
+  if (targets.length > 0 && chosen) {
+    composer = (
+      <ReportComposer operators={targets} defaults={status.report_operators} selected={chosen} onChange={setChosen}
+        province={province} onProvinceChange={p => {
+          // a picked operator with no data in the new province drops out of the report
+          setProvince(p);
+          if (p) setChosen(c => (c || []).filter(n => (targets.find(t => t.name === n)?.provinces || []).includes(p)));
+        }}
+        max={status?.max_operators ?? 2} running={running} job={job} status={status} emailOn={emailOn}
+        onEmailChange={setEmail} recipientsText={recipientsText} onRecipientsChange={setRecipientsText} onStart={start}
+        error={startError} compact />
+    );
+  } else {
+    let waiting = "…";
+    if (status) waiting = "No target list";
+    composer = <div style={ui.muted}>{waiting}</div>;
+  }
   const statusPanel = (
     <StatusPanel status={status} statusError={statusError} running={running} job={job} onUpdate={() => start("update")}
       composer={composer} reportReady={reportReady} />
@@ -618,13 +724,18 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // A status picker in Filters: only the groups the map has (count above 0; all while the counts load), none when it
   // has none. The ticks of the groups left out stay as they are, and every group shown ticked = every group ticked.
   const statusPicker = (label, groups, byGroup, chosen, setChosen) => {
-    const shown = byGroup && Object.keys(byGroup).length ? groups.filter(([k]) => byGroup[k] > 0) : groups;
+    let shown = groups;
+    if (byGroup && Object.keys(byGroup).length) shown = groups.filter(([k]) => byGroup[k] > 0);
     if (!shown.length) return null;
     const keys = shown.map(([k]) => k);
     const hidden = [...chosen].filter(k => !keys.includes(k));
+    const onTick = v => {
+      if (v.length === keys.length) setChosen(new Set(groups.map(([k]) => k)));
+      else setChosen(new Set([...v, ...hidden]));
+    };
     return (
       <TickPicker label={label} plural="Statuses" value={[...chosen].filter(k => keys.includes(k))} least={1}
-        onChange={v => setChosen(new Set(v.length === keys.length ? groups.map(([k]) => k) : [...v, ...hidden]))}
+        onChange={onTick}
         options={shown.map(([key, l]) => ({ value: key, label: l, count: byGroup?.[key] || 0 }))} />
     );
   };
@@ -633,11 +744,15 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // The Filters panel: whose and where (operators, province, search), what is shown (layers, each one's statuses,
 // formation, field), then how
   // to work with them (select, step through the filtered points, clear filters); stacked for the side panel
+  let changesNote = "No changes";
+  if (activeFilters) changesNote = `${activeFilters} changed`;
+  let defaultsStyle = { ...ui.chip };
+  if (!filtered) defaultsStyle = { ...ui.chip, ...s.off };  // nothing to put back: the button looks off
   const filtersPanel = (
     <div style={s.stack}>
       <div style={s.resetRow}>
-        <span style={ui.muted}>{activeFilters ? `${activeFilters} changed` : "No changes"}</span>
-        <button type="button" onClick={clearFilters} disabled={!filtered} style={{ ...ui.chip, ...(filtered ? {} : s.off) }}>
+        <span style={ui.muted}>{changesNote}</span>
+        <button type="button" onClick={clearFilters} disabled={!filtered} style={defaultsStyle}>
           <Icon as={RotateCcw} />Defaults</button>
       </div>
       <div style={s.field}><span style={ui.label}>Operators</span>
@@ -660,44 +775,59 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       <div style={s.field}><span style={ui.label}>Select</span>
         <div style={s.tools} role="group" aria-label="Select">
           <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
-            style={{ ...ui.chip, ...(!drawing ? ui.chipOn : {}) }}><Icon as={MousePointer2} />Click</button>
+            style={styleIf(ui.chip, !drawing, ui.chipOn)}><Icon as={MousePointer2} />Click</button>
           <button type="button" aria-pressed={drawing} onClick={() => setDrawing(true)}
-            style={{ ...ui.chip, ...(drawing ? ui.chipOn : {}) }}><Icon as={Lasso} />Draw area</button>
+            style={styleIf(ui.chip, drawing, ui.chipOn)}><Icon as={Lasso} />Draw area</button>
           {(selecting || drawing) && <button type="button" onClick={clear} style={ui.chip}><Icon as={X} />Clear</button>}
         </div></div>
       <div style={s.field}><span style={ui.label}>Step through</span>
         <div style={s.tools} role="group" aria-label="Filters">
-          <StepThrough total={stepping.key === stepKey ? stepping.total : 0} at={stepping.key === stepKey ? stepping.at : null}
-            noun={stepNoun} busy={stepping.busy} onStep={stepBy} />
+          <StepThrough total={stepTotal} at={stepAt} noun={stepNoun} busy={stepping.busy} onStep={stepBy} />
         </div></div>
     </div>
   );
   // a picked point's details: the side navbar's Details panel (a sheet on a phone), never opened by itself; with
   // nothing picked it asks for a point
-  const side = picked ? (
-    <DetailPanel detail={detail.data} loading={detail.loading} error={detail.error} siblings={siblings} rate={rate}
-      onOpen={(kind, id) => setPicked({ kind, id })}
-      onMore={["well", "facility"].includes(detail.data?.kind) ? () => setMore("detail") : null}
-      on3d={detail.data?.kind === "well" && wells3d.has(picked.id) ? () => setMore("well3d") : null} />
-  ) : (
-    <div style={s.stack}>
-      <span style={ui.muted}>No point picked.</span>
-    </div>
-  );
+  let side;
+  if (picked) {
+    // More details for a well or facility; the 3D view for a well with client data
+    let onMoreDetail = null;
+    if (["well", "facility"].includes(detail.data?.kind)) onMoreDetail = () => setMore("detail");
+    let on3d = null;
+    if (detail.data?.kind === "well" && wells3d.has(picked.id)) on3d = () => setMore("well3d");
+    side = (
+      <DetailPanel detail={detail.data} loading={detail.loading} error={detail.error} siblings={siblings} rate={rate}
+        onOpen={(kind, id) => setPicked({ kind, id })} onMore={onMoreDetail} on3d={on3d} />
+    );
+  } else {
+    side = (
+      <div style={s.stack}>
+        <span style={ui.muted}>No point picked.</span>
+      </div>
+    );
+  }
   // the selection's combined numbers: the side navbar's Selection panel (how to make one while there is none)
-  const selectionPanel = selecting ? (
-    <SelectionPanel inNav result={combined.data} loading={combined.loading} error={combined.error} rate={rate}
-      counts={{ shapes: shapes.length, points: selection.wells.length + selection.facilities.length }}
-      onExport={exportSelection} exporting={exporting} onClear={clear}
-      onMore={combined.data ? () => setMore("selection") : null}
-      onTable={() => { setShowSelection(n => n + 1); if (phone) setSheet("table"); else setTableOpen(true); }} />
-  ) : (
-    <div style={s.stack}>
-      <span style={{ ...ui.muted, ...ui.iconRow }}>No selection.<InfoTip label="How to select">Draw an area, or Shift+click points.</InfoTip></span>
-      <button type="button" style={{ ...ui.chip, alignSelf: "flex-start" }} onClick={() => setDrawing(true)} aria-pressed={drawing}>
-        <Icon as={Lasso} />Draw area</button>
-    </div>
-  );
+  let selectionPanel;
+  if (selecting) {
+    let onMoreSelection = null;
+    if (combined.data) onMoreSelection = () => setMore("selection");
+    selectionPanel = (
+      <SelectionPanel inNav result={combined.data} loading={combined.loading} error={combined.error} rate={rate}
+        counts={{ shapes: shapes.length, points: selection.wells.length + selection.facilities.length }}
+        onExport={exportSelection} exporting={exporting} onClear={clear}
+        onMore={onMoreSelection}
+        onTable={() => { setShowSelection(n => n + 1); if (phone) setSheet("table"); else setTableOpen(true); }} />
+    );
+  } else {
+    selectionPanel = (
+      <div style={s.stack}>
+        <span style={{ ...ui.muted, ...ui.iconRow }}>
+          No selection.<InfoTip label="How to select">Draw an area, or Shift+click points.</InfoTip></span>
+        <button type="button" style={{ ...ui.chip, alignSelf: "flex-start" }} onClick={() => setDrawing(true)}
+          aria-pressed={drawing}><Icon as={Lasso} />Draw area</button>
+      </div>
+    );
+  }
   const layers = (
     <LayerRail layers={shownLayers} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
       onColourBy={c => { autoColour.current = false; setColourBy(c); }} statuses={statuses} onStatuses={setStatuses} operators={operators}
@@ -706,18 +836,34 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       firstStatuses={[...FIRST_STATUSES]} onReset={resetLayers} atDefault={layersAtDefault} rate={rate} onRate={setRate}
       names={names || FIRST_NAMES} onNames={setNames} />
   );
+  let mapPipelines = null;
+  if (show.pipelines) mapPipelines = pipes.data;
+  // Compare draws the second operator's wells as diamonds
+  let altCodes = null;
+  if (comparing) altCodes = operators[1].codes;
+  let pickedPipe = null;
+  if (picked?.kind === "pipeline") pickedPipe = picked.id;
+  // the map frames its points clear of the side panel and the table drawer (on a phone: an even margin)
+  let fitPadding = 24;
+  if (!phone) {
+    let bottom = 40;
+    if (tableOpen) bottom = tableHeight + 24;
+    let left = 72;
+    if (panel) left = 400;
+    fitPadding = { top: 80, bottom, left, right: 24 };
+  }
+  let noDataWhere = "";
+  if (noData && mapProvince) noDataWhere = ` in ${MAP_PROVINCES.find(([c]) => c === mapProvince)[1]}`;
   const map = (
     <>
-      <MapView data={data} rate={rate} names={names || FIRST_NAMES} extent={summary?.extent} fitKey={`${mapProvince || "all"}|${targetKey}|${formation || ""}|${field || ""}|${demoRun || ""}`} onView={setView} pipelines={show.pipelines ? pipes.data : null}
+      <MapView data={data} rate={rate} names={names || FIRST_NAMES} extent={summary?.extent} fitKey={`${mapProvince || "all"}|${targetKey}|${formation || ""}|${field || ""}|${demoRun || ""}`} onView={setView} pipelines={mapPipelines}
         grid={grid}
         show={show} colourBy={colourBy}
-        operatorColours={operatorColours} altCodes={comparing ? operators[1].codes : null} measure={demoMeasure} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
+        operatorColours={operatorColours} altCodes={altCodes} measure={demoMeasure} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
         onDrawCancel={() => setDrawing(false)} visible={visible} basemap={basemap} related={related}
-        pickedPipe={picked?.kind === "pipeline" ? picked.id : null} links={links}
-        fitPadding={phone ? 24 : { top: 80, bottom: tableOpen ? tableHeight + 24 : 40, left: panel ? 400 : 72,
-                                   right: 24 }} />
-      {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{mapProvince ? ` in ${MAP_PROVINCES.find(([c]) => c === mapProvince)[1]}` : ""}</div>}
+        pickedPipe={pickedPipe} links={links} fitPadding={fitPadding} />
+      {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{noDataWhere}</div>}
       {show.pipelines && pipes.data?.partial && (
         <div className="home-note">Longest {pipes.data.features.length.toLocaleString()} of {pipes.data.total.toLocaleString()} pipelines · zoom in for all</div>
       )}
@@ -727,25 +873,39 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   );
 
   // the More details window, over everything, for the point or the selection shown in the side panel
-  const moreWindow = more === "detail" && picked && ["well", "facility"].includes(detail.data?.kind) ? (
-    <MoreDetails kind={detail.data.kind} detail={detail.data} onClose={() => setMore(null)} rate={rate} onRate={setRate}
-      onOpen={openFromWindow} />
-  ) : more === "selection" && selecting && combined.data ? (  // whether or not a point is picked too (Details)
-    <MoreDetails kind="selection" body={body} result={combined.data} onClose={() => setMore(null)} rate={rate} onRate={setRate}
-      onOpen={openFromWindow} />
-  ) : more === "compare" && comparing ? (
-    <MoreDetails kind="compare" body={compareQuery} operators={operators} onClose={() => setMore(null)} rate={rate}
-      onRate={setRate} onOpen={openFromWindow} />
-  ) : more === "well3d" && picked && wells3d.has(picked.id) ? (
-    <Suspense fallback={null}>
-      <Well3DView id={picked.id} name={detail.data?.name || detail.data?.label} onClose={() => setMore(null)} tabRequest={demoTab} />
-    </Suspense>
-  ) : null;
+  let moreWindow = null;
+  if (more === "detail" && picked && ["well", "facility"].includes(detail.data?.kind)) {
+    moreWindow = (
+      <MoreDetails kind={detail.data.kind} detail={detail.data} onClose={() => setMore(null)} rate={rate}
+        onRate={setRate} onOpen={openFromWindow} />
+    );
+  } else if (more === "selection" && selecting && combined.data) {  // whether or not a point is picked too (Details)
+    moreWindow = (
+      <MoreDetails kind="selection" body={body} result={combined.data} onClose={() => setMore(null)} rate={rate}
+        onRate={setRate} onOpen={openFromWindow} />
+    );
+  } else if (more === "compare" && comparing) {
+    moreWindow = (
+      <MoreDetails kind="compare" body={compareQuery} operators={operators} onClose={() => setMore(null)} rate={rate}
+        onRate={setRate} onOpen={openFromWindow} />
+    );
+  } else if (more === "well3d" && picked && wells3d.has(picked.id)) {
+    moreWindow = (
+      <Suspense fallback={null}>
+        <Well3DView id={picked.id} name={detail.data?.name || detail.data?.label} onClose={() => setMore(null)}
+          tabRequest={demoTab} />
+      </Suspense>
+    );
+  }
 
   // The side navbar's panels (one open at a time), in the order they're used: what the map shows (Layers, Filters), an
   // area then one point in it (Selection, Details), then Report and status; on a phone the table sits before Report,
   // as sheets over the bottom tab bar
   const selectedPoints = selection.wells.length + selection.facilities.length;
+  let selectionBadge = shapes.length;
+  if (!selectionBadge && selectedPoints) selectionBadge = true;
+  let compareOperators = [];
+  if (comparing) compareOperators = operators;
   const items = [
     { key: "layers", label: "Layers", icon: Layers },
     { key: "filters", label: "Filters", icon: SlidersHorizontal, badge: activeFilters },
@@ -753,13 +913,13 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     { key: "compare", label: "Compare", icon: GitCompareArrows, lit: comparing },
     // lit while a selection exists; the badge counts its drawn areas (a dot for points picked only)
     { key: "selection", label: "Selection", icon: SquareDashedMousePointer, lit: selecting,
-      badge: shapes.length || (selectedPoints ? true : 0) },
+      badge: selectionBadge },
     // a picked point's details: lit, with a dot, while a point is picked
     { key: "details", label: "Details", icon: Info, lit: !!picked, badge: !!picked },
     { key: "report", label: "Report", icon: FileText, badge: running }
   ];
   const panels = { filters: filtersPanel, layers, details: side, selection: selectionPanel, report: statusPanel,
-                   compare: <ComparePanel operators={comparing ? operators : []} picked={pickedTargets} query={compareQuery}
+                   compare: <ComparePanel operators={compareOperators} picked={pickedTargets} query={compareQuery}
                                           rate={rate} onMore={() => setMore("compare")}
                                           dataVersion={dataVersion} picker={
                                             <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators}
@@ -777,8 +937,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       </div>
     );
   }
+  let pageClass = "home-page";
+  if (tableOpen) pageClass = "home-page table-open";
   return (
-    <div className={`home-page${tableOpen ? " table-open" : ""}`} style={{ "--table-h": `${tableHeight}px` }}>
+    <div className={pageClass} style={{ "--table-h": `${tableHeight}px` }}>
       <div className="home-map">{map}</div>
       <SideNav items={items} footer={demoButton} active={panel} onActive={setPanel} panels={panels} />
       <MapTable {...tableProps} open={tableOpen} onOpen={setTableOpen} height={tableHeight} onHeight={setTableHeight} />

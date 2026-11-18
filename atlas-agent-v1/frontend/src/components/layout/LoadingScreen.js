@@ -20,36 +20,36 @@ export default function LoadingScreen({ phase, warmup, waited, first }) {
 
   const steps = warmup?.steps || [];
   const finished = steps.filter(s => s.state === "done" || s.state === "error").length;
-  const running = steps.some(s => s.state === "running") ? 0.5 : 0;
-  const share = phase === "starting" || !steps.length ? 0.04 : (finished + running) / steps.length;
+  let running = 0;  // a step under way counts as half done
+  if (steps.some(s => s.state === "running")) running = 0.5;
+  // a sliver while the backend isn't answering yet (or has no steps to show)
+  let share = 0.04;
+  if (phase !== "starting" && steps.length) share = (finished + running) / steps.length;
   const seconds = Math.round((warmup?.elapsed ?? waited / 1000) || 0);
 
+  let screenClass = "loading-screen", screenLabel = "Atlas is starting";
+  if (ready) {
+    screenClass = "loading-screen loading-done";  // fades out
+    screenLabel = "Atlas is ready";
+  }
+  // no answer yet: a line (how to start the backend once it's slow); then the warm-up's steps
+  let body;
+  if (phase === "starting") {
+    let message = "Starting…";
+    if (waited > SLOW_START) message = "No backend on :8000. Run python main.py, option 2.";
+    body = <div style={s.line}>{message}</div>;
+  } else {
+    body = <ul style={s.steps}>{steps.map(step => <StepRow key={step.key} step={step} />)}</ul>;
+  }
+
   return (
-    <div className={`loading-screen${ready ? " loading-done" : ""}`} style={s.screen} role="status" aria-live="polite"
-      aria-label={ready ? "Atlas is ready" : "Atlas is starting"}>
+    <div className={screenClass} style={s.screen} role="status" aria-live="polite"
+      aria-label={screenLabel}>
       {phase !== "checking" && (
         <div style={s.box}>
           <div style={s.brand}><Logo size={46} fontSize={40} byline /></div>
           <div style={s.track} aria-hidden="true"><div style={{ ...s.bar, width: `${Math.round(share * 100)}%` }} /></div>
-          {phase === "starting" ? (
-            <div style={s.line}>
-              {waited > SLOW_START ? "No backend on :8000. Run python main.py, option 2."
-                : "Starting…"}
-            </div>
-          ) : (
-            <ul style={s.steps}>
-              {steps.map(step => (
-                <li key={step.key} style={s.step}>
-                  <Mark state={step.state} />
-                  <span style={{ ...s.label, ...(step.state === "waiting" ? { color: C.muted } : {}) }}>
-                    {step.state === "running" ? `Preparing ${step.label.toLowerCase()}` : step.label}
-                    {step.state === "error" ? " (no data yet)" : ""}
-                  </span>
-                  <span style={s.time}>{step.seconds != null ? `${step.seconds.toFixed(1)} s` : ""}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          {body}
           <div style={s.elapsed}>{seconds} s</div>
         </div>
       )}
@@ -57,10 +57,38 @@ export default function LoadingScreen({ phase, warmup, waited, first }) {
   );
 }
 
+// One warm-up step: its mark, what it prepares and how long it took
+function StepRow({ step }) {
+  let labelStyle = s.label;
+  if (step.state === "waiting") labelStyle = { ...s.label, color: C.muted };
+  let text = step.label;
+  if (step.state === "running") text = `Preparing ${step.label.toLowerCase()}`;
+  let note = "";
+  if (step.state === "error") note = " (no data yet)";
+  let time = "";
+  if (step.seconds != null) time = `${step.seconds.toFixed(1)} s`;
+  return (
+    <li style={s.step}>
+      <Mark state={step.state} />
+      <span style={labelStyle}>
+        {text}
+        {note}
+      </span>
+      <span style={s.time}>{time}</span>
+    </li>
+  );
+}
+
 function Mark({ state }) {
   if (state === "running") return <span className="loading-spinner" style={s.spinner} aria-hidden="true" />;
-  const glyph = state === "done" ? "✓" : state === "error" ? "!" : "•";
-  const color = state === "done" ? C.good : state === "error" ? C.bad : C.muted;
+  let glyph = "•", color = C.muted;  // waiting
+  if (state === "done") {
+    glyph = "✓";
+    color = C.good;
+  } else if (state === "error") {
+    glyph = "!";
+    color = C.bad;
+  }
   return <span style={{ ...s.mark, color }} aria-hidden="true">{glyph}</span>;
 }
 

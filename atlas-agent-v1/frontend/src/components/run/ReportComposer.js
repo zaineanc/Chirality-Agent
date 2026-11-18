@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { sortedTargets } from "../../utils/targets";
 import Card from "../common/Card";
 import Button from "../common/Button";
-import { C, ui } from "../../styles/theme";
+import { C, ui, styleIf } from "../../styles/theme";
 import { ACTIONS } from "../../constants/actions";
 import useAccount, { isAdmin } from "../../hooks/useAccount";
 import { FileText, RefreshCw, RotateCcw, X } from "lucide-react";
@@ -26,9 +26,12 @@ export default function ReportComposer({
   const [filter, setFilter] = useState("");
   const configured = !!status?.email_configured;
   // With room for one operator, picking another replaces it; with more, picks fill up to `max`
-  const toggle = name => onChange(
-    selected.includes(name) ? selected.filter(n => n !== name) : max === 1 ? [name]
-      : selected.length < max ? [...selected, name] : selected);
+  const toggle = name => {
+    if (selected.includes(name)) onChange(selected.filter(n => n !== name));
+    else if (max === 1) onChange([name]);
+    else if (selected.length < max) onChange([...selected, name]);
+    else onChange(selected);  // full: the picks stay as they are
+  };
   // the provinces each target has data in (unknown on a fresh database: then nothing is left out)
   const known = operators.some(op => op.provinces?.length);
   const hasIn = (op, p) => !known || !p || (op.provinces || []).includes(p);
@@ -41,28 +44,48 @@ export default function ReportComposer({
   const provinces = PROVINCE_CHOICES.filter(([key]) => key === province || !chosenOps.length
     || chosenOps.some(op => hasIn(op, key)));
 
+  let compactStyle = {}, listStyle = s.list;
+  if (compact) {
+    compactStyle = s.compact;
+    listStyle = { ...s.list, height: 124 };
+  }
+  let countStyle = s.count;  // the count turns amber when every slot is taken
+  if (selected.length === max) countStyle = { ...s.count, color: C.caution };
+  let emailOpacity = 1;  // dimmed when the sender isn't set up in .env
+  if (!configured) emailOpacity = 0.5;
+  let reportLabel = "Write report";
+  if (running && job?.kind === "report") reportLabel = "Writing…";
+  let updateLabel = "Update + Report";
+  if (running && job?.kind === "update_report") updateLabel = "Running…";
+
   return (
-    <Card id={id} title="New report" style={{ ...s.card, ...(compact ? s.compact : {}), ...style }}
-      aside={<span style={{ ...s.count, ...(selected.length === max ? { color: C.caution } : {}) }}>{selected.length} / {max}</span>}>
+    <Card id={id} title="New report" style={{ ...s.card, ...compactStyle, ...style }}
+      aside={<span style={countStyle}>{selected.length} / {max}</span>}>
       <div style={s.slots}>
-        {slots.map((name, i) => name ? (
-          <div key={name} style={s.slot}>
-            <span style={s.slotNo}>{i + 1}</span>
-            <span style={s.slotName} title={name}>{name}</span>
-            <button type="button" style={s.remove} onClick={() => toggle(name)} disabled={running} aria-label={`Remove ${name}`}><Icon as={X} /></button>
-          </div>
-        ) : (
-          <div key={`empty-${i}`} style={s.slotEmpty}><span style={s.slotNo}>{i + 1}</span>Empty</div>
-        ))}
+        {slots.map((name, i) => {
+          if (!name) {
+            return <div key={`empty-${i}`} style={s.slotEmpty}><span style={s.slotNo}>{i + 1}</span>Empty</div>;
+          }
+          return (
+            <div key={name} style={s.slot}>
+              <span style={s.slotNo}>{i + 1}</span>
+              <span style={s.slotName} title={name}>{name}</span>
+              <button type="button" style={s.remove} onClick={() => toggle(name)} disabled={running}
+                aria-label={`Remove ${name}`}><Icon as={X} /></button>
+            </div>
+          );
+        })}
       </div>
 
       {onProvinceChange && (
         <div style={s.provinces} role="group" aria-label="Province">
-          {provinces.map(([key, label]) => (
-            <button key={label} type="button" aria-pressed={province === key} disabled={running}
-              onClick={() => onProvinceChange(key)}
-              style={{ ...ui.chip, padding: "4px 11px", ...(province === key ? ui.chipOn : {}) }}>{label}</button>
-          ))}
+          {provinces.map(([key, label]) => {
+            const chipStyle = styleIf({ ...ui.chip, padding: "4px 11px" }, province === key, ui.chipOn);
+            return (
+              <button key={label} type="button" aria-pressed={province === key} disabled={running}
+                onClick={() => onProvinceChange(key)} style={chipStyle}>{label}</button>
+            );
+          })}
         </div>
       )}
 
@@ -73,13 +96,16 @@ export default function ReportComposer({
           onClick={() => onChange(defaults.filter(n => has(operators.find(op => op.name === n) || {})))}><Icon as={RotateCcw} />Defaults</button>
         <button type="button" style={ui.linkBtn} onClick={() => onChange([])} disabled={running}><Icon as={X} />Clear</button>
       </div>
-      <div style={{ ...s.list, ...(compact ? { height: 124 } : {}) }} role="group" aria-label="Target operators">
+      <div style={listStyle} role="group" aria-label="Target operators">
         {shown.map(op => {
           const checked = selected.includes(op.name);
           const full = max > 1 && !checked && selected.length >= max;
+          let itemStyle = s.item;
+          if (checked) itemStyle = { ...itemStyle, ...s.itemOn };
+          if (full) itemStyle = { ...itemStyle, ...s.itemFull };
           return (
             <button key={op.name} type="button" onClick={() => toggle(op.name)} disabled={full || running}
-              aria-pressed={checked} style={{ ...s.item, ...(checked ? s.itemOn : {}), ...(full ? s.itemFull : {}) }}>
+              aria-pressed={checked} style={itemStyle}>
               <span style={s.itemName}>{op.name}</span>
             </button>
           );
@@ -88,7 +114,7 @@ export default function ReportComposer({
       </div>
 
       <div style={s.delivery}>
-        <label style={{ ...s.switchLabel, opacity: configured ? 1 : 0.5 }}>
+        <label style={{ ...s.switchLabel, opacity: emailOpacity }}>
           <input type="checkbox" checked={emailOn} disabled={!configured} onChange={e => onEmailChange(e.target.checked)} />
           Email
         </label>
@@ -103,14 +129,14 @@ export default function ReportComposer({
       <div style={s.actions}>
         <span style={s.action}>
           <Button disabled={!canReport} onClick={() => onStart("report")} style={s.primary}>
-            <Icon as={FileText} />{running && job?.kind === "report" ? "Writing…" : "Write report"}
+            <Icon as={FileText} />{reportLabel}
           </Button>
           <span style={s.cost}>{REPORT.cost}</span>
         </span>
         {admin && (
           <span style={s.action}>
             <Button variant="secondary" disabled={!canReport} onClick={() => onStart("update_report")} style={s.secondary}>
-              <Icon as={RefreshCw} />{running && job?.kind === "update_report" ? "Running…" : "Update + Report"}
+              <Icon as={RefreshCw} />{updateLabel}
             </Button>
             <span style={s.cost}>{UPDATE_REPORT.cost}</span>
           </span>

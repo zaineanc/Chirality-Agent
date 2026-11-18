@@ -63,9 +63,14 @@ def classify(error):
             return "E103"
         return "E102"
     if module.startswith("openai"):
-        return "E501" if name == "RateLimitError" else "E504"
+        if name == "RateLimitError":
+            return "E501"
+        return "E504"
     if module.startswith("sqlalchemy") or module.startswith("sqlite3"):
-        return "E301" if "locked" in text or "busy" in text else "E302"
+        # a locked or busy database is a different fix (another writer) from any other database error
+        if "locked" in text or "busy" in text:
+            return "E301"
+        return "E302"
     if isinstance(error, smtplib.SMTPException):
         return "E601"
     if isinstance(error, (TimeoutError, socket.timeout)):
@@ -113,7 +118,9 @@ def failures():
 
 
 def failures_as_dicts(items=None):
-    return [asdict(f) for f in (_failures if items is None else items)]
+    if items is None:
+        items = _failures
+    return [asdict(f) for f in items]
 
 
 def alert_configured():
@@ -122,7 +129,8 @@ def alert_configured():
 
 def summary_lines(items=None):
     """The end-of-run summary: one line per failure, then what to do for each code."""
-    items = _failures if items is None else items
+    if items is None:
+        items = _failures
     if not items:
         return ["No failures."]
     lines = [f"{len(items)} failure(s) (a failed data source keeps its previous data):"]

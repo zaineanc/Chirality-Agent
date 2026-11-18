@@ -187,8 +187,11 @@ def _summary(moves, taken_on):
     after against typical."""
     real = moves[moves.kind != "internal"]
     deals = real[real.facilities >= DEAL_FACILITIES]
+    latest_deal = None
+    if len(deals):
+        latest_deal = deals.month.max()
     out = {"moves": len(real), "deals": len(deals), "facilities": int(real.facilities.sum()),
-           "mergers": int((real.kind == "merger").sum()), "latest_deal": deals.month.max() if len(deals) else None}
+           "mergers": int((real.kind == "merger").sum()), "latest_deal": latest_deal}
     m = taken_on[(taken_on.kind != "internal") & (taken_on.before > 0)]
     if len(m):
         before, after, expected = m.before.sum(), m.after.sum(), m.expected.sum()

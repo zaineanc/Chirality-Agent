@@ -4,7 +4,9 @@ import { anonymize, demoOn, learn, real } from "../demo/anonymize";
 
 // Calls to the backend (backend/web/server.py). The built app (menu 2) is served by the backend itself, so it calls the
 // address it was loaded from; the development server (menu 11, port 3000) calls the backend on port 8000.
-export const API = process.env.NODE_ENV === "production" ? "" : "http://localhost:8000";
+let api = "http://localhost:8000";
+if (process.env.NODE_ENV === "production") api = "";
+export const API = api;
 
 // What each call loads, as the progress bar names it; calls not listed (polls: status, warm-up, jobs) aren't shown
 const LABELS = [
@@ -18,7 +20,10 @@ const labelFor = path => LABELS.find(([prefix]) => path.startsWith(prefix))?.[1]
 // The signed-in test account (mock sign-in, pages/LoginPage.js): sent with every call; the backend limits a member's data
 let accountId = null;
 export const setAccount = id => { accountId = id; };
-const withAccount = options => (accountId ? { ...options, headers: { ...(options?.headers || {}), "X-Atlas-Account": accountId } } : options);
+const withAccount = options => {
+  if (!accountId) return options;
+  return { ...options, headers: { ...(options?.headers || {}), "X-Atlas-Account": accountId } };
+};
 
 // While the guided demo runs, every answer has its company names and BA codes made up (demo/anonymize.js)
 async function call(path, options) {
@@ -28,14 +33,21 @@ async function call(path, options) {
   return anonymize(data);
 }
 // a POST body: the map's operators go back as their real names
-const json = body => JSON.stringify(body && body.target ? { ...body, target: real(body.target) } : body);
+const json = body => {
+  if (body && body.target) return JSON.stringify({ ...body, target: real(body.target) });
+  return JSON.stringify(body);
+};
 const NOT_IN_DEMO = "Not available in the demo";
 const notInDemo = () => { if (demoOn()) throw new Error(NOT_IN_DEMO); };
 
 // The demo's start: the map's operators, the target list and the demo well's operator, read as they are, so every later
 // answer can be anonymized (the target list's and the demo well's companies are blacked out in free text too)
 export async function prepareDemo(wellId, keep = []) {
-  const read = path => fetch(`${API}${path}`).then(r => (r.ok ? r.json() : {}));
+  // a call that fails reads as {} (the checks below say what is missing)
+  const read = path => fetch(`${API}${path}`).then(r => {
+    if (!r.ok) return {};
+    return r.json();
+  });
   const [layers, status, well] = await Promise.all([read("/map/layers"), read("/status"),
                                                     read(`/map/detail?kind=well&id=${encodeURIComponent(wellId)}`)]);
   if (!layers.operators) throw new Error("the map's operators couldn't load");
@@ -54,7 +66,10 @@ export const getStatus = () => request("/status");
 export const getWarmup = () => request("/warmup");
 
 // Emails the last job's error report (codes and messages only) to ALERT_EMAIL from .env
-export const sendErrorReport = () => (demoOn() ? Promise.reject(new Error(NOT_IN_DEMO)) : request("/jobs/alert", { method: "POST" }));
+export const sendErrorReport = () => {
+  if (demoOn()) return Promise.reject(new Error(NOT_IN_DEMO));
+  return request("/jobs/alert", { method: "POST" });
+};
 
 // The Map page: its layers (every operator, or a target's company group), one point's details, and a selection's
 // combined numbers (`body` = {wells, facilities, shapes, target}) or its CSV zip
@@ -65,10 +80,20 @@ export const getMapGrid = () => request("/map/grid");
 // `target` (the map's operators: a name or a list) goes as repeated parameters (names may hold commas); other lists
 // are joined with commas
 function query(params) {
+  // unset values and empty lists are left out
   return Object.entries(params).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length))
-    .flatMap(([k, v]) => (k === "target" ? [].concat(real(v)).map(t => `target=${encodeURIComponent(t)}`)
-      : [`${k}=${encodeURIComponent(Array.isArray(v) ? v.join(",") : v)}`])).join("&");
+    .flatMap(([k, v]) => {
+      if (k === "target") return [].concat(real(v)).map(t => `target=${encodeURIComponent(t)}`);
+      let value = v;
+      if (Array.isArray(v)) value = v.join(",");
+      return [`${k}=${encodeURIComponent(value)}`];
+    }).join("&");
 }
+// "?target=<name>" for one target's data, or "" for every operator's
+const targetQuery = target => {
+  if (!target) return "";
+  return `?target=${encodeURIComponent(target)}`;
+};
 export const getMapLayers = (target, province, formation, field) =>
   request(`/map/layers?${query({ target, province, formation, field })}`);
 // `signal` (an AbortController's) cancels a request the map no longer needs (it has moved on)
@@ -113,29 +138,35 @@ export const getProduction = target => request(`/data/production?target=${encode
 
 // The same target's production by area (field, pool or township-range) per month, compact: { areas, rows }
 // The Benchmarks page: an operator's BC horizontal wells against a peer group
-export const getBcBenchmark = ({ target, formation, field, first_year, last_year, names, well }) =>
-  request(`/data/bc-benchmark?${query({ target, formation, field, first_year, last_year, names: names ? 1 : null, well })}`);
+export const getBcBenchmark = ({ target, formation, field, first_year, last_year, names, well }) => {
+  let namesFlag = null;  // names=1 asks for the peers' real names; left out, they stay anonymous
+  if (names) namesFlag = 1;
+  const params = query({ target, formation, field, first_year, last_year, names: namesFlag, well });
+  return request(`/data/bc-benchmark?${params}`);
+};
 export const getAreas = target => request(`/data/areas?target=${encodeURIComponent(real(target))}`);
 
 // AER releases for the Incidents page: every operator, or one target's company group (target = its name).
 // { fields, rows (arrays in the order of fields, oldest first), retrieved_at, detailed, group_name }
-export const getIncidents = target => request(`/data/incidents${target ? `?target=${encodeURIComponent(real(target))}` : ""}`);
+export const getIncidents = target => request(`/data/incidents${targetQuery(real(target))}`);
 
 // Acquisitions page: every operator move (or one target's company group's), with production before / after vs typical.
 // { moves, buyers (each { fields, rows }), summary, range, group_name }
-export const getAcquisitions = target => request(`/data/acquisitions${target ? `?target=${encodeURIComponent(real(target))}` : ""}`);
+export const getAcquisitions = target => request(`/data/acquisitions${targetQuery(real(target))}`);
 
 // The running or last job (null if none since the backend started)
 export const getCurrentJob = () => request("/jobs/current");
 
 // Starts a menu action; the backend refuses a second one while one runs (409)
 // `sources` (an update only): the update log's names of the sources to update; none = every source
-export const startJob = ({ kind, email, operators, recipients, province, sources }) => (demoOn()
-  ? Promise.reject(new Error(NOT_IN_DEMO)) : request("/jobs", {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ kind, email, operators, recipients, province: province || null, sources: sources || null })
-}));
+export const startJob = ({ kind, email, operators, recipients, province, sources }) => {
+  if (demoOn()) return Promise.reject(new Error(NOT_IN_DEMO));
+  return request("/jobs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind, email, operators, recipients, province: province || null, sources: sources || null })
+  });
+};
 
 // A file from the backend, handed to the viewer to save; `name(response)` picks its file name
 const download = (path, name) => track(labelFor(path), save(path, name));
@@ -178,7 +209,11 @@ export const getUpdates = () => request("/updates");
 // The Exports page: the exports built at the last update (rows, size, columns), and each one's download address (the
 // stored file, streamed: a link, so the browser saves it as it arrives)
 export const getExports = () => request("/exports");
-export const exportUrl = key => (demoOn() ? undefined : `${API}/exports/${encodeURIComponent(key)}`);
+// no address in the demo: downloads are off there
+export const exportUrl = key => {
+  if (demoOn()) return undefined;
+  return `${API}/exports/${encodeURIComponent(key)}`;
+};
 
 // Downloads every operator's monthly series as one CSV (one row per BA code × month)
 export const downloadOperatorMonthly = () => download("/export/operator_monthly",
@@ -186,5 +221,5 @@ export const downloadOperatorMonthly = () => download("/export/operator_monthly"
 
 // Downloads the target list's monthly series: one target's CSV, or (target null) a zip with every target's.
 // The file name comes from the backend.
-export const downloadMonthly = target => download(`/export/target_monthly${target ? `?target=${encodeURIComponent(target)}` : ""}`,
+export const downloadMonthly = target => download(`/export/target_monthly${targetQuery(target)}`,
   res => /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "target_monthly.zip");

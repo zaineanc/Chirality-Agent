@@ -8,6 +8,12 @@ import { whole, signed, signedPct, changeColor, changeGlyph } from "./units";
 // the range as a trend line. A change shows its percentage; the absolute change is in its tooltip.
 //   columns: { latest, preliminary }; rows: [{ key, label, unit, latest, latestSub, vsMonth: { pct, abs },
 //   vsYear: { pct, abs }, range, trend, trendMonths, upIsGood }]
+// A figure as a whole number, or a dash when there is none
+function wholeOrDash(v) {
+  if (v == null) return "—";
+  return whole(v);
+}
+
 export default function KeyFigures({ columns, rows }) {
   return (
     <div style={s.wrap}>
@@ -27,12 +33,12 @@ export default function KeyFigures({ columns, rows }) {
             <tr key={r.key}>
               <td style={s.name}>{r.label}<span style={s.unit}>{r.unit}</span></td>
               <td style={s.num}>
-                <span style={s.value}>{r.latest == null ? "—" : whole(r.latest)}</span>
+                <span style={s.value}>{wholeOrDash(r.latest)}</span>
                 {r.latestSub && <span style={s.sub}>{r.latestSub}</span>}
               </td>
               <td style={s.num}><Change change={r.vsMonth} unit={r.unit} upIsGood={r.upIsGood} /></td>
               <td style={s.num}><Change change={r.vsYear} unit={r.unit} upIsGood={r.upIsGood} /></td>
-              <td style={s.num}><span style={s.value}>{r.range == null ? "—" : whole(r.range)}</span></td>
+              <td style={s.num}><span style={s.value}>{wholeOrDash(r.range)}</span></td>
               <td style={s.spark}>
                 <Sparkline values={r.trend} months={r.trendMonths} average={r.range} format={v => `${whole(v)} ${r.unit}`} />
               </td>
@@ -50,7 +56,7 @@ function Change({ change, unit, upIsGood = true }) {
   if (!change || change.pct == null) return <span style={s.muted}>—</span>;
   const color = changeColor(change.pct, upIsGood);
   return (
-    <span style={{ ...s.pct, ...(color ? { color } : {}) }} title={`${signed(change.abs)} ${unit}`}>
+    <span style={{ ...s.pct, ...(color && { color }) }} title={`${signed(change.abs)} ${unit}`}>
       <span aria-hidden="true" style={s.arrow}>{changeGlyph(change.pct)}</span>{signedPct(change.pct)}
     </span>
   );
@@ -67,7 +73,10 @@ export function MixBars({ title, bars }) {
         const total = bar.parts.reduce((sum, p) => sum + Math.max(0, p.value), 0);
         const parts = bar.parts.filter(p => p.value > 0);
         const share = p => p.value / total;
-        const pct = p => (share(p) < 0.01 ? "<1%" : `${(share(p) * 100).toFixed(0)}%`);
+        const pct = p => {
+          if (share(p) < 0.01) return "<1%";
+          return `${(share(p) * 100).toFixed(0)}%`;
+        };
         return (
           <div key={bar.label} style={s.mixRow}>
             <span style={s.mixLabel}>{bar.label}</span>

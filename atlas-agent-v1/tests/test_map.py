@@ -417,7 +417,9 @@ def test_township_grid_alberta_first_kept_and_served(map_client, tmp_path, monke
 
     def layer(url, fields):
         calls.append(url)
-        return alberta if url == survey_grid.ALBERTA else canada
+        if url == survey_grid.ALBERTA:
+            return alberta
+        return canada
     monkeypatch.setattr(survey_grid, "_layer", layer)
     monkeypatch.setattr(survey_grid, "GRID_FILE", str(tmp_path / "grid.json.gz"))
 

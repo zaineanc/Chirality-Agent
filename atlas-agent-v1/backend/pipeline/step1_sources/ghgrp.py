@@ -5,7 +5,7 @@ import pandas as pd
 from ...db import ghgrp_emissions, ghgrp_sources
 from ..common import quality
 from ..common.base import PipelineSource
-from ..common.bronze import fetch
+from ..common.bronze import fetch, last_fetched
 from ..common.companies import ba_code_index, link
 from ..common.silver import text, number, business_number, column
 
@@ -58,8 +58,7 @@ class GHGRPSource(PipelineSource):
         out = {}
         for name in (BY_GAS, BY_SOURCE):
             url = FILE_API + quote(FOLDER + name)
-            since = previous[name]["fetched_at"] if name in previous else None
-            out[name] = (url, fetch(url, since=since, timeout=300))
+            out[name] = (url, fetch(url, since=last_fetched(previous, name), timeout=300))
         return out
 
     def to_silver(self, raw):
@@ -103,11 +102,16 @@ class GHGRPSource(PipelineSource):
 
     def checks(self, tables, links):
         emissions, sources = tables[ghgrp_emissions], tables[ghgrp_sources]
-        latest = emissions.year.max() if len(emissions) else 0
+        latest = 0
+        if len(emissions):
+            latest = emissions.year.max()
         oil_gas = emissions[(emissions.year == latest) & emissions.naics_code.str.startswith(OIL_AND_GAS_NAICS, na=False)]
         linked_names = set(links[links.ba_code.notna()].published_name)
-        linked_share = (oil_gas[oil_gas.company_legal_name.isin(linked_names)].total_co2e_t.sum() / oil_gas.total_co2e_t.sum()
-                        if len(oil_gas) and oil_gas.total_co2e_t.sum() else 0.0)
+        # share of the latest year's oil and gas emissions whose company is linked to a BA code (0 with none)
+        linked_share = 0.0
+        total = oil_gas.total_co2e_t.sum()
+        if len(oil_gas) and total:
+            linked_share = oil_gas[oil_gas.company_legal_name.isin(linked_names)].total_co2e_t.sum() / total
         return [
             quality.min_rows(emissions[emissions.province == "AB"], 5_000, "Alberta facility-years"),
             quality.min_rows(emissions[emissions.province == "SK"], 500, "Saskatchewan facility-years"),

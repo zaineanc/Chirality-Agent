@@ -12,14 +12,18 @@ const FORMATION = ["#e9a15b", "#8fc79a", "#c49ad9", "#e5807a", "#d4b08c", "#8fd3
 
 // mode "formation" | "rock": { name: hex }
 export function formationColours(formations, mode) {
-  return Object.fromEntries(formations.map((f, k) => [f.name, mode === "rock"
-    ? ROCK_3D[f.rock?.code] || NOT_DESCRIBED : FORMATION[k % FORMATION.length]]));
+  return Object.fromEntries(formations.map((f, k) => {
+    if (mode === "rock") return [f.name, ROCK_3D[f.rock?.code] || NOT_DESCRIBED];
+    return [f.name, FORMATION[k % FORMATION.length]];
+  }));
 }
 
 // what a formation's rock type rests on, for the list: "Shale 90% · strip log", "Sandstone · from its name"
 export function rockText(f) {
   if (!f.rock?.code) return "Rock type not described";
   const name = (LITH[f.rock.code] || [f.rock.code])[0];
-  return f.rock.source === "strip log"
-    ? `${name} ${Math.round(100 * (f.rock.shares?.[f.rock.code] || 0))}% · strip log` : `${name} · from its name`;
+  if (f.rock.source === "strip log") {
+    return `${name} ${Math.round(100 * (f.rock.shares?.[f.rock.code] || 0))}% · strip log`;
+  }
+  return `${name} · from its name`;
 }

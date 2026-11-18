@@ -44,12 +44,24 @@ export default function DemoTour({ step, onStep, onExit, busy, operator }) {
     const place = () => {
       const el = [...document.querySelectorAll(current.ring)].find(e => e.offsetParent || e.getClientRects().length);
       const r = el?.getBoundingClientRect();
-      setRing(r && r.width ? { left: r.left - 4, top: r.top - 4, width: r.width + 8, height: r.height + 8 } : null);
+      // a ring 4 px outside the element; none while it isn't on screen
+      if (r && r.width) setRing({ left: r.left - 4, top: r.top - 4, width: r.width + 8, height: r.height + 8 });
+      else setRing(null);
       frame = setTimeout(place, 250);
     };
     place();
     return () => clearTimeout(frame);
   }, [current.ring, step]);
+
+  // Play / Pause, and Next (Finish on the last step)
+  let playIcon = Play, playLabel = "Play";
+  if (playing) { playIcon = Pause; playLabel = "Pause"; }
+  let next = <>Next<Icon as={ChevronRight} /></>;
+  if (last) next = "Finish";
+  const onNext = () => {
+    if (last) onExit();
+    else onStep(step + 1);
+  };
 
   return createPortal(
     <>
@@ -64,12 +76,12 @@ export default function DemoTour({ step, onStep, onExit, busy, operator }) {
         {current.text.map(t => <p key={t} style={s.text}>{t.replace(/\{op\}/g, operator || "Your company").replace(/\.\./g, ".")}</p>)}
         <div style={s.actions}>
           <button type="button" style={ui.chip} onClick={() => setPlaying(p => !p)} aria-pressed={playing}>
-            <Icon as={playing ? Pause : Play} />{playing ? "Pause" : "Play"}</button>
+            <Icon as={playIcon} />{playLabel}</button>
           <span style={{ flex: 1 }} />
           <button type="button" style={ui.chip} disabled={step === 0} onClick={() => onStep(step - 1)}>
             <Icon as={ChevronLeft} />Back</button>
-          <button type="button" style={ui.button} onClick={() => (last ? onExit() : onStep(step + 1))}>
-            {last ? "Finish" : <>Next<Icon as={ChevronRight} /></>}</button>
+          <button type="button" style={ui.button} onClick={onNext}>
+            {next}</button>
         </div>
         {/* while playing: the time until the next step, filling over AUTO_MS (keyed on the step, so it starts over) */}
         {playing && !last && (

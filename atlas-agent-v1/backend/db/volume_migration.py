@@ -149,7 +149,10 @@ def move_to_parquet(engine=None, ask=input):
         _checkpoint(engine)
         print(f"Copying the per-well and per-facility volumes to Parquet files in {VS.lake_dir(engine)}...")
         for table in TABLES:
-            report = copy_table(table, "database", "parquet", engine) if _has_table(engine, table) else CopyReport(table.name)
+            if _has_table(engine, table):
+                report = copy_table(table, "database", "parquet", engine)
+            else:
+                report = CopyReport(table.name)  # nothing to copy: an empty report
             if report.mismatches:
                 print(f"  [x] {table.name}: {len(report.mismatches)} months don't match the database "
                       f"({', '.join(report.mismatches[:5])}). Nothing switched; the database is unchanged.")

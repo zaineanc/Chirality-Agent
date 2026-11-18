@@ -43,7 +43,10 @@ def _check(name, status, value="", detail=""):
 
 
 def _sqlite_path(engine):
-    return engine.url.database if engine.dialect.name == "sqlite" and engine.url.database not in (None, "", ":memory:") else None
+    """The SQLite file's path; None for a database server or an in-memory database."""
+    if engine.dialect.name == "sqlite" and engine.url.database not in (None, "", ":memory:"):
+        return engine.url.database
+    return None
 
 
 def _integrity(conn, path):
@@ -73,7 +76,9 @@ def _journal(path):
     if not path:
         return _check("journal", "pass", "n/a")
     wal = path + "-wal"
-    mb = os.path.getsize(wal) / 1e6 if os.path.isfile(wal) else 0
+    mb = 0
+    if os.path.isfile(wal):
+        mb = os.path.getsize(wal) / 1e6
     if mb > JOURNAL_MB:
         return _check("journal", "warn", f"{mb:,.0f} MB",
                       "the WAL journal folds back into the database once nothing reads it: stop Atlas, then start it again")
@@ -81,15 +86,32 @@ def _journal(path):
 
 
 def _disk(path):
-    gb = _disk_free(os.path.dirname(os.path.abspath(path)) if path else DATA_DIR) / 1e9
-    status = "fail" if gb < DISK_FAIL_GB else "warn" if gb < DISK_WARN_GB else "pass"
-    return _check("disk", status, f"{gb:,.0f} GB free",
-                  "" if status == "pass" else "an update downloads ~1.5 GB and rewrites tables: free some space")
+    folder = DATA_DIR  # a database server: the disk Atlas downloads to
+    if path:
+        folder = os.path.dirname(os.path.abspath(path))
+    gb = _disk_free(folder) / 1e9
+    value = f"{gb:,.0f} GB free"
+    advice = "an update downloads ~1.5 GB and rewrites tables: free some space"
+    if gb < DISK_FAIL_GB:
+        return _check("disk", "fail", value, advice)
+    if gb < DISK_WARN_GB:
+        return _check("disk", "warn", value, advice)
+    return _check("disk", "pass", value, "")
 
 
 def _names(names, more=8):
     names = sorted(names)
-    return ", ".join(names[:more]) + (f" and {len(names) - more} more" if len(names) > more else "")
+    text = ", ".join(names[:more])
+    if len(names) > more:
+        text += f" and {len(names) - more} more"
+    return text
+
+
+def _list_check(name, names, why):
+    """A warning naming the tables in `names`, followed by `why`; a pass when there are none."""
+    if names:
+        return _check(name, "warn", len(names), f"{_names(names)}: {why}")
+    return _check(name, "pass", 0, "")
 
 
 def _tables(rows):
@@ -97,12 +119,9 @@ def _tables(rows):
     empty = [n for n, layer, count, _, _ in rows if count == 0 and layer != "Not used by Atlas"]
     leftover = [n for n, layer, count, _, _ in rows if layer == "Not used by Atlas" and count is not None]
     return [
-        _check("missing", "warn" if missing else "pass", len(missing),
-               f"{_names(missing)}: Atlas creates them when it starts or on the next update" if missing else ""),
-        _check("empty", "warn" if empty else "pass", len(empty),
-               f"{_names(empty)}: no rows yet, or their source failed" if empty else ""),
-        _check("leftover", "warn" if leftover else "pass", len(leftover),
-               f"{_names(leftover)}: not used by Atlas; drop them with Atlas stopped" if leftover else ""),
+        _list_check("missing", missing, "Atlas creates them when it starts or on the next update"),
+        _list_check("empty", empty, "no rows yet, or their source failed"),
+        _list_check("leftover", leftover, "not used by Atlas; drop them with Atlas stopped"),
     ]
 
 
@@ -124,19 +143,26 @@ def _shrank(counts, previous):
         return _check("shrank", "fail", f"{len(emptied)} emptied", f"emptied since the last check: {_names(emptied)}")
     if shrunk:
         return _check("shrank", "warn", f"{len(shrunk)} shrank", "; ".join(shrunk[:6]))
-    return _check("shrank", "pass", "none" if previous else "first check")
+    if not previous:
+        return _check("shrank", "pass", "first check")
+    return _check("shrank", "pass", "none")
 
 
 def _lake(engine):
     folder = _lake_dir(engine)
-    parquet = VS.store_kind(engine) == "parquet" if _sqlite_path(engine) else False
+    parquet = False  # the volume files are only used with a SQLite database
+    if _sqlite_path(engine):
+        parquet = VS.store_kind(engine) == "parquet"
     if not os.path.isdir(folder):
         # no folder: fine before the first volumes load (a fresh install), a failure once they have loaded
         with engine.connect() as conn:
             loaded = parquet and conn.execute(select(func.count()).select_from(loads).where(
                 loads.c.source.like("petrinex_%_volumes%"))).scalar()
-        return _check("lake", "fail" if loaded else "pass", "missing" if loaded else "not built yet" if parquet else "not used",
-                      f"the volume files are missing: {folder}" if loaded else "")
+        if loaded:
+            return _check("lake", "fail", "missing", f"the volume files are missing: {folder}")
+        if parquet:
+            return _check("lake", "pass", "not built yet", "")
+        return _check("lake", "pass", "not used", "")
     import pyarrow.parquet as pq
     files, bad, rows = 0, [], 0
     for root, _, names in os.walk(folder):
@@ -161,7 +187,11 @@ def _sources(engine):
     failed = [s["label"] for s in fresh if s["last_result"] == "failed"]
     if not overdue and not failed:
         return _check("sources", "pass", f"{len(fresh)} sources")
-    parts = ([f"overdue: {_names(overdue, 4)}"] if overdue else []) + ([f"last update failed: {_names(failed, 4)}"] if failed else [])
+    parts = []
+    if overdue:
+        parts.append(f"overdue: {_names(overdue, 4)}")
+    if failed:
+        parts.append(f"last update failed: {_names(failed, 4)}")
     return _check("sources", "warn", f"{len(overdue)} overdue, {len(failed)} failed", "; ".join(parts))
 
 
@@ -198,7 +228,10 @@ def summary_lines(report):
     lines = [f"[health] Database {verdict}: {n['pass']} passed, {n['warn']} warning(s), {n['fail']} failed"]
     for c in checks:
         if c["status"] != "pass":
-            lines.append(f"[health]   {c['status']}: {c['check']} ({c['value']}){': ' + c['detail'] if c['detail'] else ''}")
+            line = f"[health]   {c['status']}: {c['check']} ({c['value']})"
+            if c["detail"]:
+                line += ": " + c["detail"]
+            lines.append(line)
     return lines
 
 

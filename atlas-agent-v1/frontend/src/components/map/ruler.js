@@ -112,18 +112,28 @@ export default class RulerControl {
   draw(cursor) {
     const source = this.map?.getSource("ruler");
     if (!source) return;
-    const pts = cursor ? [...this.points, cursor] : this.points;
+    let pts = this.points;
+    if (cursor) pts = [...this.points, cursor];
     const features = [];
     let total = 0;
     pts.forEach((c, i) => {
-      if (i) total += km(pts[i - 1], c);
+      // the first point has no distance yet, so no label
+      let label = "";
+      if (i) {
+        total += km(pts[i - 1], c);
+        label = lengthText(total);
+      }
       const end = cursor && i === pts.length - 1;
       features.push({ type: "Feature", geometry: { type: "Point", coordinates: c },
-                      properties: { label: i ? lengthText(total) : "", cursor: end } });
+                      properties: { label, cursor: end } });
     });
-    if (pts.length > 1) features.unshift({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: pts } });
+    let ariaLabel = "Measure distance";
+    if (pts.length > 1) {
+      features.unshift({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: pts } });
+      ariaLabel = `Measure distance: ${lengthText(total)}`;
+    }
     source.setData({ type: "FeatureCollection", features });
-    this.button.setAttribute("aria-label", pts.length > 1 ? `Measure distance: ${lengthText(total)}` : "Measure distance");
+    this.button.setAttribute("aria-label", ariaLabel);
   }
 
   // its source and layers, once, over every other layer
