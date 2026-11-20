@@ -399,6 +399,14 @@ need a `RUN_LABELS` entry.
   initials; the profile's type chips (a click filters), files grouped by well or formation with a type icon and a
   Mock tag. Profiles are now built in the page from the filtered files (`/sharing/operators` kept, unused there).
 
+- 2026-11-19: **Shared page UI / UX pass** (`SharedPage.js` rewritten): views as tabs on the title's rule (Review's
+  count a badge); a one-line summary replaces the tiles; 36 px search and filter selects; operator cards stay in view
+  (sticky rail) with full names, a menu on phones; profile header wraps on phones; empty states; Uploads: well search
+  results open over the form, drag-and-drop file box, a hint naming what's missing, coloured status pills, Chirality's
+  note under its file, an inline Remove? Yes / Cancel; Review: flags as warnings, Reject / Approve. Fixed React's
+  border shorthand trap (a lone `borderColor` / `borderBottomColor` override is dropped without restoring the
+  shorthand's colour: a tab or card once picked kept a dark border): overrides now set the whole border.
+
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use
   `sys.stdout.reconfigure(encoding="utf-8")` for non-ASCII output.

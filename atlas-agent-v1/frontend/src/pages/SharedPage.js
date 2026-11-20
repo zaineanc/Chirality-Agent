@@ -1,6 +1,8 @@
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Activity, Box, Download, Drill, FileText, Gauge, Layers, MapPin, Mountain, Search, Trash2, Upload, X } from "lucide-react";
+import {
+  Activity, AlertTriangle, Box, Download, Drill, FileText, Gauge, Layers, MapPin, Mountain, Search, Trash2, Upload, X
+} from "lucide-react";
 import Icon from "../components/common/Icon";
 import InfoTip from "../components/common/InfoTip";
 import useRemembered from "../hooks/useRemembered";
@@ -11,18 +13,26 @@ import {
   getSharedFiles, getShareCategories, uploadShared, reviewShared, removeShared, downloadShared,
   getMapSearch, getWells3d
 } from "../api/client";
-import { C, FONT_DISPLAY, R, ui, styleIf } from "../styles/theme";
+import { C, FONT_DISPLAY, R, ui, tint, styleIf } from "../styles/theme";
 
 // MOCK data sharing (backend/app/pages/sharing.py). Three views:
-//   Showcase — every operator that has shared public files (its profile: what, where, which formations), the files
-//              grouped by well or by formation, each with its well's licence, location, field and formation; download,
-//              show the well on the map, or open its 3D view when Atlas has one;
+//   Showcase — every operator that has shared public files: search and filter them, pick one, see its profile (what,
+//              where, which formations) and its files grouped by well or by formation, each with its well's licence,
+//              location, field and formation; download, show the well on the map, or open its 3D view when Atlas has one;
 //   Uploads  — the signed-in organization's files (pending, approved, rejected; public or private) and the upload form:
 //              a file tied to one of its wells, a type, public or private;
 //   Review   — the admin's queue: approve or reject what operators uploaded, with any flag to check.
 const Well3DView = lazyWithReload(() => import("../components/map/Well3DView"));
-const STATUS = { pending: "Pending", approved: "Approved", rejected: "Rejected" };
+const PHONE = "(max-width: 860px)";   // under this, everything stacks and the operator list becomes a menu
 const ACCESS = { public: "Public", private: "Private" };
+// each status's word and colour (pending waits, approved is shared, rejected came back with a note)
+const STATUS = {
+  pending: { label: "Pending", colour: C.caution },
+  approved: { label: "Approved", colour: C.good },
+  rejected: { label: "Rejected", colour: C.bad }
+};
+// each file type's icon
+const TYPE_ICON = { Logs: Activity, Drilling: Drill, Completion: Layers, Production: Gauge, Geology: Mountain, Other: FileText };
 
 // "1.4 MB", "320 KB"
 function fileSize(bytes) {
@@ -37,7 +47,7 @@ const day = iso => {
 // "1 file", "3 files"
 const count = (n, word) => {
   if (n === 1) return `1 ${word}`;
-  return `${n} ${word}s`;
+  return `${n.toLocaleString()} ${word}s`;
 };
 // an operator's name in title case, its legal abbreviations kept in capitals ("OVINTIV CANADA ULC" → "Ovintiv Canada ULC")
 const KEEP_CAPS = new Set(["ULC", "LP", "LLC", "II", "III"]);
@@ -55,6 +65,14 @@ function wellLine(well) {
   if (well.province) parts.push(well.province);
   return parts.join(" · ");
 }
+// a search result's second line without the name it repeats ("Licence 0100234 · 13-17-050-11W5" under "Licence 0100234")
+function subLine(found) {
+  const sub = String(found.sub || "");
+  if (found.label && sub.startsWith(found.label)) return sub.slice(found.label.length).replace(/^\s*·\s*/, "");
+  return sub;
+}
+// a file handed to the viewer to save, any failure shown as a toast
+const download = f => downloadShared(f.id, f.file_name).catch(e => toast.error(e.message));
 
 export default function SharedPage({ account, onShowOnMap }) {
   const admin = isAdmin(account);
@@ -67,11 +85,7 @@ export default function SharedPage({ account, onShowOnMap }) {
     getSharedFiles("review").then(rows => setPending(rows.length)).catch(() => {});
   }, [admin, version]);
   const views = [["showcase", "Showcase"], ["uploads", "Uploads"]];
-  if (admin) {
-    let label = "Review";
-    if (pending) label = `Review (${pending})`;
-    views.push(["review", label]);
-  }
+  if (admin) views.push(["review", "Review"]);
   let shown = view;
   if (!views.some(([k]) => k === view)) shown = "showcase";
 
@@ -87,10 +101,13 @@ export default function SharedPage({ account, onShowOnMap }) {
             operator, well, location and formation. Private files are only used for anonymous benchmarks.
           </InfoTip>
         </h1>
-        <div style={s.chips} role="group" aria-label="View">
+        <div style={s.tabs} role="tablist" aria-label="View">
           {views.map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={shown === k} onClick={() => setView(k)}
-              style={styleIf(s.chip, shown === k, ui.chipOn)}>{label}</button>
+            <button key={k} type="button" role="tab" aria-selected={shown === k} onClick={() => setView(k)}
+              style={styleIf(s.tab, shown === k, s.tabOn)}>
+              {label}
+              {k === "review" && pending > 0 && <span style={s.badge}>{pending}</span>}
+            </button>
           ))}
         </div>
       </div>
@@ -100,10 +117,6 @@ export default function SharedPage({ account, onShowOnMap }) {
 }
 
 // ---------- Showcase ----------
-
-const PHONE = "(max-width: 860px)";   // under this, the rail and the stage stack
-// each file type's icon
-const TYPE_ICON = { Logs: Activity, Drilling: Drill, Completion: Layers, Production: Gauge, Geology: Mountain, Other: FileText };
 
 // An operator's initials for its monogram ("Canadian Natural Resources Limited" → "CN"), legal words left out
 function initials(name) {
@@ -158,9 +171,9 @@ function Showcase({ version, onShowOnMap }) {
     getSharedFiles("public").then(setFiles).catch(e => setError(e.message));
     getWells3d().then(d => setWells3d(new Set(d.wells || []))).catch(() => {});
   }, [version]);
-  if (error) return <div style={{ ...ui.alert, margin: 20 }}>{error}</div>;
-  if (!files) return <div style={{ ...ui.muted, padding: 20 }}>Loading…</div>;
-  if (!files.length) return <div style={{ ...ui.statusLine, padding: 20 }}>Nothing shared yet.</div>;
+  if (error) return <div style={ui.alert}>{error}</div>;
+  if (!files) return <div style={ui.muted}>Loading…</div>;
+  if (!files.length) return <Empty title="Nothing shared yet" text="Approved public files appear here." />;
 
   const filtered = files.filter(f => matches(f, query.trim()) && (!province || f.well.province === province)
     && (!category || f.category === category) && (!formation || f.formation === formation));
@@ -168,22 +181,43 @@ function Showcase({ version, onShowOnMap }) {
   const profile = profiles.find(p => p.name === picked) || profiles[0];
   const filteredOn = Boolean(query.trim() || province || category || formation);
   const clear = () => { setQuery(""); setProvince(""); setCategory(""); setFormation(""); };
-  const summary = [["Operators", profiles.length], ["Files", filtered.length],
-                   ["Wells", new Set(filtered.map(f => f.well.id)).size],
-                   ["Formations", new Set(filtered.map(f => f.formation).filter(Boolean)).size]];
+  const wells = new Set(filtered.map(f => f.well.id)).size;
+  const formations = new Set(filtered.map(f => f.formation).filter(Boolean)).size;
   const showWell = well => onShowOnMap?.({ targets: [], province: well.province,
                                            pick: { kind: "well", id: well.id, lat: well.lat, lon: well.lon } });
+
+  // the operators: cards beside the profile on a desktop (they stay in view while the files scroll), a menu on a phone
+  let operators = (
+    <nav style={s.rail} aria-label="Operators">
+      {profiles.map(p => {
+        const on = p.name === profile?.name;
+        return (
+          <button key={p.name} type="button" aria-pressed={on} className="bench-row" onClick={() => setPicked(p.name)}
+            style={styleIf(s.card, on, s.cardOn)}>
+            <span style={s.monogram}>{initials(p.name)}</span>
+            <span style={{ minWidth: 0 }}>
+              <span style={s.cardName}>{titleCase(p.name)}</span>
+              <span style={s.cardSub}>{count(p.files.length, "file")} · {[...p.provinces].join(", ")}</span>
+            </span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+  if (phone) {
+    operators = (
+      <label style={s.field} htmlFor="shared-operator"><span style={ui.label}>Operator</span>
+        <select id="shared-operator" style={s.selectField} value={profile?.name || ""} onChange={e => setPicked(e.target.value)}>
+          {profiles.map(p => <option key={p.name} value={p.name}>{titleCase(p.name)} ({p.files.length})</option>)}
+        </select>
+      </label>
+    );
+  }
   let bodyStyle = s.body;
-  if (phone) bodyStyle = s.bodySingle;
+  if (phone) bodyStyle = s.stack;
 
   return (
     <>
-      <div style={s.summary}>
-        {summary.map(([label, value]) => (
-          <div key={label} style={s.tile}><span style={s.tileValue}>{value.toLocaleString()}</span>
-            <span style={s.tileLabel}>{label}</span></div>
-        ))}
-      </div>
       <div style={s.filters} role="search">
         <label style={s.searchBox} htmlFor="shared-search">
           <Icon as={Search} />
@@ -192,32 +226,25 @@ function Showcase({ version, onShowOnMap }) {
           {query && <button type="button" style={s.clearIcon} onClick={() => setQuery("")} aria-label="Clear the search">
             <Icon as={X} /></button>}
         </label>
-        <FilterSelect label="Province" value={province} onChange={setProvince} options={distinct(files, f => f.well.province)} />
-        <FilterSelect label="Type" value={category} onChange={setCategory} options={distinct(files, f => f.category)} />
-        <FilterSelect label="Formation" value={formation} onChange={setFormation} options={distinct(files, f => f.formation)} />
-        {filteredOn && <button type="button" style={s.action} onClick={clear}><Icon as={X} />Clear</button>}
+        <div style={s.selects}>
+          <FilterSelect label="Province" value={province} onChange={setProvince} options={distinct(files, f => f.well.province)} />
+          <FilterSelect label="Type" value={category} onChange={setCategory} options={distinct(files, f => f.category)} />
+          <FilterSelect label="Formation" value={formation} onChange={setFormation} options={distinct(files, f => f.formation)} />
+          {filteredOn && <button type="button" style={s.action} onClick={clear}><Icon as={X} />Clear</button>}
+        </div>
+      </div>
+      <div style={s.summary} aria-live="polite">
+        <b>{count(filtered.length, "file")}</b> from <b>{count(profiles.length, "operator")}</b> · {count(wells, "well")} ·{" "}
+        {count(formations, "formation")}
+        {filteredOn && <span style={s.summaryMuted}> of {count(files.length, "file")} shared</span>}
       </div>
 
-      {!profiles.length && <div style={{ ...ui.statusLine, padding: "8px 2px" }}>No shared files match.</div>}
+      {!profiles.length && <Empty title="No shared files match" text="Try fewer words or clear the filters." />}
       {profile && (
         <div style={bodyStyle}>
-          <nav style={s.rail} aria-label="Operators">
-            {profiles.map(p => {
-              const on = p.name === profile.name;
-              return (
-                <button key={p.name} type="button" aria-pressed={on} className="bench-row" onClick={() => setPicked(p.name)}
-                  style={styleIf(s.card, on, s.cardOn)}>
-                  <span style={s.monogram}>{initials(p.name)}</span>
-                  <span style={{ minWidth: 0 }}>
-                    <span style={s.cardName}>{titleCase(p.name)}</span>
-                    <span style={s.cardSub}>{count(p.files.length, "file")} · {[...p.provinces].join(", ")}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
+          {operators}
           <Profile profile={profile} groupBy={groupBy} onGroupBy={setGroupBy} category={category} onCategory={setCategory}
-            wells3d={wells3d} onShowWell={onShowOnMap && showWell} onOpen3d={setOpen3d} />
+            wells3d={wells3d} onShowWell={onShowOnMap && showWell} onOpen3d={setOpen3d} phone={phone} />
         </div>
       )}
       {open3d && (
@@ -229,9 +256,9 @@ function Showcase({ version, onShowOnMap }) {
   );
 }
 
-// A filter's select: "All" and the values the shared files have
+// A filter's select: "All" and the values the shared files have (left out when there is only one)
 function FilterSelect({ label, value, onChange, options }) {
-  if (options.length < 2) return null;   // one value only: nothing to filter
+  if (options.length < 2) return null;
   return (
     <select style={s.select} value={value} onChange={e => onChange(e.target.value)} aria-label={label}>
       <option value="">{label}: All</option>
@@ -240,17 +267,28 @@ function FilterSelect({ label, value, onChange, options }) {
   );
 }
 
-// One operator's profile: its monogram and name, what it has shared (files, wells, provinces, formations, latest), its
-// file types (a click filters to one), then the files grouped by well or by formation
-function Profile({ profile, groupBy, onGroupBy, category, onCategory, wells3d, onShowWell, onOpen3d }) {
+// An empty state: what's missing and what to do
+function Empty({ title, text }) {
+  return (
+    <div style={s.empty}>
+      <b style={s.emptyTitle}>{title}</b>
+      <span>{text}</span>
+    </div>
+  );
+}
+
+// One operator's profile: its monogram and name, what it has shared, its file types (a click filters to one), then the
+// files grouped by well or by formation
+function Profile({ profile, groupBy, onGroupBy, category, onCategory, wells3d, onShowWell, onOpen3d, phone }) {
   const groups = groupFiles(profile.files, groupBy);
-  const facts = [["Files", profile.files.length], ["Wells", profile.wells.size], ["Provinces", [...profile.provinces].join(", ") || "—"],
-                 ["Formations", profile.formations.size], ["Latest", day(profile.latest)]];
+  const facts = [["Files", profile.files.length], ["Wells", profile.wells.size],
+                 ["Provinces", [...profile.provinces].join(", ") || "—"], ["Formations", profile.formations.size],
+                 ["Latest", day(profile.latest)]];
   return (
     <section style={s.stage} aria-label={profile.name}>
       <div style={s.profileHead}>
-        <span style={s.monogramLarge}>{initials(profile.name)}</span>
-        <div style={{ minWidth: 0, flex: 1 }}>
+        {!phone && <span style={s.monogramLarge}>{initials(profile.name)}</span>}
+        <div style={s.profileName}>
           <h2 style={s.stageTitle}>{titleCase(profile.name)}</h2>
           <div style={s.facts}>
             {facts.map(([label, value]) => (
@@ -281,12 +319,11 @@ function Profile({ profile, groupBy, onGroupBy, category, onCategory, wells3d, o
         <div key={g.key} style={s.group}>
           <div style={s.groupHead}>
             <span style={s.groupTitle}>{g.title}</span>
-            {g.sub && <span style={s.formationTag}>{g.sub}</span>}
+            {g.sub && <span style={s.tag}>{g.sub}</span>}
           </div>
           {g.files.map(f => (
-            <FileRow key={f.id} file={f} showWell={groupBy === "formation"}>
-              <button type="button" style={s.action} onClick={() => downloadShared(f.id, f.file_name).catch(e => toast.error(e.message))}>
-                <Icon as={Download} />Download</button>
+            <FileRow key={f.id} file={f} showWell={groupBy === "formation"} phone={phone}>
+              <button type="button" style={s.action} onClick={() => download(f)}><Icon as={Download} />Download</button>
               {f.well.lat != null && onShowWell && (
                 <button type="button" style={s.action} onClick={() => onShowWell(f.well)}><Icon as={MapPin} />Map</button>
               )}
@@ -322,22 +359,29 @@ function groupFiles(files, groupBy) {
   });
 }
 
-// One shared file: its type icon, title (and a Mock tag on demo data), what it holds, its well (when not grouped by
-// well) and the file; the actions on the right
-function FileRow({ file, showWell, children }) {
+// One shared file: its type icon (left out on a phone), title, a Mock tag on demo data, what it holds, its well (when not
+// grouped by well) and the file; the actions on the right (underneath on a phone); `footer` under it (a review note)
+function FileRow({ file, showWell, phone = false, footer = null, children }) {
   return (
     <div style={s.file}>
-      <span style={s.fileIcon} aria-hidden="true"><Icon as={TYPE_ICON[file.category] || FileText} /></span>
-      <div style={s.fileMain}>
-        <div style={s.fileTitle}>{file.title}
-          <span style={s.type}>{file.category}</span>
-          {file.mock && <span style={s.mockTag} title="Demo data: synthetic, not a real operator's">Mock</span>}
+      <div style={s.fileTop}>
+        {!phone && <span style={s.fileIcon} aria-hidden="true"><Icon as={TYPE_ICON[file.category] || FileText} /></span>}
+        <div style={s.fileMain}>
+          <div style={s.fileTitle}>{file.title}
+            <span style={s.type}>{file.category}</span>
+            {file.mock && <span style={s.mockTag} title="Demo data: synthetic, not a real operator's">Mock</span>}
+          </div>
+          {file.description && <div style={s.fileDesc}>{file.description}</div>}
+          {showWell && (
+            <div style={s.fileMeta}><Icon as={MapPin} />
+              <span style={s.metaText}>{wellLine(file.well)}{file.formation && ` · ${file.formation}`}</span>
+            </div>
+          )}
+          <div style={s.fileMeta}>{file.file_name} · {fileSize(file.size)} · {day(file.uploaded_at)}</div>
         </div>
-        {file.description && <div style={s.fileDesc}>{file.description}</div>}
-        {showWell && <div style={s.fileMeta}><Icon as={MapPin} />{wellLine(file.well)}{file.formation && ` · ${file.formation}`}</div>}
-        <div style={s.fileMeta}>{file.file_name} · {fileSize(file.size)} · {day(file.uploaded_at)}</div>
+        <div style={s.actions}>{children}</div>
       </div>
-      <div style={s.actions}>{children}</div>
+      {footer}
     </div>
   );
 }
@@ -348,41 +392,61 @@ function Uploads({ account, version, onChanged }) {
   const phone = useMediaQuery(PHONE);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
+  const [confirming, setConfirming] = useState(null);   // the file whose Remove asks "are you sure"
   useEffect(() => {
     getSharedFiles("mine").then(setRows).catch(e => setError(e.message));
   }, [version]);
   const remove = f => {
-    if (!window.confirm(`Remove "${f.title}"? It leaves the showcase and the well's history.`)) return;
-    removeShared(f.id).then(() => { toast.success("Removed"); onChanged(); }).catch(e => toast.error(e.message));
+    removeShared(f.id).then(() => { toast.success("Removed"); setConfirming(null); onChanged(); })
+      .catch(e => toast.error(e.message));
   };
   let bodyStyle = s.bodyUploads;
-  if (phone) bodyStyle = s.bodySingle;
+  if (phone) bodyStyle = s.stack;
   return (
     <div style={bodyStyle}>
       <UploadForm account={account} onDone={onChanged} />
       <section style={s.stage} aria-label="Your uploads">
-        <div style={s.stageHead}><h2 style={s.stageTitle}>{titleCase(account?.organization)}</h2></div>
+        <div style={s.stageHead}>
+          <h2 style={s.stageTitle}>{titleCase(account?.organization)}</h2>
+          {rows && rows.length > 0 && <span style={s.summaryMuted}>{count(rows.length, "file")}</span>}
+        </div>
         {error && <div style={ui.alert}>{error}</div>}
-        {rows && !rows.length && <div style={ui.statusLine}>No uploads yet.</div>}
-        {(rows || []).map(f => (
-          <FileRow key={f.id} file={f} showWell>
-            <span style={styleIf(s.status, f.status === "rejected", s.statusBad)}>{STATUS[f.status]}</span>
-            <span style={s.status}>{ACCESS[f.access]}</span>
-            <button type="button" style={s.action} onClick={() => downloadShared(f.id, f.file_name).catch(e => toast.error(e.message))}>
-              <Icon as={Download} />Download</button>
-            <button type="button" style={s.action} onClick={() => remove(f)}><Icon as={Trash2} />Remove</button>
-          </FileRow>
-        ))}
-        {(rows || []).filter(f => f.review_note).map(f => (
-          <div key={`n${f.id}`} style={s.note}>{f.title}: {f.review_note}</div>
-        ))}
+        {rows && !rows.length && <Empty title="No uploads yet" text="Files you upload wait here until Chirality reviews them." />}
+        {(rows || []).map(f => {
+          const status = STATUS[f.status];
+          let footer = null;
+          if (f.review_note) footer = <div style={s.reviewNote}><b>Chirality:</b> {f.review_note}</div>;
+          let actions = (
+            <>
+              <button type="button" style={s.action} onClick={() => download(f)}><Icon as={Download} />Download</button>
+              <button type="button" style={s.action} onClick={() => setConfirming(f.id)}><Icon as={Trash2} />Remove</button>
+            </>
+          );
+          if (confirming === f.id) {
+            actions = (
+              <span style={s.confirm} role="group" aria-label="Remove this file?">
+                Remove?
+                <button type="button" style={s.danger} onClick={() => remove(f)}>Yes</button>
+                <button type="button" style={s.action} onClick={() => setConfirming(null)}>Cancel</button>
+              </span>
+            );
+          }
+          return (
+            <FileRow key={f.id} file={f} showWell phone={phone} footer={footer}>
+              <span style={{ ...s.pill, color: status.colour, borderColor: tint(status.colour, 45),
+                             background: tint(status.colour, 10) }}>{status.label}</span>
+              <span style={s.pill}>{ACCESS[f.access]}</span>
+              {actions}
+            </FileRow>
+          );
+        })}
       </section>
     </div>
   );
 }
 
-// The upload form: a well of the organization's (searched by licence, name or location), the file, its type, public or
-// private, a title and what it holds; the formation is the well's in Atlas unless given
+// The upload form: a well of the organization's (searched by licence, name or location), the file (dropped or chosen),
+// its type, public or private, a title and what it holds; the formation is the well's in Atlas unless given
 function UploadForm({ account, onDone }) {
   const [categories, setCategories] = useState([]);
   const [query, setQuery] = useState("");
@@ -394,8 +458,9 @@ function UploadForm({ account, onDone }) {
   const [description, setDescription] = useState("");
   const [formation, setFormation] = useState("");
   const [file, setFile] = useState(null);
+  const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [inputKey, setInputKey] = useState(0);   // a new key empties the file input after an upload
+  const picker = useRef(null);
   useEffect(() => { getShareCategories().then(c => { setCategories(c); setCategory(c[0]); }).catch(() => {}); }, []);
   // a member searches its own operator's wells; the admin any well
   const targets = useMemo(() => {
@@ -412,7 +477,11 @@ function UploadForm({ account, onDone }) {
     }, 250);
     return () => clearTimeout(timer);
   }, [query, targets, well]);
-  const ready = well && file && category && !busy;
+  // what is still missing before the upload can go (shown under the button)
+  const missing = [];
+  if (!well) missing.push("a well");
+  if (!file) missing.push("a file");
+  const ready = missing.length === 0 && category && !busy;
   const submit = e => {
     e.preventDefault();
     if (!ready) return;
@@ -429,72 +498,99 @@ function UploadForm({ account, onDone }) {
       .then(() => {
         toast.success("Uploaded: waiting for Chirality's review");
         setWell(null); setQuery(""); setTitle(""); setDescription(""); setFormation(""); setFile(null);
-        setInputKey(k => k + 1);
         onDone();
       })
       .catch(err => toast.error(err.message))
       .finally(() => setBusy(false));
   };
+  const onDrop = e => {
+    e.preventDefault();
+    setDragging(false);
+    if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+  };
   let submitStyle = { ...ui.button, width: "100%" };
   if (!ready) submitStyle = { ...submitStyle, ...ui.buttonDisabled };
+  let dropStyle = s.drop;
+  if (dragging) dropStyle = { ...s.drop, ...s.dropOn };
+  let uploadLabel = "Upload";
+  if (busy) uploadLabel = "Uploading…";
   return (
     <form style={s.form} onSubmit={submit} aria-label="Upload a file">
       <h2 style={s.stageTitle}>Upload</h2>
-      <label style={s.field} htmlFor="share-well"><span style={ui.label}>Well</span>
+      <div style={s.field}><span style={ui.label}>Well</span>
         {well && (
           <span style={s.picked}>
-            <span style={{ minWidth: 0 }}>{wellLine({ ...well, name: well.label, location: well.sub })}</span>
+            <span style={{ minWidth: 0 }}><b>{well.label}</b><span style={s.pickedSub}>{subLine(well)}</span></span>
             <button type="button" style={s.mini} onClick={() => setWell(null)}>Change</button>
           </span>
         )}
         {!well && (
-          <input id="share-well" style={s.input} value={query} placeholder="Licence, name or location"
-            onChange={e => setQuery(e.target.value)} autoComplete="off" />
+          <div style={s.searchWrap}>
+            <label style={s.searchBox} htmlFor="share-well">
+              <Icon as={Search} />
+              <input id="share-well" style={s.searchInput} value={query} placeholder="Licence, name or location"
+                onChange={e => setQuery(e.target.value)} autoComplete="off" role="combobox" aria-expanded={found.length > 0}
+                aria-controls="share-well-list" />
+            </label>
+            {found.length > 0 && (
+              <ul id="share-well-list" style={s.results} role="listbox" aria-label="Wells found">
+                {found.map(w => (
+                  <li key={w.id} role="option" aria-selected="false">
+                    <button type="button" style={s.result} className="bench-row" onClick={() => { setWell(w); setFound([]); }}>
+                      <b>{w.label}</b><span style={s.pickedSub}>{subLine(w)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
-      </label>
-      {found.length > 0 && (
-        <ul style={s.results} aria-label="Wells found">
-          {found.map(w => (
-            <li key={w.id}>
-              <button type="button" style={s.result} className="bench-row" onClick={() => { setWell(w); setFound([]); }}>
-                <b>{w.label}</b><span style={s.railSub}>{w.sub}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <label style={s.field} htmlFor="share-file"><span style={ui.label}>File</span>
-        <input key={inputKey} id="share-file" type="file" style={s.fileInput} onChange={e => setFile(e.target.files[0] || null)} />
-      </label>
+      </div>
+      <div style={s.field}><span style={ui.label}>File</span>
+        <div style={dropStyle} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
+          onDrop={onDrop} onClick={() => picker.current?.click()} role="button" tabIndex={0}
+          onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); picker.current?.click(); } }}
+          aria-label="Choose a file to upload">
+          <Icon as={Upload} />
+          {file && (
+            <span style={s.dropText}><b>{file.name}</b> · {fileSize(file.size)}
+              <button type="button" style={s.mini} onClick={e => { e.stopPropagation(); setFile(null); }}>Remove</button>
+            </span>
+          )}
+          {!file && <span style={s.dropText}>Drop a file here or <u>choose one</u> · up to 50 MB</span>}
+          <input ref={picker} type="file" hidden onChange={e => { setFile(e.target.files[0] || null); e.target.value = ""; }} />
+        </div>
+      </div>
       <div style={s.row2}>
         <label style={s.field} htmlFor="share-type"><span style={ui.label}>Type</span>
-          <select id="share-type" style={s.input} value={category} onChange={e => setCategory(e.target.value)}>
+          <select id="share-type" style={s.selectField} value={category} onChange={e => setCategory(e.target.value)}>
             {categories.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
         </label>
         <div style={s.field}><span style={ui.label}>Access
           <InfoTip label="About access">Public: every operator can see and download it. Private: only your organization and
             Chirality; it feeds the anonymous benchmarks.</InfoTip></span>
-          <div style={s.chips} role="group" aria-label="Access">
+          <div style={s.segmented} role="group" aria-label="Access">
             {[["public", "Public"], ["private", "Private"]].map(([k, label]) => (
               <button key={k} type="button" aria-pressed={access === k} onClick={() => setAccess(k)}
-                style={styleIf(s.chip, access === k, ui.chipOn)}>{label}</button>
+                style={styleIf(s.segment, access === k, ui.chipOn)}>{label}</button>
             ))}
           </div>
         </div>
       </div>
       <label style={s.field} htmlFor="share-title"><span style={ui.label}>Title</span>
-        <input id="share-title" style={s.input} value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Completion summary" />
+        <input id="share-title" style={s.input} value={title} onChange={e => setTitle(e.target.value)} placeholder="The file's name if left blank" />
       </label>
       <label style={s.field} htmlFor="share-desc"><span style={ui.label}>Description</span>
         <textarea id="share-desc" style={{ ...s.input, minHeight: 64, resize: "vertical" }} value={description}
-          onChange={e => setDescription(e.target.value)} />
+          onChange={e => setDescription(e.target.value)} placeholder="What it holds" />
       </label>
       <label style={s.field} htmlFor="share-formation"><span style={ui.label}>Formation</span>
         <input id="share-formation" style={s.input} value={formation} onChange={e => setFormation(e.target.value)}
           placeholder="The well's, from Atlas" />
       </label>
-      <button type="submit" style={submitStyle} disabled={!ready}><Icon as={Upload} />Upload</button>
+      <button type="submit" style={submitStyle} disabled={!ready}><Icon as={Upload} />{uploadLabel}</button>
+      {missing.length > 0 && <span style={s.hint}>Pick {missing.join(" and ")} to upload.</span>}
     </form>
   );
 }
@@ -502,6 +598,7 @@ function UploadForm({ account, onDone }) {
 // ---------- Review ----------
 
 function Review({ version, onChanged }) {
+  const phone = useMediaQuery(PHONE);
   const [rows, setRows] = useState(null);
   const [notes, setNotes] = useState({});
   const [error, setError] = useState(null);
@@ -517,80 +614,98 @@ function Review({ version, onChanged }) {
       .catch(e => toast.error(e.message));
   };
   return (
-    <div style={s.bodySingle}>
-      <section style={s.stage} aria-label="Waiting for review">
-        {error && <div style={ui.alert}>{error}</div>}
-        {rows && !rows.length && <div style={ui.statusLine}>Nothing waiting.</div>}
-        {(rows || []).map(f => (
-          <div key={f.id} style={s.reviewCard}>
-            <div style={s.reviewHead}>
-              <b style={s.fileTitle}>{titleCase(f.organization)}</b>
-              <span style={s.status}>{ACCESS[f.access]}</span>
-            </div>
-            <FileRow file={f} showWell>
-              <button type="button" style={s.action} onClick={() => downloadShared(f.id, f.file_name).catch(e => toast.error(e.message))}>
-                <Icon as={Download} />Download</button>
-            </FileRow>
-            {f.flags.map(flag => <div key={flag} style={s.flag}>{flag}</div>)}
-            <div style={s.reviewActions}>
-              <input style={{ ...s.input, flex: 1 }} placeholder="Note to the operator" value={notes[f.id] || ""}
-                onChange={e => setNotes(n => ({ ...n, [f.id]: e.target.value }))} aria-label="Note to the operator" />
-              <button type="button" style={ui.button} onClick={() => decide(f, true)}>Approve</button>
-              <button type="button" style={s.action} onClick={() => decide(f, false)}>Reject</button>
-            </div>
+    <section style={s.stage} aria-label="Waiting for review">
+      <div style={s.stageHead}>
+        <h2 style={s.stageTitle}>Waiting for review</h2>
+        {rows && rows.length > 0 && <span style={s.summaryMuted}>{count(rows.length, "file")}</span>}
+      </div>
+      {error && <div style={ui.alert}>{error}</div>}
+      {rows && !rows.length && <Empty title="Nothing waiting" text="New uploads from operators appear here." />}
+      {(rows || []).map(f => (
+        <div key={f.id} style={s.reviewCard}>
+          <div style={s.reviewHead}>
+            <span style={s.monogram}>{initials(f.organization)}</span>
+            <b style={s.cardName}>{titleCase(f.organization)}</b>
+            <span style={s.pill}>{ACCESS[f.access]}</span>
+            <span style={s.summaryMuted}>{f.uploaded_by} · {day(f.uploaded_at)}</span>
           </div>
-        ))}
-      </section>
-    </div>
+          <FileRow file={f} showWell phone={phone}>
+            <button type="button" style={s.action} onClick={() => download(f)}><Icon as={Download} />Download</button>
+          </FileRow>
+          {f.flags.map(flag => (
+            <div key={flag} style={s.flag}><Icon as={AlertTriangle} />{flag}</div>
+          ))}
+          <div style={s.reviewActions}>
+            <input style={{ ...s.input, flex: "1 1 240px" }} placeholder="Note to the operator (optional)" value={notes[f.id] || ""}
+              onChange={e => setNotes(n => ({ ...n, [f.id]: e.target.value }))} aria-label="Note to the operator" />
+            <button type="button" style={s.action} onClick={() => decide(f, false)}>Reject</button>
+            <button type="button" style={ui.button} onClick={() => decide(f, true)}>Approve</button>
+          </div>
+        </div>
+      ))}
+    </section>
   );
 }
 
 const s = {
-  page: { width: "100%", maxWidth: 1480, margin: "0 auto", padding: "14px 20px 24px", boxSizing: "border-box",
+  page: { width: "100%", maxWidth: 1480, margin: "0 auto", padding: "14px 20px 28px", boxSizing: "border-box",
           display: "flex", flexDirection: "column", gap: 14 },
-  bar: { display: "flex", alignItems: "center", gap: "8px 20px", flexWrap: "wrap" },
-  title: { margin: 0, display: "inline-flex", alignItems: "center", gap: 6, fontFamily: FONT_DISPLAY, fontSize: 24, color: C.text },
+  bar: { display: "flex", alignItems: "flex-end", gap: "8px 24px", flexWrap: "wrap", borderBottom: `1px solid ${C.line}` },
+  title: { margin: "0 0 8px", display: "inline-flex", alignItems: "center", gap: 6, fontFamily: FONT_DISPLAY, fontSize: 24,
+           color: C.text },
+  // the views as tabs along the title's rule, like the well view's
+  tabs: { display: "flex", gap: 2 },
+  tab: { display: "inline-flex", alignItems: "center", gap: 6, background: "none", border: "none",
+         borderBottom: "2px solid transparent", color: C.muted, cursor: "pointer", fontFamily: "inherit", fontSize: 14,
+         padding: "6px 12px 9px", marginBottom: -1 },
+  // the whole border, not just its colour: React drops a lone borderBottomColor without restoring the transparent one
+  tabOn: { color: C.text, borderBottom: `2px solid ${C.text}`, fontWeight: 600 },
+  badge: { fontSize: 11, fontWeight: 700, color: C.onInk, background: C.text, borderRadius: R.chip, padding: "0 6px",
+           lineHeight: "16px" },
   chips: { display: "flex", flexWrap: "wrap", gap: 5, alignItems: "center" },
   chip: { ...ui.chip, padding: "3px 10px", fontSize: 12.5 },
-  // the showcase's summary tiles and its search and filters
-  summary: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 },
-  tile: { background: C.surface, borderRadius: R.panel, padding: "12px 16px", display: "flex", flexDirection: "column", gap: 2 },
-  tileValue: { fontFamily: FONT_DISPLAY, fontSize: 26, fontWeight: 700, color: C.text, lineHeight: 1.1,
-               fontVariantNumeric: "tabular-nums" },
-  tileLabel: { fontSize: 12.5, color: C.muted },
+  // search and filters, then the one-line summary
   filters: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  searchBox: { flex: "1 1 320px", display: "flex", alignItems: "center", gap: 8, ...ui.input, padding: "0 10px",
+  selects: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", flex: "1 1 auto" },
+  searchBox: { flex: "2 1 320px", display: "flex", alignItems: "center", gap: 8, ...ui.input, padding: "0 10px", height: 36,
                color: C.muted, minWidth: 0, boxSizing: "border-box" },
   searchInput: { flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", color: C.text,
-                 fontFamily: "inherit", fontSize: 14, padding: "8px 0" },
+                 fontFamily: "inherit", fontSize: 14 },
   clearIcon: { background: "none", border: "none", color: C.muted, cursor: "pointer", padding: 2, display: "inline-flex" },
-  select: { ...ui.input, padding: "7px 10px", fontSize: 13, cursor: "pointer", maxWidth: "100%" },
+  select: { ...ui.input, height: 36, padding: "0 10px", fontSize: 13, cursor: "pointer", flex: "1 1 140px", minWidth: 0,
+            maxWidth: "100%", boxSizing: "border-box" },
+  // a select inside a form field (stacked label): full width, no flex (a flex basis would set its height there)
+  selectField: { ...ui.input, height: 36, padding: "0 10px", fontSize: 13, cursor: "pointer", width: "100%", minWidth: 0,
+                 boxSizing: "border-box" },
+  summary: { fontSize: 13, color: C.textSoft, marginTop: -4 },
+  summaryMuted: { fontSize: 12.5, color: C.muted, fontWeight: 400 },
+  // the two-column bodies; a phone stacks them
   body: { display: "grid", gridTemplateColumns: "minmax(220px, 290px) minmax(0, 1fr)", gap: 14, alignItems: "start" },
-  bodyUploads: { display: "grid", gridTemplateColumns: "minmax(260px, 360px) minmax(0, 1fr)", gap: 14, alignItems: "start" },
-  bodySingle: { display: "flex", flexDirection: "column", gap: 14 },
-  // the operator cards
-  rail: { display: "flex", flexDirection: "column", gap: 6 },
+  bodyUploads: { display: "grid", gridTemplateColumns: "minmax(280px, 380px) minmax(0, 1fr)", gap: 14, alignItems: "start" },
+  stack: { display: "flex", flexDirection: "column", gap: 12 },
+  // the operator cards: they stay in view while the files scroll
+  rail: { display: "flex", flexDirection: "column", gap: 6, position: "sticky", top: 74, maxHeight: "calc(100vh - 96px)",
+          overflowY: "auto" },
   card: { display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: C.surface,
           border: `1px solid ${C.line}`, borderRadius: R.panel, cursor: "pointer", fontFamily: "inherit", textAlign: "left" },
-  cardOn: { background: C.raised, borderColor: C.lineControl },
-  monogram: { width: 34, height: 34, flex: "none", borderRadius: "50%", background: C.raised, color: C.text,
+  cardOn: { background: C.raised, border: `1px solid ${C.lineControl}` },
+  monogram: { width: 32, height: 32, flex: "none", borderRadius: "50%", background: C.raised, color: C.text,
               display: "inline-flex", alignItems: "center", justifyContent: "center", fontFamily: FONT_DISPLAY,
-              fontWeight: 700, fontSize: 13.5, border: `1px solid ${C.line}` },
+              fontWeight: 700, fontSize: 13, border: `1px solid ${C.line}` },
   monogramLarge: { width: 52, height: 52, flex: "none", borderRadius: "50%", background: C.raised, color: C.text,
                    display: "inline-flex", alignItems: "center", justifyContent: "center", fontFamily: FONT_DISPLAY,
                    fontWeight: 700, fontSize: 19, border: `1px solid ${C.line}` },
-  cardName: { display: "block", fontSize: 13.5, fontWeight: 600, color: C.text, overflow: "hidden", textOverflow: "ellipsis",
-              whiteSpace: "nowrap" },
-  cardSub: { display: "block", fontSize: 12, color: C.muted },
-  railSub: { fontSize: 12, color: C.muted },
+  cardName: { display: "block", fontSize: 13.5, fontWeight: 600, color: C.text, lineHeight: 1.3 },
+  cardSub: { display: "block", fontSize: 12, color: C.muted, marginTop: 1 },
   // the profile
   stage: { background: C.surface, borderRadius: R.panel, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12,
            minWidth: 0 },
-  stageHead: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" },
-  stageTitle: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 21, color: C.text },
-  profileHead: { display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" },
-  facts: { display: "flex", flexWrap: "wrap", gap: "2px 18px", marginTop: 4 },
-  figure: { display: "inline-flex", alignItems: "baseline", gap: 6 },
+  stageHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, flexWrap: "wrap" },
+  stageTitle: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 21, color: C.text, lineHeight: 1.2 },
+  profileHead: { display: "flex", alignItems: "center", gap: "10px 14px", flexWrap: "wrap" },
+  profileName: { flex: "1 1 260px", minWidth: 0 },
+  facts: { display: "flex", flexWrap: "wrap", gap: "2px 16px", marginTop: 4 },
+  figure: { display: "inline-flex", alignItems: "baseline", gap: 6, whiteSpace: "nowrap" },
   figLabel: { fontSize: 12, color: C.muted },
   figValue: { fontSize: 14, color: C.text },
   typeRow: { display: "flex", flexWrap: "wrap", gap: 6 },
@@ -598,43 +713,62 @@ const s = {
   typeCount: { fontVariantNumeric: "tabular-nums", opacity: 0.7 },
   group: { display: "flex", flexDirection: "column", gap: 6, paddingTop: 12, borderTop: `1px solid ${C.line}` },
   groupHead: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
-  groupTitle: { fontSize: 14, fontWeight: 600, color: C.text },
-  groupSub: { fontSize: 12.5, color: C.muted },
-  formationTag: { fontSize: 12, color: C.textSoft, background: C.raised, borderRadius: R.chip, padding: "1px 8px" },
+  groupTitle: { fontSize: 14, fontWeight: 600, color: C.text, overflowWrap: "anywhere" },
+  tag: { fontSize: 12, color: C.textSoft, background: C.raised, borderRadius: R.chip, padding: "1px 8px" },
   // a file
-  file: { display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", border: `1px solid ${C.line}`,
-          borderRadius: R.control, flexWrap: "wrap" },
+  file: { display: "flex", flexDirection: "column", gap: 8, padding: "10px 12px", border: `1px solid ${C.line}`,
+          borderRadius: R.control },
+  fileTop: { display: "flex", alignItems: "center", gap: "8px 12px", flexWrap: "wrap" },
   fileIcon: { width: 34, height: 34, flex: "none", borderRadius: R.control, background: C.raised, color: C.textSoft,
-              display: "inline-flex", alignItems: "center", justifyContent: "center" },
+              display: "inline-flex", alignItems: "center", justifyContent: "center", alignSelf: "flex-start" },
   fileMain: { flex: "1 1 260px", minWidth: 0 },
   fileTitle: { fontSize: 13.5, fontWeight: 600, color: C.text, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
   type: { fontSize: 11.5, fontWeight: 600, color: C.textSoft, border: `1px solid ${C.lineControl}`, borderRadius: R.chip,
           padding: "0 6px" },
-  mockTag: { fontSize: 11, fontWeight: 600, color: C.caution, border: `1px solid ${C.caution}`, borderRadius: R.chip,
+  mockTag: { fontSize: 11, fontWeight: 600, color: C.caution, border: `1px solid ${tint(C.caution, 60)}`, borderRadius: R.chip,
              padding: "0 6px" },
   fileDesc: { fontSize: 12.5, color: C.textSoft, marginTop: 2 },
-  fileMeta: { fontSize: 12, color: C.muted, marginTop: 3, display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" },
+  fileMeta: { fontSize: 12, color: C.muted, marginTop: 3, display: "flex", alignItems: "flex-start", gap: 5,
+              overflowWrap: "anywhere" },
+  metaText: { flex: 1, minWidth: 0 },
   actions: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" },
-  action: { ...ui.chip, padding: "3px 10px", fontSize: 12.5 },
-  status: { fontSize: 12, fontWeight: 600, color: C.textSoft, padding: "2px 8px", borderRadius: R.chip, background: C.surface,
-            border: `1px solid ${C.line}` },
-  statusBad: { color: C.bad },
-  note: { fontSize: 12.5, color: C.textSoft },
-  form: { background: C.surface, borderRadius: R.panel, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 },
-  field: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
-  row2: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 },
+  action: { ...ui.chip, display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 10px", fontSize: 12.5 },
+  danger: { ...ui.chip, padding: "4px 10px", fontSize: 12.5, color: C.bad, borderColor: tint(C.bad, 50) },
+  confirm: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: C.text },
+  pill: { fontSize: 12, fontWeight: 600, color: C.textSoft, padding: "2px 8px", borderRadius: R.chip,
+          border: `1px solid ${C.line}`, background: C.surface },
+  reviewNote: { fontSize: 12.5, color: C.textSoft, background: C.raised, borderRadius: R.control, padding: "6px 10px" },
+  empty: { display: "flex", flexDirection: "column", gap: 4, padding: "28px 20px", alignItems: "center", textAlign: "center",
+           color: C.muted, fontSize: 13, background: C.surface, borderRadius: R.panel },
+  emptyTitle: { fontSize: 15, color: C.text },
+  // the upload form
+  form: { background: C.surface, borderRadius: R.panel, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12 },
+  field: { display: "flex", flexDirection: "column", gap: 5, minWidth: 0 },
+  row2: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 },
   input: { ...ui.input, width: "100%", boxSizing: "border-box", minWidth: 0, fontFamily: "inherit" },
-  fileInput: { fontSize: 13, color: C.textSoft, maxWidth: "100%" },
-  picked: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "6px 10px",
-            background: C.raised, borderRadius: R.control, fontSize: 13, color: C.text },
-  mini: { background: "none", border: "none", color: C.link, fontFamily: "inherit", fontSize: 12.5, cursor: "pointer", padding: 0 },
-  results: { listStyle: "none", margin: "-4px 0 0", padding: 4, border: `1px solid ${C.line}`, borderRadius: R.control,
-             display: "flex", flexDirection: "column", gap: 2, maxHeight: 220, overflowY: "auto" },
-  result: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 1, width: "100%", padding: "6px 8px",
+  searchWrap: { position: "relative" },
+  results: { position: "absolute", top: "calc(100% + 4px)", left: 0, right: 0, zIndex: 20, listStyle: "none", margin: 0,
+             padding: 4, background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.control,
+             boxShadow: C.shadowFloat, display: "flex", flexDirection: "column", gap: 2, maxHeight: 260, overflowY: "auto" },
+  result: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 1, width: "100%", padding: "7px 9px",
             background: "none", border: "none", borderRadius: R.control, cursor: "pointer", fontFamily: "inherit",
             fontSize: 13, color: C.text, textAlign: "left" },
-  reviewCard: { display: "flex", flexDirection: "column", gap: 8, paddingBottom: 12, borderBottom: `1px solid ${C.line}` },
-  reviewHead: { display: "flex", alignItems: "center", gap: 10 },
+  picked: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 10px",
+            background: C.raised, borderRadius: R.control, fontSize: 13, color: C.text },
+  pickedSub: { display: "block", fontSize: 12, color: C.muted, marginTop: 1 },
+  mini: { background: "none", border: "none", color: C.link, fontFamily: "inherit", fontSize: 12.5, cursor: "pointer",
+          padding: "0 0 0 8px" },
+  drop: { display: "flex", alignItems: "center", gap: 10, padding: "14px 12px", border: `1px dashed ${C.lineControl}`,
+          borderRadius: R.control, color: C.muted, cursor: "pointer", fontSize: 13, minWidth: 0 },
+  dropOn: { border: `1px dashed ${C.text}`, background: C.hover, color: C.text },
+  dropText: { minWidth: 0, overflowWrap: "anywhere", color: C.textSoft },
+  segmented: { display: "flex", gap: 0 },
+  segment: { ...ui.chip, flex: 1, height: 36, borderRadius: 0, fontSize: 13 },
+  hint: { fontSize: 12.5, color: C.muted, textAlign: "center", marginTop: -4 },
+  // the review queue
+  reviewCard: { display: "flex", flexDirection: "column", gap: 8, paddingTop: 12, borderTop: `1px solid ${C.line}` },
+  reviewHead: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
   reviewActions: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  flag: { ...ui.warning, fontSize: 12.5 }
+  flag: { display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12.5, color: C.caution, background: C.cautionTint,
+          border: `1px solid ${tint(C.caution, 45)}`, borderRadius: R.control, padding: "7px 10px" }
 };
