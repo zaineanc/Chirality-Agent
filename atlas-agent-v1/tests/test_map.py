@@ -1,6 +1,7 @@
 """The map: layers, views, point details, selections and their export (backend/app/pages/map_data.py), and the map's API.
 BC here; Alberta and Saskatchewan in test_map_provinces.py."""
 from helpers import put_rows
+import numpy as np
 import pytest
 
 DAYS_AUG = 31
@@ -740,6 +741,60 @@ def test_compare_details_per_operator(map_db):
     shown = map_db.compare([["BC00010"]], statuses=["producing"], details=True)["groups"][0]
     assert shown["by_status"] == {"producing": 1}
     assert "by_status" not in map_db.compare([["BC00010"]])["groups"][0], "only when asked"
+
+
+def test_compare_by_producing_month(map_db):
+    """Compare lines wells up by producing month: a well producing in the data's first month (00001) may have started
+    earlier, so it's left out of the aligned curves; 00002 and 00003 start in 2026-08 (month 1)."""
+    c = map_db.compare([["BC00010"], ["BC00011"]])
+    northwind, prairie = c["groups"]
+    assert northwind["scope"] == "all" and northwind["aligned_wells"] == 1 and northwind["older"] == 1
+    assert northwind["aligned"]["count"] == [1] and northwind["aligned"]["boe"]["p50"] == [round(31 * OIL_BOE / DAYS_AUG, 1)]
+    assert [line["id"] for line in northwind["aligned"]["lines"]] == ["00002"], "under 3 wells: each well's own line"
+    assert prairie["aligned"]["gas"]["p50"] == [round(600 / DAYS_AUG, 2)]
+    assert prairie["figures"]["latest"] == pytest.approx(600 * GAS_BOE / DAYS_AUG) and prairie["figures"]["ip3"] is None
+    assert [row[0] for row in northwind["list"]] == ["00001", "00002", "00004"]
+    assert c["place"] is None, "no side has 3 wells to place a single well among"
+
+
+def test_compare_picked_wells_ignore_the_filters(map_db):
+    """A side switched to Picked takes only its operator's picked wells, whatever the status ticks; the other side keeps
+    the map's wells."""
+    c = map_db.compare([["BC00010"], ["BC00011"]], statuses=["producing"], picks=["00002", "00003"],
+                       scopes=["picked", "all"])
+    northwind, prairie = c["groups"]
+    assert northwind["scope"] == "picked" and northwind["wells"] == 1, "00002 is suspended but picked"
+    assert northwind["monthly"]["oil_bbl_day"][-1] == round(31 * OIL_BOE / DAYS_AUG, 1)
+    assert prairie["scope"] == "all" and prairie["wells"] == 1
+    auto = map_db.compare([["BC00010"], ["BC00011"]], picks=["00002"], scopes=["auto", "auto"])["groups"]
+    assert [g["scope"] for g in auto] == ["picked", "all"], "auto: Picked once a side has a pick"
+    assert auto[0]["picks"] == [["00002", "WELL TWO"]] and auto[1]["picks"] == []
+
+
+def test_compare_places_a_single_well_among_the_other_side():
+    """One well against a side of 3+: its percentile by 12-month cumulative, ties counted half."""
+    from backend.app.pages import map_data
+    one = {"_ip3": np.array([5.0]), "_cum12": np.array([20.0])}
+    many = {"_ip3": np.array([1.0, 2.0, 3.0, 4.0]), "_cum12": np.array([10.0, 20.0, 30.0, np.nan])}
+    place = map_data._single_place([one, many], [np.array([True]), np.array([True] * 4)])
+    assert place == {"side": 0, "metric": "cum12", "pctl": 50, "of": 3}
+    few = {"_ip3": np.array([1.0, 9.0, 3.0]), "_cum12": np.array([10.0, np.nan, np.nan])}
+    assert map_data._single_place([one, few], [np.array([True]), np.array([True] * 3)])["metric"] == "ip3"
+
+
+def test_compare_aligned_curves_and_figures():
+    """By producing month: P50 across wells, 3-month rate = the first 3 months' volume over their days, 12-month
+    cumulative only for wells with 12 months."""
+    from backend.app.pages import map_data
+    days = np.full(14, 30.0)
+    volumes = np.array([[0, 300, 300, 300] + [300] * 10, [0, 0, 600, 600] + [0] * 10], dtype=float)
+    cols = map_data._producing_columns(volumes, np.array([1, 2]))
+    assert list(cols[1, :3]) == [2, 3, -1], "a well's producing months only: it stopped after two"
+    rate, vol, dd = map_data._aligned(volumes, days, cols)
+    assert rate[0, 0] == 10.0 and rate[1, 0] == 20.0 and np.isnan(rate[1, 2])
+    assert np.nansum(vol[0, :12]) == 3600
+    gap = np.array([[0, 300, 0, 0, 600] + [0] * 9], dtype=float)
+    assert list(map_data._producing_columns(gap, np.array([1]))[0, :3]) == [1, 4, -1], "downtime isn't a month"
 
 
 def test_map_table_has_licence_fluid_spud_direction_and_12_month_boe(map_db):

@@ -88,3 +88,23 @@ def sharing_download(request: Request, record_id: str):
         raise HTTPException(status_code=404, detail="No such file")
     path, name = found
     return FileResponse(path, filename=name)
+
+
+@router.get("/sharing/well/{well_id}")
+def sharing_for_well(request: Request, well_id: str):
+    """The files shared on one well that the account may see (the map's Details panel)."""
+    from ..pages.sharing import for_well
+    return for_well(require_account(request), well_id)
+
+
+@router.get("/sharing/{record_id}/preview")
+def sharing_preview(request: Request, record_id: str, sheet: str | None = None):
+    """A shared file as a table (a CSV, or one sheet of a workbook), for an account allowed to have it."""
+    from ..pages.sharing import preview
+    try:
+        found = preview(require_account(request), record_id, sheet)
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such file")
+    return found

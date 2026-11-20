@@ -120,3 +120,43 @@ def test_seeds_are_versioned_so_an_existing_folder_gets_new_ones_once(tmp_path, 
     (tmp_path / "shared" / "index.json").write_text(json.dumps([{"id": "one"}]))
     assert [r["id"] for r in sharing._load()] == ["one", "two"] and calls == [2]
     assert [r["id"] for r in sharing._load()] == ["one", "two"] and calls == [2], "not seeded twice"
+
+
+def test_a_wells_files_for_the_map_follow_who_may_see_them(client):
+    """The map's Details panel: approved public files for everyone; an organization also sees its own pending or private
+    files; other wells' files never."""
+    public = _upload(client, "verm").json()
+    client.post(f"/sharing/{public['id']}/review", headers=_as("admin"), json={"approve": True})
+    private = _upload(client, "verm", access="private").json()          # pending and private
+    _upload(client, "other", well="AB-0000002")                          # another well
+    mine = [r["id"] for r in client.get("/sharing/well/AB-0000001", headers=_as("verm")).json()]
+    theirs = [r["id"] for r in client.get("/sharing/well/AB-0000001", headers=_as("other")).json()]
+    assert sorted(mine) == sorted([public["id"], private["id"]])
+    assert theirs == [public["id"]], "another operator sees only the approved public file"
+    assert client.get("/sharing/well/AB-9999999", headers=_as("verm")).json() == []
+
+
+def test_a_csv_previews_as_a_table_without_its_note_lines(client):
+    record = _upload(client, "verm").json()
+    got = client.get(f"/sharing/{record['id']}/preview", headers=_as("verm")).json()
+    assert got["columns"] == ["md", "gamma"] and got["rows"] == [["1000", "80"]] and got["total"] == 1
+    assert client.get(f"/sharing/{record['id']}/preview", headers=_as("other")).status_code == 403, "pending: not theirs"
+
+
+def test_a_workbook_previews_one_sheet_at_a_time(client, tmp_path):
+    from openpyxl import Workbook
+    book = Workbook()
+    book.active.title = "Survey"
+    book.active.append(["MD", "Inc"])
+    book.active.append([100, 0.5])
+    stages = book.create_sheet("Stages")
+    stages.append(["Stage", "Proppant"])
+    stages.append([1, 52.5])
+    path = tmp_path / "w.xlsx"
+    book.save(path)
+    made = client.post("/sharing/upload", headers=_as("verm"), files={"file": ("well.xlsx", path.read_bytes())},
+                       data={"well_id": "AB-0000001", "category": "Logs", "access": "public"}).json()
+    first = client.get(f"/sharing/{made['id']}/preview", headers=_as("verm")).json()
+    assert first["sheets"] == ["Survey", "Stages"] and first["sheet"] == "Survey" and first["rows"] == [[100, 0.5]]
+    picked = client.get(f"/sharing/{made['id']}/preview?sheet=Stages", headers=_as("verm")).json()
+    assert picked["columns"] == ["Stage", "Proppant"] and picked["rows"] == [[1, 52.5]]

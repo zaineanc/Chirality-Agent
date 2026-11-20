@@ -8,16 +8,17 @@ import SearchBox from "../components/map/SearchBox";
 import MapTable from "../components/map/MapTable";
 import { OperatorPicker, FormationPicker, FieldPicker, StepThrough, TickPicker } from "../components/map/MapPicker";
 import StatusPanel from "../components/home/StatusPanel";
-import ComparePanel from "../components/home/ComparePanel";
+import ComparePanel, { compareScopes } from "../components/home/ComparePanel";
+import AboutPanel from "../components/home/AboutPanel";
 import ReportComposer from "../components/run/ReportComposer";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { namedRows } from "../utils/rows";
-import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapGrid, getMapStep, postMapSelection, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
+import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapGrid, getMapStep, postMapSelection, postMapCompareArea, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
 import { STATUS, OPERATOR_COLOURS, OPERATOR_SHAPES, FACILITY_STATUS, PIPELINE_STATUS } from "../constants/map";
 import { C, ui, styleIf } from "../styles/theme";
 import { useTheme } from "../hooks/useTheme";
-import { FileText, GitCompareArrows, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
+import { BookOpen, FileText, GitCompareArrows, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
 import { DEMO_LICENCE } from "../demo/steps";
 import SideNav from "../components/home/SideNav";
 import lazyWithReload from "../utils/lazyWithReload";
@@ -516,6 +517,45 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const comparing = pickedTargets.length === 2 && operators.length === 2;
   const compareQuery = { target: pickedTargets, statuses: [...statuses], province: mapProvince, formation, field,
                          layers: Object.keys(show).filter(k => show[k]) };
+  // Compare's picked wells (either operator's: each joins its own operator's side) and its pick tool: "click" (a well
+  // clicked is picked or dropped), "area" (a shape drawn adds the two operators' wells inside it) or null (clicks open
+  // details). The click tool is on whenever the panel opens; picks belong to the operators they were made for.
+  const [comparePicks, setComparePicks] = useState([]);
+  const [compareTool, setCompareTool] = useState(null);
+  const [compareAll, setCompareAll] = useState([false, false]);  // a side switched back to All while it has picks
+  const compareOpen = comparing && (panel === "compare" || sheet === "compare");
+  useEffect(() => {
+    if (compareOpen) setCompareTool("click");
+    else setCompareTool(null);
+  }, [compareOpen]);
+  useEffect(() => {
+    setComparePicks([]);
+    setCompareAll([false, false]);
+  }, [targetKey]);
+  useEffect(() => {
+    if (compareTool === "area") setDrawing(true);
+    else if (compareOpen) setDrawing(false);
+  }, [compareTool]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleComparePick = id => setComparePicks(list => {
+    if (list.includes(id)) return list.filter(x => x !== id);
+    return [...list, id];
+  });
+  // a shape drawn: Compare's Area adds the wells inside it (then back to clicking); otherwise it's a selection area
+  const onShape = shape => {
+    setDrawing(false);
+    if (compareTool !== "area") {
+      setShapes(list => [...list, shape]);
+      return;
+    }
+    setCompareTool("click");
+    postMapCompareArea({ ...compareQuery, shapes: [shape] })
+      .then(d => setComparePicks(list => [...list, ...d.wells.filter(id => !list.includes(id))]))
+      .catch(e => setError(e.message));
+  };
+  const onDrawCancel = () => {
+    setDrawing(false);
+    if (compareTool === "area") setCompareTool("click");
+  };
   // The report follows the map: its operators (those with data in the map's province, up to the report's limit) and
   // province, whenever they change on the map; still changeable in the report's own panel
   useEffect(() => {
@@ -581,6 +621,11 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   };
 
   const pick = (kind, id, shift) => {
+    // Compare's click tool: a well clicked joins (or leaves) the comparison instead of opening its details
+    if (compareTool === "click" && kind === "well" && !shift) {
+      toggleComparePick(id);
+      return;
+    }
     if (shift && (kind === "well" || kind === "facility")) {
       let key = "facilities";
       if (kind === "well") key = "wells";
@@ -841,6 +886,12 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   // Compare draws the second operator's wells as diamonds
   let altCodes = null;
   if (comparing) altCodes = operators[1].codes;
+  // while Compare is open the map rings its picked wells (and hides the selection's areas) instead of the selection
+  let mapSelected = selection, mapShapes = shapes;
+  if (compareOpen) {
+    mapSelected = { wells: comparePicks, facilities: [] };
+    mapShapes = [];
+  }
   let pickedPipe = null;
   if (picked?.kind === "pipeline") pickedPipe = picked.id;
   // the map frames its points clear of the side panel and the table drawer (on a phone: an even margin)
@@ -859,9 +910,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       <MapView data={data} rate={rate} names={names || FIRST_NAMES} extent={summary?.extent} fitKey={`${mapProvince || "all"}|${targetKey}|${formation || ""}|${field || ""}|${demoRun || ""}`} onView={setView} pipelines={mapPipelines}
         grid={grid}
         show={show} colourBy={colourBy}
-        operatorColours={operatorColours} altCodes={altCodes} measure={demoMeasure} statuses={statuses} selected={selection} shapes={shapes} drawing={drawing}
-        flyTo={flyTo} focus={focus} onPick={pick} onShape={shape => { setShapes(list => [...list, shape]); setDrawing(false); }}
-        onDrawCancel={() => setDrawing(false)} visible={visible} basemap={basemap} related={related}
+        operatorColours={operatorColours} altCodes={altCodes} measure={demoMeasure} statuses={statuses} selected={mapSelected} shapes={mapShapes} drawing={drawing}
+        flyTo={flyTo} focus={focus} onPick={pick} onShape={onShape}
+        onDrawCancel={onDrawCancel} visible={visible} basemap={basemap} related={related}
         pickedPipe={pickedPipe} links={links} fitPadding={fitPadding} />
       {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{noDataWhere}</div>}
       {show.pipelines && pipes.data?.partial && (
@@ -886,7 +937,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     );
   } else if (more === "compare" && comparing) {
     moreWindow = (
-      <MoreDetails kind="compare" body={compareQuery} operators={operators} onClose={() => setMore(null)} rate={rate}
+      <MoreDetails kind="compare" body={{ ...compareQuery, picks: comparePicks, scopes: compareScopes(compareAll) }}
+        operators={operators} onClose={() => setMore(null)} rate={rate}
         onRate={setRate} onOpen={openFromWindow} />
     );
   } else if (more === "well3d" && picked && wells3d.has(picked.id)) {
@@ -916,10 +968,15 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       badge: selectionBadge },
     // a picked point's details: lit, with a dot, while a point is picked
     { key: "details", label: "Details", icon: Info, lit: !!picked, badge: !!picked },
-    { key: "report", label: "Report", icon: FileText, badge: running }
+    { key: "report", label: "Report", icon: FileText, badge: running },
+    // what Atlas is: the rail's very last button, under the demo
+    { key: "about", label: "About", icon: BookOpen, bottom: true }
   ];
   const panels = { filters: filtersPanel, layers, details: side, selection: selectionPanel, report: statusPanel,
+                   about: <AboutPanel />,
                    compare: <ComparePanel operators={compareOperators} picked={pickedTargets} query={compareQuery}
+                                          picks={comparePicks} onPicks={setComparePicks} tool={compareTool}
+                                          onTool={setCompareTool} allSides={compareAll} onAllSides={setCompareAll}
                                           rate={rate} onMore={() => setMore("compare")}
                                           dataVersion={dataVersion} picker={
                                             <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators}
@@ -927,7 +984,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const demoButton = { key: "demo", label: "Demo", icon: PlayCircle, lit: !!demo, onClick: onDemo };
 
   if (phone) {
-    const phoneItems = [...items.slice(0, -1), { key: "table", label: "Table", icon: Table2 }, items[items.length - 1]];
+    // the table goes just before Report (About stays last, after the demo)
+    const report = items.findIndex(i => i.key === "report");
+    const phoneItems = [...items.slice(0, report), { key: "table", label: "Table", icon: Table2 }, ...items.slice(report)];
     return (
       <div className="home-page home-phone">
         <div className="home-map">{map}</div>

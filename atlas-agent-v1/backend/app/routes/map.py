@@ -24,6 +24,8 @@ class MapSelection(BaseModel):
     facility_statuses: list[str] | None = None  # the facility status groups shown (None = all)
     pipeline_statuses: list[str] | None = None  # the pipeline status groups shown (None = all)
     details: bool = False                 # /map/compare: each operator's statuses, formations and largest wells too
+    picks: list[str] = []                 # /map/compare: the well IDs picked for Compare (either operator's)
+    scopes: list[str] | None = None       # /map/compare: each operator's "all" (the map's wells) or "picked"
 
 
 MAP_TARGETS = 2  # operators the map shows at once
@@ -276,7 +278,21 @@ def map_compare(body: MapSelection):
     from ..pages.map_data import compare
     groups = [_target_codes(t)[1] for t in _targets(body.target)]
     return compare(groups, body.statuses, body.layers, _province(body.province), body.formation or None,
-                   body.field or None, body.details)
+                   body.field or None, body.details, body.picks, body.scopes)
+
+
+@router.post("/map/compare/area")
+def map_compare_area(body: MapSelection):
+    """Compare's Area pick: the IDs of the two operators' wells inside the shapes drawn (400 for a shape that isn't one)."""
+    from ..pages.map_data import wells_in
+    codes = _map_codes(body.target)
+    if not codes:
+        raise HTTPException(status_code=400, detail="pick two operators first")
+    try:
+        return {"wells": wells_in(body.shapes, codes, body.statuses, body.layers, _province(body.province),
+                                  body.formation or None, body.field or None)}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/map/selection/details")

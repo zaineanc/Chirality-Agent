@@ -124,7 +124,8 @@ export default function MoreDetails({ kind, detail, body, result, operators, onO
   // on the page's body, so no panel's stacking (Home's layout) can put the top bar over it
   return createPortal(
     <div style={s.backdrop} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={box} role="dialog" aria-modal="true" aria-label={`More details: ${title}`} tabIndex={-1} style={s.dialog}>
+      <div ref={box} role="dialog" aria-modal="true" aria-label={`More details: ${title}`} tabIndex={-1}
+        style={styleIf(s.dialog, kind === "compare", s.dialogCompact)}>
         <div style={s.head}>
           <div style={{ minWidth: 0 }}>
             <h2 style={s.title}>{title}</h2>
@@ -197,8 +198,17 @@ function buildPages(view, narrow, rate, onRate) {
     if (g) g.list.push(sec);
     else groups.push({ label: sec.page, list: [sec] });
   });
-  groups.forEach(g => pages.push({ key: g.label, label: g.label,
-                                   render: ({ onOpen }) => <Sections list={g.list} narrow={narrow} onOpen={onOpen} /> }));
+  groups.forEach(g => {
+    // a page whose sections are marked `split` (Compare's operators) gets a page per section when narrow: stacked,
+    // each would be too short for its list
+    if (narrow && g.list.length > 1 && g.list.every(sec => sec.split)) {
+      g.list.forEach(sec => pages.push({ key: `${g.label}:${sec.title}`, label: sec.split,
+                                         render: ({ onOpen }) => <Sections list={[sec]} narrow onOpen={onOpen} /> }));
+      return;
+    }
+    pages.push({ key: g.label, label: g.label,
+                 render: ({ onOpen }) => <Sections list={g.list} narrow={narrow} onOpen={onOpen} /> });
+  });
   return pages;
 }
 
@@ -733,11 +743,15 @@ function compareView(x, operators) {
   }
   if (ops.some(o => anyValue(o.m.water_m3_day))) rows.push(["WC", "12-mo", f => pct(f.cut)]);
   rows.push(["Wells", null, f => num(f.wells)], [`Reporting · ${at}`, null, f => num(f.reporting)]);
-  // one section per operator; `size` = its rows (an operator with none has no section there)
-  const each = (title, page, size, render) => ops.map(o => ({ title: `${title} · ${o.name}`, page, size: size(o),
-                                                              render: onOpen => render(o, onOpen) }));
+  // a side compared on its picked wells lists them with their own figures (Wells page)
+  const pickedList = o => {
+    if (o.d.scope !== "picked") return [];
+    return o.d.list || [];
+  };
+  let scopeNote = "map wells";
+  if (ops.some(o => o.d.scope === "picked")) scopeNote = "picked wells";
   return {
-    sub: `${ops.map(o => o.name).join(" vs ")} · map wells`,
+    sub: `${ops.map(o => o.name).join(" vs ")} · ${scopeNote}`,
     kpis: ops.flatMap((o, k) => [
       { key: `boe${k}`, label: `${o.name} · ${at}`, value: num(figures[k].latest), unit: BOE_D },
       { key: `year${k}`, label: "YoY", change: { pct: figures[k].year } }
@@ -755,19 +769,81 @@ function compareView(x, operators) {
               {figures.map((fig, k) => <td key={k} style={{ ...s.compareTd, ...s.value }}>{f(fig)}</td>)}
             </tr>))}</tbody>
         </table>) },
-      ...each("Wells by status", "Wells by status", o => STATUS.filter(([k]) => o.d.by_status?.[k]).length, o => <List items={STATUS.filter(([k]) => o.d.by_status?.[k]).map(([k, label, c]) => (
-        <><span style={{ ...s.dot, background: c }} aria-hidden="true" /><span style={s.grow}>{label}</span>
-          <span style={s.value}>{num(o.d.by_status[k])}</span></>))} />),
-      ...each("Top wells", "Top wells", o => (o.d.top_wells || []).length, (o, onOpen) => <List rowHeight={40} items={(o.d.top_wells || []).map(([id, name, status, boe]) => (
-        <><span style={s.stackCell}>
-            <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name || id}</button>
-            <span style={s.subLine}>{statusLabel[status] || status}</span>
-          </span>
-          <span style={s.value}>{num(boe, 1)} {BOE_D}</span></>))} />),
-      ...each("Formations, 12-mo", "Formations", o => (o.d.formations || []).length, o => (
-        <Shares empty="No formation." items={(o.d.formations || []).map(([name, share]) => ({ key: name, label: name, share }))} />))
+      // one Wells page: a compact column per operator (statuses, formations, then its picked or largest wells)
+      ...ops.map(o => ({ title: o.name, page: "Wells", size: 1, split: o.name.split(" ")[0],
+                         render: onOpen => <OperatorWells o={o} picked={pickedList(o)} onOpen={onOpen} /> }))
     ]
   };
+}
+
+// One operator's column on Compare's Wells page: its wells by status in one line, its formations (12-mo boe share,
+// top FORMATIONS_SHOWN), then its picked wells (with their own figures) or else its largest wells, paged to fit
+const FORMATIONS_SHOWN = 4;
+function OperatorWells({ o, picked, onOpen }) {
+  const statuses = STATUS.filter(([k]) => o.d.by_status?.[k]);
+  const formations = (o.d.formations || []).slice(0, FORMATIONS_SHOWN);
+  let wells = <List rowHeight={40} empty="No prod." items={(o.d.top_wells || []).map(([id, name, status, boe]) => (
+    <><span style={s.stackCell}>
+        <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name || id}</button>
+        <span style={s.subLine}>{statusLabel[status] || status}</span>
+      </span>
+      <span style={s.value}>{num(boe, 1)} {BOE_D}</span></>))} />;
+  let wellsTitle = "Top wells";
+  if (picked.length) {
+    wellsTitle = `Picked · ${num(picked.length)}`;
+    wells = <List rowHeight={40} items={picked.map(([id, name, status, first, , ip3, cum12]) => (
+      <><span style={s.stackCell}>
+          <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name || id}</button>
+          <span style={s.subLine}>{wellLine(status, first)}</span>
+        </span>
+        <span style={{ ...s.stackCell, alignItems: "flex-end" }}>
+          <span style={s.value}>{wellFigure(ip3, v => `${num(v)} ${BOE_D}`, "3-mo")}</span>
+          <span style={s.subLine}>{wellFigure(cum12, v => `${(v / 1000).toFixed(1)} Mboe`, "12-mo")}</span>
+        </span></>))} />;
+  }
+  return (
+    <div style={s.opWells}>
+      {statuses.length > 0 && (
+        <div style={s.statusLine}>
+          {statuses.map(([k, label, c]) => (
+            <span key={k} style={s.statusItem}><span style={{ ...s.dot, background: c }} aria-hidden="true" />{label}
+              <b style={s.statusCount}>{num(o.d.by_status[k])}</b></span>
+          ))}
+        </div>
+      )}
+      {formations.length > 0 && (
+        <div style={s.miniBlock}>
+          <span style={s.miniTitle}>Formations · 12-mo</span>
+          {formations.map(([name, share]) => {
+            let shown = (share * 100).toFixed(0);
+            if (share < 0.01) shown = "<1";
+            return (
+              <div key={name} style={s.miniRow}>
+                <span style={s.shareLabel} title={name}>{name}</span>
+                <span style={s.shareTrack}><span style={{ ...s.shareBar, width: `${Math.max(1, Math.min(100, share * 100))}%` }} /></span>
+                <span style={s.value}>{shown}%</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <span style={s.miniTitle}>{wellsTitle}</span>
+      {wells}
+    </div>
+  );
+}
+
+// A picked well's status and first producing month ("Producing · on Mar 2024"; older wells: no month)
+function wellLine(status, first) {
+  const parts = [statusLabel[status] || status];
+  if (first) parts.push(`on ${monthLabel(first)}`);
+  return parts.filter(Boolean).join(" · ");
+}
+
+// "3-mo 412 avg boe/d", or "3-mo —" without it
+function wellFigure(value, format, label) {
+  if (value == null) return `${label} —`;
+  return `${label} ${format(value)}`;
 }
 
 // The largest operators' boe/day: the top 3 in the validated colours, everyone else together as "Other"
@@ -820,6 +896,15 @@ const s = {
   rows: { display: "grid", gridTemplateColumns: "auto 1fr", gap: "5px 12px", margin: 0, fontSize: 13, alignContent: "start" },
   dt: { color: C.muted },
   dd: { margin: 0, color: C.text, overflowWrap: "anywhere" },
+  // Compare's window is smaller: its pages hold less
+  dialogCompact: { width: "min(1000px, 100%)", height: "min(640px, 100%)" },
+  opWells: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10 },
+  statusLine: { display: "flex", flexWrap: "wrap", gap: "4px 14px", fontSize: 13, color: C.textSoft },
+  statusItem: { display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" },
+  statusCount: { color: C.text, fontVariantNumeric: "tabular-nums" },
+  miniBlock: { display: "flex", flexDirection: "column", gap: 4 },
+  miniTitle: { fontSize: 12, fontWeight: 500, color: C.muted },
+  miniRow: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, minWidth: 0 },
   listBox: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
   list: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" },
   listRow: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, minWidth: 0, flex: "none",

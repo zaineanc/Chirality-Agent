@@ -448,3 +448,87 @@ def file_for(account, record_id):
     if not os.path.exists(path):
         return None
     return path, record["file_name"]
+
+
+# ---------- a well's files on the map ----------
+
+PREVIEW_ROWS = 1000   # rows a table preview returns (the whole file stays a download)
+
+
+def for_well(account, well_id):
+    """The files shared on one well that the account may see: approved public ones, and every file of its own
+    organization (any status or access; the admin sees all), newest first."""
+    with _lock:
+        records = _load()
+    rows = []
+    for r in records:
+        if str(r["well"].get("id")) != str(well_id):
+            continue
+        open_to_all = r["status"] == "approved" and r["access"] == "public"
+        if open_to_all or r["organization"] == account.get("organization") or _is_admin(account):
+            rows.append(_public(r))
+    rows.sort(key=lambda r: r["uploaded_at"], reverse=True)
+    return rows
+
+
+def _cell(value):
+    """A cell as JSON can carry it: dates as ISO text, numbers and text as they are, blanks as None."""
+    if value is None:
+        return None
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if isinstance(value, (int, float, str, bool)):
+        return value
+    return str(value)
+
+
+def _table(rows):
+    """{columns, rows, total, truncated} from a sheet's rows: the first row with anything in it is the header, then up
+    to PREVIEW_ROWS rows (empty rows skipped)."""
+    rows = [row for row in rows if any(v not in (None, "") for v in row)]
+    if not rows:
+        return {"columns": [], "rows": [], "total": 0, "truncated": False}
+    header = []
+    for k, name in enumerate(rows[0]):
+        header.append(str(name).strip() or f"Column {k + 1}")
+    width = len(header)
+    body = [[_cell(v) for v in list(row)[:width]] + [None] * max(0, width - len(row)) for row in rows[1:]]
+    return {"columns": header, "rows": body[:PREVIEW_ROWS], "total": len(body), "truncated": len(body) > PREVIEW_ROWS}
+
+
+def preview(account, record_id, sheet=None):
+    """A shared file as a table, for viewing in the browser: a CSV (lines starting with # are notes, skipped) or one sheet
+    of an Excel workbook (the first unless `sheet` names another). {sheets, sheet, columns, rows, total, truncated}, or
+    {"unsupported": True} for any other file type; None if unknown. PermissionError as for a download."""
+    found = file_for(account, record_id)
+    if found is None:
+        return None
+    path, name = found
+    extension = os.path.splitext(name)[1].lower()
+    if extension in (".csv", ".txt"):
+        import csv
+        with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
+            lines = [line for line in f if not line.lstrip().startswith("#")]
+        return {"sheets": [], "sheet": None, **_table(list(csv.reader(lines)))}
+    if extension in (".xlsx", ".xlsm"):
+        from openpyxl import load_workbook
+        book = load_workbook(path, read_only=True, data_only=True)
+        try:
+            names = book.sheetnames
+            chosen = names[0]
+            if sheet in names:
+                chosen = sheet
+            rows = []
+            for row in book[chosen].iter_rows(values_only=True):
+                rows.append(list(row))
+                if len(rows) > PREVIEW_ROWS * 3:   # enough to fill the preview after blank rows are skipped
+                    break
+            table = _table(rows)
+            # the true row count of a long sheet: its dimension (read only; the preview stops early)
+            if len(rows) > PREVIEW_ROWS * 3 and book[chosen].max_row:
+                table["total"] = max(table["total"], book[chosen].max_row - 1)
+                table["truncated"] = True
+        finally:
+            book.close()
+        return {"sheets": names, "sheet": chosen, **table}
+    return {"unsupported": True, "sheets": [], "sheet": None, "columns": [], "rows": [], "total": 0, "truncated": False}

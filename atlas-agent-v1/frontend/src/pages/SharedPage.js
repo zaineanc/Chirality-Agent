@@ -1,9 +1,10 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
-  Activity, AlertTriangle, Box, Download, Drill, FileText, Gauge, Layers, MapPin, Mountain, Search, Trash2, Upload, X
+  AlertTriangle, Box, Download, FileText, MapPin, Search, Trash2, Upload, X
 } from "lucide-react";
 import Icon from "../components/common/Icon";
+import { TYPE_ICON } from "../constants/sharing";
 import InfoTip from "../components/common/InfoTip";
 import useRemembered from "../hooks/useRemembered";
 import { isAdmin } from "../hooks/useAccount";
@@ -32,8 +33,6 @@ const STATUS = {
   rejected: { label: "Rejected", colour: C.bad }
 };
 // each file type's icon
-const TYPE_ICON = { Logs: Activity, Drilling: Drill, Completion: Layers, Production: Gauge, Geology: Mountain, Other: FileText };
-
 // "1.4 MB", "320 KB"
 function fileSize(bytes) {
   if (bytes == null) return "";

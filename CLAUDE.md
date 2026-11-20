@@ -17,7 +17,7 @@ profile and target list: `business_context/README.md`. Full history of every cha
   of comparable work (the comparison group is not settled; a single licence is too small a group).
 - **Uploads:** a file tied to a well licence, organized under its operator and well; Chirality reviews it; the uploader
   picks public or private (private = anonymous benchmarking only) and can remove it; after an operator change it stays as
-  the well's history. **Mock built 2026-11-19** (the Shared page, below); a Files tab in a well's More details is next.
+  the well's history. **Mock built 2026-11-19** (the Shared page, below); since 2026-11-20 a well's files show in Home's Details.
 - Not decided: sign-in and access, file types (waits on the user's stakeholder talks), and whether the regulator
   licences allow showing their data outside Chirality (AER and BCER need permission).
 - Client data is confidential by default (first example: the well workbook in `data/well_data/`).
@@ -406,6 +406,37 @@ need a `RUN_LABELS` entry.
   note under its file, an inline Remove? Yes / Cancel; Review: flags as warnings, Reject / Approve. Fixed React's
   border shorthand trap (a lone `borderColor` / `borderBottomColor` override is dropped without restoring the
   shorthand's colour: a tab or card once picked kept a dark border): overrides now set the whole border.
+
+- 2026-11-20: **Shared files in the map's well Details** (`components/map/WellFiles.js`, under Production; left out
+  when the account may see none): each file with its type icon, Mock / Pending / Private tags, what its kind of data is
+  for (`TYPE_PURPOSE` in `constants/sharing.js`, with `TYPE_ICON`, also used by the Shared page), the uploader's
+  description, Download and **Table**: a window with DataTable (search, filters, CSV), a workbook's sheets as chips, the
+  first 1,000 rows. Backend `sharing.for_well` / `preview` (CSV skipping `#` lines, xlsx read only), routes
+  `GET /sharing/well/{id}`, `GET /sharing/{id}/preview?sheet=`. The Files tab in More details is still not done.
+
+- 2026-11-20: **About panel** (`components/home/AboutPanel.js`): the Home rail's last button (BookOpen, under Demo;
+  SideNav items take `bottom: true` to sit after the footer; the last phone tab): the Atlas lockup, "a research and
+  benchmarking tool for oil and gas operators, and a platform for sharing their data", anonymous benchmarking in one
+  line, links to Benchmarks / Shared / Operators / Report with one line each, and the data credits with a Sources link.
+  Phone tabs may shrink below their label (`global.css`), labels 10 px under 430 px, so nine tabs fit.
+
+- 2026-11-20: **Compare picked wells** (design https://claude.ai/artifact/UfaLwFhBQ4Ud22BNZWhi5t). While the Compare
+  panel is open its pick tool is on: Click (a well clicked is picked / dropped instead of opening Details) or Area (a
+  shape drawn adds the two operators' wells inside it, map filters applied, `/map/compare/area`, max `PICKS_MAX` 2000).
+  A well joins its own operator's side; a side turns Picked with its first pick (scope "auto"; All / Picked per side;
+  picked wells ignore the map filters). Map rings the picks while Compare is open. Views: **Aligned** (default with
+  picks; `components/home/AlignedChart.js`): by producing month, month N = a well's Nth month with production (downtime
+  skipped), start known only for wells first producing after the data's first month (2022-01; BC also BCER's
+  `first_prod_month`), P10 / P50 / P90 per month, each well's own line under 3 wells, dashed median under 3 wells, y axis
+  fitted to the medians; figures: wells, aligned, 3-mo (avg boe/d), 12-mo cum, latest (last month either side reported),
+  BC reach and stages (BCER 0 = none), B's Δ from A; a side of one well gets its percentile among the other side
+  (`_single_place`, 12-mo else 3-mo, ties half). **Calendar**: Total or Per well (per producing well). More details: a
+  Wells page per picked side. Backend `map_data.compare(..., picks, scopes)` + `compare_wells`; tests in
+  `tests/test_map.py`. Water everywhere in Compare = produced water (Petrinex PROD WATER, BCER Water_prod_vol), shown
+  as the month's m³ ÷ its calendar days (m³/d) or the month's m³ (m³/mo); injection isn't in Compare.
+  Then **Compare's More details made compact**: a smaller window (`s.dialogCompact`, 1000 × 640) and three pages,
+  Overview, Charts, Wells (one column per operator: statuses in a line, top 4 formations, then its picked wells or top
+  wells, paged); on a phone each operator is its own tab (sections marked `split` in `buildPages`).
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

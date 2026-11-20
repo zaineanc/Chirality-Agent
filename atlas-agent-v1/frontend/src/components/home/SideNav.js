@@ -6,7 +6,7 @@ import { C, R } from "../../styles/theme";
 // Home's side navbar: a slim rail of icons on the left (each a panel: Filters, Layers, Report and status...) and the one
 // panel open beside it; clicking the open panel's icon again, its ×, or Esc closes it, leaving only the rail and the
 // map. On a phone (`compact`) the rail is a tab bar along the bottom and the panel slides up above it as a sheet.
-// items: [{ key, label, icon, badge, lit }] (badge: a number or true for a dot; lit: the icon in ink with a subject-blue count, e.g. while a
+// items: [{ key, label, icon, badge, lit, bottom }] (bottom: drawn after the footer, at the rail's very end: About) (badge: a number or true for a dot; lit: the icon in ink with a subject-blue count, e.g. while a
 // selection exists); `panels` = { key: content }. `footer` = one more button at the bottom of the rail (the end of the tab
 // bar on a phone) that runs its own `onClick` instead of opening a panel (the guided demo).
 export default function SideNav({ items, active, onActive, panels, footer, compact = false }) {
@@ -34,13 +34,8 @@ export default function SideNav({ items, active, onActive, panels, footer, compa
   return (
     <>
       <nav className={navClass} aria-label="Map panels">
-        {items.map(({ key, label, icon, badge, lit }) => (
-          <button key={key} type="button" className={buttonClass("side-rail-button", lit)} aria-pressed={active === key}
-            title={label} aria-label={label} onClick={() => toggle(key)}>
-            <Icon as={icon} size={iconSize} />
-            {compact && <span className="side-tab-label">{label.split(" ")[0]}</span>}
-            <Badge badge={badge} lit={lit} />
-          </button>
+        {items.filter(i => !i.bottom).map(item => (
+          <PanelButton key={item.key} item={item} active={active} compact={compact} iconSize={iconSize} onClick={toggle} />
         ))}
         {footer && (
           <button type="button" className={buttonClass("side-rail-button side-rail-footer", footer.lit)}
@@ -49,6 +44,9 @@ export default function SideNav({ items, active, onActive, panels, footer, compa
             {compact && <span className="side-tab-label">{footer.label}</span>}
           </button>
         )}
+        {items.filter(i => i.bottom).map(item => (
+          <PanelButton key={item.key} item={item} active={active} compact={compact} iconSize={iconSize} onClick={toggle} />
+        ))}
       </nav>
       {current && (
         <section className={panelClass} aria-label={current.label}>
@@ -62,6 +60,19 @@ export default function SideNav({ items, active, onActive, panels, footer, compa
         </section>
       )}
     </>
+  );
+}
+
+// One panel's rail button (a tab on a phone): pressed while its panel is open
+function PanelButton({ item, active, compact, iconSize, onClick }) {
+  const { key, label, icon, badge, lit } = item;
+  return (
+    <button type="button" className={buttonClass("side-rail-button", lit)} aria-pressed={active === key}
+      title={label} aria-label={label} onClick={() => onClick(key)}>
+      <Icon as={icon} size={iconSize} />
+      {compact && <span className="side-tab-label">{label.split(" ")[0]}</span>}
+      <Badge badge={badge} lit={lit} />
+    </button>
   );
 }
 

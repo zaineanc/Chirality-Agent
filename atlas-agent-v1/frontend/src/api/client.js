@@ -113,6 +113,13 @@ export const getWells3d = () => call("/wells/3d");
 export const getSharedFiles = scope => call(`/sharing/files?scope=${encodeURIComponent(scope)}`);
 export const getSharedOperators = () => call("/sharing/operators");
 export const getShareCategories = () => call("/sharing/categories");
+// a well's shared files the account may see (the map's Details panel), and a file as a table (a CSV, or one sheet)
+export const getWellShared = wellId => call(`/sharing/well/${encodeURIComponent(wellId)}`);
+export const getSharedPreview = (id, sheet) => {
+  let path = `/sharing/${id}/preview`;
+  if (sheet) path += `?sheet=${encodeURIComponent(sheet)}`;
+  return call(path);
+};
 // a file tied to a well: a multipart form (file, well_id, category, access, title, description, formation)
 export async function uploadShared(form) {
   notInDemo();
@@ -144,6 +151,10 @@ export const postMapSelectionDetails = body => request("/map/selection/details",
 });
 // Home's Compare panel: each operator's wells as the map shows them, and their production per month
 export const postMapCompare = body => request("/map/compare", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: json(body)
+});
+// Compare's Area pick: the two operators' wells inside the shapes drawn ({ wells: [ids] })
+export const postMapCompareArea = body => request("/map/compare/area", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: json(body)
 });
 export const downloadMapSelection = body => track(labelFor("/map/export"), saveSelection(body));
