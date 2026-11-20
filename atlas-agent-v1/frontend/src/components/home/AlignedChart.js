@@ -10,7 +10,7 @@ import { C } from "../../styles/theme";
 // side's value and wells that month.
 //   sides: [{ key, name, colour, band: { p10, p50, p90, count } | null, lines: [{ id, label, values }] | null }]
 export const MIN_BAND = 3;
-const HEIGHT = 230;
+const HEIGHT = 230;  // the default height (the panel); the Compare window passes its own
 const TIP_W = 190;  // the tooltip's width
 const M = { top: 12, right: 14, bottom: 34 + X_TITLE, left: 44 + Y_TITLE };
 
@@ -56,14 +56,14 @@ function bandOf(low, high, x, y, keep) {
   });
 }
 
-export default function AlignedChart({ sides, unit, yTitle }) {
+export default function AlignedChart({ sides, unit, yTitle, height = HEIGHT }) {
   const length = Math.max(1, ...sides.map(s => {
     if (s.band) return s.band.p50.length;
     return Math.max(0, ...(s.lines || []).map(l => l.values.length));
   }));
   const months = Array.from({ length }, (_, k) => String(k + 1));
   const { wrap, width, hover, setHover, onKey } = useChartFrame(months, 240, 320);
-  const innerW = width - M.left - M.right, innerH = HEIGHT - M.top - M.bottom;
+  const innerW = width - M.left - M.right, innerH = height - M.top - M.bottom;
   // the y axis fits the medians and well lines (the band's upper edge may run off the top: a few strong wells'
   // early months would otherwise squash every median flat), up to twice the highest median
   let lineTop = 0, bandTop = 0;
@@ -101,7 +101,7 @@ export default function AlignedChart({ sides, unit, yTitle }) {
   }
   return (
     <div ref={wrap} style={s.wrap}>
-      <svg width={width} height={HEIGHT} role="img" tabIndex={0} onKeyDown={onKey} style={s.svg}
+      <svg width={width} height={height} role="img" tabIndex={0} onKeyDown={onKey} style={s.svg}
         aria-label={`By producing month, ${unit}: ${sides.map(sd => sd.name).join(" and ")}`}
         onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
         {ticksOf(scale).map(v => (
@@ -119,7 +119,7 @@ export default function AlignedChart({ sides, unit, yTitle }) {
         <defs><clipPath id={clip}><rect x={M.left} y={M.top} width={innerW} height={innerH} /></clipPath></defs>
         <g clipPath={`url(#${clip})`}>{sides.map(sd => <Side key={sd.key} side={sd} x={x} y={y} />)}</g>
         {hover != null && <line x1={x(hover)} x2={x(hover)} y1={M.top} y2={M.top + innerH} stroke={C.axis} strokeDasharray="3 3" />}
-        <AxisTitles left={M.left} right={M.left + innerW} top={M.top} bottom={M.top + innerH} height={HEIGHT}
+        <AxisTitles left={M.left} right={M.left + innerW} top={M.top} bottom={M.top + innerH} height={height}
           x="Producing month" y={yTitle} />
       </svg>
       {tip}

@@ -9,6 +9,9 @@ import { STATUS, markStyle } from "../../constants/map";
 import { postMapSelectionDetails, postMapCompare } from "../../api/client";
 import { DEAL_FACILITIES } from "../../utils/deals";
 import { BOE_D } from "../../utils/rate";
+import AlignedChart from "../home/AlignedChart";
+import { FigureTable, PlaceLine, Legend as SideLegend, figureRows, alignedMeasures, alignedSides, alignedUnit, sideTitle,
+         MEASURES } from "../home/compareFigures";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";
 import { ChevronLeft, ChevronRight, RotateCcw, X } from "lucide-react";
 import Icon from "../common/Icon";
@@ -191,7 +194,9 @@ function buildPages(view, narrow, rate, onRate) {
                    render: () => (
                      <Overview view={view} facts={overviewFacts} narrow={narrow} rate={rate} onRate={onRate} />) }];
   if (facts && narrow) pages.push({ key: "facts", label: facts.title, render: ({ onOpen }) => <Sections list={[facts]} narrow onOpen={onOpen} /> });
-  if (view.charts.length) pages.push({ key: "charts", label: "Charts", render: () => <ChartCard charts={view.charts} marks={view.marks || []} rate={rate} onRate={onRate} /> });
+  // pages a view puts before its charts (Compare's Aligned)
+  (view.pages || []).forEach(page => pages.push(page));
+  if (view.charts.length) pages.push({ key: "charts", label: view.chartsLabel || "Charts", render: () => <ChartCard charts={view.charts} marks={view.marks || []} rate={rate} onRate={onRate} /> });
   const groups = [];
   sections.filter(sec => sec.page).forEach(sec => {
     const g = groups.find(x => x.label === sec.page);
@@ -750,8 +755,15 @@ function compareView(x, operators) {
   };
   let scopeNote = "map wells";
   if (ops.some(o => o.d.scope === "picked")) scopeNote = "picked wells";
+  // Aligned (by producing month) only when either side has wells with a known start
+  const pages = [];
+  if (g.some(o => o.aligned)) {
+    pages.push({ key: "aligned", label: "Aligned", render: () => <AlignedPage x={x} operators={operators} /> });
+  }
   return {
     sub: `${ops.map(o => o.name).join(" vs ")} · ${scopeNote}`,
+    pages,
+    chartsLabel: "Calendar",
     kpis: ops.flatMap((o, k) => [
       { key: `boe${k}`, label: `${o.name} · ${at}`, value: num(figures[k].latest), unit: BOE_D },
       { key: `year${k}`, label: "YoY", change: { pct: figures[k].year } }
@@ -774,6 +786,51 @@ function compareView(x, operators) {
                          render: onOpen => <OperatorWells o={o} picked={pickedList(o)} onOpen={onOpen} /> }))
     ]
   };
+}
+
+// Compare's Aligned page: by producing month, each side's median well and P10-P90 band (or its wells' lines) filling
+// the page, beside the per-well figures with B's difference from A and a single well's place among the other side
+function AlignedPage({ x, operators }) {
+  const [chosen, setMeasure] = useState("boe");
+  const [setPlot, plot] = useSize();
+  const [setPage, pageSize] = useSize();
+  const groups = x.groups;
+  // a narrow window stacks the chart over the figures, and the page scrolls
+  let layout = s.alignedPage;
+  if (pageSize.w > 0 && pageSize.w < NARROW) layout = { ...s.alignedPage, ...s.alignedStacked };
+  const has = alignedMeasures(groups);
+  let measure = "boe";
+  if (has.includes(chosen)) measure = chosen;
+  const unit = alignedUnit(measure);
+  return (
+    <div ref={setPage} style={layout}>
+      <section style={s.chartCard}>
+        <div style={s.chartHead}>
+          <span style={s.sectionTitle}>Producing month</span>
+          {has.length > 1 && (
+            <span style={s.headRight} role="group" aria-label="Show">
+              {MEASURES.filter(([k]) => has.includes(k)).map(([k, label]) => (
+                <button key={k} type="button" aria-pressed={measure === k} onClick={() => setMeasure(k)}
+                  style={styleIf({ ...ui.chip, padding: "3px 10px" }, measure === k, ui.chipOn)}>{label}</button>
+              ))}
+            </span>
+          )}
+        </div>
+        <SideLegend sides={operators.map((op, i) => ({ ...op, title: sideTitle(op, groups[i]) }))} />
+        <div ref={setPlot} style={s.plot}>
+          {plot.h > 80 && <AlignedChart sides={alignedSides(groups, operators, measure)} unit={unit}
+            yTitle={`Prod. (${unit})`} height={plot.h} />}
+        </div>
+      </section>
+      <section style={s.section}>
+        <h3 style={s.sectionTitle}>Per well · P50</h3>
+        <div style={s.alignedSide}>
+          <FigureTable operators={operators} rows={figureRows(groups)} delta />
+          <PlaceLine place={x.place} operators={operators} groups={groups} />
+        </div>
+      </section>
+    </div>
+  );
 }
 
 // One operator's column on Compare's Wells page: its wells by status in one line, its formations (12-mo boe share,
@@ -896,6 +953,9 @@ const s = {
   rows: { display: "grid", gridTemplateColumns: "auto 1fr", gap: "5px 12px", margin: 0, fontSize: 13, alignContent: "start" },
   dt: { color: C.muted },
   dd: { margin: 0, color: C.text, overflowWrap: "anywhere" },
+  alignedPage: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(260px, 1fr)", gap: 14 },
+  alignedStacked: { gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "300px auto", overflowY: "auto" },
+  alignedSide: { flex: 1, minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column", gap: 10 },
   // Compare's window is smaller: its pages hold less
   dialogCompact: { width: "min(1000px, 100%)", height: "min(640px, 100%)" },
   opWells: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10 },

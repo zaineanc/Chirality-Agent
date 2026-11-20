@@ -437,6 +437,12 @@ need a `RUN_LABELS` entry.
   Then **Compare's More details made compact**: a smaller window (`s.dialogCompact`, 1000 × 640) and three pages,
   Overview, Charts, Wells (one column per operator: statuses in a line, top 4 formations, then its picked wells or top
   wells, paged); on a phone each operator is its own tab (sections marked `split` in `buildPages`).
+  Then **the Compare panel kept short**: sides, pick tools, the per-well figures in brief (`figureRows(groups, true)`),
+  the single-well place and an "Aligned & calendar" button; the charts moved to the window: pages Overview, **Aligned**
+  (`AlignedPage`: AlignedChart at the page's height beside the full figures; stacked when narrow), **Calendar** (the
+  charts page, `view.chartsLabel`; `view.pages` go before it), Wells. Shared pieces in `components/home/compareFigures.js`.
+  **InfoTip draws its tip in a portal** (fixed, at the icon, 8 px inside the window, above the icon when no room below;
+  closes on scroll), so panels that clip overflow no longer cut tips off.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use
