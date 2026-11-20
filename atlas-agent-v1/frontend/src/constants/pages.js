@@ -1,13 +1,18 @@
-// Pages in the top bar, in the order of the work: explore (the map, then one operator's data), look into a topic
-// (acquisitions, incidents), make something (the report, exports), and last the reference page (where the data comes
-// from). `path` is the part after "#/" in the address ("" = Home, the page the app opens on).
+// Pages in the top bar, grouped by what the user is doing (TopNav draws a thin divider between groups):
+//   explore   — the map, then one operator's data;
+//   analyze   — the operator against its peers (Benchmarks), deals (Acquisitions), incidents;
+//   share     — the data operators share with each other (Shared);
+//   produce   — something to take away (the report, exports);
+//   reference — where the data comes from (Sources).
+// `path` is the part after "#/" in the address ("" = Home, the page the app opens on).
 export const PAGES = [
-  { key: "home", label: "Home", path: "" },
-  { key: "data", label: "Operators", path: "data" },
-  { key: "benchmarks", label: "Benchmarks", path: "benchmarks" },
-  { key: "acquisitions", label: "Acquisitions", path: "acquisitions" },
-  { key: "incidents", label: "Incidents", path: "incidents" },
-  { key: "report", label: "Report", path: "report" },
-  { key: "exports", label: "Exports", path: "exports" },
-  { key: "source-info", label: "Sources", path: "sources" }
+  { key: "home", label: "Home", path: "", group: "explore" },
+  { key: "data", label: "Operators", path: "data", group: "explore" },
+  { key: "benchmarks", label: "Benchmarks", path: "benchmarks", group: "analyze" },
+  { key: "acquisitions", label: "Acquisitions", path: "acquisitions", group: "analyze" },
+  { key: "incidents", label: "Incidents", path: "incidents", group: "analyze" },
+  { key: "shared", label: "Shared", path: "shared", group: "share" },
+  { key: "report", label: "Report", path: "report", group: "produce" },
+  { key: "exports", label: "Exports", path: "exports", group: "produce" },
+  { key: "source-info", label: "Sources", path: "sources", group: "reference" }
 ];

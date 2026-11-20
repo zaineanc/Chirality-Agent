@@ -15,8 +15,9 @@ profile and target list: `business_context/README.md`. Full history of every cha
 - **Anonymous benchmarking**, historical too: an operator sees its own data in full and others only as anonymous
   aggregates, so nobody gains a competitive advantage. Idea: score an operator's completion on a well as a percentile
   of comparable work (the comparison group is not settled; a single licence is too small a group).
-- **Uploads (idea, not designed):** a file tied to a UWI appears under a Files tab on that well, and information can be
-  pulled from it. Every member sees what was uploaded; the uploader decides what is public.
+- **Uploads:** a file tied to a well licence, organized under its operator and well; Chirality reviews it; the uploader
+  picks public or private (private = anonymous benchmarking only) and can remove it; after an operator change it stays as
+  the well's history. **Mock built 2026-11-19** (the Shared page, below); a Files tab in a well's More details is next.
 - Not decided: sign-in and access, file types (waits on the user's stakeholder talks), and whether the regulator
   licences allow showing their data outside Chirality (AER and BCER need permission).
 - Client data is confidential by default (first example: the well workbook in `data/well_data/`).
@@ -126,7 +127,8 @@ need a `RUN_LABELS` entry.
 **Frontend (`frontend/src`, React CRA; the address hash picks the page, `constants/pages.js`)**
 - Pages: Home (`#/`, the map with the side navbar), Operator Data, Benchmarks (`#/benchmarks`, BC drilling and
   completions vs peers: `pages/BenchmarkPage.js`, `components/benchmark/`, backend `app/pages/bc_benchmark.py`),
-  Acquisitions, Incidents, Report, Exports, Sources.
+  Shared (`#/shared`, the mock data sharing: `pages/SharedPage.js`, backend `app/pages/sharing.py`), Acquisitions,
+  Incidents, Report, Exports, Sources.
   A new page = an entry in `constants/pages.js` + a file in `pages/` + a line in `App.js`.
 - `components/` by feature, `hooks/`, `api/client.js` (every backend call; `API = ""` built, `:8000` in development),
   `constants/`, `utils/`, `demo/` (guided demo with anonymized names).
@@ -141,7 +143,8 @@ need a `RUN_LABELS` entry.
   where it means something (subject, quartiles, changes, warnings); gold only in the Atlas mark. Square-ish corners (`R`:
   4 controls/chips, 6 panels, 8 floating), no pills, no left-border accent stripes. Theme: `hooks/useTheme.js` (localStorage
   `atlas.theme`, else the computer's setting; set before first paint in `index.js`), sun / moon `common/ThemeToggle.js` in
-  the top bar and on sign-in. Logo: `common/Logo.js` (`Mark` = the "Landing" mark), favicon `public/favicon.svg`.
+  the top bar and on sign-in. Logo: `common/Logo.js` (`Mark` = the "Horizon" mark since 2026-11-19: no tile, a land line with one peak and a
+  gold sun to the east, 40 × 32 grid cropped to y 3–28; `size` = height), favicon `public/favicon.svg` (+ PNGs from it).
 - Remembered choices: localStorage `atlas.*` keys, always in try/catch (`hooks/useRemembered.js`).
 - Backend tests compare `constants/operatorFields.js` with `prompt.py` and `constants/sources.js` with the URLs reports
   cite: change both together.
@@ -340,11 +343,10 @@ need a `RUN_LABELS` entry.
   `tests/test_style.py`; rules in `atlas-agent-v1/README.md` "Code style". Checked: 337 tests pass (only the known
   data-age `test_data_status_staleness` fails), build and eslint clean, every page, the 28-step demo and a click-through
   of every Benchmarks / Operators view in both themes with no console errors.
-- 2026-11-19: **Sign-in backdrop** (`components/common/MapBackdrop.js`): Home's map abstracted on a canvas: made-up
-  well dots on pads in a NW-SE band (like the Montney trend), ~16 % in the subject blue, a faint survey grid and a
-  "50 km" scale bar, from a fixed seed (nothing loads before sign-in); colours `--backdrop-grid`, `--backdrop-well`
-  in tokens.css; redrawn on resize and theme switch; a radial clearing behind the card (`LoginPage.js`). Replaced a
-  structure-map version the user found unlike the app.
+- 2026-11-19: **Sign-in backdrop** (`components/common/HorizonBackdrop.js`): a horizon across BC, AB and SK, west to
+  east (BC ranges, AB foothills easing to the plains with a rig, SK prairie with pumpjacks and a grain elevator),
+  faint ground lines for depth; an SVG (1600 × 900, xMidYMax slice) filled with `--horizon-*`
+  tokens (light and dark), ridges from a fixed seed; no province labels (user). Replaced a structure-map and then an abstract well-map version.
 - 2026-11-19: **Benchmarks cleanup.** Rail (`components/benchmark/BenchmarkRail.js`): groups under a ruled header, each
   metric's value and a 44 px percentile track (quartile zones bottom → top, a dot at the percentile; design metrics a plain
   track; hover = value, unit, Pctl, quartile); Ranking's track = its average-percentile score. Axes
@@ -367,6 +369,35 @@ need a `RUN_LABELS` entry.
   camera in `Well3DView.js`: side-on to the line heel-most → toe-most stage (from the south-east side), `focusStages`
   (the toolbar's Stages button: all of them fitted) and `focusStage(zone)` (`STAGE_VIEW_M` = 420 m away); flights
   `FLY_MS` = 700 ms eased, stopped by a drag.
+
+- 2026-11-19: **New logo, "Horizon"** (picked from two rounds of open, tile-free marks): the land as one line with a
+  peak and a gold sun rising east, as on the sign-in screen. `Logo.js` rewritten (the tile's `cut` prop removed from
+  TopNav and LoginPage); the lockup puts the mark beside ATLAS with the byline under the word; favicon and its PNGs
+  redrawn. Concept pages: https://claude.ai/artifact/She6XsmLiY9dxr7XUeutYf, https://claude.ai/artifact/H3ybVK3VbFzp8nY2t67L5z
+
+- 2026-11-19: **Mock data sharing, the Shared page** (`pages/SharedPage.js`; `app/pages/sharing.py`,
+  `routes/sharing.py`, `tests/test_sharing.py`). Views: Showcase (operator profiles with approved public files: files,
+  wells, provinces, formations; files grouped by well or formation, each with its licence, LSD, field, province,
+  formation; Download, Map, 3D when Atlas has the well's workbook), Uploads (the organization's files, any status or
+  access; upload form: one of its wells by search, file, Type, Public / Private, title, description, formation), Review
+  (admin: approve / reject with a note; flags a well not under the uploader in Atlas). Stored beside the database
+  (`data/shared/index.json` + `files/<id>/`, git-ignored; a DB copy keeps its own). First read seeds TAQA North's Caroline
+  workbook (approved, public, read in place from `data/well_data`) and the demo account's `MOCK_completion_summary.csv`
+  (synthetic, pending) on its best-producing well. Downloads need the account header (fetched, then saved). Added
+  `python-multipart` to requirements. Top-bar links tighten under 1500 px (nine pages). Not done: a Files tab in More
+  details, private files feeding the benchmarks, real sign-in and storage.
+
+- 2026-11-19: **Top bar grouped** (`constants/pages.js` `group`, TopNav draws a thin divider between groups): Home,
+  Operators | Benchmarks, Acquisitions, Incidents | Shared | Report, Exports | Sources. Under 1440 px the Chirality logo
+  at the bar's end is hidden so the links fit.
+- 2026-11-19: **Shared showcase: search, filters, redesign; mock operators.** Seeds are versioned (`SEED_VERSION` 2,
+  `<folder>/seeded.json`; an existing folder gets new seeds once): v2 = MOCK public shares (`mock: true`, "(mock)"
+  titles, `MOCK_*.csv`, synthetic contents) on the real wells of the 4 AB (wells with a formation) and 3 BC operators
+  with the most wells (not TAQA North or the demo operator), names in capitals so one company is one profile. The
+  showcase: summary tiles (operators, files, wells, formations of what is shown), search (operator, title, well, LSD,
+  field, formation), Province / Type / Formation selects (only values present) and Clear; operator cards with
+  initials; the profile's type chips (a click filters), files grouped by well or formation with a type icon and a
+  Mock tag. Profiles are now built in the page from the filtered files (`/sharing/operators` kept, unused there).
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

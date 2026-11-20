@@ -1,4 +1,5 @@
 fastapi==0.135.1
+python-multipart==0.0.22  # file uploads (the mock data sharing, routes/sharing.py)
 uvicorn==0.41.0
 pydantic==2.12.5
 python-dotenv==1.1.0

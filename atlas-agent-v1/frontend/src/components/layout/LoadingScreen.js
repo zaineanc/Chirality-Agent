@@ -47,7 +47,7 @@ export default function LoadingScreen({ phase, warmup, waited, first }) {
       aria-label={screenLabel}>
       {phase !== "checking" && (
         <div style={s.box}>
-          <div style={s.brand}><Logo size={46} fontSize={40} byline /></div>
+          <div style={s.brand}><Logo size={36} fontSize={40} byline /></div>
           <div style={s.track} aria-hidden="true"><div style={{ ...s.bar, width: `${Math.round(share * 100)}%` }} /></div>
           {body}
           <div style={s.elapsed}>{seconds} s</div>

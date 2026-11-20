@@ -6,6 +6,7 @@ import HomePage from "./pages/HomePage";
 import ReportPage from "./pages/ReportPage";
 import DataPage from "./pages/DataPage";
 import BenchmarkPage from "./pages/BenchmarkPage";
+import SharedPage from "./pages/SharedPage";
 import IncidentsPage from "./pages/IncidentsPage";
 import AcquisitionsPage from "./pages/AcquisitionsPage";
 import SourceInfo from "./pages/SourceInfo";
@@ -248,6 +249,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
           <ErrorBoundary key={page}>
             {page === "report" && <ReportPage report={shownReport} job={shownJob} reportRunning={!demo && reportRunning} />}
             {page === "data" && <DataPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} demoTarget={demo?.operator} />}
+            {page === "shared" && <SharedPage account={account} onShowOnMap={showOnMap} />}
             {page === "benchmarks" && <BenchmarkPage status={benchStatus} dataVersion={dataVersion} account={account} onShowOnMap={showOnMap}
               tour={benchTour} />}
             {page === "incidents" && <IncidentsPage status={status} dataVersion={dataVersion} />}

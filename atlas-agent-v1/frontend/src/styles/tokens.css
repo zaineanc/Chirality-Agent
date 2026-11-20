@@ -67,9 +67,13 @@
   --company-logo: invert(1) brightness(0.25);
   --map-icon: none;               /* MapLibre's own control icons (dark artwork) */
   --hover-brightness: 0.94;       /* a hovered button darkens a little on light */
-  /* the sign-in backdrop, an abstract well map (components/common/MapBackdrop.js) */
-  --backdrop-grid: rgba(21, 25, 30, 0.06);
-  --backdrop-well: rgba(94, 104, 115, 0.45);
+  /* the sign-in backdrop: a horizon across BC, AB and SK (components/common/HorizonBackdrop.js), paler with distance */
+  --horizon-sky: #e7ebef;
+  --horizon-far: #d6dce3;
+  --horizon-mid: #c6ced7;
+  --horizon-hills: #b6bfc9;
+  --horizon-near: #a5afba;
+  --horizon-detail: rgba(21, 25, 30, 0.42);
 }
 
 :root[data-theme="dark"] {
@@ -128,6 +132,10 @@
   --company-logo: none;
   --map-icon: invert(0.9);
   --hover-brightness: 1.15;
-  --backdrop-grid: rgba(236, 238, 240, 0.05);
-  --backdrop-well: rgba(200, 206, 212, 0.38);
+  --horizon-sky: #20252b;
+  --horizon-far: #262c33;
+  --horizon-mid: #2c333b;
+  --horizon-hills: #333a43;
+  --horizon-near: #3a424c;
+  --horizon-detail: rgba(236, 238, 240, 0.32);
 }

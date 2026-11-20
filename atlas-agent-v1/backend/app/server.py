@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from ..core.config import PROJECT_ROOT
-from .routes import actions, auth, data_pages, exports, map, status, wells
+from .routes import actions, auth, data_pages, exports, map, sharing, status, wells
 
 # The web app's control panel: the same actions as the menu in main.py (update data, email the report, or
 # both), run one at a time in the background, plus the data's status and the operator summary's CSV (menu 5). There is no chat endpoint, so the
@@ -62,7 +62,7 @@ app.add_middleware(
     expose_headers=["Content-Disposition"],  # the monthly export's file name
 )
 
-for routes in (status, actions, exports, data_pages, map, wells, auth):  # the endpoints, in the order they were written
+for routes in (status, actions, exports, data_pages, map, wells, auth, sharing):  # the endpoints, in the order they were written
     app.include_router(routes.router)
 
 

@@ -1,15 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -4 40 40">
   <style>
-    .tile { fill: #15191e; } .lateral { stroke: #b8860b; }
-    @media (prefers-color-scheme: dark) { .tile { fill: #eceef0; } .lateral { stroke: #f2c230; } }
+    .land { stroke: #15191e; } .sun { fill: #b8860b; }
+    @media (prefers-color-scheme: dark) { .land { stroke: #eceef0; } .sun { fill: #f2c230; } }
   </style>
-  <defs>
-    <clipPath id="t"><rect x="1" y="1" width="30" height="30" rx="7"/></clipPath>
-    <mask id="cut">
-      <rect width="32" height="32" fill="#fff"/>
-      <path d="M11.5 -2V14A8 8 0 0 0 19.5 22" fill="none" stroke="#000" stroke-width="4"/>
-    </mask>
-  </defs>
-  <rect class="tile" x="1" y="1" width="30" height="30" rx="7" mask="url(#cut)"/>
-  <path class="lateral" d="M19.5 22H34" stroke-width="4" clip-path="url(#t)"/>
+  <path class="land" d="M2 25 H13 L20 13 L27 25 H38" fill="none" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle class="sun" cx="31" cy="9" r="4"/>
 </svg>

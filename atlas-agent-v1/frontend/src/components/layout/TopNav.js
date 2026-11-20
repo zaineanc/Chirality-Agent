@@ -6,7 +6,7 @@ import Icon from "../common/Icon";
 import Logo from "../common/Logo";
 import ThemeToggle from "../common/ThemeToggle";
 
-// The top bar: the Atlas mark, one link per page (constants/pages.js) with an optional badge (e.g. "New" on Report),
+// The top bar: the Atlas mark, one link per page (constants/pages.js, in its groups, a divider between) with an optional badge (e.g. "New" on Report),
 // then the What's new bell, the light / dark switch, the signed-in test account (mock sign-in) and Chirality's logo.
 // The current page is ink with an ink rule along the bottom.
 export default function TopNav({ active, badges = {}, overMap = false, bell = null, account = null, onSignOut = null }) {
@@ -24,28 +24,30 @@ export default function TopNav({ active, badges = {}, overMap = false, bell = nu
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  // over the map the bar is translucent, and the logo's cut-out matches the panels instead of the page
-  let barStyle = s.bar, logoCut = C.bg;
-  if (overMap) {
-    barStyle = { ...s.bar, ...s.overMap };
-    logoCut = C.surface;
-  }
+  // over the map the bar is translucent
+  let barStyle = s.bar;
+  if (overMap) barStyle = { ...s.bar, ...s.overMap };
   return (
     <header ref={bar} className="topnav" style={barStyle}>
-      <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo size={24} fontSize={20} cut={logoCut} /></a>
+      <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo size={20} fontSize={20} /></a>
 
       <nav className="topnav-links" style={s.nav}>
-        {PAGES.map(page => {
+        {PAGES.map((page, i) => {
           let look = s.link, ariaCurrent;
           if (page.key === active) {
             look = { ...s.link, ...s.linkActive };
             ariaCurrent = "page";
           }
+          // a thin divider where a new group of pages starts (constants/pages.js)
+          const newGroup = i > 0 && PAGES[i - 1].group !== page.group;
           return (
-            <a key={page.key} href={`#/${page.path}`} style={look} aria-current={ariaCurrent}>
-              {page.label}
-              {badges[page.key] && <span style={s.navBadge}>{badges[page.key]}</span>}
-            </a>
+            <React.Fragment key={page.key}>
+              {newGroup && <span style={s.divider} aria-hidden="true" />}
+              <a href={`#/${page.path}`} style={look} aria-current={ariaCurrent}>
+                {page.label}
+                {badges[page.key] && <span style={s.navBadge}>{badges[page.key]}</span>}
+              </a>
+            </React.Fragment>
           );
         })}
       </nav>
@@ -81,6 +83,7 @@ const s = {
     display: "flex", alignItems: "center", gap: 8, padding: "0 12px", fontSize: 14, fontWeight: 500, color: C.muted,
     textDecoration: "none", whiteSpace: "nowrap"
   },
+  divider: { alignSelf: "center", width: 1, height: 18, background: C.line, margin: "0 4px", flex: "none" },
   linkActive: { color: C.text, fontWeight: 600, boxShadow: `inset 0 -2px 0 ${C.text}` },
   navBadge: { fontSize: 11, fontWeight: 600, color: C.onInk, background: C.text, borderRadius: R.chip, padding: "1px 8px" },
   right: { display: "flex", alignItems: "center", gap: 12 },

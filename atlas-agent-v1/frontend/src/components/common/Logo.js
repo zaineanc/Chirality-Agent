@@ -1,40 +1,41 @@
-import React, { useId } from "react";
+import React from "react";
 import { C, FONT, FONT_DISPLAY } from "../../styles/theme";
 
-// The Atlas mark ("Landing", the Atlas Design Kit): a horizontal well's build curve cut out of an ink tile, the lateral
-// turning gold and running off the edge. Drawn on a 32-unit grid (tile corner 7, stroke 4, bend radius 8). `cut` is the
-// colour of the ground the mark sits on, so the bend reads as cut out of the tile.
-export function Mark({ size = 22, cut = C.bg }) {
-  const id = `atlas-tile-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+// The Atlas mark ("Horizon", chosen 2026-11-19): the land as one line with a single peak, and a gold sun rising to the
+// east over the prairie, as on the sign-in screen. No container: open strokes on a 40 × 32 grid (wider than tall),
+// stroke 3.4 with round joins, the sun a gold disc of radius 3.6. Ink follows the theme (C.text); gold is the mark's only
+// colour (C.brand). The view is cropped to the drawing (y 3–28), so the mark centres on the wordmark; `size` is the
+// mark's height in px, its width 1.6 × that.
+export function Mark({ size = 22 }) {
   return (
-    <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true" focusable="false" style={{ flex: "none", display: "block" }}>
-      <defs><clipPath id={id}><rect x="1" y="1" width="30" height="30" rx="7" /></clipPath></defs>
-      <rect x="1" y="1" width="30" height="30" rx="7" fill={C.text} />
-      <g clipPath={`url(#${id})`}>
-        <path d="M11.5 -2V14A8 8 0 0 0 19.5 22" fill="none" stroke={cut} strokeWidth="4" />
-        <path d="M19.5 22H34" stroke={C.brand} strokeWidth="4" />
-      </g>
+    <svg viewBox="0 3 40 25" width={size * 1.6} height={size} aria-hidden="true" focusable="false"
+      style={{ flex: "none", display: "block" }}>
+      <path d="M2 25 H13 L20 13 L27 25 H38" fill="none" stroke={C.text} strokeWidth="3.4" strokeLinejoin="round"
+        strokeLinecap="round" />
+      <circle cx="31" cy="9" r="3.6" fill={C.brand} />
     </svg>
   );
 }
 
 // The lockup: the mark at about 1.3× the wordmark's cap height, then ATLAS in the condensed face; "by Chirality
 // Research" under it where there is room (sign-in, the loading screen), never in the top bar
-export default function Logo({ size = 22, fontSize = 18, byline = false, cut }) {
+// (the mark centres on ATLAS alone; the byline starts under the word)
+export default function Logo({ size = 22, fontSize = 18, byline = false }) {
   return (
     <span style={s.lock} aria-label="Atlas" role="img">
-      <Mark size={size} cut={cut} />
-      <span style={s.words}>
+      <span style={s.row}>
+        <Mark size={size} />
         <span style={{ ...s.word, fontSize }}>ATLAS</span>
-        {byline && <span style={s.by}>by Chirality Research</span>}
       </span>
+      {byline && <span style={{ ...s.by, marginLeft: size * 1.6 + GAP }}>by Chirality Research</span>}
     </span>
   );
 }
 
+const GAP = 8;   // px between the mark and the word
 const s = {
-  lock: { display: "inline-flex", alignItems: "center", gap: 8 },
-  words: { display: "flex", flexDirection: "column", lineHeight: 1 },
+  lock: { display: "inline-flex", flexDirection: "column" },
+  row: { display: "inline-flex", alignItems: "center", gap: GAP },
   word: { fontFamily: FONT_DISPLAY, fontWeight: 700, letterSpacing: "0.06em", color: C.text, lineHeight: 1 },
   by: { fontFamily: FONT, fontSize: 12, fontWeight: 500, color: C.muted, marginTop: 6 }
 };

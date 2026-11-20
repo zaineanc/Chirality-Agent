@@ -3,7 +3,7 @@ import { getAccounts } from "../api/client";
 import { C, R, ui } from "../styles/theme";
 import Logo from "../components/common/Logo";
 import ThemeToggle from "../components/common/ThemeToggle";
-import MapBackdrop from "../components/common/MapBackdrop";
+import HorizonBackdrop from "../components/common/HorizonBackdrop";
 
 // MOCK sign-in (backend/app/routes/auth.py): the first thing Atlas shows. The form signs in a test account by its email
 // (no password check); the developer list below signs one in with a click. Real sign-in replaces both.
@@ -24,11 +24,10 @@ export default function LoginPage({ onSignIn }) {
 
   return (
     <div style={s.page}>
-      <MapBackdrop />
-      <div style={s.clearing} aria-hidden="true" />
+      <HorizonBackdrop />
       <div style={s.toggle}><ThemeToggle /></div>
       <div style={s.card}>
-        <div style={s.brand}><Logo size={40} fontSize={32} byline cut={C.surface} /></div>
+        <div style={s.brand}><Logo size={30} fontSize={32} byline /></div>
         <form onSubmit={submit} style={s.form}>
           <label style={s.field} htmlFor="login-email"><span style={ui.label}>Email</span>
             <input id="login-email" type="email" autoComplete="username" value={email} style={s.input}
@@ -67,9 +66,6 @@ export default function LoginPage({ onSignIn }) {
 const s = {
   page: { minHeight: "100vh", display: "grid", placeItems: "center", background: C.bg, padding: "24px 16px", boxSizing: "border-box",
           position: "relative", overflow: "hidden" },
-  // the map fades out behind the card, so the form sits on calm ground
-  clearing: { position: "absolute", inset: 0, pointerEvents: "none",
-              background: `radial-gradient(ellipse 420px 360px at center, ${C.bg} 35%, transparent 100%)` },
   toggle: { position: "absolute", top: 16, right: 16, zIndex: 1 },
   card: { width: "min(380px, 100%)", background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.panel, padding: "28px 26px",
           display: "flex", flexDirection: "column", gap: 22, boxShadow: C.shadowFloat, position: "relative" },

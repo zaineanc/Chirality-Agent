@@ -108,6 +108,30 @@ export const getMapPipelines = ({ target, bbox, limit, province, zoom, pipeline_
 export const getMapDetail = (kind, id) => request(`/map/detail?kind=${kind}&id=${encodeURIComponent(id)}`);
 // PROTOTYPE: wells with client data (data/well_data/): which have a 3D view, and one well's view data
 export const getWells3d = () => call("/wells/3d");
+
+// MOCK data sharing (backend/app/routes/sharing.py): the showcase, an organization's uploads, Chirality's review queue
+export const getSharedFiles = scope => call(`/sharing/files?scope=${encodeURIComponent(scope)}`);
+export const getSharedOperators = () => call("/sharing/operators");
+export const getShareCategories = () => call("/sharing/categories");
+// a file tied to a well: a multipart form (file, well_id, category, access, title, description, formation)
+export async function uploadShared(form) {
+  notInDemo();
+  const res = await fetch(`${API}/sharing/upload`, withAccount({ method: "POST", body: form }));
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || `backend returned ${res.status}`);
+  return data;
+}
+export const reviewShared = (id, approve, note = "") => call(`/sharing/${id}/review`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approve, note })
+});
+export const removeShared = id => call(`/sharing/${id}`, { method: "DELETE" });
+// the file itself (it needs the account header, so it is fetched and handed to the viewer to save)
+export async function downloadShared(id, name) {
+  notInDemo();
+  const res = await fetch(`${API}/sharing/${id}/download`, withAccount({}));
+  if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
+  saveBlob(name, await res.blob());
+}
 export const getWell3d = id => track("3D well view", call(`/wells/3d/${encodeURIComponent(id)}`));
 export const getWellLogs = id => track("well log", call(`/wells/3d/${encodeURIComponent(id)}/logs`));
 export const getWellSheet = (id, name) => track("well data", call(`/wells/3d/${encodeURIComponent(id)}/sheet/${encodeURIComponent(name)}`));

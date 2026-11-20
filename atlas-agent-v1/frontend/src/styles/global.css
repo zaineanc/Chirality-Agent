@@ -123,6 +123,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .topnav { flex-wrap: nowrap !important; }
 .topnav-links { overflow-x: auto; scrollbar-width: none; min-width: 0; }
 .topnav-links::-webkit-scrollbar { display: none; }
+/* nine page links and the account fit a 1366–1500 px screen with a little less room around each link */
+@media (max-width: 1500px) { .topnav-links a { padding: 0 9px !important; } .topnav { gap: 18px !important; } }
+/* under 1440 px the Chirality logo at the bar's end gives its room to the page links */
+@media (max-width: 1440px) { .topnav-logo { display: none !important; } }
 @media (max-width: 640px) {
   .topnav { position: static; gap: 12px !important; padding: 0 12px !important; }
   .section-nav { top: 0; }
