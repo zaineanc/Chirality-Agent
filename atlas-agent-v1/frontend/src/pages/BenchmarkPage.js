@@ -10,18 +10,20 @@ import { PEER_HELP, WELL_HELP, TABLE_HELP, LEAGUE_HELP, METRIC_HELP, scoreHelp, 
 import InfoTip from "../components/common/InfoTip";
 import Icon from "../components/common/Icon";
 import BenchmarkGuide from "../components/benchmark/BenchmarkGuide";
-import { BookOpen, MapPin } from "lucide-react";
+import BenchmarkRail from "../components/benchmark/BenchmarkRail";
+import { Chips, MapButton, LegendKey, Help, barButton } from "../components/benchmark/BenchmarkControls";
+import { BookOpen } from "lucide-react";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { getBcBenchmark, getMapSearch } from "../api/client";
-import { C, FONT_DISPLAY, R, ui, tint } from "../styles/theme";
+import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
 
 // Benchmarks (Rushmore-style, docs/research/2026-11-13-bc-drilling-completions-benchmark.md; every number from
 // /data/bc-benchmark). One screen on a desktop, nothing to scroll:
 //   bar   — operator, formation, field, years, well, peers (each list only offers what the chosen operator has: the
 //           app's filter rules), the peer count with its info tip;
-//   rail  — Overview (Rushmore's metrics table), Ranking (operators on every ranked metric), then each metric: value and
-//           quartile at a glance;
+//   rail  — Overview (Rushmore's metrics table), Ranking (operators on every ranked metric), then each metric group:
+//           every metric's value and a percentile track (components/benchmark/BenchmarkRail.js);
 //   stage — the view's name, one row of key figures, the chart (or table) filling the rest.
 // With a well picked, every figure, table and chart is that well against the OTHER operators' wells (anonymous unless
 // Named); otherwise the operator's P50. Quartiles worded as Rushmore (components/benchmark/quartiles.js).
@@ -130,10 +132,11 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const own = m => {
     if (W) {
       const x = W.metrics[m.key];
-      return { value: x.value, quartile: x.quartile, rank: x.rank, of: x.of, peerP50: x.peer_p50 };
+      return { value: x.value, percentile: x.percentile, quartile: x.quartile, rank: x.rank, of: x.of, peerP50: x.peer_p50 };
     }
     const x = data.stats[m.key];
-    return { value: x.target.median, quartile: x.target.quartile, rank: x.target.rank, of: x.target.ranked, peerP50: x.peer.p50 };
+    return { value: x.target.median, percentile: x.target.percentile, quartile: x.target.quartile, rank: x.target.rank,
+             of: x.target.ranked, peerP50: x.peer.p50 };
   };
   const meta = metrics.find(m => m.key === metric);
   const league = data?.league;
@@ -148,18 +151,21 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const format = v => fmt(v, digits);
   const o = meta && own(meta), peer = stat?.peer;
 
-  // the rail: each view's name, value and quartile
+  // the rail: the Overview, the Ranking (its place and average-percentile score), then every metric's value and
+  // percentile (scored = a ranked metric, so its track shows the quartile zones)
   const rail = [];
   if (data) {
     rail.push({ key: OVERVIEW, label: "Overview", group: null });
     if (hasLeague) {
       let place = null;
       if (me) place = `${me.rank}/${league.rows.length}`;
-      rail.push({ key: LEAGUE, label: "Ranking", group: null, value: place, quartile: me?.quartile });
+      rail.push({ key: LEAGUE, label: "Ranking", group: null, value: place, percentile: me?.overall, quartile: me?.quartile,
+                  scored: true });
     }
     rail.push(...metrics.map(m => {
       const x = own(m);
-      return { key: m.key, label: m.label, group: m.group, value: fmt(x.value, m.digits), quartile: x.quartile };
+      return { key: m.key, label: m.label, group: m.group, value: fmt(x.value, m.digits), unit: m.unit,
+               percentile: x.percentile, quartile: x.quartile, scored: Boolean(m.better) };
     }));
   }
   const cards = metrics.map(m => {
@@ -450,7 +456,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
     viewPicker = <ViewList horizontal views={rail.map(v => ({ key: v.key, label: v.label }))} value={viewKey}
       onChange={setMetric} controls="bench-stage" label="Views" />;
   } else {
-    viewPicker = <Rail rows={rail} value={viewKey} onChange={setMetric} />;
+    viewPicker = <BenchmarkRail rows={rail} value={viewKey} onChange={setMetric} />;
   }
   // the stage: the open view as a table when asked (and it has one), else the Ranking, the Overview or the chart
   let stageContent = chartEl;
@@ -510,7 +516,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
               )}
               {g?.operators < 5 && <span style={{ color: C.caution, fontSize: 12.5 }}>&lt;5 ops</span>}
               <InfoTip label="About the peer group">{peerHelp}</InfoTip>
-              {data && <button type="button" style={s.guide} onClick={() => setGuide(true)}><Icon as={BookOpen} />Guide</button>}
+              {data && <button type="button" style={barButton} onClick={() => setGuide(true)}><Icon as={BookOpen} />Guide</button>}
               {data && g && onShowOnMap && <MapButton peers={!member} name={shown} onPick={showOnMap} />}
             </span>
           </div>
@@ -583,60 +589,6 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   );
 }
 
-// The rail: one compact row per view: its name, the value and a quartile mark. ↑ ↓ move between rows.
-function Rail({ rows, value, onChange }) {
-  const refs = useRef({});
-  const onKey = e => {
-    let step = 0;
-    if (e.key === "ArrowDown") step = 1;
-    else if (e.key === "ArrowUp") step = -1;
-    if (!step) return;
-    e.preventDefault();
-    const i = rows.findIndex(r => r.key === value);
-    const next = rows[(i + step + rows.length) % rows.length];
-    onChange(next.key);
-    refs.current[next.key]?.focus();
-  };
-  let group = null;
-  return (
-    <nav role="tablist" aria-label="Views" aria-orientation="vertical" onKeyDown={onKey} style={s.rail}>
-      {rows.map(r => {
-        // a group's name above its first metric
-        let head = null;
-        if (r.group && r.group !== group) head = r.group;
-        group = r.group || group;
-        const on = r.key === value, q = r.quartile && QUARTILES[r.quartile];
-        // only the open view is in the Tab order; ↑ ↓ move between views
-        let tabIndex = -1, rowStyle = s.railRow, labelStyle = s.railLabel;
-        if (on) {
-          tabIndex = 0;
-          rowStyle = { ...s.railRow, ...s.railOn };
-          labelStyle = { ...s.railLabel, color: C.text };
-        }
-        // the quartile mark: empty for a design choice and for the Overview
-        let quartileLabel, markColour = "transparent";
-        if (q) {
-          quartileLabel = q.name;
-          markColour = q.colour;
-        }
-        return (
-          <React.Fragment key={r.key}>
-            {head && <span style={s.railHead}>{head}</span>}
-            <button ref={el => { refs.current[r.key] = el; }} type="button" role="tab" aria-selected={on}
-              tabIndex={tabIndex} aria-controls="bench-stage" onClick={() => onChange(r.key)} className="bench-row"
-              style={rowStyle}>
-              <span style={labelStyle}>{r.label}</span>
-              {r.value != null && <span style={s.railValue}>{r.value}</span>}
-              <span aria-label={quartileLabel} title={quartileLabel}
-                style={{ ...s.railMark, background: markColour }} />
-            </button>
-          </React.Fragment>
-        );
-      })}
-    </nav>
-  );
-}
-
 const titleCase = text => String(text).toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
 
 // a quartile's name, or `none` without one (a design choice, or too few wells)
@@ -651,78 +603,6 @@ const rankText = c => {
   return "";
 };
 
-// A legend entry's mark: a dashed line, a band, or a dot (a square for a quartile)
-function LegendKey({ item }) {
-  if (item.dash) return <span style={s.dash} />;
-  if (item.band) return <span style={s.band} />;
-  let radius = "50%";
-  if (item.square) radius = 2;
-  return <span style={{ ...s.key, background: item.swatch, borderRadius: radius }} />;
-}
-
-// An info tip's text: [[title, text]] one under the other
-function Help({ parts }) {
-  return (
-    <span style={s.help}>
-      {parts.map(([head, text]) => <span key={head}><b style={s.helpHead}>{head}</b>{text}</span>)}
-    </span>
-  );
-}
-
-// Map: the operator's wells on Home's map; for the admin a choice of the operator or the whole peer group
-function MapButton({ peers, name, onPick }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    const close = e => { if (!box.current?.contains(e.target)) setOpen(false); };
-    const key = e => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", key); };
-  }, [open]);
-  const go = which => { setOpen(false); onPick(which); };
-  // the admin's button opens the menu; a member's goes straight to its own wells
-  let popup, expanded;
-  if (peers) {
-    popup = "menu";
-    expanded = open;
-  }
-  const onClick = () => {
-    if (peers) setOpen(o => !o);
-    else go("own");
-  };
-  return (
-    <span ref={box} style={s.mapWrap}>
-      <button type="button" style={s.guide} aria-haspopup={popup} aria-expanded={expanded}
-        title="Show on map" onClick={onClick}><Icon as={MapPin} />Map</button>
-      {open && (
-        <span role="menu" style={s.mapMenu}>
-          <button type="button" role="menuitem" style={s.mapItem} className="bench-row" onClick={() => go("own")}>{name}</button>
-          <button type="button" role="menuitem" style={s.mapItem} className="bench-row" onClick={() => go("peers")}>Peer group</button>
-        </span>
-      )}
-    </span>
-  );
-}
-
-function Chips({ options, value, onChange, label, scroll = false }) {
-  let groupStyle = s.chips;
-  if (scroll) groupStyle = s.chipsScroll;
-  return (
-    <div style={groupStyle} role="group" aria-label={label}>
-      {options.map(([key, text]) => {
-        let style = { ...ui.chip, padding: "3px 10px", fontSize: 12.5 };
-        if (value === key) style = { ...style, ...ui.chipOn, fontWeight: 600 };
-        return (
-          <button key={String(key)} type="button" aria-pressed={value === key} onClick={() => onChange(key)}
-            style={style}>{text}</button>
-        );
-      })}
-    </div>
-  );
-}
-
 const s = {
   page: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" },
   pagePhone: { display: "flex", flexDirection: "column" },
@@ -731,27 +611,11 @@ const s = {
               alignItems: "flex-end", boxSizing: "border-box" },
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   row: { display: "inline-flex", alignItems: "center", gap: 6 },
-  guide: { ...ui.chip, padding: "3px 10px", fontSize: 12.5, marginLeft: 6 },
-  mapWrap: { position: "relative", display: "inline-flex" },
-  mapMenu: { position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 40, minWidth: 180, padding: 4, display: "flex",
-             flexDirection: "column", background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.control,
-             boxShadow: C.shadowFloat },
-  mapItem: { background: "none", border: "none", borderRadius: R.control - 2, padding: "7px 10px", textAlign: "left",
-             color: C.textSoft, fontFamily: "inherit", fontSize: 13.5, cursor: "pointer", whiteSpace: "nowrap" },
   anon: { ...ui.chip, ...ui.chipOn, padding: "3px 10px", fontSize: 12.5, fontWeight: 600, cursor: "default" },
   select: { ...ui.input, minWidth: 0, padding: "6px 10px", cursor: "pointer", maxWidth: "100%" },
   body: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "12px 20px 14px", display: "grid",
-          gridTemplateColumns: "232px minmax(0, 1fr)", gap: 14, boxSizing: "border-box", transition: "opacity 120ms" },
+          gridTemplateColumns: "264px minmax(0, 1fr)", gap: 14, boxSizing: "border-box", transition: "opacity 120ms" },
   bodyPhone: { padding: "10px 12px 18px", display: "flex", flexDirection: "column", gap: 10 },
-  rail: { display: "flex", flexDirection: "column", gap: 1, minHeight: 0, overflowY: "auto" },
-  railHead: { fontSize: 11.5, fontWeight: 600, color: C.muted, padding: "8px 10px 2px" },
-  railRow: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto 8px", alignItems: "center", gap: 8, minHeight: 30,
-             padding: "0 10px", background: "transparent", border: "1px solid transparent", borderRadius: R.control,
-             fontFamily: "inherit", textAlign: "left", cursor: "pointer", color: C.textSoft },
-  railOn: { background: C.raised },
-  railLabel: { fontSize: 13, fontWeight: 600, color: C.textSoft, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
-  railValue: { fontSize: 13, color: C.text, fontVariantNumeric: "tabular-nums" },
-  railMark: { width: 8, height: 8, borderRadius: 2 },
   stage: { background: C.surface, borderRadius: R.panel, padding: "12px 16px", minWidth: 0, minHeight: 0, display: "flex",
            flexDirection: "column", gap: 8 },
   head: { display: "flex", alignItems: "center", gap: "8px 20px", flexWrap: "wrap" },
@@ -762,16 +626,8 @@ const s = {
   figLabel: { fontSize: 12, color: C.muted },
   figValue: { fontSize: 15, color: C.text, fontVariantNumeric: "tabular-nums" },
   headRight: { marginLeft: "auto", display: "flex", flexWrap: "wrap", gap: "6px 12px", alignItems: "center" },
-  chips: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5 },
-  chipsScroll: { display: "flex", alignItems: "center", gap: 5, overflowX: "auto", flex: "1 1 100%", minWidth: 0,
-                 scrollbarWidth: "none" },
   headRightPhone: { width: "100%", minWidth: 0, display: "flex", flexWrap: "wrap", gap: "6px 12px", alignItems: "center" },
-  help: { display: "flex", flexDirection: "column", gap: 8, width: 300, maxWidth: "100%" },
-  helpHead: { display: "block", color: C.text, fontWeight: 700, marginBottom: 1 },
   legend: { display: "flex", flexWrap: "wrap", gap: "2px 16px" },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
-  key: { width: 10, height: 10, flex: "none" },
-  dash: { width: 16, height: 0, borderTop: "2px dashed var(--series-total)", flex: "none" },
-  band: { width: 16, height: 10, background: tint(C.text, 12), flex: "none" },
   canvas: { flex: 1, minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden" }
 };

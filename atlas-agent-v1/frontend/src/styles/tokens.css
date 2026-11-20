@@ -67,6 +67,9 @@
   --company-logo: invert(1) brightness(0.25);
   --map-icon: none;               /* MapLibre's own control icons (dark artwork) */
   --hover-brightness: 0.94;       /* a hovered button darkens a little on light */
+  /* the sign-in backdrop, an abstract well map (components/common/MapBackdrop.js) */
+  --backdrop-grid: rgba(21, 25, 30, 0.06);
+  --backdrop-well: rgba(94, 104, 115, 0.45);
 }
 
 :root[data-theme="dark"] {
@@ -125,4 +128,6 @@
   --company-logo: none;
   --map-icon: invert(0.9);
   --hover-brightness: 1.15;
+  --backdrop-grid: rgba(236, 238, 240, 0.05);
+  --backdrop-well: rgba(200, 206, 212, 0.38);
 }

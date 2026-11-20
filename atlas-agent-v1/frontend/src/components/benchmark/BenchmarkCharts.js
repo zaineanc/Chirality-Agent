@@ -1,6 +1,7 @@
 import React, { useCallback, useRef, useState } from "react";
 import { C, tint } from "../../styles/theme";
 import { QUARTILES, quartileOf, zones } from "./quartiles";
+import { niceScale, tickCount, labelGap, ticksOf, minorTicksOf } from "./scale";
 
 // The Benchmarks page's charts (pages/BenchmarkPage.js), drawn from numbers the backend computed
 // (backend/app/pages/bc_benchmark.py). Every chart reads against the same reference: the peer wells' quartiles. For a
@@ -45,12 +46,17 @@ function Card({ at }) {
   );
 }
 
-// The plot's frame: the y axis on its left, the x axis along its bottom, each titled
-function Axes({ left, right, top, bottom, height, x, y }) {
+// The plot's frame: the y axis on its left, the x axis along its bottom, each titled, with tick marks outside the plot
+// (labelled ticks 5 px long, minor ones 3 px). xTicks / yTicks: { major: [px], minor: [px] }
+function Axes({ left, right, top, bottom, height, x, y, xTicks = NO_TICKS, yTicks = NO_TICKS }) {
   return (
     <g>
       <line x1={left} x2={left} y1={top} y2={bottom} stroke={AXIS} />
       <line x1={left} x2={right} y1={bottom} y2={bottom} stroke={AXIS} />
+      {xTicks.major.map(px => <line key={`xM${px}`} x1={px} x2={px} y1={bottom} y2={bottom + 5} stroke={AXIS} />)}
+      {xTicks.minor.map(px => <line key={`xm${px}`} x1={px} x2={px} y1={bottom} y2={bottom + 3} stroke={AXIS} />)}
+      {yTicks.major.map(px => <line key={`yM${px}`} x1={left - 5} x2={left} y1={px} y2={px} stroke={AXIS} />)}
+      {yTicks.minor.map(px => <line key={`ym${px}`} x1={left - 3} x2={left} y1={px} y2={px} stroke={AXIS} />)}
       {x && <text x={(left + right) / 2} y={height - 5} textAnchor="middle" fontSize="11.5" fill={C.textSoft}>{x}</text>}
       {y && <text transform={`translate(12 ${(top + bottom) / 2}) rotate(-90)`} textAnchor="middle" fontSize="11.5"
         fill={C.textSoft}>{y}</text>}
@@ -77,14 +83,14 @@ const fit = (label, px, perChar) => {
   return label;
 };
 
-const nice = (lo, hi) => {
-  const span = hi - lo || Math.abs(hi) || 1;
-  const step = 10 ** Math.floor(Math.log10(span / 4));
-  const f = [1, 2, 2.5, 5, 10].find(k => span / (k * step) <= 5) || 10;
-  const s_ = f * step;
-  return { lo: Math.floor(lo / s_) * s_, hi: Math.ceil(hi / s_) * s_, step: s_ };
+const NO_TICKS = { major: [], minor: [] };
+const TICK_LABEL = 17;             // px below the x axis to a tick label's baseline (clear of the 5 px tick mark)
+const Y_GAP = 34;                  // px a vertical axis needs per labelled tick
+// The tick marks for a scale on an axis: `at` maps a value to px; minor ticks only inside [lo, hi] when given
+const tickMarks = (scale, at, lo = -Infinity, hi = Infinity) => {
+  const inside = v => v >= lo && v <= hi;
+  return { major: ticksOf(scale).filter(inside).map(at), minor: minorTicksOf(scale).filter(inside).map(at) };
 };
-const ticks = ({ lo, hi, step }) => Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, k) => lo + k * step);
 // a hover card's quartile line (none for a design choice)
 const quartileLine = q => {
   if (!q) return null;
@@ -126,8 +132,9 @@ export function OperatorRanges({ rows, peer, format, unit, better, name, height:
   let ROW = 30;
   if (room) ROW = clamp(Math.floor((room - TOP - XT) / Math.max(1, rows.length)), 18, 36);
   const values = rows.flatMap(r => [r[8] ?? r[2], r[9] ?? r[4]]).concat([peer.p25, peer.p75, mark]).filter(v => v != null);
-  const scale = nice(Math.min(0, ...values), Math.max(...values));
   const plotW = Math.max(40, width - LABEL - RIGHT);
+  const low = Math.min(0, ...values), high = Math.max(...values);
+  const scale = niceScale(low, high, tickCount(plotW, labelGap([format(low), format(high)])));
   const x = v => LABEL + ((clamp(v, scale.lo, scale.hi) - scale.lo) / (scale.hi - scale.lo)) * plotW;
   const bottom = TOP + rows.length * ROW;
   const height = bottom + XT;
@@ -152,13 +159,14 @@ export function OperatorRanges({ rows, peer, format, unit, better, name, height:
       {width > 0 && (
         <svg width={width} height={height} style={svgStyle} role="img" aria-label={`Operators' ${unit}: P10-P90, middle half and median, ranked`}>
           {backdrop}
-          {ticks(scale).map(t => (
+          {ticksOf(scale).map(t => (
             <g key={t}>
               <line x1={x(t)} x2={x(t)} y1={TOP} y2={bottom} stroke={GRID} />
-              <text x={x(t)} y={bottom + 15} fill={C.muted} fontSize="11" textAnchor="middle">{format(t)}</text>
+              <text x={x(t)} y={bottom + TICK_LABEL} fill={C.muted} fontSize="11" textAnchor="middle">{format(t)}</text>
             </g>
           ))}
-          <Axes left={LABEL} right={LABEL + plotW} top={TOP} bottom={bottom} height={height} x={xTitle} y={yTitle} />
+          <Axes left={LABEL} right={LABEL + plotW} top={TOP} bottom={bottom} height={height} x={xTitle} y={yTitle}
+            xTicks={tickMarks(scale, x)} />
           <line x1={x(peer.p50)} x2={x(peer.p50)} y1={TOP} y2={bottom} stroke={TOTAL} strokeDasharray="4 3" />
           {rows.map(([raw, n, p25, med, p75, mine, pct, q, p10, p90], i) => {
             const label = rowLabel(raw, mine, name);
@@ -227,9 +235,14 @@ export function YearLines({ years, target, peer, peerLow = [], peerHigh = [], fo
   const [hover, setHover] = useState(null);
   const values = [...target, ...peer, ...peerLow, ...peerHigh, point?.v].filter(v => v != null);
   if (!values.length) return <div ref={ref} />;
-  const scale = nice(Math.min(0, ...values), Math.max(...values));
-  const M = { top: 14, right: 24, bottom: XT, left: leftFor(ticks(scale).map(format)) };
-  const w = Math.max(60, width - M.left - M.right), h = height - M.top - M.bottom;
+  const plotH = height - 14 - XT;
+  // a line over the years reads by its shape: the axis spans the values, not from zero
+  const scale = niceScale(Math.min(...values), Math.max(...values), tickCount(plotH, Y_GAP));
+  const M = { top: 14, right: 24, bottom: XT, left: leftFor(ticksOf(scale).map(format)) };
+  const w = Math.max(60, width - M.left - M.right), h = plotH;
+  // every year gets a tick mark; labels every 1, 2, 5 or 10 years, whichever first leaves room for "2026"
+  const perYear = w / Math.max(1, years.length - 1);
+  const every = [1, 2, 5, 10].find(k => perYear * k >= labelGap(["2026"])) || 10;
   // a single year sits mid-plot
   const x = i => {
     if (years.length > 1) return M.left + (i / (years.length - 1)) * w;
@@ -277,15 +290,18 @@ export function YearLines({ years, target, peer, peerLow = [], peerHigh = [], fo
         <svg width={width} height={height} style={svgStyle} role="img" aria-label={`${label} and peers by spud year`}
           onPointerMove={onMove}>
           {area && <polygon points={area} fill={tint(C.text, 10)} />}
-          {ticks(scale).map(t => (
+          {ticksOf(scale).map(t => (
             <g key={t}>
               <line x1={M.left} x2={M.left + w} y1={y(t)} y2={y(t)} stroke={GRID} />
               <text x={M.left - 8} y={y(t) + 4} fill={C.muted} fontSize="11" textAnchor="end">{format(t)}</text>
             </g>
           ))}
-          {years.map((yr, i) => (years.length <= 12 || i % 2 === 0) && (
-            <text key={yr} x={x(i)} y={M.top + h + 15} fill={C.muted} fontSize="11" textAnchor="middle">{yr}</text>))}
-          <Axes left={M.left} right={M.left + w} top={M.top} bottom={M.top + h} height={height} x={xTitle} y={yTitle} />
+          {years.map((yr, i) => yr % every === 0 && (
+            <text key={yr} x={x(i)} y={M.top + h + TICK_LABEL} fill={C.muted} fontSize="11" textAnchor="middle">{yr}</text>))}
+          <Axes left={M.left} right={M.left + w} top={M.top} bottom={M.top + h} height={height} x={xTitle} y={yTitle}
+            xTicks={{ major: years.map((yr, i) => yr % every === 0 && x(i)).filter(v => v !== false),
+                      minor: years.map((yr, i) => yr % every !== 0 && x(i)).filter(v => v !== false) }}
+            yTicks={tickMarks(scale, y)} />
           {hover && <line x1={x(hover.i)} x2={x(hover.i)} y1={M.top} y2={M.top + h} stroke={C.muted} strokeDasharray="2 3" />}
           <polyline points={path(peer)} fill="none" stroke={TOTAL} strokeWidth="2" strokeDasharray="5 4" />
           <polyline points={path(target)} fill="none" stroke={BLUE} strokeWidth="2" />
@@ -313,14 +329,22 @@ export function WellBars({ wells, peer, format, unit, better, height = 260, focu
   const [hover, setHover] = useState(null);
   const list = wells.filter(w => w.value != null).sort((a, b) => a.value - b.value);
   if (!list.length) return <div ref={ref} />;
-  const scale = nice(Math.min(0, ...list.map(w => w.value)), Math.max(...list.map(w => w.value), peer.p75 ?? 0));
   // room above for the picked well's label, and right of the plot for the quartile labels
   let top = 10, right = 14;
   if (focus) top = 24;
   if (better) right = 58;
-  const M = { top, right, bottom: XT, left: leftFor(ticks(scale).map(format)) };
-  const w = Math.max(60, width - M.left - M.right), h = height - M.top - M.bottom;
+  const plotH = height - top - XT;
+  const scale = niceScale(Math.min(0, ...list.map(w => w.value)), Math.max(...list.map(w => w.value), peer.p75 ?? 0),
+    tickCount(plotH, Y_GAP));
+  const M = { top, right, bottom: XT, left: leftFor(ticksOf(scale).map(format)) };
+  const w = Math.max(60, width - M.left - M.right), h = plotH;
   const slot = w / list.length;
+  // the well-count axis: well 1, then round numbers as far apart as the labels allow, each under its bar's centre
+  const barX = n => M.left + (n - 0.5) * slot;
+  const countScale = niceScale(1, list.length, tickCount(w, labelGap([list.length])));
+  const counted = [1, ...ticksOf(countScale).filter(n => n > 1 && n <= list.length)]
+    .filter((n, k, all) => k === 0 || barX(n) - barX(all[0]) >= labelGap([list.length]));
+  const countMinor = minorTicksOf(countScale).filter(n => n >= 1 && n <= list.length && Number.isInteger(n));
   // bars wide enough get a gap between them and rounded corners
   let gap = 0, barRx = 0;
   if (slot > 6) gap = 2;
@@ -347,12 +371,14 @@ export function WellBars({ wells, peer, format, unit, better, height = 260, focu
       {width > 0 && (
         <svg width={width} height={height} style={svgStyle} role="img" aria-label={`Each well's ${unit}, sorted, against the peers`}>
           {backdrop}
-          {ticks(scale).map(t => (
+          {ticksOf(scale).map(t => (
             <g key={t}>
               <line x1={M.left} x2={M.left + w} y1={y(t)} y2={y(t)} stroke={GRID} />
               <text x={M.left - 8} y={y(t) + 4} fill={C.muted} fontSize="11" textAnchor="end">{format(t)}</text>
             </g>
           ))}
+          {counted.map(n => <text key={n} x={barX(n)} y={M.top + h + TICK_LABEL} fill={C.muted} fontSize="11"
+            textAnchor="middle">{n.toLocaleString()}</text>)}
           {list.map((well, i) => {
             const q = quartileOf(well.value, peer, better), picked = well.key === focus;
             let fill = BLUE;
@@ -380,9 +406,9 @@ export function WellBars({ wells, peer, format, unit, better, height = 260, focu
             );
           })}
           <line x1={M.left} x2={M.left + w} y1={y(peer.p50)} y2={y(peer.p50)} stroke={TOTAL} strokeDasharray="5 4" />
-          <Axes left={M.left} right={M.left + w} top={M.top} bottom={M.top + h} height={height} x={xTitle} y={yTitle} />
-          <text x={M.left} y={M.top + h + 15} fill={C.muted} fontSize="11">1</text>
-          <text x={M.left + w} y={M.top + h + 15} fill={C.muted} fontSize="11" textAnchor="end">{list.length}</text>
+          <Axes left={M.left} right={M.left + w} top={M.top} bottom={M.top + h} height={height} x={xTitle} y={yTitle}
+            xTicks={{ major: counted.map(barX), minor: countMinor.filter(n => !counted.includes(n)).map(barX) }}
+            yTicks={tickMarks(scale, y)} />
           {at >= 0 && <Tag x={M.left + (at + 0.5) * slot} y={Math.max(14, y(Math.max(0, list[at].value)) - 8)} width={width}>{markLabel}</Tag>}
         </svg>
       )}
@@ -399,29 +425,31 @@ export function Histogram({ edges, peerCounts, ownCounts, peer, better, format, 
   const [ref, width] = useWidth();
   const [hover, setHover] = useState(null);
   if (!edges?.length) return <div ref={ref} />;
-  const yScale = nice(0, Math.max(1, ...peerCounts));
   // room above for the picked well's label
   let top = 10;
   if (mark != null) top = 24;
-  const M = { top, right: 18, bottom: XT, left: leftFor(ticks(yScale).map(t => t.toLocaleString())) };
-  const w = Math.max(60, width - M.left - M.right), h = height - M.top - M.bottom;
+  const plotH = height - top - XT;
+  const yScale = niceScale(0, Math.max(1, ...peerCounts), tickCount(plotH, Y_GAP));
+  const M = { top, right: 18, bottom: XT, left: leftFor(ticksOf(yScale).map(t => t.toLocaleString())) };
+  const w = Math.max(60, width - M.left - M.right), h = plotH;
   const lo = edges[0], hi = edges[edges.length - 1];
   const x = v => M.left + ((v - lo) / (hi - lo || 1)) * w;
   const y = v => M.top + h - (v / yScale.hi) * h;
   const slot = w / peerCounts.length;
-  const xt = ticks(nice(lo, hi)).filter(v => v >= lo && v <= hi);
+  const xScale = niceScale(lo, hi, tickCount(w, labelGap([format(lo), format(hi)])));
+  const xt = ticksOf(xScale).filter(v => v >= lo && v <= hi);
   const own = ownCounts.some(n => n > 0);
   return (
     <div ref={ref} style={{ position: "relative" }} onPointerLeave={() => setHover(null)}>
       {width > 0 && (
         <svg width={width} height={height} style={svgStyle} role="img" aria-label={`Peer wells by ${unit}`}>
-          {ticks(yScale).map(t => (
+          {ticksOf(yScale).map(t => (
             <g key={t}>
               <line x1={M.left} x2={M.left + w} y1={y(t)} y2={y(t)} stroke={GRID} />
               <text x={M.left - 8} y={y(t) + 4} fill={C.muted} fontSize="11" textAnchor="end">{t.toLocaleString()}</text>
             </g>
           ))}
-          {xt.map(v => <text key={v} x={x(v)} y={M.top + h + 15} fill={C.muted} fontSize="11" textAnchor="middle">{format(v)}</text>)}
+          {xt.map(v => <text key={v} x={x(v)} y={M.top + h + TICK_LABEL} fill={C.muted} fontSize="11" textAnchor="middle">{format(v)}</text>)}
           {peerCounts.map((n, i) => {
             const mid = (edges[i] + edges[i + 1]) / 2, q = quartileOf(mid, peer, better);
             const bx = M.left + i * slot;
@@ -446,7 +474,8 @@ export function Histogram({ edges, peerCounts, ownCounts, peer, better, format, 
             );
           })}
           {peer.p50 != null && <line x1={x(peer.p50)} x2={x(peer.p50)} y1={M.top} y2={M.top + h} stroke={TOTAL} strokeDasharray="5 4" />}
-          <Axes left={M.left} right={M.left + w} top={M.top} bottom={M.top + h} height={height} x={xTitle} y={yTitle} />
+          <Axes left={M.left} right={M.left + w} top={M.top} bottom={M.top + h} height={height} x={xTitle} y={yTitle}
+            xTicks={tickMarks(xScale, x, lo, hi)} yTicks={tickMarks(yScale, y)} />
           {mark != null && (
             <g pointerEvents="none">
               <line x1={x(clamp(mark, lo, hi))} x2={x(clamp(mark, lo, hi))} y1={M.top - 4} y2={M.top + h} stroke={BLUE} strokeWidth="2.5" />
@@ -468,10 +497,12 @@ export function CrossPlot({ points, xMeta, yMeta, medians, height = 320, focus, 
   const [hover, setHover] = useState(null);
   const shown = points.filter(p => p.x != null && p.y != null);
   if (!shown.length) return <div ref={ref} />;
-  const xs = nice(Math.min(...shown.map(p => p.x)), Math.max(...shown.map(p => p.x)));
-  const ys = nice(Math.min(0, ...shown.map(p => p.y)), Math.max(...shown.map(p => p.y)));
-  const M = { top: 12, right: 20, bottom: XT, left: leftFor(ticks(ys).map(yMeta.format)) };
-  const w = Math.max(60, width - M.left - M.right), h = height - M.top - M.bottom;
+  const plotH = height - 12 - XT;
+  const ys = niceScale(Math.min(0, ...shown.map(p => p.y)), Math.max(...shown.map(p => p.y)), tickCount(plotH, Y_GAP));
+  const M = { top: 12, right: 20, bottom: XT, left: leftFor(ticksOf(ys).map(yMeta.format)) };
+  const w = Math.max(60, width - M.left - M.right), h = plotH;
+  const xLow = Math.min(...shown.map(p => p.x)), xHigh = Math.max(...shown.map(p => p.x));
+  const xs = niceScale(xLow, xHigh, tickCount(w, labelGap([xMeta.format(xLow), xMeta.format(xHigh)])));
   const x = v => M.left + ((v - xs.lo) / (xs.hi - xs.lo)) * w;
   const y = v => M.top + h - ((v - ys.lo) / (ys.hi - ys.lo)) * h;
   let picked = null;
@@ -502,15 +533,21 @@ export function CrossPlot({ points, xMeta, yMeta, medians, height = 320, focus, 
       {width > 0 && (
         <svg width={width} height={height} style={svgStyle} role="img" aria-label={`${yMeta.label} against ${xMeta.label}, every peer well`}
           onPointerMove={nearest}>
-          {ticks(ys).map(t => (
+          {ticksOf(ys).map(t => (
             <g key={`y${t}`}>
               <line x1={M.left} x2={M.left + w} y1={y(t)} y2={y(t)} stroke={GRID} />
               <text x={M.left - 8} y={y(t) + 4} fill={C.muted} fontSize="11" textAnchor="end">{yMeta.format(t)}</text>
             </g>
           ))}
-          {ticks(xs).map(t => <text key={`x${t}`} x={x(t)} y={M.top + h + 15} fill={C.muted} fontSize="11" textAnchor="middle">{xMeta.format(t)}</text>)}
+          {ticksOf(xs).map(t => (
+            <g key={`x${t}`}>
+              <line x1={x(t)} x2={x(t)} y1={M.top} y2={M.top + h} stroke={GRID} />
+              <text x={x(t)} y={M.top + h + TICK_LABEL} fill={C.muted} fontSize="11" textAnchor="middle">{xMeta.format(t)}</text>
+            </g>
+          ))}
           <Axes left={M.left} right={M.left + w} top={M.top} bottom={M.top + h} height={height}
-            x={`${xMeta.label} (${xMeta.unit})`} y={`${yMeta.label} (${yMeta.unit})`} />
+            x={`${xMeta.label} (${xMeta.unit})`} y={`${yMeta.label} (${yMeta.unit})`}
+            xTicks={tickMarks(xs, x)} yTicks={tickMarks(ys, y)} />
           {med(medians.peerX, "x", TOTAL)}{med(medians.peerY, "y", TOTAL)}
           {med(medians.ownX, "x", BLUE)}{med(medians.ownY, "y", BLUE)}
           {order.map(p => {
@@ -547,21 +584,23 @@ export function CountBars({ rows, name, height: room, xTitle = "Wells", yTitle =
   let ROW = 26;
   if (room) ROW = clamp(Math.floor((room - XT - 6) / Math.max(1, rows.length)), 16, 32);
   const LABEL = YT + Math.min(190, Math.max(70, width * 0.28)), RIGHT = 56;
-  const scale = nice(0, Math.max(1, ...rows.map(r => r[1])));
   const plotW = Math.max(40, width - LABEL - RIGHT);
+  const most = Math.max(1, ...rows.map(r => r[1]));
+  const scale = niceScale(0, most, tickCount(plotW, labelGap([most.toLocaleString()])));
   const x = v => LABEL + (v / scale.hi) * plotW;
   const top = 6, bottom = top + rows.length * ROW, height = bottom + XT;
   return (
     <div ref={ref}>
       {width > 0 && (
         <svg width={width} height={height} style={svgStyle} role="img" aria-label="Wells per operator">
-          {ticks(scale).map(t => (
+          {ticksOf(scale).map(t => (
             <g key={t}>
               <line x1={x(t)} x2={x(t)} y1={top} y2={bottom} stroke={GRID} />
-              <text x={x(t)} y={bottom + 15} fill={C.muted} fontSize="11" textAnchor="middle">{t.toLocaleString()}</text>
+              <text x={x(t)} y={bottom + TICK_LABEL} fill={C.muted} fontSize="11" textAnchor="middle">{t.toLocaleString()}</text>
             </g>
           ))}
-          <Axes left={LABEL} right={LABEL + plotW} top={top} bottom={bottom} height={height} x={xTitle} y={yTitle} />
+          <Axes left={LABEL} right={LABEL + plotW} top={top} bottom={bottom} height={height} x={xTitle} y={yTitle}
+            xTicks={tickMarks(scale, x)} />
           {rows.map(([raw, n, mine], i) => {
             const label = rowLabel(raw, mine, name), y = top + i * ROW + ROW / 2;
             const look = rowLook(mine);

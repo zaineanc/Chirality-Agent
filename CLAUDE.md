@@ -340,6 +340,33 @@ need a `RUN_LABELS` entry.
   `tests/test_style.py`; rules in `atlas-agent-v1/README.md` "Code style". Checked: 337 tests pass (only the known
   data-age `test_data_status_staleness` fails), build and eslint clean, every page, the 28-step demo and a click-through
   of every Benchmarks / Operators view in both themes with no console errors.
+- 2026-11-19: **Sign-in backdrop** (`components/common/MapBackdrop.js`): Home's map abstracted on a canvas: made-up
+  well dots on pads in a NW-SE band (like the Montney trend), ~16 % in the subject blue, a faint survey grid and a
+  "50 km" scale bar, from a fixed seed (nothing loads before sign-in); colours `--backdrop-grid`, `--backdrop-well`
+  in tokens.css; redrawn on resize and theme switch; a radial clearing behind the card (`LoginPage.js`). Replaced a
+  structure-map version the user found unlike the app.
+- 2026-11-19: **Benchmarks cleanup.** Rail (`components/benchmark/BenchmarkRail.js`): groups under a ruled header, each
+  metric's value and a 44 px percentile track (quartile zones bottom → top, a dot at the percentile; design metrics a plain
+  track; hover = value, unit, Pctl, quartile); Ranking's track = its average-percentile score. Axes
+  (`components/benchmark/scale.js`): ticks sized to the axis (labels never collide), tick marks on both axes, minor ticks;
+  Wells numbered along its length, History marks every year and fits its y axis to the data (no zero baseline).
+  `BenchmarkPage.js` 777 → 633 lines: Chips, MapButton, LegendKey, Help moved to `components/benchmark/BenchmarkControls.js`.
+- 2026-11-19: **Well view Stages tab** (`components/map/WellStagesView.js`, after 3D; left out for a well without frac
+  stages): figures (stages, treated length, proppant, intensity, fluid, avg pressure / rate, frac days, stages/day);
+  Lateral = one bar per stage along MD, as wide as its interval (top to the next top, the last to TD), coloured by
+  formation, for Proppant / Intensity / Fluid / Pressure (+ max tick) / Rate / ISIP (only those with data), avg dashed;
+  Pace = stages per pumping day; the stage table (DataTable, CSV). Picking a stage is shared with the 3D tab
+  (`pickedStage`); Show in 3D opens it there with every filter cleared. Axes use `components/benchmark/scale.js`.
+- 2026-11-19: **3D stages easier to click** (`Well3DView.js`): each frame the render loop keeps every stage sphere at
+  least `MIN_STAGE_PX` (7 px radius) on screen, times its state size (current ×2.4) and ×1.4 under the pointer
+  (`sizeStages`); hover and click pick the visible stage whose centre is nearest the pointer on screen within `PICK_PX`
+  (16 px, `stageNear`) instead of a raycast on the 15 m sphere; the cursor turns to a hand over a stage.
+- 2026-11-19: **3D stage window and stage camera** (`components/map/WellStageStrip.js`, over the scene's bottom left; not
+  while Drilling): every stage heel → toe as cells in the spheres' proppant colours (filtered-out ones faint), click =
+  pick + fly to it, ‹ › step along the hole, focus = every stage, foldable; the picked stage's numbers underneath. Stage
+  camera in `Well3DView.js`: side-on to the line heel-most → toe-most stage (from the south-east side), `focusStages`
+  (the toolbar's Stages button: all of them fitted) and `focusStage(zone)` (`STAGE_VIEW_M` = 420 m away); flights
+  `FLY_MS` = 700 ms eased, stopped by a drag.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

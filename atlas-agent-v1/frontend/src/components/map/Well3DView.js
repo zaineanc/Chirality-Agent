@@ -6,9 +6,11 @@ import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRe
 import { getWell3d, getWellSheet } from "../../api/client";
 import WellLogView from "./WellLogView";
 import WellSectionView from "./WellSectionView";
+import WellStagesView from "./WellStagesView";
+import WellStageStrip from "./WellStageStrip";
 import DataTable, { fileName } from "../data/DataTable";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";
-import { ChevronLeft, ChevronRight, Layers, RotateCcw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Focus, Layers, RotateCcw, X } from "lucide-react";
 import { LITH, NOT_DESCRIBED, formationColours, rockText } from "./wellColours";
 import Icon from "../common/Icon";
 import useMediaQuery from "../../hooks/useMediaQuery";
@@ -36,6 +38,12 @@ const num = (v, d = 0) => {
 const vec = ([e, n, tvd]) => new THREE.Vector3(e, -tvd, -n);
 const LABEL_GAP_M = 80;  // formation tops closer than this to the last labelled one get a ring but no label
 const MIN_LAYER_M = 3;  // a layer the well crosses in under this (vertical) is drawn this thick, so it stays visible
+const STAGE_R = 15;      // a stage sphere's radius in metres
+const MIN_STAGE_PX = 7;  // ...but never smaller than this on screen (px radius), however far out the view is zoomed
+const PICK_PX = 16;      // a click or hover within this many px of a stage's centre finds it
+const HOVER_GROW = 1.4;  // the stage under the pointer grows by this much
+const FLY_MS = 700;      // a camera flight (to every stage, or one) takes this long
+const STAGE_VIEW_M = 420;  // the stage camera's distance from one picked stage
 
 // tabRequest: a tab to show (the guided demo moves through them)
 export default function Well3DView({ id, name, onClose, tabRequest }) {
@@ -43,7 +51,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
   const [error, setError] = useState(null);
   const [curve, setCurve] = useState("Gamma");
   const [layers, setLayers] = useState(true);
-  const [tab, setTab] = useState("3d");  // 3D view, the composite log, the section and plan views, the data as tables  // the formation layers (flat slabs at the depths this well crosses them)
+  const [tab, setTab] = useState("3d");  // 3D view, the frac stages as charts, the composite log, the section and plan views, the data as tables
   const [hover, setHover] = useState(null);
   useEffect(() => { if (tabRequest) setTab(tabRequest); }, [tabRequest]);
   const narrow = useMediaQuery("(max-width: 760px)");
@@ -62,6 +70,9 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
   const [stageFrom, setStageFrom] = useState(null);             // stage filter: stage numbers from / to
   const [stageTo, setStageTo] = useState(null);
   const [pickedStage, setPickedStage] = useState(null);         // a stage's zone number, picked (whole-well view)
+  const [stripOpen, setStripOpen] = useState(true);              // the stage window: open or folded to its title bar
+  const focusStages = useRef(null);  // the scene's stage camera: every stage side-on ...
+  const focusStage = useRef(null);   // ... or one stage, close up (set while the scene is built)
   // a stage clicked in the scene: picked in the whole-well view; in Completion, the timeline moves to it
   const onPickStage = useRef(() => {});
 
@@ -111,6 +122,27 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
       const k = kept.findIndex(st => st.zone === zone);
       if (k >= 0) setStepAt(k);
     } else if (phase === "all") setPickedStage(zone);
+  };
+  // the stage window: the zones the filter keeps, each stage in its sphere's proppant colour, a pick that also flies the
+  // camera to the stage
+  const keptZones = useMemo(() => new Set(kept.map(st => st.zone)), [kept]);
+  const stageColour = st => {
+    if (st.proppant_t == null || !props.length) return "#8a98aa";  // no proppant recorded: the path's grey
+    const lo = Math.min(...props), hi = Math.max(...props);
+    return `#${ramp((st.proppant_t - lo) / (hi - lo || 1)).getHexString()}`;
+  };
+  const pickFromWindow = zone => {
+    onPickStage.current(zone);
+    focusStage.current?.(zone);
+  };
+  // Show in 3D (the Stages tab): the whole well, every stage kept, that one picked
+  const showStageIn3d = zone => {
+    setPhase("all");
+    setStageDay("");
+    setStageFrom(null);
+    setStageTo(null);
+    setPickedStage(zone);
+    setTab("3d");
   };
   // the scene's background follows the theme (the render loop draws it on the next frame)
   useEffect(() => { if (sceneRef.current) sceneRef.current.background = new THREE.Color(cssColor(C.bg)); }, [theme]);
@@ -207,10 +239,10 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
     const stages = data.stages.map(st => {
       let colour = 0x8a98aa;  // no proppant recorded: the path's grey
       if (st.proppant_t != null) colour = ramp((st.proppant_t - lo) / (hi - lo || 1));
-      const m = new THREE.Mesh(new THREE.SphereGeometry(15, 16, 12),
+      const m = new THREE.Mesh(new THREE.SphereGeometry(STAGE_R, 16, 12),
                                new THREE.MeshStandardMaterial({ color: colour, emissive: 0x000000 }));
       m.position.copy(vec(st.xyz));
-      m.userData = { ...st, base: m.material.color.clone() };
+      m.userData = { ...st, base: m.material.color.clone(), stateScale: 1 };
       scene.add(m);
       return m;
     });
@@ -323,20 +355,66 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
         m.material.emissive.setHex(glow);
         m.material.transparent = true;
         m.material.opacity = opacity;
-        m.scale.setScalar(scale);
+        m.userData.stateScale = scale;  // the render loop sizes it (a minimum size on screen, larger when hovered)
       });
     };
+    // The stage camera: looks at the stimulated lateral side-on (level, at right angles to the line from the heel-most
+    // stage to the toe-most), from the side nearer the default south-east view. Flights move the camera and its target
+    // together over FLY_MS, eased; dragging the scene stops one.
+    let flight = null;
+    const flyTo = (position, target) => {
+      flight = { p0: camera.position.clone(), t0: controls.target.clone(), p1: position, t1: target, start: performance.now() };
+    };
+    const byDepth = [...stages].sort((a, b) => a.userData.md - b.userData.md);
+    const up = new THREE.Vector3(0, 1, 0);
+    let viewSide = new THREE.Vector3(0.7, 0, 0.7).normalize();
+    if (byDepth.length > 1) {
+      const along = byDepth[byDepth.length - 1].position.clone().sub(byDepth[0].position).setY(0);
+      if (along.lengthSq() > 1) viewSide = up.clone().cross(along).normalize();
+      if (viewSide.dot(new THREE.Vector3(0.7, 0, 0.7)) < 0) viewSide.negate();
+    }
+    focusStages.current = () => {
+      if (!byDepth.length) return;
+      const spread = new THREE.Box3().setFromPoints(byDepth.map(m => m.position));
+      const middle = spread.getCenter(new THREE.Vector3());
+      const fit = Math.max(400, (spread.getSize(new THREE.Vector3()).length() / 2) / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)));
+      flyTo(middle.clone().add(viewSide.clone().multiplyScalar(fit)).add(up.clone().multiplyScalar(fit * 0.3)), middle);
+    };
+    focusStage.current = zone => {
+      const m = stages.find(x => x.userData.zone === zone);
+      if (!m) return;
+      const at = m.position.clone();
+      flyTo(at.clone().add(viewSide.clone().multiplyScalar(STAGE_VIEW_M)).add(up.clone().multiplyScalar(STAGE_VIEW_M * 0.35)), at);
+    };
     let down = null;
-    const onDown = e => { down = [e.clientX, e.clientY]; };
+    const onDown = e => {
+      down = [e.clientX, e.clientY];
+      flight = null;  // the user takes the camera back
+    };
     const onUp = e => {  // a click (not a drag) on a stage picks it; on nothing, lets it go
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
-      const r = renderer.domElement.getBoundingClientRect();
-      mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      ray.setFromCamera(mouse, camera);
-      const hit = ray.intersectObjects(stages.filter(m => m.visible))[0]?.object;
+      const hit = stageNear(e.clientX, e.clientY);
       let zone = null;
       if (hit) zone = hit.userData.zone;
       onPickStage.current(zone);
+    };
+    // the visible stage whose centre is nearest the pointer on screen, within PICK_PX (null if none): a generous target
+    // whatever the zoom, and the nearest one wins when stages crowd together
+    const stageNear = (clientX, clientY) => {
+      const r = renderer.domElement.getBoundingClientRect();
+      const px = clientX - r.left, py = clientY - r.top;
+      let best = null, bestDistance = PICK_PX;
+      stages.forEach(m => {
+        if (!m.visible) return;
+        const v = m.position.clone().project(camera);
+        if (v.z > 1) return;  // behind the camera
+        const d = Math.hypot((v.x + 1) / 2 * r.width - px, (1 - v.y) / 2 * r.height - py);
+        if (d < bestDistance) {
+          best = m;
+          bestDistance = d;
+        }
+      });
+      return best;
     };
 
     const resize = () => {
@@ -349,15 +427,15 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
     const observer = new ResizeObserver(resize);
     observer.observe(el);
     resize();
-    const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
     let lit = null;
     const onMove = e => {
       const r = renderer.domElement.getBoundingClientRect();
-      mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      ray.setFromCamera(mouse, camera);
-      const hit = ray.intersectObjects(stages.filter(m => m.visible))[0]?.object || null;
+      const hit = stageNear(e.clientX, e.clientY);
       if (hit !== lit) {
         lit = hit;
+        let cursor = "";
+        if (hit) cursor = "pointer";
+        renderer.domElement.style.cursor = cursor;
         if (hit) setHover({ ...hit.userData, x: e.clientX - r.left, y: e.clientY - r.top });
         else setHover(null);
       } else if (hit) {
@@ -369,8 +447,32 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
     renderer.domElement.addEventListener("pointerup", onUp);
     setSceneVersion(v => v + 1);
     let frame;
+    // every frame: each stage at least MIN_STAGE_PX on screen (its distance from the camera sets how many metres a
+    // pixel is), times its state's size (the current stage larger) and HOVER_GROW under the pointer
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const sizeStages = () => {
+      const metresPerPx = d => (2 * d * tanHalf) / Math.max(1, el.clientHeight);
+      stages.forEach(m => {
+        if (!m.visible) return;
+        const least = (MIN_STAGE_PX * metresPerPx(camera.position.distanceTo(m.position))) / STAGE_R;
+        let grow = 1;
+        if (m === lit) grow = HOVER_GROW;
+        m.scale.setScalar(Math.max(1, least) * m.userData.stateScale * grow);
+      });
+    };
+    // one step of a camera flight, eased out (fast, then settling)
+    const stepFlight = () => {
+      if (!flight) return;
+      const k = Math.min(1, (performance.now() - flight.start) / FLY_MS);
+      const eased = 1 - (1 - k) ** 3;
+      camera.position.lerpVectors(flight.p0, flight.p1, eased);
+      controls.target.lerpVectors(flight.t0, flight.t1, eased);
+      if (k === 1) flight = null;
+    };
     const loop = () => {
+      stepFlight();
       controls.update();
+      sizeStages();
       renderer.render(scene, camera);
       labels.render(scene, camera);
       frame = requestAnimationFrame(loop);
@@ -384,6 +486,8 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
       renderer.domElement.removeEventListener("pointerdown", onDown);
       renderer.domElement.removeEventListener("pointerup", onUp);
       sceneApi.current = null;
+      focusStages.current = null;
+      focusStage.current = null;
       controls.dispose();
       scene.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); });
       renderer.dispose();
@@ -403,7 +507,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
     sectionStyle = { ...s.stage, flex: "none", minHeight: 520 };
     stageStyle = { ...s.stage, flex: "none" };
     sideStyle = s.sideNarrow;
-  } else if (tab === "log" || tab === "data") {
+  } else if (tab === "log" || tab === "data" || tab === "stages") {
     bodyStyle = s.bodyWide;
   }
   // the timeline's words: by day while drilling, by stage while completing
@@ -454,7 +558,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
           <button type="button" style={s.close} onClick={onClose} aria-label="Close"><Icon as={X} size={20} /></button>
         </div>
         <div style={s.tabs} role="tablist" aria-label="Views">
-          {TABS.map(([k, label]) => (
+          {TABS.filter(([k]) => k !== "stages" || data?.stages.length > 0).map(([k, label]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
               style={styleIf(s.tab, tab === k, s.tabOn)}>{label}</button>
           ))}
@@ -466,6 +570,8 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
             {tab === "log" && <WellLogView id={id} path={data.path} formations={data.formations} colours={colours} hidden={hiddenF} />}
             {tab === "section" && <div style={sectionStyle}><WellSectionView data={data} colours={colours} hidden={hiddenF} /></div>}
             {tab === "data" && <SheetTables id={id} sheets={data.sheets} narrow={narrow} />}
+            {tab === "stages" && <WellStagesView data={data} id={id} colours={colours} picked={pickedStage}
+              onPick={setPickedStage} onShow3d={showStageIn3d} narrow={narrow} />}
             {tab === "3d" && <div style={stageStyle}>
               <div style={s.tools}>
                 <div style={s.chips} role="group" aria-label="Colour the lateral by">
@@ -478,6 +584,10 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
                 <div style={s.chips}>
                   <button type="button" onClick={() => setLayers(v => !v)} aria-pressed={layers}
                     style={styleIf(ui.chip, layers, ui.chipOn)}><Icon as={Layers} />Layers</button>
+                  {data.stages.length > 0 && phase !== "drilling" && (
+                    <button type="button" style={ui.chip} onClick={() => focusStages.current?.()}
+                      title="View the stages side-on"><Icon as={Focus} />Stages</button>
+                  )}
                   <button type="button" style={ui.chip} onClick={() => resetView.current?.()}><Icon as={RotateCcw} />Reset</button>
                 </div>
               </div>
@@ -533,6 +643,11 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
               )}
               <div ref={mount} style={s.canvas}>
                 {card && <div style={s.card} aria-live="polite">{card}</div>}
+                {data.stages.length > 0 && phase !== "drilling" && (
+                  <WellStageStrip stages={data.stages} keptZones={keptZones} current={stage} colourOf={stageColour}
+                    onPick={pickFromWindow} onFocusAll={() => focusStages.current?.()} open={stripOpen}
+                    onToggle={() => setStripOpen(o => !o)} />
+                )}
                 {hover && (
                   <div style={{ ...s.tip, left: hover.x + 14, top: hover.y + 14 }}>
                     <b>Stage {hover.zone}</b> · {num(hover.md, 1)} m MD · {hover.date}<br />
@@ -602,7 +717,8 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
   );
 }
 
-const TABS = [["3d", "3D"], ["log", "Log"], ["section", "Section"], ["data", "Data"]];
+// Stages is left out for a well without frac stages (no data, no option)
+const TABS = [["3d", "3D"], ["stages", "Stages"], ["log", "Log"], ["section", "Section"], ["data", "Data"]];
 const PHASES = [["all", "All"], ["drilling", "Drilling"], ["completion", "Completion"]];
 const DATE = d => new Date(`${d}T12:00:00`);
 const shortDate = d => {
