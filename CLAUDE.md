@@ -392,7 +392,8 @@ need a `RUN_LABELS` entry.
   details, private files feeding the benchmarks, real sign-in and storage.
 
 - 2026-11-19: **Top bar grouped** (`constants/pages.js` `group`, TopNav draws a thin divider between groups): Home,
-  Operators | Benchmarks, Acquisitions, Incidents | Shared | Report, Exports | Sources. Under 1440 px the Chirality logo
+  Operators | Benchmarks, Acquisitions, Incidents | Shared | Report, Exports | Sources (since 2026-11-23: Home, Operators |
+  Benchmarks, Shared | Transfers, Incidents | Report, Exports | Sources). Under 1440 px the Chirality logo
   at the bar's end is hidden so the links fit.
 - 2026-11-19: **Shared showcase: search, filters, redesign; mock operators.** Seeds are versioned (`SEED_VERSION` 2,
   `<folder>/seeded.json`; an existing folder gets new seeds once): v2 = MOCK public shares (`mock: true`, "(mock)"
