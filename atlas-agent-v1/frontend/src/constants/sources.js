@@ -148,7 +148,7 @@ export const SOURCES = [
       "Each facility's operators and takeover month (459,000 periods: 376,000 AB, 84,000 SK)",
       "Changes grouped by month: many fac. moving between two operators at once = a deal"
     ],
-    usedFor: "Acquisitions: fac. bought/sold, mergers (seller amalgamated into buyer), asset transfers, dates, counterparties",
+    usedFor: "Transfers: fac. bought/sold, mergers (seller amalgamated into buyer), asset transfers, dates, counterparties",
     updates: "Rebuilt nightly; both provinces (~7 MB, ~1.4 MB) each update, kept if changed",
     citedAs: ["TRANSFERS-n"],
     notes: "Fac. counts include inactive fac.: deal size, not prod. Moves within a confirmed group left out. SK amalgamation records not used yet: an SK merger shows as an asset transfer unless confirmed in our company links.",

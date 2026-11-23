@@ -73,14 +73,19 @@ function useSize() {
   return [setEl, size];
 }
 
-// rate / onRate: Home's production rate (its switch in Layers); without them the window keeps its own
-export default function MoreDetails({ kind, detail, body, result, operators, onOpen, onClose, rate: homeRate, onRate }) {
+// rate / onRate: Home's production rate (its switch in Layers); without them the window keeps its own. startPage: the
+// page to open on ("Wells:<operator>" = Compare's Wells page, that operator's own page when narrow)
+export default function MoreDetails({ kind, detail, body, result, operators, onOpen, onClose, rate: homeRate, onRate,
+                                      startPage }) {
   const box = useRef(null);
   const [extra, setExtra] = useState({ data: null, error: null });
   const [pageKey, setPageKey] = useRemembered("atlas.more.page", "overview");
   const [ownRate, setOwnRate] = useRemembered("atlas.more.rate", "day");
   const rate = homeRate || ownRate, setRate = onRate || setOwnRate;
   const [setStage, stage] = useSize();
+  useEffect(() => {
+    if (startPage) setPageKey(startPage);
+  }, [startPage]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const onKey = e => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
@@ -112,7 +117,9 @@ export default function MoreDetails({ kind, detail, body, result, operators, onO
   const narrow = stage.w > 0 && stage.w < NARROW;
   let pages = [];
   if (view) pages = buildPages(view, narrow, rate, setRate);
-  const page = pages.find(pg => pg.key === pageKey) || pages[0];
+  // the page asked for; "Wells:<operator>" falls back to the one Wells page when the operators share it (wide)
+  const asked = String(pageKey || "");
+  const page = pages.find(pg => pg.key === asked) || pages.find(pg => asked.startsWith(`${pg.key}:`)) || pages[0];
   let stageRole;
   if (page) stageRole = "tabpanel";
   const onTabKey = e => {

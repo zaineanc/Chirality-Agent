@@ -743,6 +743,39 @@ def test_compare_details_per_operator(map_db):
     assert "by_status" not in map_db.compare([["BC00010"]])["groups"][0], "only when asked"
 
 
+def test_rate_filter_keeps_wells_in_the_range(map_db):
+    """The Rate filter ("lo-hi" avg boe/d, the 12-month average): at least the low end, below the high end; either end
+    may be open; it narrows the map's counts, the selection and Compare like the formation and field filters."""
+    d = map_db._data()
+    rate = dict(zip(d["wells"].id, d["wells"].boe_day))
+    gas = rate["00003"]                                          # 600 gas (10³m³) in the year, as 00001
+    assert rate["00001"] == gas > rate["00002"] > 0 and rate["00004"] == 0
+    assert map_db._rate_range("500-1000") == (500.0, 1000.0) and map_db._rate_range("-100") == (None, 100.0)
+    assert map_db._rate_range("") is None and map_db._rate_range("abc") is None and map_db._rate_range("-") is None
+    kept = lambda r: set(d["wells"].id.values[map_db._rate_mask(d, r)])
+    assert kept(f"{gas}-") == {"00001", "00003"}, "the low end is kept"
+    assert kept(f"-{gas}") == {"00002", "00004"}, "the high end isn't"
+    assert map_db.layers(rate=f"{gas}-")["counts"]["wells"] < map_db.layers()["counts"]["wells"]
+    assert [g["wells"] for g in map_db.compare([["BC00010"], ["BC00011"]], rate=f"{gas}-")["groups"]] == [1, 1]
+    box = [[-123.0, 55.0], [-120.0, 55.0], [-120.0, 58.0], [-123.0, 58.0], [-123.0, 55.0]]
+    assert map_db.selection([], [], [box], rate=f"-{gas}")["totals"]["wells"] == 1, "00002 (00004 has no place)"
+
+
+def test_top_filter_keeps_the_best_wells_of_what_the_other_filters_keep(map_db):
+    """Top N: the N wells with the highest 12-month rate among the operator's (and province's) wells kept by the other
+    well filters; wells that didn't produce never count; the same wells in the counts, the stepper and the selection."""
+    d = map_db._data()
+    ids = lambda mask: set(d["wells"].id.values[mask])
+    assert map_db._top_count("25") == 25 and map_db._top_count("0") is None and map_db._top_count("x") is None
+    assert map_db._top_count(10 ** 6) == map_db.TOP_MAX
+    assert ids(map_db._wells_mask(d, top=1, codes=["BC00010"])) == {"00001"}, "Northwind's best"
+    assert ids(map_db._wells_mask(d, top=10, codes=["BC00010"])) == {"00001", "00002"}, "00004 never produced"
+    assert ids(map_db._wells_mask(d, top=1, codes=["BC00011"])) == {"00003"}
+    assert map_db.layers(["BC00010"], top=1)["counts"]["wells"] == 1
+    box = [[-123.0, 55.0], [-120.0, 55.0], [-120.0, 58.0], [-123.0, 58.0], [-123.0, 55.0]]
+    assert map_db.selection([], [], [box], ["BC00010"], top=1)["totals"]["wells"] == 1
+
+
 def test_compare_by_producing_month(map_db):
     """Compare lines wells up by producing month: a well producing in the data's first month (00001) may have started
     earlier, so it's left out of the aligned curves; 00002 and 00003 start in 2026-08 (month 1)."""

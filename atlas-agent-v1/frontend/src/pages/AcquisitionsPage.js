@@ -121,7 +121,7 @@ export default function AcquisitionsPage({ status, dataVersion }) {
 
   return (
     <div style={ui.page}>
-      <PageHeader title="Acquisitions" sub={`Petrinex${compared}`}>
+      <PageHeader title="Transfers" sub={`Petrinex${compared}`}>
         <OperatorSelect targets={targets} value={target} onChange={setTarget} all />
       </PageHeader>
 

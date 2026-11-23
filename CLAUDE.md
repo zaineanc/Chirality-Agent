@@ -127,7 +127,8 @@ need a `RUN_LABELS` entry.
 **Frontend (`frontend/src`, React CRA; the address hash picks the page, `constants/pages.js`)**
 - Pages: Home (`#/`, the map with the side navbar), Operator Data, Benchmarks (`#/benchmarks`, BC drilling and
   completions vs peers: `pages/BenchmarkPage.js`, `components/benchmark/`, backend `app/pages/bc_benchmark.py`),
-  Shared (`#/shared`, the mock data sharing: `pages/SharedPage.js`, backend `app/pages/sharing.py`), Acquisitions,
+  Shared (`#/shared`, the mock data sharing: `pages/SharedPage.js`, backend `app/pages/sharing.py`), Transfers
+  (`#/acquisitions`, `pages/AcquisitionsPage.js`: facility operator changes; renamed from Acquisitions 2026-11-20),
   Incidents, Report, Exports, Sources.
   A new page = an entry in `constants/pages.js` + a file in `pages/` + a line in `App.js`.
 - `components/` by feature, `hooks/`, `api/client.js` (every backend call; `API = ""` built, `:8000` in development),
@@ -443,6 +444,27 @@ need a `RUN_LABELS` entry.
   charts page, `view.chartsLabel`; `view.pages` go before it), Wells. Shared pieces in `components/home/compareFigures.js`.
   **InfoTip draws its tip in a portal** (fixed, at the icon, 8 px inside the window, above the icon when no room below;
   closes on scroll), so panels that clip overflow no longer cut tips off.
+  Then **the picked list opens the window**: a side shows its first 4 picks as chips, then "+n" (or "List"); that
+  button or a chip's name opens the Compare window on Wells (`startPage` "Wells:<operator>", that operator's tab on a
+  phone); "Aligned & calendar" opens it on Aligned. MoreDetails takes `startPage`.
+
+- 2026-11-23: **Rate and Top well filters** (stakeholder feedback: production ranges, top producers). Home's Filters
+  (`components/map/RateFilter.js`, shown with the wells layer): Rate = the 12-mo average (avg boe/d, `boe_day`) as "lo-hi"
+  on a two-handle slider (stops 0, 50, 100, 250, 500, 750, 1k, 1.5k, 2k, 3k, 5k+; the ends are open; applied when a
+  handle is let go; thumbs styled in `global.css .rate-slider`); it shows the map's Daily / Monthly unit (`perMonth`: boe/mo
+  stops 0, 1.5k, 3k, 7.5k, 15k, 22.5k, 30k, 45k, 60k, 90k, 150k+) but always sends avg boe/d (÷ `DAYS_PER_MONTH`)
+  with either end open (at least lo, below hi); Top 10 / 25 / 100 =
+  the N best wells by that rate among the operator's (Compare: both operators') wells in the province kept by formation,
+  field and rate, ignoring the status ticks and the view (`TOP_MAX` 1000; never-produced wells don't count). Both ride
+  beside `field` everywhere (`map_data._rate_mask` / `_top_count` / `_wells_mask(..., rate, top, codes, province)`; every
+  map route takes `rate` and `top`): counts, points, table and CSV, stepper, selection, Compare and its Area pick. Home's
+  state is `rateRange` (`rate` there is the daily / monthly switch). Tests in `tests/test_map.py`.
+  Research for the rest of the feedback (fetched 2026-11-23): fracfocus.ca's terms forbid copying, but the regulators
+  publish the same data: AER `SummaryChemical-WaterUse.csv` (per-well water m³ and proppant tonnes, monthly, 222 MB) and
+  BCER's FracFocus export `reports.bc-er.ca/ogc/f?p=200:2::CSV` (water m³, proppant as % by mass, WA number) plus
+  `iris.bcogc.ca/download/hydraulic_fracture_csv.zip` (not opened yet). BCER's drill_csv.zip also holds unread
+  casings (liners), abandonment plugs, tests, pay zones, cores and analyses. Land sales: AB results CSV / notice XML
+  every ~2 weeks, BC .rpt + shapefile every ~2 months, SK PDFs only; none under an open licence (ask before automating).
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

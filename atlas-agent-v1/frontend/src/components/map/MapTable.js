@@ -70,7 +70,7 @@ export default function MapTable({ kinds, query, view, onGo, picked, dataVersion
   if (picked_) {
     selectionBody = { ...picked_, kind, sort: sort?.field || null, desc: !!sort?.desc, target: query.target,
       statuses: splitList(query.statuses), province: query.province, formation: query.formation,
-      field: query.field, facility_statuses: splitList(query.facility_statuses) };
+      field: query.field, rate: query.rate, top: query.top, facility_statuses: splitList(query.facility_statuses) };
   }
   const filterKey = JSON.stringify({ kind, sort, query, bbox, dataVersion, picked_ });
   const lastKey = useRef(null);

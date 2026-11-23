@@ -7,6 +7,8 @@ import MoreDetails from "../components/map/MoreDetails";
 import SearchBox from "../components/map/SearchBox";
 import MapTable from "../components/map/MapTable";
 import { OperatorPicker, FormationPicker, FieldPicker, StepThrough, TickPicker } from "../components/map/MapPicker";
+import RateFilter from "../components/map/RateFilter";
+import { rateUnit } from "../utils/rate";
 import StatusPanel from "../components/home/StatusPanel";
 import ComparePanel, { compareScopes } from "../components/home/ComparePanel";
 import AboutPanel from "../components/home/AboutPanel";
@@ -132,6 +134,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const targetKey = pickedTargets.join("|");
   const [formation, setFormation] = useState(null);  // wells with this formation only (null = every well)
   const [field, setField] = useState(null);          // wells in this field only (null = every well)
+  const [rateRange, setRateRange] = useState(null);          // wells with a 12-mo avg boe/d in "lo-hi" (null = every well)
+  const [top, setTop] = useState(null);              // only the N best wells by that rate among those kept (null = all)
   const [mapProvince, setMapProvince] = useState(FIRST_PROVINCE);  // the map's province (null = all three)
   const [summary, setSummary] = useState(null);       // counts, where the data is, operator names (/map/layers)
   const [view, setView] = useState(null);             // {bbox, zoom}: what the map shows (MapView reports it)
@@ -191,7 +195,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   useEffect(() => {
     let current = true;
     setError(null);
-    getMapLayers(target, mapProvince, formation, field).then(d => {
+    getMapLayers(target, mapProvince, formation, field, rateRange, top).then(d => {
       if (!current) return;
       setSummary(d);
       // a formation or field the province or operators don't have is let go
@@ -199,7 +203,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       if (field && !(d.fields || []).some(([name]) => name === field)) setField(null);
     }).catch(e => { if (current) setError(e.message); });
     return () => { current = false; };
-  }, [targetKey, mapProvince, formation, field, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [targetKey, mapProvince, formation, field, rateRange, top, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // (a new data version, after an update: the old map stays until the new one arrives)
   // the points in the view, for the layers switched on and the statuses shown (asked again after each move)
@@ -210,12 +214,12 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     const control = new AbortController();  // a newer view cancels this one's request
     const timer = setTimeout(() => {
       getMapView({ bbox: view.bbox, target, statuses: shownStatuses, layers: shownPoints || "none",
-                   province: mapProvince, formation, field, facility_statuses: shownFacilityStatuses, signal: control.signal })
+                   province: mapProvince, formation, field, rate: rateRange, top, facility_statuses: shownFacilityStatuses, signal: control.signal })
         .then(d => { setPoints(d); setError(null); })
         .catch(e => { if (!aborted(e)) setError(e.message); });
     }, VIEW_WAIT);
     return () => { control.abort(); clearTimeout(timer); };
-  }, [view, targetKey, mapProvince, formation, field, shownPoints, shownStatuses, shownFacilityStatuses, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, targetKey, mapProvince, formation, field, rateRange, top, shownPoints, shownStatuses, shownFacilityStatuses, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
   const data = useMemo(() => {
     if (!points || !summary) return null;
     return { ...points, operators: summary.operators };
@@ -278,10 +282,10 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   else if (show.wells) pointType = "wells";
   else if (show.facilities) pointType = "facilities";
   const layersChanged = SHOWN_LAYERS.some(k => !!show[k] !== !!FIRST_SHOW[k]);
-  const filtered = pickedTargets.length > 0 || !!formation || !!field || !!shownFacilityStatuses || !!shownPipelineStatuses
+  const filtered = pickedTargets.length > 0 || !!formation || !!field || !!rateRange || !!top || !!shownFacilityStatuses || !!shownPipelineStatuses
     || mapProvince !== FIRST_PROVINCE;
   // the Filters icon's badge: how many filters differ from the defaults (each operator picked counts as one)
-  const otherFilters = [formation, field, shownFacilityStatuses, shownPipelineStatuses, mapProvince !== FIRST_PROVINCE];
+  const otherFilters = [formation, field, rateRange, top, shownFacilityStatuses, shownPipelineStatuses, mapProvince !== FIRST_PROVINCE];
   const activeFilters = pickedTargets.length + otherFilters.filter(Boolean).length;
   // the Layers panel's own settings at their defaults: switches, statuses, colouring, base map
   const layersAtDefault = !layersChanged && sameStatuses(statuses, FIRST_STATUSES) && !shownFacilityStatuses
@@ -368,6 +372,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     setMapProvince(FIRST_PROVINCE);
     setFormation(null);
     setField(null);
+    setRateRange(null);
+    setTop(null);
     setFacilityStatuses(ALL_FACILITY_STATUSES);
     setPipelineStatuses(ALL_PIPELINE_STATUSES);
   };
@@ -382,9 +388,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     setNames(FIRST_NAMES);
   };
   const stepLayers = ["wells", "facilities"].filter(k => show[k]).join(",") || "none";
-  const stepQuery = { target, statuses: shownStatuses, layers: stepLayers, province: mapProvince, formation, field,
+  const stepQuery = { target, statuses: shownStatuses, layers: stepLayers, province: mapProvince, formation, field, rate: rateRange, top,
                       facility_statuses: shownFacilityStatuses };
-  const stepKey = `${targetKey}|${mapProvince}|${formation || ""}|${field || ""}|${shownStatuses || ""}|${shownFacilityStatuses || ""}|${stepLayers}|${dataVersion}`;
+  const stepKey = `${targetKey}|${mapProvince}|${formation || ""}|${field || ""}|${rateRange || ""}|${top || ""}|${shownStatuses || ""}|${shownFacilityStatuses || ""}|${stepLayers}|${dataVersion}`;
   const [stepping, setStepping] = useState({ key: null, total: 0, at: null, busy: false });
   useEffect(() => {
     const control = new AbortController();
@@ -429,7 +435,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     if (has.length) return has;
     return on;
   }, [show.wells, show.facilities, summary]);  // eslint-disable-line react-hooks/exhaustive-deps
-  const tableQuery = { target, statuses: shownStatuses, province: mapProvince, formation, field,
+  const tableQuery = { target, statuses: shownStatuses, province: mapProvince, formation, field, rate: rateRange, top,
                        facility_statuses: shownFacilityStatuses };
   const goTo = (kind, id, lat, lon) => {
     if (lat != null && lon != null) setFlyTo({ lat, lon, zoomIn: true });
@@ -448,7 +454,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   if (shownFacilityStatuses) facilityStatusList = [...facilityStatuses];
   let pipelineStatusList = null;
   if (shownPipelineStatuses) pipelineStatusList = [...pipelineStatuses];
-  const body = { ...selection, shapes, target, statuses: [...statuses], province: mapProvince, formation, field,
+  const body = { ...selection, shapes, target, statuses: [...statuses], province: mapProvince, formation, field, rate: rateRange, top,
                  layers: Object.keys(show).filter(k => show[k]),
                  facility_statuses: facilityStatusList,
                  pipeline_statuses: pipelineStatusList };
@@ -463,7 +469,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         .catch(e => { if (n === asked.current) setCombined({ data: null, loading: false, error: e.message }); });
     }, 150);
     return () => clearTimeout(timer);
-  }, [selection, shapes, targetKey, mapProvince, formation, field, statuses, show, facilityStatuses, pipelineStatuses]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selection, shapes, targetKey, mapProvince, formation, field, rateRange, top, statuses, show, facilityStatuses, pipelineStatuses]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // The layers' counts (the whole map, for the operators picked) and "colour by operator": each operator picked in its
   // colour (its whole company group), else the three operators with most wells on the map; each named in the legend
@@ -515,14 +521,15 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   }, [summary, pickedTargets.length]);
   // Compare: while two operators are picked, each one's wells as the map shows them (the same filters and layers)
   const comparing = pickedTargets.length === 2 && operators.length === 2;
-  const compareQuery = { target: pickedTargets, statuses: [...statuses], province: mapProvince, formation, field,
+  const compareQuery = { target: pickedTargets, statuses: [...statuses], province: mapProvince, formation, field, rate: rateRange, top,
                          layers: Object.keys(show).filter(k => show[k]) };
   // Compare's picked wells (either operator's: each joins its own operator's side) and its pick tool: "click" (a well
   // clicked is picked or dropped), "area" (a shape drawn adds the two operators' wells inside it) or null (clicks open
   // details). The click tool is on whenever the panel opens; picks belong to the operators they were made for.
   const [comparePicks, setComparePicks] = useState([]);
   const [compareTool, setCompareTool] = useState(null);
-  const [compareAll, setCompareAll] = useState([false, false]);  // a side switched back to All while it has picks
+  const [compareAll, setCompareAll] = useState([false, false]);
+  const [comparePage, setComparePage] = useState(null);  // the Compare window's page to open on (its Wells: a side's picks)  // a side switched back to All while it has picks
   const compareOpen = comparing && (panel === "compare" || sheet === "compare");
   useEffect(() => {
     if (compareOpen) setCompareTool("click");
@@ -815,6 +822,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} /></div>}
       {(!summary || summary.fields?.length > 0 || field) && <div style={s.field}><span style={ui.label}>Field</span>
         <FieldPicker fields={summary?.fields} value={field} onChange={setField} /></div>}
+      {show.wells && <div style={s.field}><span style={ui.label}>Rate · {rateUnit(rate)}, 12-mo</span>
+        <RateFilter rate={rateRange} onRate={setRateRange} top={top} onTop={setTop} perMonth={rate === "month"} /></div>}
       <div style={s.field}><span style={ui.label}>Search</span>
         <SearchBox target={target} province={mapProvince} preset={demoSearch} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} /></div>
       <div style={s.field}><span style={ui.label}>Select</span>
@@ -939,7 +948,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     moreWindow = (
       <MoreDetails kind="compare" body={{ ...compareQuery, picks: comparePicks, scopes: compareScopes(compareAll) }}
         operators={operators} onClose={() => setMore(null)} rate={rate}
-        onRate={setRate} onOpen={openFromWindow} />
+        onRate={setRate} onOpen={openFromWindow} startPage={comparePage} />
     );
   } else if (more === "well3d" && picked && wells3d.has(picked.id)) {
     moreWindow = (
@@ -977,7 +986,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
                    compare: <ComparePanel operators={compareOperators} picked={pickedTargets} query={compareQuery}
                                           picks={comparePicks} onPicks={setComparePicks} tool={compareTool}
                                           onTool={setCompareTool} allSides={compareAll} onAllSides={setCompareAll}
-                                          rate={rate} onMore={() => setMore("compare")}
+                                          rate={rate} onMore={page => { setComparePage(page || null); setMore("compare"); }}
                                           dataVersion={dataVersion} picker={
                                             <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators}
                                               max={MAP_TARGETS} colours={OPERATOR_COLOURS} province={mapProvince} />} /> };

@@ -4,7 +4,7 @@ import { postMapCompare } from "../../api/client";
 import { whole } from "../data/units";
 import { markStyle } from "../../constants/map";
 import { FigureTable, PlaceLine, figureRows } from "./compareFigures";
-import { Lasso, Maximize2, MousePointerClick, X } from "lucide-react";
+import { ChevronRight, Lasso, Maximize2, MousePointerClick, X } from "lucide-react";
 import Icon from "../common/Icon";
 import { C, R, ui, styleIf } from "../../styles/theme";
 
@@ -16,8 +16,9 @@ import { C, R, ui, styleIf } from "../../styles/theme";
 // Every number comes from /map/compare (map_data.compare / compare_wells); the panel only shows them.
 //   operators: [{ name, colour, shape }] (two, or [] while fewer are picked); query: the map's filters; picker: the
 //   operator picker while fewer than two are picked; picks: the well IDs picked, onPicks(list); tool: "click" |
-//   "area" | null, onTool(tool); allSides / onAllSides: a side switched back to All; onMore: More details
-const CHIPS_SHOWN = 6;  // picked wells shown per side before "+n"
+//   "area" | null, onTool(tool); allSides / onAllSides: a side switched back to All; onMore(page): the More details
+//   window (page "Wells:<operator>" opens on that operator's picked wells)
+const CHIPS_SHOWN = 4;  // picked wells shown per side before "+n" (which opens the full list in the window)
 
 // each side's scope for /map/compare: "all" when switched back to All, else "auto" (Picked once it has a pick)
 export function compareScopes(allSides) {
@@ -74,7 +75,7 @@ export default function ComparePanel({ operators, picked = [], query, dataVersio
     <div style={s.stack}>
       {operators.map((op, i) => (
         <SideCard key={op.name} op={op} group={groups[i]} onRemove={id => onPicks(picks.filter(p => p !== id))}
-          onAll={all => setSideAll(i, all)} />
+          onAll={all => setSideAll(i, all)} onList={() => onMore(`Wells:${op.name}`)} />
       ))}
       <div style={s.toolRow}>
         <span style={ui.label}>Pick</span>
@@ -93,19 +94,21 @@ export default function ComparePanel({ operators, picked = [], query, dataVersio
       <div style={s.rule} />
       <FigureTable operators={operators} rows={figureRows(groups, true)} delta />
       <PlaceLine place={data.place} operators={operators} groups={groups} />
-      {onMore && <button type="button" style={s.open} onClick={onMore}><Icon as={Maximize2} />Aligned & calendar</button>}
+      {onMore && <button type="button" style={s.open} onClick={() => onMore("aligned")}><Icon as={Maximize2} />Aligned & calendar</button>}
     </div>
   );
 }
 
-// One operator's side: its mark and name, All / Picked (only once it has picks) and its picked wells as chips
-function SideCard({ op, group, onRemove, onAll }) {
-  const [open, setOpen] = useState(false);  // every chip shown, not just the first few
+// One operator's side: its mark and name, All / Picked (only once it has picks) and its first picked wells as chips;
+// a chip's name or "+n" opens the whole list in the window (onList), its × drops the well
+function SideCard({ op, group, onRemove, onAll, onList }) {
   const picks = group.picks || [];
   const picked = group.scope === "picked";
-  let shown = picks;
-  if (!open) shown = picks.slice(0, CHIPS_SHOWN);
+  const shown = picks.slice(0, CHIPS_SHOWN);
   const hidden = picks.length - shown.length;
+  // the list's button: how many more there are, or just "List" when every pick is shown
+  let listLabel = "List";
+  if (hidden > 0) listLabel = `+${hidden}`;
   return (
     <section style={s.side} aria-label={op.name}>
       <div style={s.sideHead}>
@@ -125,14 +128,16 @@ function SideCard({ op, group, onRemove, onAll }) {
         <div style={s.chips}>
           {shown.map(([id, label]) => (
             <span key={id} style={s.chip}>
-              <span style={s.chipText} title={label}>{label}</span>
+              <button type="button" style={s.chipText} title={`${label}: show the picked wells`}
+                onClick={onList}>{label}</button>
               <button type="button" style={s.chipX} onClick={() => onRemove(id)} aria-label={`Drop ${label}`}>
                 <Icon as={X} size={12} />
               </button>
             </span>
           ))}
-          {hidden > 0 && <button type="button" style={s.more} onClick={() => setOpen(true)}>+{hidden}</button>}
-          {open && picks.length > CHIPS_SHOWN && <button type="button" style={s.more} onClick={() => setOpen(false)}>Less</button>}
+          <button type="button" style={s.more} onClick={onList} aria-label={`Show all ${picks.length} picked wells`}>
+            {listLabel}<Icon as={ChevronRight} size={13} />
+          </button>
         </div>
       )}
     </section>
@@ -154,9 +159,10 @@ const s = {
   chips: { display: "flex", flexWrap: "wrap", gap: 4 },
   chip: { display: "inline-flex", alignItems: "center", gap: 2, maxWidth: "100%", background: C.raised, borderRadius: R.chip,
           padding: "1px 2px 1px 7px", fontSize: 12, color: C.textSoft },
-  chipText: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 150 },
+  chipText: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 150, background: "none",
+              border: "none", padding: 0, color: "inherit", font: "inherit", cursor: "pointer", textAlign: "left" },
   chipX: { display: "inline-flex", background: "none", border: "none", color: C.muted, cursor: "pointer", padding: 2 },
-  more: { ...ui.linkBtn, fontSize: 12 },
+  more: { ...ui.linkBtn, fontSize: 12, gap: 1 },
   toolRow: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
   rule: { borderTop: `1px solid ${C.line}` },
   open: { ...ui.button, padding: "7px 14px", alignSelf: "stretch" }

@@ -91,7 +91,7 @@ export const STEPS = [
   { title: "Operators",
     text: ["Public data for every target operator: prod., areas, water, flaring, activity; search its wells and facilities. Here: {op}."],
     page: "data", ring: TAB("data") },
-  { title: "Acquisitions",
+  { title: "Transfers",
     text: ["Facilities that changed operator, as moves, deals and mergers, with prod. 6-mo before vs after vs similar facilities that stayed."],
     page: "acquisitions", ring: TAB("acquisitions") },
   { title: "Incidents",

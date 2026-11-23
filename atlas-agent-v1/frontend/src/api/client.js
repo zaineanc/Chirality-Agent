@@ -13,7 +13,7 @@ const LABELS = [
   ["/map/layers", "map"], ["/map/view", "map"], ["/map/pipelines", "pipelines"], ["/map/detail", "details"],
   ["/map/selection/details", "more details"], ["/map/selection", "selection"], ["/map/export", "selection export"],
   ["/data/production", "production"], ["/data/areas", "areas"], ["/data/bc-benchmark", "benchmark"], ["/data/incidents", "incident log"],
-  ["/data/acquisitions", "acquisitions"], ["/exports", "exports"], ["/updates", "update history"], ["/export/", "export"]
+  ["/data/acquisitions", "transfers"], ["/exports", "exports"], ["/updates", "update history"], ["/export/", "export"]
 ];
 const labelFor = path => LABELS.find(([prefix]) => path.startsWith(prefix))?.[1];
 
@@ -94,14 +94,14 @@ const targetQuery = target => {
   if (!target) return "";
   return `?target=${encodeURIComponent(target)}`;
 };
-export const getMapLayers = (target, province, formation, field) =>
-  request(`/map/layers?${query({ target, province, formation, field })}`);
+export const getMapLayers = (target, province, formation, field, rate, top) =>
+  request(`/map/layers?${query({ target, province, formation, field, rate, top })}`);
 // `signal` (an AbortController's) cancels a request the map no longer needs (it has moved on)
-export const getMapView = ({ bbox, target, statuses, layers, province, formation, field, facility_statuses, signal }) =>
-  request(`/map/view?${query({ bbox, target, statuses, layers, province, formation, field, facility_statuses })}`, { signal });
+export const getMapView = ({ bbox, target, statuses, layers, province, formation, field, rate, top, facility_statuses, signal }) =>
+  request(`/map/view?${query({ bbox, target, statuses, layers, province, formation, field, rate, top, facility_statuses })}`, { signal });
 // The wells and facilities the map's filters keep, one at a time (`index` wraps; none = the counts only)
-export const getMapStep = ({ index, target, statuses, layers, province, formation, field, facility_statuses, signal }) =>
-  request(`/map/step?${query({ index, target, statuses, layers, province, formation, field, facility_statuses })}`, { signal });
+export const getMapStep = ({ index, target, statuses, layers, province, formation, field, rate, top, facility_statuses, signal }) =>
+  request(`/map/step?${query({ index, target, statuses, layers, province, formation, field, rate, top, facility_statuses })}`, { signal });
 export const getMapSearch = (q, target, province) => track(null, call(`/map/search?${query({ q, target, province })}`));
 export const getMapPipelines = ({ target, bbox, limit, province, zoom, pipeline_statuses, signal }) =>
   request(`/map/pipelines?${query({ target, bbox, limit, province, zoom, pipeline_statuses })}`, { signal });
@@ -213,8 +213,8 @@ async function save(path, name) {
 }
 
 // Home's table: one page (100 rows) of the wells or facilities the map's filters keep, or every filtered row as a CSV
-export const getMapTable = ({ kind, page, sort, desc, target, statuses, province, formation, field, bbox, facility_statuses, signal }) =>
-  request(`/map/table?${query({ kind, page, sort, desc, target, statuses, province, formation, field, bbox, facility_statuses })}`, { signal });
+export const getMapTable = ({ kind, page, sort, desc, target, statuses, province, formation, field, rate, top, bbox, facility_statuses, signal }) =>
+  request(`/map/table?${query({ kind, page, sort, desc, target, statuses, province, formation, field, rate, top, bbox, facility_statuses })}`, { signal });
 // The same for a selection (the points picked and those inside the drawn areas): POST, since shapes don't fit a URL
 export const postMapTable = (body, signal) => request("/map/table", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: json(body), signal
@@ -229,8 +229,8 @@ async function saveTableSelection(body) {
   const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "map_selection.csv";
   saveBlob(name, await res.blob());
 }
-export const downloadMapTable = ({ kind, sort, desc, target, statuses, province, formation, field, bbox, facility_statuses }) =>
-  download(`/map/table.csv?${query({ kind, sort, desc, target, statuses, province, formation, field, bbox, facility_statuses })}`,
+export const downloadMapTable = ({ kind, sort, desc, target, statuses, province, formation, field, rate, top, bbox, facility_statuses }) =>
+  download(`/map/table.csv?${query({ kind, sort, desc, target, statuses, province, formation, field, rate, top, bbox, facility_statuses })}`,
            res => /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || `map_${kind}.csv`);
 
 // Downloads a summary CSV as the last update built it (the backend never rebuilds it here).
