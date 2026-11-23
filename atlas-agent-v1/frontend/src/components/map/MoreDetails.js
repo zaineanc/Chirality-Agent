@@ -9,7 +9,7 @@ import { STATUS, markStyle } from "../../constants/map";
 import { postMapSelectionDetails, postMapCompare } from "../../api/client";
 import { DEAL_FACILITIES } from "../../utils/deals";
 import { BOE_D } from "../../utils/rate";
-import { drillingRows, completionRows, fluidRows } from "../../utils/wellFacts";
+import { drillingRows, completionRows, fluidRows, casingRows } from "../../utils/wellFacts";
 import AlignedChart from "../home/AlignedChart";
 import { FigureTable, PlaceLine, Legend as SideLegend, figureRows, alignedMeasures, alignedSides, alignedUnit, sideTitle,
          MEASURES } from "../home/compareFigures";
@@ -518,6 +518,8 @@ function wellView(d) {
       // BC's drilling and completion facts (a page left out for a well without them)
       { title: "Drilling", page: "Drilling", size: drillingRows(d.drilling).length,
         render: () => <Rows rows={drillingRows(d.drilling)} /> },
+      { title: "Casing", page: "Drilling", size: casingRows(d.casings).length,
+        render: () => <Rows rows={casingRows(d.casings)} /> },
       { title: "Completion & results", page: "Drilling", size: completionRows(d.drilling).length + fluidRows(d.frac_fluids).length,
         render: () => <Rows rows={[...completionRows(d.drilling), ...fluidRows(d.frac_fluids)]} /> },
       { title: "Site facilities", page: "Nearby", size: d.facilities.length, render: onOpen => <List items={d.facilities.map(f => (

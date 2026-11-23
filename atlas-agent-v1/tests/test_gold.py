@@ -637,3 +637,61 @@ def test_bc_facilities_in_summary(temp_companies):
                                                 fac("BC00000003", "Test Facility", "Cancelled")])
     row = S.compute_summary(date(2026, 9, 30)).set_index("ba_code").loc["BC00010"]
     assert (row.facilities, row.facilities_active, row.water_facilities) == (2, 1, 1)
+
+
+def test_a_moves_assets_corroborate_it_from_the_licences(tmp_path, monkeypatch):
+    """A move's Assets: the wells reporting to its facility (licence, surface location, today's licensee: the buyer's,
+    the seller's or another's) and the Alberta pipelines from or to those wells' locations."""
+    from sqlalchemy import insert
+    from backend import db
+    from backend.app.pages import acquisitions as A
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'assets.db').as_posix()}")
+    monkeypatch.setattr(A, "get_engine", lambda: engine)
+    history = lambda ba, start, end: {"facility_id": "ABBT0000001", "province": "AB", "facility_subtype_desc": "BATTERY",
+                                      "facility_name": "Battery 1", "operator_ba": ba, "start_month": start, "end_month": end}
+    well = lambda licence, ba: {"well_id": f"ABWI{licence}", "province": "AB", "licence_number": licence,
+                                "licensee_ba": ba, "linked_facility_id": "ABBT0000001", "status_mode": "PUMP"}
+    with engine.begin() as conn:
+        conn.execute(insert(db.facility_operator_history), [history("T001", "2010-01", "2024-04"),
+                                                            history("T002", "2024-05", None)])
+        conn.execute(insert(db.well_infrastructure), [well("0000001", "T002"), well("0000002", "T001")])
+        conn.execute(insert(db.well_locations), [
+            {"province": "AB", "licence_number": "0000001", "surface_location": "01-01-001-01W4"},
+            {"province": "AB", "licence_number": "0000002", "surface_location": "02-02-002-02W4"}])
+        conn.execute(insert(db.ab_pipelines), [
+            {"segment_id": "1", "licence_line": "100-1", "from_location": "09-09-009-09W4", "to_location": "01-01-001-01W4",
+             "status": "Operating", "operator_ba": "T002"},
+            {"segment_id": "2", "licence_line": "200-1", "from_location": "05-05-005-05W4", "to_location": "06-06-006-06W4",
+             "status": "Operating", "operator_ba": "T002"}])
+        conn.execute(insert(db.business_associates), [{"ba_code": "T002", "province": "AB", "legal_name": "BUYER LTD."}])
+    a = A.move_assets("2024-05", "T001", "T002")
+    assert a["counts"]["facilities"] == 1
+    assert a["counts"]["wells"] == {"total": 2, "Buyer": 1, "Seller": 1, "Other": 0}
+    wells = {r[0]: r for r in a["wells"]["rows"]}
+    f = a["wells"]["fields"]
+    assert wells["0000001"][f.index("surface_location")] == "01-01-001-01W4" and wells["0000001"][f.index("side")] == "Buyer"
+    assert wells["0000001"][f.index("licensee")] == "BUYER LTD." and wells["0000002"][f.index("side")] == "Seller"
+    p = a["pipelines"]
+    assert [r[p["fields"].index("licence_line")] for r in p["rows"]] == ["100-1"], "only lines from / to a well's site"
+    assert A.move_assets("2024-05", "T001", "T999") is None
+    import io as _io, zipfile
+    with zipfile.ZipFile(_io.BytesIO(A.move_assets_zip("2024-05", "T001", "T002"))) as z:
+        assert sorted(z.namelist()) == ["facilities.csv", "pipelines.csv", "wells.csv"]
+        wells_csv = z.read("wells.csv").decode()
+        assert wells_csv.startswith("Licence,Province,Surface location") and "01-01-001-01W4" in wells_csv
+        assert "100-1,09-09-009-09W4,01-01-001-01W4" in z.read("pipelines.csv").decode()
+    # the page's Assets filter: every move's wells with surface location and pipeline from / to, and per-move counts
+    monkeypatch.setattr(A, "_cache", {})
+    v = A.well_transfers()
+    counts = dict(zip(v["counts"]["fields"], v["counts"]["rows"][0]))
+    assert (counts["month"], counts["wells"], counts["pipelines"]) == ("2024-05", 2, 1)
+    f = v["wells"]["fields"]
+    rows = {r[f.index("licence_number")]: r for r in v["wells"]["rows"]}
+    first = rows["0000001"]
+    assert first[f.index("surface_location")] == "01-01-001-01W4"
+    assert (first[f.index("pipe_from")], first[f.index("pipe_to")]) == ("09-09-009-09W4", "01-01-001-01W4")
+    assert first[f.index("pipe_lines")] == "100-1" and first[f.index("pipe_count")] == 1
+    assert rows["0000002"][f.index("pipe_count")] == 0 and v["total"] == 2 and not v["truncated"]
+    assert A.well_transfers(["T999"])["total"] == 0, "a target with no moves gets none"
+    csv = A.well_transfers_csv(["T002"])
+    assert "Surface location,Pipeline from,Pipeline to" in csv and "09-09-009-09W4" in csv

@@ -432,6 +432,27 @@ federal_grants = Table(
 )
 
 
+# Silver: BC Energy Regulator casing programs (pipeline/step1_sources/bcer.py, casings.csv): one row per string a well
+# ran (conductor, surface, intermediate, production, liner, tubing). BCER lists a string once per cement entry; those
+# rows are collapsed into one with every cement entry kept as filed ("C 50 t; UNC"; UNC isn't in BCER's code list:
+# read as uncemented).
+bc_casings = Table(
+    "bc_casings", metadata,
+    Column("wa_num", String(10), nullable=False),
+    Column("event", String(4), nullable=False),           # the drilling event ("00")
+    Column("seq", Integer, nullable=False),               # the string's place in the well's program, shallowest shoe first
+    Column("casing_type", String(8)),                     # COND, SURF, INTR, PROD, LINE, TUBE
+    Column("size_mm", Float),
+    Column("grade", String(30)),
+    Column("shoe_md", Float),                             # the casing shoe's measured depth, m
+    Column("liner_top_md", Float),                        # a liner's top (hanger), m
+    Column("joints", Integer),
+    Column("weight_kg_m", Float),
+    Column("set_date", String(10)),
+    Column("cement", String(120)),                        # its cement entries as filed: "C 50 t; UNC"
+    PrimaryKeyConstraint("wa_num", "event", "seq"),
+)
+
 # Silver: hydraulic fracturing disclosures (pipeline/step1_sources/frac_fluids.py), one row per well disclosure.
 # Alberta: the AER's SummaryChemical-WaterUse.csv (one row per ingredient; water m3 from the carrier fluid, proppant in
 # metric tonnes as reported). BC: BCER's FracFocus export (one row per ingredient; the total water volume, and proppant

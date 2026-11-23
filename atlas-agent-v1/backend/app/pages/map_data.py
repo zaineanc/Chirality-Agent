@@ -14,7 +14,7 @@ from sqlalchemy import select, func, case
 from ...db import volume_store as VS
 from ...db import (get_engine, loads, well_locations, well_infrastructure, bc_well_metrics, well_production, bc_completions, bc_well_injection,
                  facility_locations, facility_volumes, facility_operator_history, incident_events, bc_incidents,
-                 inactive_well_events, business_associates, bc_codes, aer_frac_disclosures, bcer_frac_disclosures, pipeline_segments, ab_pipelines, sk_pipelines,
+                 inactive_well_events, business_associates, bc_codes, aer_frac_disclosures, bcer_frac_disclosures, bc_casings, pipeline_segments, ab_pipelines, sk_pipelines,
                  sk_well_locations, sk_incidents, bc_pipelines)
 from ...core.config import DATA_DIR
 from ...db.connection import LOCAL_SQLITE_URL, DatabaseSettings
@@ -1005,6 +1005,8 @@ TABLE_COLUMNS = {
               ("reach", "@reach_m", "Reach, surface to bottom hole (m, BC)"), ("drill_days", "@drill_days", "Drilling days, spud to rig release (BC)"),
               ("drill_rate", "@metres_per_day", "Drill rate (m/day, BC)"), ("stages", "@frac_stages", "Frac stages (BC)"),
               ("treated", "@treated_m", "Treated length (m, BC)"),
+              ("prod_casing", "@prod_casing_mm", "Production casing or liner, deepest string (mm, BC)"),
+              ("liner", "@liner_mm", "Liner (mm, BC)"),
               ("frac_water", "@frac_water_m3", "Frac water (m3, AER and BCER disclosures)"),
               ("proppant", "@frac_proppant_t", "Proppant (t; BC estimated from mass shares)"), ("inactive", "dormant", "Inactive"),
               ("location", "surface_location", "Surface location"), ("lat", "latitude", "Latitude"),
@@ -1128,6 +1130,58 @@ def _frac_fluids(d):
         return d["_frac_fluids"]
 
 
+def _bc_casings(d):
+    """{WA number: [string, ...]} of every BC well's casing program (bc_casings, shallowest shoe first; each string
+    {type, size_mm, grade, shoe_md, liner_top_md, joints, set_date, cement}), read once per map data (empty without the
+    table)."""
+    with _extra_lock:
+        if "_bc_casings" not in d:
+            out = {}
+            try:
+                with get_engine().connect() as conn:
+                    c = pd.read_sql(select(bc_casings).order_by(bc_casings.c.wa_num, bc_casings.c.event, bc_casings.c.seq), conn)
+            except Exception:
+                c = None
+            if c is not None and len(c):
+                c = c.astype(object).where(c.notna(), None)
+                for r in c.itertuples(index=False):
+                    out.setdefault(r.wa_num, []).append({
+                        "type": r.casing_type, "size_mm": r.size_mm, "grade": r.grade, "shoe_md": r.shoe_md,
+                        "liner_top_md": r.liner_top_md, "joints": r.joints, "set_date": r.set_date, "cement": r.cement})
+            d["_bc_casings"] = out
+        return d["_bc_casings"]
+
+
+def _casings_of(d, province, licence):
+    """A BC well's casing program (None elsewhere or without one)."""
+    if province != "BC":
+        return None
+    return _bc_casings(d).get(licence)
+
+
+def _casing_list(casings, province, licence):
+    """A BC well's strings from the cache (none outside BC: licences of other provinces aren't WA numbers)."""
+    if province != "BC":
+        return None
+    return casings.get(licence)
+
+
+def _casing_columns(strings):
+    """A well's (production casing mm, liner mm) for the table: the deepest production or liner string's size, and the
+    liner's size when it ran one (None for none)."""
+    if not strings:
+        return None, None
+    lowest = [s for s in strings if s["type"] in ("PROD", "LINE") and s["size_mm"] is not None]
+    prod = None
+    if lowest:
+        prod = max(lowest, key=lambda s: s["shoe_md"] or 0)["size_mm"]
+    liners = [s for s in strings if s["type"] == "LINE" and s["size_mm"] is not None]
+    liner = None
+    if liners:
+        liner = liners[-1]["size_mm"]
+    return prod, liner
+
+
 def _well_facts(d, province, licence):
     """A well's drilling and completion facts (BC only), None without any."""
     if province != "BC":
@@ -1152,6 +1206,10 @@ def _table_frame(d, kind, rows):
         fluids = _frac_fluids(d)
         looked["@frac_water_m3"] = [(fluids.get(k) or {}).get("water_m3") for k in keys]
         looked["@frac_proppant_t"] = [(fluids.get(k) or {}).get("proppant_t") for k in keys]
+        casings = _bc_casings(d)
+        columns = [_casing_columns(_casing_list(casings, p, lic)) for p, lic in keys]
+        looked["@prod_casing_mm"] = [c[0] for c in columns]
+        looked["@liner_mm"] = [c[1] for c in columns]
         facts = _bc_facts(d)
         for name, column, _ in TABLE_COLUMNS[kind]:
             if column and column.startswith("@") and column not in looked:
@@ -2042,6 +2100,7 @@ def _well_detail(conn, d, item_id):
                            **{k: prod[k].round(1).tolist() for k in volumes}},
             "fracs": fracs, "injection": injection, "drilling": _well_facts(d, province, licence),
             "frac_fluids": _frac_fluids(d).get((province, licence)),
+            "casings": _casings_of(d, province, licence),
             "facilities": [{"id": x.facility_id, "name": x.facility_name} for x in facilities.itertuples()],
             "incidents_nearby": nearby}
 

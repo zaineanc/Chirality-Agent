@@ -21,6 +21,7 @@ const COLUMNS = {
           // BC's drilling and completion facts (left out when no row on the page has them)
           ["md", "MD (m)", "number"], ["reach", "Reach (m)", "number"], ["drill_days", "Drill days", "number"],
           ["drill_rate", "m/day", "number"], ["stages", "Stages", "number"], ["treated", "Treated (m)", "number"],
+          ["prod_casing", "Prod. csg (mm)", "number"], ["liner", "Liner (mm)", "number"],
           ["frac_water", "Frac water (m³)", "number"], ["proppant", "Proppant (t)", "number"],
           ["inactive", "Inactive"], ["location", "Location", "go"]],
   facilities: [["id", "Facility", "go"], ["name", "Name", "go"], ["type", "Type"], ["operator_name", "Operator"],

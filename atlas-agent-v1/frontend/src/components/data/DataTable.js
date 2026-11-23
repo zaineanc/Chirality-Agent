@@ -16,7 +16,7 @@ import Icon from "../common/Icon";
 // or hides whole groups.
 //   columns: [{ key, label, value: row => number | text | null (the CSV's value), format: v => the table's text
 //               (none = as is), digits: decimals in the CSV (default 1), csvOnly: in the CSV but not the table,
-//               group: the column group's name (optional) }]
+//               group: the column group's name (optional), tableOnly: shown but left out of the CSV (a button) }]
 //   Number columns are right-aligned.
 //   rows: oldest / largest first (the CSV's order); newestFirst shows the table the other way round
 //   file: the CSV's name without ".csv"; actions: more buttons beside the export (optional)
@@ -161,7 +161,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
   const groupShown = g => groupKeys(g).some(k => !hidden.includes(k));
 
   const exportCsv = () => {
-    const out = columns.filter(c => c.csvOnly || !hidden.includes(c.key));
+    const out = columns.filter(c => !c.tableOnly && (c.csvOnly || !hidden.includes(c.key)));
     // Numbers rounded to the column's decimals; text as is
     const raw = (c, v) => {
       if (typeof v === "number") return Number(v.toFixed(c.digits ?? 1));

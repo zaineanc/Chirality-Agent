@@ -188,6 +188,16 @@ export const getIncidents = target => request(`/data/incidents${targetQuery(real
 // Acquisitions page: every operator move (or one target's company group's), with production before / after vs typical.
 // { moves, buyers (each { fields, rows }), summary, range, group_name }
 export const getAcquisitions = target => request(`/data/acquisitions${targetQuery(real(target))}`);
+// One move's wells, pipelines and facilities with their licences and today's licensees (Transfers' Assets window)
+export const getMoveAssets = ({ month, from_ba, to_ba }) =>
+  request(`/data/acquisitions/assets?${query({ month, from_ba, to_ba })}`);
+// Every move's wells (or a target's moves'): licence, surface location, pipelines at the site; each move's counts
+export const getTransferWells = target => request(`/data/acquisitions/wells${targetQuery(real(target))}`);
+export const downloadTransferWells = target =>
+  download(`/data/acquisitions/wells.csv${targetQuery(real(target))}`, () => `transferred_wells_${target || "all_operators"}.csv`);
+// The same as a zip of CSVs (wells, pipelines, facilities; every row)
+export const downloadMoveAssets = ({ month, from_ba, to_ba }) =>
+  download(`/data/acquisitions/assets.zip?${query({ month, from_ba, to_ba })}`, () => `transfer_${month}_${from_ba}_${to_ba}.zip`);
 
 // The running or last job (null if none since the backend started)
 export const getCurrentJob = () => request("/jobs/current");

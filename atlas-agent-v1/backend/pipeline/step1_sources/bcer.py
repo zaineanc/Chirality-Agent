@@ -4,7 +4,7 @@ from datetime import date
 import pandas as pd
 import numpy as np
 from ...db import (business_associates, well_infrastructure, bc_well_production, volumes, facility_operator_history,
-                   bc_well_injection, bc_codes, bc_completions, bc_frac_stages, bc_well_metrics, bc_well_locations,
+                   bc_well_injection, bc_codes, bc_completions, bc_frac_stages, bc_well_metrics, bc_casings, bc_well_locations,
                    bc_facilities, facility_volumes, volume_facilities)
 from ...core.metrics import BC_NOT_BUILT
 from ...core import geo
@@ -83,6 +83,8 @@ MEMBERS = {
     ("drill_csv.zip", "compl_wo.csv"): ["Formtn_code", "Wa_num", "Compltn_event_seq", "Compltn_date", "Compltn_sub_act",
                                         "Compltn_top_depth (m)", "Compltn_base_depth (m)", "Compltn_summry",
                                         "Compltn_workover_key"],
+    ("drill_csv.zip", "casings.csv"): ["Wa Num", "Drillng Event Seq", "Casing Type", "Casing Size (mm)", "Casing Grade Code",
+                                       "Casing Shoe Depth (m)", "Casing Liner Top Depth (m)", "Cement Class Code"],
     ("drill_csv.zip", "compl_ev.csv"): ["Area_code", "Formtn_code", "Wa_num", "Drillng_event_seq", "Compltn_event_seq"],
     ("facindex.csv", None): ["Facility Code", "Facility Name", "Facility Type", "Operator Code", "Operator Name", "Location",
                              "Class Code", "Compressor Power", "Date Status", "Operations Termination Date",
@@ -113,6 +115,45 @@ def read_member(content, name=None, nrows=None, usecols=None):
             df = pd.read_csv(member, **kwargs)
     df.columns = [c.strip() for c in df.columns]
     return df
+
+
+MIN_CASINGS = 50_000  # casing strings expected (66,417 in the 2026-11 file)
+CASING_COLUMNS = ["Wa Num", "Drillng Event Seq", "Casing Type", "Casing Size (mm)", "Casing Grade Code",
+                  "Casing Shoe Depth (m)", "Casing Liner Top Depth (m)", "Casing Joint Qty", "Casing Weight (Kg/m)",
+                  "Casing Date", "Cement Class Code", "Cement Vol (tonnes)"]
+CASING_STRING = ["Wa Num", "Drillng Event Seq", "Casing Type", "Casing Size (mm)", "Casing Grade Code",
+                 "Casing Shoe Depth (m)", "Casing Liner Top Depth (m)", "Casing Joint Qty", "Casing Date"]
+
+
+def _cement_entry(cls, tonnes):
+    """One cement entry as filed: "G 33 t", "UNC", "" without a class."""
+    cls, tonnes = cls.strip(), tonnes.strip()
+    if not cls:
+        return ""
+    if not tonnes:
+        return cls
+    return f"{cls} {tonnes} t"
+
+
+def _casings(drill):
+    """bc_casings: casings.csv's strings, one row per string (its rows per cement entry collapsed, the entries kept as
+    "C 50 t; UNC"), numbered shallowest shoe first within each well's drilling event."""
+    c = read_member(drill, "casings.csv", usecols=CASING_COLUMNS)
+    c["entry"] = [_cement_entry(a, b) for a, b in zip(c["Cement Class Code"], c["Cement Vol (tonnes)"])]
+    strings = c.groupby(CASING_STRING, sort=False).entry.agg(lambda e: "; ".join(x for x in dict.fromkeys(e) if x))
+    s = strings.reset_index()
+    out = pd.DataFrame({
+        "wa_num": s["Wa Num"].str.strip().str.zfill(5), "event": s["Drillng Event Seq"].str.strip().str.zfill(2),
+        "casing_type": text(s["Casing Type"]), "size_mm": number(s["Casing Size (mm)"]),
+        "grade": text(s["Casing Grade Code"]).str[:30], "shoe_md": number(s["Casing Shoe Depth (m)"]),
+        "liner_top_md": number(s["Casing Liner Top Depth (m)"]),
+        "joints": number(s["Casing Joint Qty"]).round().astype("Int64"),
+        "weight_kg_m": None, "set_date": _iso(s["Casing Date"]), "cement": text(s.entry).str[:120]})
+    weights = c.drop_duplicates(CASING_STRING).set_index(CASING_STRING)["Casing Weight (Kg/m)"]
+    out["weight_kg_m"] = number(pd.Series(weights.values))
+    out = out[out.wa_num.str.strip("0") != ""].sort_values(["wa_num", "event", "shoe_md"], na_position="last")
+    out["seq"] = out.groupby(["wa_num", "event"]).cumcount() + 1
+    return out.reset_index(drop=True)
 
 
 def _iso(dates):
@@ -607,9 +648,9 @@ class BCERSource(PipelineSource):
     key = "bcer"
     name = "BC Energy Regulator"
     provinces = ("BC",)
-    rules_version = 13  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection;
+    rules_version = 14  # 2: wells; 3: production; 4: facility history; 5: names from facindex; 6: flaring; 7: injection;
     # 8: completions; 9: flaring and injection capped at production's latest month; 10: well coordinates; 11: facility list;
-    # 12: production per facility; 13: frac stages and well metrics (drilling and completions benchmark)
+    # 12: production per facility; 13: frac stages and well metrics (drilling and completions benchmark); 14: casings
 
     def fetch(self, previous):
         return {name: (url, fetch(url, since=last_fetched(previous, name), timeout=600))
@@ -655,7 +696,7 @@ class BCERSource(PipelineSource):
         return {business_associates: ba, well_infrastructure: _wells(raw["drill_csv.zip"]),
                 bc_well_production: production, bc_well_injection: injection, bc_codes: codes,
                 bc_completions: _completions(compl, raw["drill_csv.zip"]), bc_frac_stages: stages,
-                bc_well_metrics: metrics, bc_well_locations: locations,
+                bc_well_metrics: metrics, bc_casings: _casings(raw["drill_csv.zip"]), bc_well_locations: locations,
                 bc_facilities: facilities, facility_volumes: by_facility,
                 volume_facilities: _volume_facilities(by_facility, facilities),
                 volumes: pd.concat([_production_volumes(production, ba), flaring,
@@ -768,6 +809,10 @@ class BCERSource(PipelineSource):
             quality.Check("only BC rows in shared tables", quality.pass_or(not other), f"{other} not BC",
                           "a scoped source must never write another province's rows"),
         ]
+        if bc_casings in tables:
+            k = tables[bc_casings]
+            checks += [quality.min_rows(k, MIN_CASINGS, "casing strings"), quality.unique(k, ["wa_num", "event", "seq"]),
+                       quality.share_filled(k, "size_mm", 0.95)]
         # each group of checks runs only when its tables are present
         if bc_well_production in tables:
             checks += self.production_checks(tables) + self.flaring_checks(tables)

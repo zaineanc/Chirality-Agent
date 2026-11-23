@@ -84,6 +84,7 @@ def _fake_bcer(monkeypatch, drill, prod=None, facindex=None):
     monkeypatch.setattr(bcer, "MIN_FACILITY_PERIODS", 0)
     monkeypatch.setattr(bcer, "MIN_PLACED_SHARE", 0)
     monkeypatch.setattr(bcer, "MIN_METRIC_WELLS", 0)
+    monkeypatch.setattr(bcer, "MIN_CASINGS", 0)
     prod = prod or _bcer_prod_zip(new=[("00001", "00", _recent_month(), "1", "1", "1", "1", "30")])  # one current row
     files = {"prod_csv.zip": prod, "drill_csv.zip": drill, "facindex.csv": facindex or _bcer_facindex()}
     monkeypatch.setattr(bcer.BCERSource, "fetch", lambda self, previous: {n: (bcer.FILES[n], c) for n, c in files.items()})
@@ -1060,3 +1061,21 @@ def test_bc_well_metrics_pads_and_drilling_campaigns(temp_pipeline, monkeypatch)
     assert m.loc["00001", "campaign_days_per_well"] == 20, "2023-01-01 to 2023-02-10 = 40 days over 2 wells"
     assert (m.loc["00003", "campaign_wells"], m.loc["00003", "campaign_days_per_well"]) == (1, 30), "two years later"
     assert (m.loc["00004", "campaign_wells"], m.loc["00004", "campaign_days_per_well"]) == (1, 10)
+
+
+def test_bcer_casings_one_row_per_string_with_its_cement_entries():
+    """casings.csv lists a string once per cement entry: one row per string, its entries kept ("C 50 t; UNC"), numbered
+    shallowest shoe first; a liner keeps its top."""
+    from helpers import _bcer_drill_zip
+    from backend.pipeline.step1_sources.bcer import _casings
+    drill = _bcer_drill_zip(casings=[
+        ("1", "00", "PROD", "114.3", "TN110S", "4641.99", "", "C", "50", "20251016"),
+        ("1", "00", "PROD", "114.3", "TN110S", "4641.99", "", "UNC", "", "20251016"),
+        ("1", "00", "SURF", "177.8", "J55", "615.59", "", "C", "33.4", "20251007"),
+        ("2", "00", "LINE", "114.3", "L80", "2302.92", "1135", "UNC", "", "20241011")])
+    c = _casings(drill)
+    one = c[c.wa_num == "00001"].reset_index(drop=True)
+    assert list(one.casing_type) == ["SURF", "PROD"] and list(one.seq) == [1, 2], "shallowest shoe first"
+    assert one.loc[1, "cement"] == "C 50 t; UNC" and one.loc[1, "size_mm"] == 114.3 and one.loc[1, "set_date"] == "2025-10-16"
+    liner = c[c.wa_num == "00002"].iloc[0]
+    assert (liner.casing_type, liner.liner_top_md, liner.shoe_md) == ("LINE", 1135.0, 2302.92)

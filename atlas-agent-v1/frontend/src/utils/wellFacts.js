@@ -82,13 +82,61 @@ export function completionRows(f) {
   ].filter(([, v]) => v != null && v !== "");
 }
 
-// The Details panel's few: drilled (spud, days), MD, rig, target, stages · treated (BC), then frac water and proppant
-export function briefRows(f, ff) {
+// BC's casing string types, as an operator names them
+const CASING = { COND: "Conductor", SURF: "Surface", INTR: "Intermediate", PROD: "Production", LINE: "Liner", TUBE: "Tubing" };
+
+// "UNC" is uncemented (BCER's code list doesn't define it); "C 50 t" stays as filed
+function cementText(cement) {
+  if (!cement) return null;
+  return cement.split("; ").map(c => {
+    if (c === "UNC") return "uncemented";
+    return c;
+  }).join(", ");
+}
+
+// "114.3 mm L80 · 1,135–2,303 m · uncemented": a string's size, grade, its depth (a liner: top to shoe) and cement
+function stringText(s) {
+  const parts = [];
+  if (s.size_mm != null) parts.push([amount(s.size_mm, "mm", 1), s.grade].filter(Boolean).join(" "));
+  if (s.liner_top_md != null && s.shoe_md != null) parts.push(`${amount(s.liner_top_md)}–${amount(s.shoe_md, "m")}`);
+  else if (s.shoe_md != null) parts.push(`to ${amount(s.shoe_md, "m")}`);
+  const cement = cementText(s.cement);
+  if (cement) parts.push(cement);
+  return parts.join(" · ");
+}
+
+// A BC well's casing program, one row per string, shallowest first ("Production 2", when a type repeats)
+export function casingRows(strings) {
+  if (!strings) return [];
+  const seen = {};
+  return strings.map(s => {
+    seen[s.type] = (seen[s.type] || 0) + 1;
+    let label = CASING[s.type] || s.type || "String";
+    if (seen[s.type] > 1) label = `${label} ${seen[s.type]}`;
+    return [label, stringText(s)];
+  }).filter(([, v]) => v);
+}
+
+// The string a well produces through, for the Details panel: its liner when it ran one, else its deepest production
+// casing ("Liner 114.3 mm, 1,135–2,303 m")
+function casingBrief(strings) {
+  if (!strings || !strings.length) return null;
+  const liners = strings.filter(s => s.type === "LINE");
+  if (liners.length) return `Liner ${stringText(liners[liners.length - 1])}`;
+  const prod = strings.filter(s => s.type === "PROD");
+  if (prod.length) return stringText(prod[prod.length - 1]);
+  return null;
+}
+
+// The Details panel's few: drilled (spud, days), MD, rig, target, stages · treated, casing (BC), then frac water and
+// proppant
+export function briefRows(f, ff, casings) {
   let rows = [];
   if (f) {
     rows = [["Drilled", drilled(f)], ["MD", amount(f.td_m, "m")], ["Rig", f.rig], ["Target", target(f)],
             ["Stages", stagesText(f)]];
   }
+  rows.push(["Casing", casingBrief(casings)]);
   if (ff) rows.push(["Frac water", amount(ff.water_m3, "m³")], ["Proppant", proppantText(ff)]);
   return rows.filter(([, v]) => v != null && v !== "");
 }

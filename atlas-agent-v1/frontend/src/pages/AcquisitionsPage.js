@@ -10,8 +10,12 @@ import { namedRows } from "../utils/rows";
 import { monthLabel } from "../components/data/TimeSeriesChart";
 import { whole, signedPct } from "../components/data/units";
 import DealTimeline, { timelineMoves } from "../components/data/DealTimeline";
-import { getAcquisitions, getProduction } from "../api/client";
-import { ui } from "../styles/theme";
+import { downloadTransferWells, getAcquisitions, getProduction, getTransferWells } from "../api/client";
+import MoveAssets from "../components/data/MoveAssets";
+import { Download, Layers3 } from "lucide-react";
+import { toast } from "sonner";
+import Icon from "../components/common/Icon";
+import { ui, styleIf } from "../styles/theme";
 
 // Acquisitions: every operator move in Petrinex Facility Operator History (month × seller × buyer: asset transfers,
 // mergers, internal moves), for every operator or one target's company group. For moves inside the volume data, the
@@ -24,6 +28,16 @@ const pct = v => signedPct(v);
 const avg = v => whole(v);
 
 const col = (key, label, format, digits) => ({ key, label, value: r => r.get(key), format, digits });
+// The Assets filter: every move, or only those with wells (or pipelines at their wells' sites), by /data/acquisitions/wells
+const ASSETS = [["all", "All"], ["wells", "Wells"], ["pipelines", "Pipelines"]];
+const moveKey = (month, from, to) => `${month}|${from}|${to}`;
+// one row per well and move: its licence, surface location and the Alberta pipelines starting or ending there
+const WELL_COLUMNS = [
+  col("month", "Month", monthLabel), col("from_name", "Seller"), col("to_name", "Buyer"), col("province", "Prov."),
+  col("licence_number", "Licence"), col("surface_location", "Surface location"),
+  col("pipe_from", "Pipeline from"), col("pipe_to", "Pipeline to"), col("pipe_lines", "Licence-line"),
+  col("pipe_count", "Pipelines", whole, 0), col("licensee", "Licensee now"), col("side", "Now")];
+
 // Columns in groups (the table's header band; Columns shows or hides a group)
 const grouped = groups => groups.flatMap(([group, cols]) => cols.map(c => ({ ...c, group })));
 // The production comparison, in both tables; `before` names the first column (a move's "Before", a buyer's "Taken on")
@@ -100,8 +114,76 @@ export default function AcquisitionsPage({ status, dataVersion }) {
       .catch(() => { if (current) setProduction(null); });
     return () => { current = false; };
   }, [target, dataVersion]);
-  const moveColumns = useMemo(() => MOVE_COLUMNS.filter(c => data?.moves.fields.includes(c.key) || c.key === "kind"
-    || c.key === "province"), [data]);
+  const [assetsOf, setAssetsOf] = useState(null);  // the move whose wells and pipelines are open
+  const [asset, setAsset] = useState("all");        // the Assets filter
+  const [wellsData, setWellsData] = useState(null); // every move's wells (fetched with the operator's moves)
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setWellsData(null);
+    getTransferWells(target).then(d => { if (current) setWellsData(d); })
+      .catch(() => { if (current) setWellsData(null); });
+    return () => { current = false; };
+  }, [target, dataVersion]);
+  // each move's well and pipeline counts by its key
+  const counts = useMemo(() => {
+    const out = new Map();
+    namedRows(wellsData?.counts).forEach(r => out.set(moveKey(r.get("month"), r.get("from_ba"), r.get("to_ba")),
+      { wells: r.get("wells"), pipelines: r.get("pipelines") }));
+    return out;
+  }, [wellsData]);
+  // the filter's options with data (no data, no option)
+  const assetOptions = useMemo(() => {
+    const has = { all: true, wells: false, pipelines: false };
+    counts.forEach(c => {
+      if (c.wells) has.wells = true;
+      if (c.pipelines) has.pipelines = true;
+    });
+    return ASSETS.filter(([key]) => has[key]);
+  }, [counts]);
+  let assetOn = asset;  // an option the operator has no data for falls back to All
+  if (!assetOptions.some(([key]) => key === asset)) assetOn = "all";
+  const countOf = (r, what) => (counts.get(moveKey(r.get("month"), r.get("from_ba"), r.get("to_ba"))) || {})[what] || 0;
+  const shownMoves = useMemo(() => {
+    if (assetOn === "all") return moves;
+    return moves.filter(r => countOf(r, assetOn) > 0);
+  }, [moves, assetOn, counts]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const wellRows = useMemo(() => {
+    const rows = namedRows(wellsData?.wells);
+    if (assetOn === "pipelines") return rows.filter(r => r.get("pipe_count") > 0);
+    return rows;
+  }, [wellsData, assetOn]);
+  const saveWells = () => {
+    setSaving(true);
+    downloadTransferWells(target).catch(e => toast.error(`Download failed: ${e.message}`)).finally(() => setSaving(false));
+  };
+  // the moves' columns the data has, after an Assets button per move (its wells, pipelines and their licences)
+  const moveColumns = useMemo(() => {
+    // the cell's value is the move's key (plain text, so search, sort and filters work); the button looks the move up
+    const keyOf = r => `${r.get("month")}|${r.get("from_ba")}|${r.get("to_ba")}`;
+    const byKey = new Map(moves.map(r => [keyOf(r), r]));
+    const open = key => {
+      const r = byKey.get(key);
+      if (!r) return;
+      setAssetsOf({ month: r.get("month"), from_ba: r.get("from_ba"), to_ba: r.get("to_ba"),
+                    from_name: r.get("from_name"), to_name: r.get("to_name") });
+    };
+    const assets = { key: "assets", label: "Assets", tableOnly: true, value: keyOf,
+                     format: key => (
+                       <button type="button" style={s.assets} onClick={() => open(key)}>
+                         <Icon as={Layers3} size={13} />Wells
+                       </button>) };
+    const columns = [assets, ...MOVE_COLUMNS.filter(c => data?.moves.fields.includes(c.key) || c.key === "kind"
+      || c.key === "province")];
+    if (counts.size) {  // each move's wells and the pipelines at their sites, beside its facilities
+      const at = columns.findIndex(c => c.key === "facility_types") + 1;
+      columns.splice(at, 0,
+        { key: "wells", label: "Wells", group: "Facilities", value: r => countOf(r, "wells"), format: whole, digits: 0 },
+        { key: "pipelines", label: "Pipelines", group: "Facilities", value: r => countOf(r, "pipelines"), format: whole,
+          digits: 0 });
+    }
+    return columns;
+  }, [data, moves, counts]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const sum = data?.summary;
   const range = data?.range;
@@ -140,10 +222,35 @@ export default function AcquisitionsPage({ status, dataVersion }) {
             </Card>
           )}
 
+          {assetOptions.length > 1 && (
+            <div style={s.filter} role="group" aria-label="Assets">
+              <span style={ui.muted}>Assets</span>
+              {assetOptions.map(([key, label]) => (
+                <button key={key} type="button" aria-pressed={assetOn === key}
+                  style={styleIf(ui.chip, assetOn === key, ui.chipOn)} onClick={() => setAsset(key)}>{label}</button>
+              ))}
+            </div>
+          )}
+
           <Card title="Moves" aside={data.group_name && <span style={ui.muted}>{data.group_name}</span>}>
-            <DataTable key={target} columns={moveColumns} rows={moves} newestFirst collapsible={false} height={480}
-              file={fileName("acquisitions", slug)} />
+            <DataTable key={`${target}|${assetOn}`} columns={moveColumns} rows={shownMoves} newestFirst
+              collapsible={false} height={480} file={fileName("acquisitions", slug, assetOn)} />
           </Card>
+
+          {assetOn !== "all" && wellsData && (
+            <Card title="Wells" aside={(
+              <span style={s.aside}>
+                {wellsData.truncated && <span style={ui.muted}>Newest {whole(wellsData.wells.rows.length)} of {whole(wellsData.total)}</span>}
+                <button type="button" style={s.download} disabled={saving} onClick={saveWells}>
+                  <Icon as={Download} />CSV
+                </button>
+              </span>)}>
+              <DataTable key={`${target}|${assetOn}`} columns={WELL_COLUMNS} rows={wellRows}
+                collapsible={false} height={480} file={fileName("transferred_wells", slug, assetOn)} />
+            </Card>
+          )}
+
+          {assetsOf && <MoveAssets move={assetsOf} onClose={() => setAssetsOf(null)} />}
 
           {buyers.length > 0 && (
             <Card title="By buyer">
@@ -158,5 +265,9 @@ export default function AcquisitionsPage({ status, dataVersion }) {
 }
 
 const s = {
-  stack: { display: "flex", flexDirection: "column", gap: 16 }
+  stack: { display: "flex", flexDirection: "column", gap: 16 },
+  assets: { ...ui.linkBtn, fontSize: 12, whiteSpace: "nowrap" },
+  filter: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" },
+  aside: { display: "flex", alignItems: "center", gap: 12 },
+  download: { ...ui.button, ...ui.buttonSecondary, padding: "4px 10px", fontSize: 13 }
 };

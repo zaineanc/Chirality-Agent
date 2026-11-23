@@ -494,6 +494,36 @@ need a `RUN_LABELS` entry.
   Proppant; Details and More details show them (`utils/wellFacts.js fluidRows`, BC's proppant with "~"). The real
   database gets them on the next update (menu 3, or 10: unchecked sources). Tests `tests/test_frac_fluids.py`, test_map.
 
+- 2026-11-23: **BC casing programs and liners** (feedback: liner type). BCER `rules_version` 14 reads casings.csv
+  (already in drill_csv.zip) into `bc_casings`: one row per string (BCER lists a string once per cement entry; collapsed,
+  entries kept as "C 50 t; UNC", UNC shown as uncemented: not in BCER's code list), type COND / SURF / INTR / PROD /
+  LINE / TUBE, size, grade, shoe, liner top, joints, weight, date; `MIN_CASINGS` 50,000 (66,417 in the 2026-11 file).
+  Since 2023 only 6 liner strings vs ~5,400 production rows: most BC horizontals run production casing to TD, so the
+  production string is the answer for most wells. Map: `map_data._bc_casings` on `/map/detail` (`casings`), table
+  columns Prod. csg (mm) (deepest PROD / LINE) and Liner (mm); Details' "Casing" line (the liner, else the deepest
+  production string) and More details' Drilling page "Casing" section (`utils/wellFacts.js casingRows`). The real
+  database gets it on the next BCER update (rebuilt from bronze, no download). Test `test_bc.py` (+ helpers' casings).
+
+- 2026-11-23: **Transfers: each move's assets** (well licences, surface locations, pipeline from / to). The moves
+  table's first column is a Wells button (`tableOnly`: DataTable leaves it out of the CSV; its value is the move's key)
+  opening `components/data/MoveAssets.js`: `/data/acquisitions/assets?month&from_ba&to_ba` (`acquisitions.move_assets`)
+  = the move's facilities; the wells reporting to them (AB / SK: `well_infrastructure.linked_facility_id`; BC, no link:
+  wells at a facility's surface location, same normalized form) with licence, surface location, name, status, today's
+  licensee; the AB pipelines whose from or to is one of those wells' surface locations (licence-line, from, to,
+  substance, status, length, OD, licensee); each marked Now = Buyer / Seller / Other by company group (`_side`);
+  `ASSET_LIMIT` 20,000 a list, IN queries in chunks of 900. Figures line: facilities, wells and pipelines with how many
+  are the buyer's now. Test check on the copy (AB moves since 2023): 92.8% of linked wells and 84.1% of operating
+  pipelines at their sites licensed to the buyer. Today's licensee only (no licence-transfer dates). Test in test_gold.
+  The window's Download = `/data/acquisitions/assets.zip` (`move_assets_zip`: wells.csv, pipelines.csv, facilities.csv,
+  every row, readable headers); `_move_frames` gathers the frames for both. `api/client.js download(path, nameFn)` takes a
+  function for the file name, not a string.
+  Then **an Assets filter** (All / Wells / Pipelines chips above Moves; options only with data): `/data/acquisitions/wells`
+  (`acquisitions.well_transfers`) = one row per well and move: licence, surface location, the AB pipelines at that site
+  (Pipeline from / to / licence-lines, first `PIPES_PER_SITE` 10 joined "; ", plus the count), today's licensee and Now;
+  plus each move's well and pipeline counts (Moves gains Wells / Pipelines columns; a filter keeps moves with them). Worked
+  out once per facility_transfers load (`_well_transfers`, ~9 s, warmed at start); every operator = the newest
+  `WELL_ROWS` 20,000 rows on the page, `/data/acquisitions/wells.csv` = every row. Test in test_gold.
+
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use
   `sys.stdout.reconfigure(encoding="utf-8")` for non-ASCII output.

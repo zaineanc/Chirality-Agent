@@ -29,6 +29,7 @@ TABLES = {
     "ghgrp_emissions": ("Silver (cleaned sources)", ["ghgrp"], "ECCC GHGRP reported emissions per facility-year, Alberta and Saskatchewan"),
     "ghgrp_sources": ("Silver (cleaned sources)", ["ghgrp"], "ECCC GHGRP emissions by source (flaring, venting...)"),
     "federal_grants": ("Silver (cleaned sources)", ["federal_grants"], "Federal grants and contributions to operators"),
+    "bc_casings": ("Silver (cleaned sources)", ["bcer"], "BC Energy Regulator casing programs: every string a well ran (liners too)"),
     "aer_frac_disclosures": ("Silver (cleaned sources)", ["aer_frac"],
                              "AER frac disclosures: each well's water (m3) and proppant (t), as reported"),
     "bcer_frac_disclosures": ("Silver (cleaned sources)", ["bcer_frac"],

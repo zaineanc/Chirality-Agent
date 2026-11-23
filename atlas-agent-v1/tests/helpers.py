@@ -120,7 +120,7 @@ BCER_RECEIPT_HEADER = ["Fac Id Code", "Gas Prod Vol", "Lease Fuel", "Flared Gas"
 
 def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=(), w_status=(), drill_ev=(), compl_ev=(),
                     area=(), f_operator=(), facilities=(), f_receipt=(), wtr_inj=(), gas_inj=(), disposal=(), projects=(),
-                    codes=(), compl_wo=(), form_top=()):
+                    codes=(), compl_wo=(), form_top=(), casings=()):
     """BCER's drill_csv.zip with the members Atlas reads: real titles and headers, rows only where given.
     `f_receipt` = (facility code, period YYYYMM, flared, vented, lease fuel[, gas, oil, water produced]) rows (gas 100,
     oil and water 0 when left out); the other columns are made up.
@@ -129,7 +129,8 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
     `compl_wo` = (wa, event, date YYYYMMDD, sub-activity, formation, workover key[, top m, base m, summary]);
     `drill_ev` = (uwi, wa, event, spud[, rig release, TD m, contractor, TD UTM north, TD UTM east, directional flag]);
     `wells` = (location, name, wa, lat, long, directional, operator, area[, surface UTM north, east, zone (10)]); `form_top` =
-    (wa, drilling event, formation, measured top m, TVD top m). Short rows are padded with empty values."""
+    (wa, drilling event, formation, measured top m, TVD top m); `casings` = (wa, event, type, size mm, grade, shoe m,
+    liner top m, cement class, cement t, date YYYYMMDD). Short rows are padded with empty values."""
     pad = lambda rows, n: [tuple(r) + ("",) * (n - len(r)) for r in rows]
     import zipfile
     members = {
@@ -146,6 +147,12 @@ def _bcer_drill_zip(clients=BCER_CLIENTS, clients_title='"CLIENTS FILE"', wells=
         "form_top.csv": _bcer_csv('"FORM_TOP FILE"', ["UWI", "Wa_num", "Drillng_event_seq", "Oper_minstry_flag", "Formtn_code",
                                                       "Meas_formtn_top_depth", "Tvd_formtn_top_depth "],
                                   [("100", wa, ev, "O", form, md, tvd) for wa, ev, form, md, tvd in form_top]),
+        "casings.csv": _bcer_csv('"CASINGS FILE"', ["Uwi", "Wa Num", "Drillng Event Seq", "Casing Shoe Depth (m)",
+                                                    "Casing Grade Code", "Casing Size (mm)", "Cement Class Code",
+                                                    "Casing Liner Top Depth (m)", "Casing Type", "Casing Joint Qty",
+                                                    "Cement Vol (tonnes)", "Casing Weight (Kg/m)", "Casing Date"],
+                                 [("100", wa, ev, shoe, grade, size, cls, top, kind, "10", tonnes, "22.5", day)
+                                  for wa, ev, kind, size, grade, shoe, top, cls, tonnes, day in pad(casings, 10)]),
         "compl_ev.csv": _bcer_csv('"COMPL_EV FILE"', ["UWI", "Area_code", "Formtn_code", "Pool_seq", "Wa_num",
                                                       "Drillng_event_seq", "Compltn_event_seq"], compl_ev),
         "f_operator.csv": _bcer_csv('"F_OPERATOR FILE"', ["Fac Id Code", "Oper Id", "Fac Oper Eff Period",

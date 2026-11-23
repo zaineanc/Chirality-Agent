@@ -123,8 +123,9 @@ function Well({ d, siblings, onOpen, onClose, onMore, on3d, rate }) {
                    ["Fractured", fractured],
                    ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} />
       <Trend title="Production" months={p.months} values={boe} unit={rateUnit(rate)} digits={digits} />
-      {briefRows(d.drilling, d.frac_fluids).length > 0 && (
-        <div style={s.block}><div style={ui.label}>Drilling & completion</div><Rows rows={briefRows(d.drilling, d.frac_fluids)} /></div>
+      {briefRows(d.drilling, d.frac_fluids, d.casings).length > 0 && (
+        <div style={s.block}><div style={ui.label}>Drilling & completion</div>
+          <Rows rows={briefRows(d.drilling, d.frac_fluids, d.casings)} /></div>
       )}
       <WellFiles wellId={d.id} />
       <Links title="Same-point wells" onOpen={onOpen} items={siblings.map(wellLink)} />
