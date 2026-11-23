@@ -482,3 +482,30 @@ bcer_frac_disclosures = Table(
     Column("proppant_t", Float),          # estimated: water_m3 x proppant_pct / (total_pct - proppant_pct)
     PrimaryKeyConstraint("wa_num", "frac_date"),
 )
+
+# Silver: Crown petroleum and natural gas land sales (pipeline/step1_sources/land_sales.py), one row per parcel. Alberta:
+# Alberta Energy's public offering notices (land, hectares, zone rights) and sale results (status, bonus, $/ha, buyer), each
+# parcel drawn as its sections from the Alberta Township System; the next sales' parcels as "Offered". Saskatchewan: the
+# current dispositions that came from a sale (bonus bid in $/ha; the issue date stands for the sale) with their outlines.
+# Two sources share it by province (each replaces only its own rows).
+land_sale_parcels = Table(
+    "land_sale_parcels", metadata,
+    Column("province", String(2), nullable=False),
+    Column("parcel_id", String(40), nullable=False),     # AB "2026-11-18 A0065" (numbers repeat per sale); SK DISPID
+    Column("sale_date", String(10)),                     # AB the sale; SK the disposition's issue date
+    Column("parcel", String(20)),                        # as the province shows it (AB "A0065", SK "EL01385")
+    Column("contract_type", String(80)),                 # Lease, Licence; SK "Petroleum and Natural Gas Lease", ...
+    Column("region", String(60)),
+    Column("status", String(20)),                        # Sold, No bid, Offered, Pending, No result
+    Column("hectares", Float),
+    Column("bonus", Float),                              # $ in all
+    Column("per_ha", Float),                             # $ per hectare
+    Column("buyer", String(300)),                        # the winning bidder(s) (often a land broker), shares when split
+    Column("rights", String(400)),                       # the zones the rights cover
+    Column("lands", Text),                               # AB its sections ("W4 R10 T008: 20, 29"); SK its area
+    Column("geometry", Text),                            # JSON: a list of rings, each [[lon, lat], ...]
+    Column("lat", Float),
+    Column("lon", Float),
+    PrimaryKeyConstraint("province", "parcel_id"),
+    Index("ix_land_sale_parcels_date", "province", "sale_date"),
+)

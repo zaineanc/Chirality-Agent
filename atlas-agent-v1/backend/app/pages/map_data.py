@@ -1879,7 +1879,10 @@ def _records(df):
 
 def detail(kind, item_id):
     """One point's details and history: kind well (a map well id), facility (its Petrinex or BCER id), incident
-    ("source:id") or pipeline (its segment id); None if unknown."""
+    ("source:id"), pipeline (its segment id) or land_sale ("<province>|<parcel>"); None if unknown."""
+    if kind == "land_sale":   # its own table, not the map's cached frames
+        from .land_sales import detail as land_sale_detail
+        return _plain(land_sale_detail(item_id))
     d = _data()
     readers = {"well": _well_detail, "facility": _facility_detail, "incident": _incident_detail,
                "pipeline": _pipeline_detail}

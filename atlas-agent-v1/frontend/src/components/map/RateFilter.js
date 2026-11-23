@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { C, ui, styleIf } from "../../styles/theme";
-import { DAYS_PER_MONTH } from "../../utils/rate";
+import { BOE_D, DAYS_PER_MONTH } from "../../utils/rate";
 
 // Home's Filters: the wells' 12-month average rate as a range on a two-handle slider, and Top N (the N best wells by
 // that rate among what the other filters keep). The slider shows the map's production rate (Layers' Daily / Monthly:
@@ -8,13 +8,16 @@ import { DAYS_PER_MONTH } from "../../utils/rate";
 // wells are); its far left and far right ends are open ("any"). The range is applied when a handle is let go, always
 // in avg boe/d (a month's figure ÷ the average month's days), as "lo-hi" with either end open ("1000-" = 1,000+), the
 // form the backend takes (map_data._rate_range).
-//   rate / onRate: the range string (avg boe/d) or null; top / onTop: N or null; perMonth: the map shows boe/mo
+// The unit switch (avg boe/d | boe/mo) sets the map's Daily / Monthly too, so the slider and the map always agree.
+//   rate / onRate: the range string (avg boe/d) or null; top / onTop: N or null; perMonth: the map shows boe/mo;
+//   onUnit("day" | "month"): switch the unit (left out when not given)
 const STOPS = {
   day: [0, 50, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 5000],
   month: [0, 1500, 3000, 7500, 15000, 22500, 30000, 45000, 60000, 90000, 150000]
 };
 const LAST = STOPS.day.length - 1;
 const TOPS = [10, 25, 100];
+const UNITS = [["day", BOE_D], ["month", "boe/mo"]];
 
 // a stop in few characters: "750", "1.5k", "150k"
 function short(v) {
@@ -76,7 +79,7 @@ function rangeText(stops, lo, hi) {
   return `${stopLabel(stops, lo)} – ${stopLabel(stops, hi)}`;
 }
 
-export default function RateFilter({ rate, onRate, top, onTop, perMonth = false }) {
+export default function RateFilter({ rate, onRate, top, onTop, perMonth = false, onUnit = null }) {
   let stops = STOPS.day;
   if (perMonth) stops = STOPS.month;
   const [range, setRange] = useState(stopsOf(stops, rate, perMonth));  // follows the handles while they move
@@ -101,7 +104,20 @@ export default function RateFilter({ rate, onRate, top, onTop, perMonth = false 
     <>
       <div style={s.head}>
         <span style={s.value} aria-live="polite">{rangeText(stops, lo, hi)}</span>
-        {rate && <button type="button" style={s.clear} onClick={() => onRate(null)}>Clear</button>}
+        <span style={s.headEnd}>
+          {rate && <button type="button" style={s.clear} onClick={() => onRate(null)}>Clear</button>}
+          {onUnit && (
+            <span style={s.units} role="group" aria-label="Rate unit">
+              {UNITS.map(([key, label]) => {
+                const on = (key === "month") === perMonth;
+                return (
+                  <button key={key} type="button" aria-pressed={on} style={styleIf(s.unit, on, ui.chipOn)}
+                    onClick={() => { if (!on) onUnit(key); }}>{label}</button>
+                );
+              })}
+            </span>
+          )}
+        </span>
       </div>
       <div style={s.slider} className="rate-slider">
         <div style={s.track} />
@@ -132,6 +148,9 @@ const s = {
   head: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 },
   value: { fontSize: 13, fontWeight: 600, color: C.text, fontVariantNumeric: "tabular-nums" },
   clear: { ...ui.linkBtn, fontSize: 12 },
+  headEnd: { display: "flex", alignItems: "center", gap: 8 },
+  units: { display: "flex", gap: 4 },
+  unit: { ...ui.chip, padding: "1px 7px", fontSize: 11 },
   // the two range inputs lie on one track; only their thumbs take the pointer (global.css .rate-slider)
   slider: { position: "relative", height: THUMB + 4, margin: `0 ${THUMB / 2}px` },
   track: { position: "absolute", left: 0, right: 0, top: "50%", height: 4, marginTop: -2, borderRadius: 2,

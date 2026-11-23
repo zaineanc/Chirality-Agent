@@ -86,6 +86,15 @@ export const PIPELINE_STATUS = [
   ["other", "Other"]
 ];
 
+// Crown land sales (Home's "Land sales" layer; AB and SK): sold parcels filled by $/ha in one hue, light to dark (violet:
+// no other layer uses it); offered parcels (the next sales) a dashed outline only; no bid / no result a faint grey.
+export const LAND_SALE_BANDS = [[0, "< 100", "#efe3ff"], [100, "100–500", "#d4b8f5"], [500, "500–1k", "#b48be6"],
+                                [1000, "1k–3k", "#9160d2"], [3000, "3k+", "#6d3bb3"]];
+export const LAND_SALE_OFFERED = "#f2f2f2";
+export const LAND_SALE_UNSOLD = "#8a94a0";
+// which sales the layer shows: the next ones (offered), the latest sale month, the last 12 months, everything
+export const LAND_SALE_PERIODS = [["next", "Next"], ["month", "Month"], ["year", "Year"], ["all", "All"]];
+
 export const FACILITY_COLOUR = "#FFD757";   // gold squares (a different shape from wells)
 export const INCIDENT_COLOUR = "#e66767";
 export const DORMANT_COLOUR = "#c98500";     // a ring around the well

@@ -8,7 +8,6 @@ import SearchBox from "../components/map/SearchBox";
 import MapTable from "../components/map/MapTable";
 import { OperatorPicker, FormationPicker, FieldPicker, StepThrough, TickPicker } from "../components/map/MapPicker";
 import RateFilter from "../components/map/RateFilter";
-import { rateUnit } from "../utils/rate";
 import StatusPanel from "../components/home/StatusPanel";
 import ComparePanel, { compareScopes } from "../components/home/ComparePanel";
 import AboutPanel from "../components/home/AboutPanel";
@@ -16,8 +15,8 @@ import ReportComposer from "../components/run/ReportComposer";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { namedRows } from "../utils/rows";
-import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapGrid, getMapStep, postMapSelection, postMapCompareArea, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
-import { STATUS, OPERATOR_COLOURS, OPERATOR_SHAPES, FACILITY_STATUS, PIPELINE_STATUS } from "../constants/map";
+import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapGrid, getLandSaleProvinces, getLandSales, getMapStep, postMapSelection, postMapCompareArea, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
+import { STATUS, OPERATOR_COLOURS, OPERATOR_SHAPES, FACILITY_STATUS, PIPELINE_STATUS, LAND_SALE_PERIODS } from "../constants/map";
 import { C, ui, styleIf } from "../styles/theme";
 import { useTheme } from "../hooks/useTheme";
 import { BookOpen, FileText, GitCompareArrows, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
@@ -37,7 +36,36 @@ import InfoTip from "../components/common/InfoTip";
 // PROTOTYPE: the 3D well view (three.js) loads only when opened, so the map page doesn't carry it
 // loaded on demand; reloads the page once if this tab predates a rebuild (the file was renamed)
 const Well3DView = lazyWithReload(() => import("../components/map/Well3DView"));
-const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "borders", "grid"];
+const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "borders", "grid", "land_sales"];
+// Land sales: the period chips' filters on a parcel's status (s) and sale date (d); "all" = no filter
+const SOLD_OR_NOT = ["!=", ["get", "s"], "Offered"];
+// the ISO date n months before today
+const monthsAgo = n => {
+  const d = new Date();
+  d.setMonth(d.getMonth() - n);
+  return d.toISOString().slice(0, 10);
+};
+// a period's start (ISO date) for the sales held: the latest sale's month, or the last 12 months
+function periodStart(period, latest) {
+  if (period === "month" && latest) return `${latest.slice(0, 7)}-01`;
+  if (period === "year") return monthsAgo(12);
+  return null;
+}
+// the map's filter for a period, and the same test on one feature's properties (the layer's count)
+function landFilterOf(period, latest) {
+  if (period === "next") return ["==", ["get", "s"], "Offered"];
+  const start = periodStart(period, latest);
+  if (!start) return null;
+  return ["all", SOLD_OR_NOT, [">=", ["coalesce", ["get", "d"], ""], start]];
+}
+function inLandPeriod(p, period, latest) {
+  if (period === "next") return p.s === "Offered";
+  const start = periodStart(period, latest);
+  if (!start) return true;
+  return p.s !== "Offered" && (p.d || "") >= start;
+}
+// a parcel's outline rings as selection shapes ([lon, lat] corners, the closing corner dropped)
+const ringShapes = rings => rings.filter(r => r.length > 3).map(r => r.slice(0, -1));
 const POINT_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];  // asked for per view
 const VIEW_WAIT = 200;  // ms after the map stops before asking for the points in its view
 // The map's provinces: one at a time (each regulator's data in one view, and fewer points to draw), BC first on opening
@@ -87,7 +115,7 @@ const demoLegs = ({ lat, lon }) => [[lon, lat], [lon + 0.036, lat], [lon + 0.036
 const demoBox = ({ lat, lon }) => [[lon - DEMO_BOX.lon, lat - DEMO_BOX.lat], [lon + DEMO_BOX.lon, lat - DEMO_BOX.lat],
                                    [lon + DEMO_BOX.lon, lat + DEMO_BOX.lat], [lon - DEMO_BOX.lon, lat + DEMO_BOX.lat]];
 const FIRST_SHOW = { wells: true, facilities: FIRST_TYPE !== "wells", incidents: false, dormant: false, moves: false,
-                     pipelines: false, borders: true, grid: false };
+                     pipelines: false, borders: true, grid: false, land_sales: false };
 
 // demo: the guided demo's run, current step (steps.js), the operator it runs as and the WA number of that operator's well
 // it follows ({ run, step, operator, well }), null outside it; onDemo starts it
@@ -145,6 +173,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [pipes, setPipes] = useState({ key: null, data: null });    // the view's pipelines, asked for when the layer is on
   const [pipeError, setPipeError] = useState(null);
   const [grid, setGrid] = useState(null);                            // the township grid, asked for once when switched on
+  const [landProvinces, setLandProvinces] = useState(null);         // { AB: parcels, SK: parcels }: where land sales are
+  const [landData, setLandData] = useState({});                      // each province's parcels, asked for when shown
+  const [landPeriod, setLandPeriod] = useRemembered("atlas.map.landPeriod", "year");
   const [colourBy, setColourBy] = useState("status");
   const [statuses, setStatuses] = useState(FIRST_STATUSES);
   const [facilityStatuses, setFacilityStatuses] = useState(ALL_FACILITY_STATUSES);
@@ -253,6 +284,36 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     }, VIEW_WAIT);
     return () => { control.abort(); clearTimeout(timer); };
   }, [show.pipelines, pipeKey]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    let current = true;
+    getLandSaleProvinces().then(d => { if (current) setLandProvinces(d); }).catch(() => { if (current) setLandProvinces({}); });
+    return () => { current = false; };
+  }, []);
+  // the land sale provinces the map shows (one, or every one with sales while all provinces are on)
+  const landShown = useMemo(() => Object.keys(landProvinces || {}).filter(p => !mapProvince || p === mapProvince),
+                            [landProvinces, mapProvince]);
+  useEffect(() => {
+    if (!show.land_sales) return;
+    let current = true;
+    landShown.filter(p => !landData[p]).forEach(p => getLandSales(p)
+      .then(d => { if (current) setLandData(all => ({ ...all, [p]: d })); })
+      .catch(e => { if (current) setError(e.message); }));
+    return () => { current = false; };
+  }, [show.land_sales, landShown]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // the parcels shown, the periods they offer (Next only with parcels on offer) and the chosen one's filter and count
+  const land = useMemo(() => {
+    const parts = landShown.map(p => landData[p]).filter(Boolean);
+    const latest = parts.map(d => d.sales?.[0]).filter(Boolean).sort().pop() || null;
+    const periods = LAND_SALE_PERIODS.filter(([k]) => k !== "next" || parts.some(d => d.offered?.length));
+    let period = landPeriod;
+    if (!periods.some(([k]) => k === period)) period = "year";
+    const features = parts.flatMap(d => d.features);
+    return { geojson: { type: "FeatureCollection", features }, periods, period, filter: landFilterOf(period, latest),
+             count: features.filter(f => inLandPeriod(f.properties, period, latest)).length, loaded: parts.length > 0 };
+  }, [landShown, landData, landPeriod]);
+  let landCount = null;  // the layer row's count, once its parcels are in
+  if (land.loaded) landCount = land.count;
 
   useEffect(() => {
     if (!show.grid || grid) return;
@@ -519,6 +580,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     if (!pickedTargets.length || !raw) return SHOWN_LAYERS;
     return SHOWN_LAYERS.filter(k => raw[k] == null || raw[k] + (summary.unplaced?.[k] || 0) > 0);
   }, [summary, pickedTargets.length]);
+  // land sales only where a province shown has them
+  const layersShown = useMemo(() => shownLayers.filter(k => k !== "land_sales" || landShown.length > 0),
+                              [shownLayers, landShown]);
   // Compare: while two operators are picked, each one's wells as the map shows them (the same filters and layers)
   const comparing = pickedTargets.length === 2 && operators.length === 2;
   const compareQuery = { target: pickedTargets, statuses: [...statuses], province: mapProvince, formation, field, rate: rateRange, top,
@@ -611,7 +675,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   }, [picked, related, places]);
   // the picked point's place: from the map's layers, else from its details (a point outside the view)
   let focus = null;
-  if (picked) {
+  if (picked && picked.kind !== "land_sale") {  // a parcel is outlined instead
     const place = places.get(`${picked.kind}:${picked.id}`);
     if (place) focus = place;
     else if (detail.data?.kind === picked.kind && detail.data.lat != null) {
@@ -822,8 +886,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} /></div>}
       {(!summary || summary.fields?.length > 0 || field) && <div style={s.field}><span style={ui.label}>Field</span>
         <FieldPicker fields={summary?.fields} value={field} onChange={setField} /></div>}
-      {show.wells && <div style={s.field}><span style={ui.label}>Rate · {rateUnit(rate)}, 12-mo</span>
-        <RateFilter rate={rateRange} onRate={setRateRange} top={top} onTop={setTop} perMonth={rate === "month"} /></div>}
+      {show.wells && <div style={s.field}><span style={ui.label}>Rate · 12-mo</span>
+        <RateFilter rate={rateRange} onRate={setRateRange} top={top} onTop={setTop} perMonth={rate === "month"}
+          onUnit={setRate} /></div>}
       <div style={s.field}><span style={ui.label}>Search</span>
         <SearchBox target={target} province={mapProvince} preset={demoSearch} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} /></div>
       <div style={s.field}><span style={ui.label}>Select</span>
@@ -851,7 +916,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     if (detail.data?.kind === "well" && wells3d.has(picked.id)) on3d = () => setMore("well3d");
     side = (
       <DetailPanel detail={detail.data} loading={detail.loading} error={detail.error} siblings={siblings} rate={rate}
-        onOpen={(kind, id) => setPicked({ kind, id })} onMore={onMoreDetail} on3d={on3d} />
+        onOpen={(kind, id) => setPicked({ kind, id })} onMore={onMoreDetail} on3d={on3d}
+        onSelectArea={rings => { setShapes(ringShapes(rings)); openPanel("selection"); }} />
     );
   } else {
     side = (
@@ -883,12 +949,13 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     );
   }
   const layers = (
-    <LayerRail layers={shownLayers} counts={counts} show={show} onShow={setShow} colourBy={colourBy}
+    <LayerRail layers={layersShown} counts={{ ...counts, land_sales: landCount }} show={show} onShow={setShow} colourBy={colourBy}
       onColourBy={c => { autoColour.current = false; setColourBy(c); }} statuses={statuses} onStatuses={setStatuses} operators={operators}
       basemap={basemap} onBasemap={setBasemap} floating facilityStatuses={facilityStatuses}
       onFacilityStatuses={setFacilityStatuses} pipelineStatuses={pipelineStatuses} onPipelineStatuses={setPipelineStatuses}
       firstStatuses={[...FIRST_STATUSES]} onReset={resetLayers} atDefault={layersAtDefault} rate={rate} onRate={setRate}
-      names={names || FIRST_NAMES} onNames={setNames} />
+      names={names || FIRST_NAMES} onNames={setNames} landPeriod={land.period} onLandPeriod={setLandPeriod}
+      landPeriods={land.periods} />
   );
   let mapPipelines = null;
   if (show.pipelines) mapPipelines = pipes.data;
@@ -903,6 +970,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   }
   let pickedPipe = null;
   if (picked?.kind === "pipeline") pickedPipe = picked.id;
+  let pickedLand = null;  // the land sale parcel picked: outlined on the map
+  if (picked?.kind === "land_sale") pickedLand = picked.id;
   // the map frames its points clear of the side panel and the table drawer (on a phone: an even margin)
   let fitPadding = 24;
   if (!phone) {
@@ -922,7 +991,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
         operatorColours={operatorColours} altCodes={altCodes} measure={demoMeasure} statuses={statuses} selected={mapSelected} shapes={mapShapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={onShape}
         onDrawCancel={onDrawCancel} visible={visible} basemap={basemap} related={related}
-        pickedPipe={pickedPipe} links={links} fitPadding={fitPadding} />
+        pickedPipe={pickedPipe} links={links} fitPadding={fitPadding} landSales={land.geojson} landFilter={land.filter}
+        pickedLand={pickedLand} />
       {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{noDataWhere}</div>}
       {show.pipelines && pipes.data?.partial && (
         <div className="home-note">Longest {pipes.data.features.length.toLocaleString()} of {pipes.data.total.toLocaleString()} pipelines · zoom in for all</div>

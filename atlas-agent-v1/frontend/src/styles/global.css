@@ -221,6 +221,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .side-rail-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 /* lit: something to look at there (a selection on the map): a dot beside the icon (SideNav) and the icon in ink */
 .side-rail-button.lit { color: var(--ink); }
+/* selected and lit (Details with a well picked): the selected look wins, or the ink icon vanishes on the ink fill */
+.side-rail-button.lit[aria-pressed="true"] { color: var(--on-ink); }
 /* the rail's last button (the guided demo) sits at its bottom, apart from the panels */
 .side-rail .side-rail-footer { margin-top: auto; }
 /* the demo's Play countdown: fills once over the time a step shows */

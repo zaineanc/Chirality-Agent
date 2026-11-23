@@ -2,29 +2,34 @@ import React from "react";
 import Sparkline from "../data/Sparkline";
 import { STATUS } from "../../constants/map";
 import { C, ui } from "../../styles/theme";
-import { Box, Maximize2, X } from "lucide-react";
+import { Box, Maximize2, SquareDashedMousePointer, X } from "lucide-react";
 import Icon from "../common/Icon";
 import WellFiles from "./WellFiles";
 import { briefRows } from "../../utils/wellFacts";
 import { monthAtRate, rateUnit } from "../../utils/rate";
 
-// The right-hand panel for one clicked point: a well, a facility or a pipeline incident (GET /map/detail). Related points
+// The right-hand panel for one clicked point: a well, a facility, a pipeline, an incident or a Crown land sale parcel
+// (GET /map/detail; a parcel's "Wells inside" selects its outline as an area, onSelectArea(rings)). Related points
 // (a well's facilities and nearby incidents, a facility's wells) are links that open their own details.
 // a number with thousands separators, "—" when missing
 const num = (v, digits = 0) => {
   if (v == null) return "—";
   return Number(v).toLocaleString(undefined, { maximumFractionDigits: digits });
 };
+// "water injected" → "Water injected" (labels are written as they show; "Bonus/ha" keeps its lower case)
+const sentenceCase = text => text.charAt(0).toUpperCase() + text.slice(1);
 const statusLabel = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));
 const PRECISION = { "NTS unit": "approx. (NTS unit)", section: "approx. (section)", township: "approx. (township)" };
 
-export default function DetailPanel({ detail, loading, error, onOpen, onClose, onMore, on3d, siblings = [], rate = "day" }) {
+export default function DetailPanel({ detail, loading, error, onOpen, onClose, onMore, on3d, siblings = [], rate = "day",
+                                     onSelectArea = null }) {
   if (loading && !detail) return <Panel onClose={onClose}><div style={ui.muted}>Loading…</div></Panel>;
   if (error) return <Panel onClose={onClose}><div style={ui.alert}>{error}</div></Panel>;
   if (!detail) return null;
   if (detail.kind === "well") return <Well d={detail} siblings={siblings} onOpen={onOpen} onClose={onClose} onMore={onMore} on3d={on3d} rate={rate} />;
   if (detail.kind === "facility") return <Facility d={detail} onOpen={onOpen} onClose={onClose} onMore={onMore} />;
   if (detail.kind === "pipeline") return <Pipeline d={detail} onClose={onClose} />;
+  if (detail.kind === "land_sale") return <LandSale d={detail} onClose={onClose} onSelectArea={onSelectArea} />;
   return <Incident d={detail} onClose={onClose} />;
 }
 
@@ -121,7 +126,7 @@ function Well({ d, siblings, onOpen, onClose, onMore, on3d, rate }) {
                    ["Location", d.location], ["Group", d.group], ["Spud", d.spud_dates?.join(", ")],
                    [dormantLabel, d.dormant?.dormancy_date],
                    ["Fractured", fractured],
-                   ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} />
+                   ...Object.entries(d.injection || {}).map(([k, v]) => [sentenceCase(k.replace("_", " ")), num(v)])]} />
       <Trend title="Production" months={p.months} values={boe} unit={rateUnit(rate)} digits={digits} />
       {briefRows(d.drilling, d.frac_fluids, d.casings).length > 0 && (
         <div style={s.block}><div style={ui.label}>Drilling & completion</div>
@@ -196,6 +201,45 @@ function Pipeline({ d, onClose }) {
   );
 }
 
+// "$512,000" (none when missing)
+const dollars = v => {
+  if (v == null) return null;
+  return `$${num(v)}`;
+};
+const PROVINCE_NAME = { AB: "Alberta", SK: "Saskatchewan" };
+
+function LandSale({ d, onClose, onSelectArea }) {
+  // Saskatchewan names who holds the disposition now (it may have changed hands since); Alberta the sale's bidder
+  let holderLabel = "Buyer";
+  let dateLabel = "Sale";
+  if (d.province === "SK") {
+    holderLabel = "Holder";
+    dateLabel = "Issued";
+  }
+  let perHa = null;
+  if (d.per_ha != null) perHa = `$${num(d.per_ha, 2)}`;
+  let hectares = null;
+  if (d.hectares != null) hectares = `${num(d.hectares, 1)} ha`;
+  const canSelect = onSelectArea && d.rings?.length > 0;
+  let lands = d.lands;  // Saskatchewan gives only an area, the same as the region
+  if (lands === d.region) lands = null;
+  return (
+    <Panel title={`Parcel ${d.parcel}`} sub={`${dateLabel} ${d.sale_date || ""} · ${PROVINCE_NAME[d.province] || d.province}`}
+      onClose={onClose}>
+      {canSelect && (
+        <div style={s.actions}>
+          <button type="button" style={s.more} onClick={() => onSelectArea(d.rings)}>
+            <Icon as={SquareDashedMousePointer} />Wells inside
+          </button>
+        </div>
+      )}
+      <Rows rows={[["Status", d.status], [holderLabel, d.buyer], ["Bonus", dollars(d.bonus)], ["Bonus/ha", perHa],
+                   ["Area", hectares], ["Type", d.contract_type], ["Rights", d.rights], ["Lands", lands],
+                   ["Region", d.region]]} />
+    </Panel>
+  );
+}
+
 function Incident({ d, onClose }) {
   // AER gives each volume's unit; BC's are m³; Saskatchewan's records don't say
   let unitText = " (no unit)";
@@ -223,7 +267,7 @@ const s = {
   title: { margin: 0, fontSize: 18, color: C.text, fontWeight: 700, overflowWrap: "anywhere" },
   close: { background: "none", border: "none", color: C.muted, fontSize: 22, lineHeight: 1, cursor: "pointer", padding: 0 },
   rows: { display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: 0, fontSize: 13 },
-  dt: { color: C.muted, textTransform: "capitalize" },
+  dt: { color: C.muted },
   dd: { margin: 0, color: C.text, overflowWrap: "anywhere" },
   block: { display: "flex", flexDirection: "column", gap: 4 },
   trendValue: { fontSize: 20, color: C.text, fontWeight: 700, fontVariantNumeric: "tabular-nums" },

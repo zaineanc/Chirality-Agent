@@ -11,7 +11,7 @@ import {
   SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION, SATELLITE_TILES,
   SATELLITE_MAX_ZOOM, SATELLITE_ATTRIBUTION, RELATED_COLOUR, GRID_COLOUR, ATS_DETAIL_TILES, ATS_DETAIL_FROM, ALBERTA_BOUNDS,
   GRID_ATTRIBUTION,
-  BORDER_COLOUR } from "../../constants/map";
+  BORDER_COLOUR, LAND_SALE_BANDS, LAND_SALE_OFFERED, LAND_SALE_UNSOLD } from "../../constants/map";
 
 // The map (MapLibre GL, drawn on the graphics card): one GeoJSON source per layer, built once per data load; colour,
 // filters, the selection outline and drawn shapes change paint properties and filters only, never the data.
@@ -29,7 +29,23 @@ const nameText = { "text-font": ["Noto Sans Regular"], "text-size": 10, "text-pa
 const namePaint = { "text-color": "#d3dbe4", "text-halo-color": "#0b0f14", "text-halo-width": 1.4,
                     "text-opacity": ["interpolate", ["linear"], ["zoom"], OPERATOR_LABELS_FROM, 0, OPERATOR_LABELS_FROM + 0.5, 0.9] };
 const CLICKABLE = [["incidents", "incident"], ["facilities", "facility"], ["moves", "facility"],
-                   ["wells", "well"], ["wells-alt", "well"], ["dormant", "well"], ["pipelines", "pipeline"], ["pipelines-old", "pipeline"]];
+                   ["wells", "well"], ["wells-alt", "well"], ["dormant", "well"], ["pipelines", "pipeline"], ["pipelines-old", "pipeline"],
+                   ["land-sales-fill", "land_sale"]];  // last: a parcel's area gives way to anything drawn on it
+const LAND_LAYERS = ["land-sales-fill", "land-sales-line", "land-sales-offered", "land-sales-picked"];
+const OFFERED = ["==", ["get", "s"], "Offered"];
+// a sold parcel's fill by its $/ha band; any other status a faint grey (offered ones are near-clear: outline only)
+const LAND_FILL = ["case", ["==", ["get", "s"], "Sold"],
+                   ["step", ["coalesce", ["get", "h"], 0], ...LAND_SALE_BANDS.flatMap(([at, , c], i) => {
+                     if (i) return [at, c];
+                     return [c];
+                   })],
+                   OFFERED, LAND_SALE_OFFERED, LAND_SALE_UNSOLD];
+const LAND_OPACITY = ["case", ["==", ["get", "s"], "Sold"], 0.55, OFFERED, 0.06, 0.25];
+// "$2,000/ha" (none without a bid)
+const perHa = h => {
+  if (h == null) return "";
+  return ` · $${Math.round(h).toLocaleString()}/ha`;
+};
 
 function features(table, idField = "id") {
   return {
@@ -284,7 +300,8 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                                   statuses, selected, shapes, drawing, flyTo, focus, onPick, onShape, onDrawCancel,
                                   visible = true, fitPadding = FIT_PADDING, basemap = "dark",
                                   related = [], pickedPipe = null, links = null, rate = "day",
-                                  names = { wells: true, facilities: true, pipelines: true }, altCodes = null, measure = null }) {
+                                  names = { wells: true, facilities: true, pipelines: true }, altCodes = null, measure = null,
+                                  landSales = null, landFilter = null, pickedLand = null }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
@@ -365,6 +382,16 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                              "text-size": ["interpolate", ["linear"], ["zoom"], 8.5, 10, 12, 13] },
                    paint: { "text-color": GRID_COLOUR, "text-halo-color": "#0b0f14", "text-halo-width": 1.4,
                             "text-opacity": 0.85 } });
+      // Crown land sale parcels over the grid, under the selection and every point
+      m.addSource("land-sales", { type: "geojson", data: empty });
+      m.addLayer({ id: "land-sales-fill", type: "fill", source: "land-sales", layout: { visibility: "none" },
+                   paint: { "fill-color": LAND_FILL, "fill-opacity": LAND_OPACITY } });
+      m.addLayer({ id: "land-sales-line", type: "line", source: "land-sales", filter: ["!", OFFERED], layout: { visibility: "none" },
+                   paint: { "line-color": LAND_FILL, "line-width": r(0.4, 1.2), "line-opacity": 0.9 } });
+      m.addLayer({ id: "land-sales-offered", type: "line", source: "land-sales", filter: OFFERED, layout: { visibility: "none" },
+                   paint: { "line-color": LAND_SALE_OFFERED, "line-width": r(0.8, 1.8), "line-dasharray": [2, 1.5] } });
+      m.addLayer({ id: "land-sales-picked", type: "line", source: "land-sales", filter: ["==", ["get", "_id"], ""],
+                   layout: { visibility: "none" }, paint: { "line-color": SELECTION_COLOUR, "line-width": r(2, 3.5) } });
       m.addLayer({ id: "shapes-fill", type: "fill", source: "shapes", paint: { "fill-color": SELECTION_COLOUR, "fill-opacity": 0.08 } });
       m.addLayer({ id: "shapes-line", type: "line", source: "shapes", paint: { "line-color": SELECTION_COLOUR, "line-width": 2 } });
       m.addSource("pipelines", { type: "geojson", data: empty });
@@ -636,6 +663,8 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
         line = `${p.type || "Pipeline"} · ${p.operator_name || ""} · ${km} km${statusText}`;
       } else if (hit.kind === "incident") {
         line = `${p.date || ""} · ${p.product || "Incident"}`;
+      } else if (hit.kind === "land_sale") {
+        line = `${p.s} · ${p.d || ""}${perHa(p.h)}`;
       } else if (hit.f.layer.id === "moves") {
         line = `${p.month}: ${p.from} → ${p.to}`;
       } else if (hit.kind === "facility") {
@@ -738,6 +767,16 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     m.getSource("pipe-highlight").setData(pipeHighlight(pipeById.current.get(pickedPipe)));
   }), [pickedPipe, pipelines]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => whenReady(m => m.getSource("survey-grid").setData(grid || empty)), [grid]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => whenReady(m => m.getSource("land-sales").setData(landSales || empty)), [landSales]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // the period shown (Home's filter expression; none = every parcel), each layer keeping its own status filter
+  useEffect(() => whenReady(m => {
+    const within = landFilter || ["has", "_id"];
+    m.setFilter("land-sales-fill", within);
+    m.setFilter("land-sales-line", ["all", within, ["!", OFFERED]]);
+    m.setFilter("land-sales-offered", ["all", within, OFFERED]);
+  }), [landFilter]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => whenReady(m => m.setFilter("land-sales-picked", ["==", ["get", "_id"], pickedLand || ""])),
+            [pickedLand]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
     SOURCES.forEach(id => m.setLayoutProperty(id, "visibility", visibility(show[id])));
@@ -746,6 +785,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       .forEach(id => m.setLayoutProperty(id, "visibility", visibility(show.pipelines)));
     ["survey-grid", "survey-grid-labels", "ats-detail"]
       .forEach(id => m.setLayoutProperty(id, "visibility", visibility(show.grid)));
+    LAND_LAYERS.forEach(id => m.setLayoutProperty(id, "visibility", visibility(show.land_sales)));
     ["borders-province", "borders-country"]
       .forEach(id => m.getLayer(id) && m.setLayoutProperty(id, "visibility", visibility(show.borders)));
     m.setLayoutProperty("selected", "visibility", visibility(show.wells));

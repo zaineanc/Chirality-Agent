@@ -3,7 +3,7 @@ import { BOE_D } from "../../utils/rate";
 import { markStyle } from "../../constants/map";
 import { Check, ChevronDown, ChevronRight, EyeOff, RotateCcw } from "lucide-react";
 import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR, PIPELINE_COLOUR, GRID_COLOUR, BORDER_COLOUR,
-         FACILITY_STATUS, PIPELINE_STATUS } from "../../constants/map";
+         FACILITY_STATUS, PIPELINE_STATUS, LAND_SALE_BANDS, LAND_SALE_OFFERED, LAND_SALE_UNSOLD } from "../../constants/map";
 import { C, R, ui, styleIf } from "../../styles/theme";
 import Icon from "../common/Icon";
 import useRemembered from "../../hooks/useRemembered";
@@ -27,12 +27,15 @@ export const LAYERS = [
   ["moves", "Op. changes", { border: `2px solid ${MOVE_COLOUR}`, borderRadius: "50%" }],
   ["pipelines", "Pipelines", { height: 3, background: PIPELINE_COLOUR, alignSelf: "center", width: 14 }],
   ["borders", "Borders", { height: 2, background: BORDER_COLOUR, alignSelf: "center", width: 14 }],
-  ["grid", "Grid", { border: `1px solid ${GRID_COLOUR}`, background: `linear-gradient(${GRID_COLOUR}, ${GRID_COLOUR}) center / 1px 100% no-repeat` }]
+  ["grid", "Grid", { border: `1px solid ${GRID_COLOUR}`, background: `linear-gradient(${GRID_COLOUR}, ${GRID_COLOUR}) center / 1px 100% no-repeat` }],
+  ["land_sales", "Land sales", { background: LAND_SALE_BANDS[3][2], border: `1px solid ${LAND_SALE_BANDS[1][2]}`,
+                                 boxSizing: "border-box" }]
 ];
 const GROUPS = [["points", "Wells/fac.", ["wells", "facilities"]],
                 ["activity", "Activity", ["incidents", "dormant", "moves"]],
-                ["lines", "Lines", ["pipelines", "borders", "grid"]]];
-const WITH_OPTIONS = ["wells", "facilities", "pipelines"];
+                ["lines", "Lines", ["pipelines", "borders", "grid"]],
+                ["land", "Land", ["land_sales"]]];
+const WITH_OPTIONS = ["wells", "facilities", "pipelines", "land_sales"];
 const NAME_LAYERS = [["wells", "Wells"], ["facilities", "Facilities"], ["pipelines", "Pipelines"]];
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
 const BASEMAPS = [["satellite", "Satellite"], ["dark", "Dark"], ["light", "Light"], ["none", "None"]];
@@ -108,7 +111,8 @@ function Segmented({ options, value, onChange, label }) {
 export default function LayerRail({ layers, counts, show, onShow, colourBy, onColourBy, statuses, onStatuses, operators,
                                    floating = false, basemap = "satellite", onBasemap, facilityStatuses,
                                    onFacilityStatuses, pipelineStatuses, onPipelineStatuses, firstStatuses, onReset, atDefault = true,
-                                   rate = "day", onRate, names, onNames }) {
+                                   rate = "day", onRate, names, onNames, landPeriod = "year", onLandPeriod,
+                                   landPeriods = [] }) {
   const [folded, setFolded] = useRemembered("atlas.map.layerGroupsFolded", []);   // groups folded away
   const [opened, setOpened] = useRemembered("atlas.map.layerOptions", ["wells"]);  // layers whose options are open
   const [kindsOpen, setKindsOpen] = useState(false);                                // the facility marker key
@@ -133,6 +137,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
     }
     if (key === "facilities" && facilityStatuses) return ofText(facilityStatuses.size, FACILITY_STATUS.length, "statuses");
     if (key === "pipelines" && pipelineStatuses) return ofText(pipelineStatuses.size, PIPELINE_STATUS.length, "statuses");
+    if (key === "land_sales") return landPeriods.find(([k]) => k === landPeriod)?.[1] || null;
     return null;
   };
 
@@ -198,6 +203,32 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
         </>
       );
     }
+    if (key === "land_sales") return (
+      <>
+        {landPeriods.length > 1 && <Segmented label="Sales shown" options={landPeriods} value={landPeriod}
+          onChange={onLandPeriod} />}
+        <div style={s.ticks}>
+          {LAND_SALE_BANDS.map(([, label, c]) => (
+            <div key={label} style={s.keyRow}>
+              <span style={{ ...s.landSwatch, background: c }} aria-hidden="true" />
+              <span style={s.name}>{label}</span>
+            </div>
+          ))}
+          <span style={s.unit}>$/ha bonus</span>
+          <div style={s.keyRow}>
+            <span style={{ ...s.landSwatch, background: LAND_SALE_UNSOLD, opacity: 0.6 }} aria-hidden="true" />
+            <span style={s.name}>No bid</span>
+          </div>
+          {landPeriods.some(([k]) => k === "next") && (
+            <div style={s.keyRow}>
+              <span style={{ ...s.landSwatch, background: "transparent", border: `1.5px dashed ${LAND_SALE_OFFERED}` }}
+                aria-hidden="true" />
+              <span style={s.name}>Offered</span>
+            </div>
+          )}
+        </div>
+      </>
+    );
     if (key === "pipelines") return (
       <>
         {pipelineStatuses && <StatusTicks groups={PIPELINE_STATUS} chosen={pipelineStatuses} onChange={onPipelineStatuses}
@@ -406,6 +437,7 @@ const s = {
   keyRow: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, padding: "3px 0", minWidth: 0 },
   dot: { width: 10, height: 10, borderRadius: "50%", flex: "none" },
   unit: { fontSize: 12, color: C.muted, marginTop: 2 },
+  landSwatch: { width: 14, height: 10, borderRadius: 2, flex: "none", boxSizing: "border-box" },
   line: { width: 18, height: 0, display: "inline-block" },
   lineKey: { display: "flex", gap: 14, flexWrap: "wrap", padding: "2px 0" },
   kinds: { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "4px 8px", paddingBottom: 2 },

@@ -113,6 +113,38 @@ export const SOURCES = [
     files: [{ label: "Summary chemical and water use (CSV)", url: "https://static.aer.ca/prd/documents/by-topic/hydraulic-fracturing/SummaryChemical-WaterUse.csv" }]
   },
   {
+    name: "Alberta P&NG public offerings and results",
+    short: "Land sales (AB)",
+    feeds: ["acquisitions"],
+    regions: ["Alberta"],
+    provider: "Government of Alberta (Alberta Energy)",
+    site: "https://content2.energy.alberta.ca/petroleum-and-natural-gas-tenure-public-offerings-and-results",
+    summary: "Every Crown P&NG sale since 2024: what was offered, who bought it, for how much.",
+    contains: ["Each parcel: lands (sections, quarters, LSDs), hectares, lease or licence, zone rights",
+               "Results: status, bonus, $/ha, the bidder (often a land broker)",
+               "The next sales' parcels as offered"],
+    usedFor: "Home's Land sales layer: parcels by $/ha, a parcel's Details, the wells inside it",
+    updates: "XML per sale, every two weeks",
+    citedAs: [],
+    notes: "Outlines from the Alberta Township System (Open Government Licence – Alberta). Non-commercial use with credit.",
+    files: []
+  },
+  {
+    name: "Saskatchewan petroleum dispositions",
+    short: "Land sales (SK)",
+    feeds: ["acquisitions"],
+    regions: ["Saskatchewan"],
+    provider: "Government of Saskatchewan",
+    site: "https://gis.saskatchewan.ca/arcgis/rest/services/Economy/Petroleum/MapServer/7",
+    summary: "Current dispositions won at Crown sales, with their bonus bid.",
+    contains: ["Each disposition: type, issue date, holder(s), hectares, bonus bid ($/ha), rights, outline"],
+    usedFor: "Home's Land sales layer (Saskatchewan)",
+    updates: "Map service, after each sale (about every two months)",
+    citedAs: [],
+    notes: "Only dispositions still in force; holders today, not always the sale's bidder. Standard Unrestricted Use Data Licence v2.0.",
+    files: []
+  },
+  {
     name: "AER in-situ performance presentations",
     short: "In-situ decks",
     feeds: ["technology", "emissions", "water", "priorities"],

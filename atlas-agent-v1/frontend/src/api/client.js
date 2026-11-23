@@ -75,6 +75,9 @@ export const sendErrorReport = () => {
 // combined numbers (`body` = {wells, facilities, shapes, target}) or its CSV zip
 // Every Dominion Land Survey township's outline and label (Alberta's and Canada's official grids)
 export const getMapGrid = () => request("/map/grid");
+// Crown land sales: which provinces have them ({ AB: parcels, SK: parcels }), and one province's parcels as GeoJSON
+export const getLandSaleProvinces = () => request("/map/land-sales/provinces");
+export const getLandSales = province => request(`/map/land-sales?province=${encodeURIComponent(province)}`);
 // The points in a view: { wells, facilities, incidents, dormant, moves } compact, or `grids` of counts when a layer has too
 // many; bbox = [west, south, east, north]
 // `target` (the map's operators: a name or a list) goes as repeated parameters (names may hold commas); other lists

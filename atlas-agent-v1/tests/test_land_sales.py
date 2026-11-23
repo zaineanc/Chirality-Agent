@@ -1,0 +1,107 @@
+"""Crown land sales (pipeline/step1_sources/land_sales.py, app/pages/land_sales.py): Alberta's notices and results joined
+by parcel with their outlines, Saskatchewan's dispositions, the map's GeoJSON and a parcel's details. Made-up files in
+the provinces' formats; no downloads."""
+import gzip
+import json
+from datetime import date, timedelta
+from backend.pipeline.step1_sources import land_sales as L
+
+NOTICE = """<?xml version="1.0" encoding="utf-8"?>
+<PublicOfferingNotice xmlns="http://tempuri.org/PON.xsd">
+  <MineralType>PETROLEUM AND NATURAL GAS</MineralType>
+  <SaleDate>{date}</SaleDate>
+  <Schedule><ContractType>LEASE</ContractType><Region><Name>PLAINS</Name>
+    <Contract><ContractNo>A0001</ContractNo><Hectares>256</Hectares>
+      <Tract><TractNo>0</TractNo>
+        <LandDescription><Land><LandKey>41000820</LandKey></Land></LandDescription>
+        <ZoneDescription><Line><Qualifier>BELOW THE BASE OF THE</Qualifier><ZoneName>SECOND WHITE SPECKS</ZoneName></Line>
+          <Line><Qualifier>TO</Qualifier><ZoneName>BASEMENT</ZoneName></Line></ZoneDescription></Tract></Contract>
+    <Contract><ContractNo>A0002</ContractNo><Hectares>128</Hectares>
+      <Tract><TractNo>0</TractNo>
+        <LandDescription><Land><LandKey>40802128SE</LandKey></Land><Land><LandKey>4090152802</LandKey></Land></LandDescription>
+        <ZoneDescription><Line><Qualifier>FROM</Qualifier><ZoneName>SURFACE</ZoneName></Line></ZoneDescription></Tract></Contract>
+  </Region></Schedule>
+</PublicOfferingNotice>"""
+RESULTS = """<ROOT><MineralType>PETROLEUM AND NATURAL GAS<SaleDate>2026/11/18
+<Parcel><ParcelNumber>0001</ParcelNumber><Region>PLAINS REGION</Region><ContractFlag>A</ContractFlag><Status>ACCEPTED</Status>
+<Bonus>512000.00</Bonus><DollarPerHectare>2000.00</DollarPerHectare>
+<Clients><ClientName>BROKER LTD.</ClientName><Percentage>60.0000000</Percentage></Clients>
+<Clients><ClientName>OTHER LTD.</ClientName><Percentage>40.0000000</Percentage></Clients></Parcel>
+<Parcel><ParcelNumber>0002</ParcelNumber><ContractFlag>A</ContractFlag><Status>NO OFFERS</Status><Bonus>0</Bonus>
+<DollarPerHectare>0</DollarPerHectare></Parcel>
+</SaleDate></MineralType></ROOT>"""
+SQUARE = [[[-111.3, 49.6], [-111.2, 49.6], [-111.2, 49.7], [-111.3, 49.7], [-111.3, 49.6]]]
+
+
+def test_land_keys_and_their_ats_parts():
+    assert L.land_key("41000820") == "41000820"
+    assert L.land_key("40802128SE") == "40802128SE"
+    assert L.land_key("4030373510NE") == "4030373510", "a part of an LSD is drawn as its LSD"
+    assert L.land_key("") is None and L.land_key("ABC") is None
+    assert L._ats_part("41000820") == ("section", "410008200")
+    assert L._ats_part("40802128SE") == ("quarter", "40802128500")
+    assert L._ats_part("4090152802") == ("lsd", "40901528020")
+
+
+def test_ab_parcels_join_the_notice_results_and_outlines():
+    sections = {"41000820": SQUARE, "40802128SE": SQUARE, "4090152802": SQUARE}
+    raw = {"20261118PON.xml": NOTICE.format(date="2026-11-18").encode(), "20261118PSR.xml": RESULTS.encode(),
+           L.AB_SECTIONS: json.dumps(sections).encode()}
+    d = L.ab_parcels(raw).set_index("parcel")
+    sold = d.loc["A0001"]
+    assert (sold.status, sold.bonus, sold.per_ha, sold.hectares) == ("Sold", 512000.0, 2000.0, 256.0)
+    assert sold.buyer == "BROKER LTD. (60%); OTHER LTD. (40%)"
+    assert sold.rights == "Below the base of the Second White Specks to Basement"
+    assert sold.lands == "W4 R10 T008: 20" and sold.parcel_id == "2026-11-18 A0001"
+    assert len(json.loads(sold.geometry)) == 1 and abs(sold.lat - 49.64) < 0.01
+    unsold = d.loc["A0002"]
+    assert unsold.status == "No bid" and unsold.lands == "W4 R8 T021: SE 28; W4 R9 T015: LSD 2-28"
+    assert len(json.loads(unsold.geometry)) == 2, "a quarter and an LSD, each its own outline"
+
+
+def test_ab_status_before_results():
+    soon = (date.today() + timedelta(days=20)).isoformat()
+    past = (date.today() - timedelta(days=3)).isoformat()
+    raw = {f"{soon.replace('-', '')}PON.xml": NOTICE.format(date=soon).encode(),
+           f"{past.replace('-', '')}PON.xml": NOTICE.format(date=past).encode()}
+    d = L.ab_parcels(raw)
+    assert set(d[d.sale_date == soon].status) == {"Offered"}
+    assert set(d[d.sale_date == past].status) == {"Pending"}, "held, results not posted yet"
+
+
+def test_ab_sale_ids_from_the_page():
+    page = (b"<a href='/download/?s=png&amp;id=20261118PSR&amp;ft=.xml'></a>"
+            b"<a href='/download/?s=png&amp;id=20270113PON&amp;ft=.xml'></a>"
+            b"<a href='/download/?s=oil&amp;id=20261118PSR&amp;ft=.xml'></a>")
+    assert L.ab_sale_ids(page) == {"notices": ["20270113"], "results": ["20261118"]}
+
+
+def test_sk_parcels_bonus_is_per_hectare():
+    features = [{"attributes": {"DISPID": "EL01385", "DISPTYPE": "Petroleum and Natural Gas EL", "ISSUEDATE": 1791244800000,
+                                "LESSEES": "A LTD. [1] - 50.00000%, B INC. [2] - 50.00000%", "GEOAREA": "Estevan",
+                                "BONUSBID": 1000.0, "DSTRATRGHT": "TOP SURFACE to TOP PRECAMBRIAN", "PARCELHECT": 2.5},
+                 "geometry": {"rings": SQUARE}}]
+    d = L.sk_parcels(json.dumps(features).encode()).iloc[0]
+    assert (d.per_ha, d.bonus, d.status, d.sale_date) == (1000.0, 2500.0, "Sold", "2026-10-06")
+    assert d.buyer == "A LTD. (50%); B INC. (50%)"
+    assert d.rights == "Top Surface to Top Precambrian"
+
+
+def test_map_layer_and_details(tmp_path, monkeypatch):
+    from backend import db
+    from backend.app.pages import land_sales as page
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'land.db').as_posix()}")
+    monkeypatch.setattr(page, "get_engine", lambda: engine)
+    monkeypatch.setattr(page, "_cache", {})
+    raw = {"20261118PON.xml": NOTICE.format(date="2026-11-18").encode(), "20261118PSR.xml": RESULTS.encode(),
+           L.AB_SECTIONS: json.dumps({"41000820": SQUARE}).encode()}
+    with engine.begin() as conn:
+        L.ab_parcels(raw).to_sql("land_sale_parcels", conn, if_exists="append", index=False)
+    assert page.provinces() == {"AB": 2}
+    body = json.loads(gzip.decompress(page.geojson_gzip("AB")))
+    assert [f["properties"] for f in body["features"]] == [{"_id": "AB|2026-11-18 A0001", "s": "Sold", "d": "2026-11-18",
+                                                            "h": 2000.0}], "a parcel without an outline isn't drawn"
+    assert body["sales"] == ["2026-11-18"] and body["offered"] == []
+    found = page.detail("AB|2026-11-18 A0001")
+    assert found["kind"] == "land_sale" and found["rings"] == SQUARE and found["buyer"].startswith("BROKER")
+    assert page.detail("AB|nope") is None

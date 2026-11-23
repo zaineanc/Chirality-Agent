@@ -93,6 +93,9 @@ If a step fails, explain it using the README's troubleshooting table and ask bef
 - **Frac water and proppant (since 2026-11-23):** `aer_frac_disclosures` (AER SummaryChemical-WaterUse.csv: per
   disclosure water m3 and proppant t as reported) and `bcer_frac_disclosures` (BCER FracFocus export, `200:2::CSV`: water
   m3 and proppant as a mass share; tonnes estimated). Source module `pipeline/step1_sources/frac_fluids.py`.
+- **Land sales (since 2026-11-23):** `land_sale_parcels` (AB: Alberta Energy's P&NG offering notices + results since 2024,
+  parcels drawn as their ATS sections / quarters / LSDs, the next sales "Offered"; SK: current dispositions with a bonus
+  bid, $/ha, issue date as sale date, today's holder). Sources `ab_land_sales`, `sk_land_sales` (`land_sales.py`).
 - **Federal:** ECCC GHGRP emissions, federal grants.
 - Not in the data: SK facility list and regulator releases, BC spills at wells/facilities, BC fuel gas, BC land
   rights (removed 2026-11-09), operational priorities (`NOT_IN_DATA` in `backend/report/prompt.py`). Formations are
@@ -456,7 +459,7 @@ need a `RUN_LABELS` entry.
   (`components/map/RateFilter.js`, shown with the wells layer): Rate = the 12-mo average (avg boe/d, `boe_day`) as "lo-hi"
   on a two-handle slider (stops 0, 50, 100, 250, 500, 750, 1k, 1.5k, 2k, 3k, 5k+; the ends are open; applied when a
   handle is let go; thumbs styled in `global.css .rate-slider`); it shows the map's Daily / Monthly unit (`perMonth`: boe/mo
-  stops 0, 1.5k, 3k, 7.5k, 15k, 22.5k, 30k, 45k, 60k, 90k, 150k+) but always sends avg boe/d (÷ `DAYS_PER_MONTH`)
+  stops 0, 1.5k, 3k, 7.5k, 15k, 22.5k, 30k, 45k, 60k, 90k, 150k+) (an avg boe/d | boe/mo switch in the filter sets it, since 2026-11-23) but always sends avg boe/d (÷ `DAYS_PER_MONTH`)
   with either end open (at least lo, below hi); Top 10 / 25 / 100 =
   the N best wells by that rate among the operator's (Compare: both operators') wells in the province kept by formation,
   field and rate, ignoring the status ticks and the view (`TOP_MAX` 1000; never-produced wells don't count). Both ride
@@ -524,6 +527,16 @@ need a `RUN_LABELS` entry.
   plus each move's well and pipeline counts (Moves gains Wells / Pipelines columns; a filter keeps moves with them). Worked
   out once per facility_transfers load (`_well_transfers`, ~9 s, warmed at start); every operator = the newest
   `WELL_ROWS` 20,000 rows on the page, `/data/acquisitions/wells.csv` = every row. Test in test_gold.
+
+- 2026-11-23: **Land sales layer** (feedback). Home's Layers → Land: parcels filled by bonus $/ha (`LAND_SALE_BANDS`,
+  violet; no bid grey; offered = dashed outline), periods Next / Month / Year / All (`atlas.map.landPeriod`); offered only
+  where a province shown has sales (`/map/land-sales/provinces`; BC has none: its sale files are internal use only). Route
+  `/map/land-sales?province=` (gzipped GeoJSON, `app/pages/land_sales.py`, cached per load); `/map/detail` kind `land_sale`
+  (id "<province>|<parcel_id>"): Details = status, buyer (SK holder), bonus, $/ha, area, type, rights, lands, and
+  **Wells inside** (the outline becomes the selection's areas: Selection shows its wells, production, More details). Checked
+  on the copy: AB 3,642 parcels (69 sales, $993 M), SK 10,358 ($1.58 B; bid x ha = the Province's $29 M for 2026-10). AB's
+  first load ~2 min (sections fetched once into bronze `sections.json`). Licences: AB non-commercial with credit, ATS OGL-AB,
+  SK Standard Unrestricted Use v2.0. Tests `tests/test_land_sales.py`. The real database gets it on the next update.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use
