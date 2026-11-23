@@ -18,12 +18,16 @@ const COLUMNS = {
   wells: [["label", "Well", "go"], ["name", "Name", "go"], ["operator_name", "Operator"], ["status", "Status"],
           ["spud", "Spud"], ["direction", "Dir."], ["fluid", "Fluid"], ["field", "Field"], ["formation", "Formation"],
           ["pool", "Pool"], ["province", "Province"], ["boe_day", BOE_D, "number"], ["boe_12m", "12-mo boe", "number"],
+          // BC's drilling and completion facts (left out when no row on the page has them)
+          ["md", "MD (m)", "number"], ["reach", "Reach (m)", "number"], ["drill_days", "Drill days", "number"],
+          ["drill_rate", "m/day", "number"], ["stages", "Stages", "number"], ["treated", "Treated (m)", "number"],
+          ["frac_water", "Frac water (m³)", "number"], ["proppant", "Proppant (t)", "number"],
           ["inactive", "Inactive"], ["location", "Location", "go"]],
   facilities: [["id", "Facility", "go"], ["name", "Name", "go"], ["type", "Type"], ["operator_name", "Operator"],
                ["status", "Status"], ["province", "Province"], ["location", "Location", "go"]]
 };
 const NOUN = { wells: "wells", facilities: "facilities" };
-const LARGEST_FIRST = ["boe_day", "boe_12m", "spud"];   // the first click sorts these largest / latest first
+const LARGEST_FIRST = ["boe_day", "boe_12m", "spud", "md", "reach", "drill_rate", "stages", "treated", "frac_water", "proppant"];   // the first click sorts these largest / latest first
 const STATUS_OF = Object.fromEntries(STATUS.map(([k, label, colour]) => [k, [label, colour]]));
 const WAIT = 200;  // ms after the view stops moving before asking again (only with "Only what's in view")
 

@@ -127,6 +127,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 1500px) { .topnav-links a { padding: 0 9px !important; } .topnav { gap: 18px !important; } }
 /* under 1440 px the Chirality logo at the bar's end gives its room to the page links */
 @media (max-width: 1440px) { .topnav-logo { display: none !important; } }
+/* the top bar's page icons (constants/pages.js icon): the links tighten as the window narrows, and below 1360 px the
+   icons go so every page still fits */
+@media (max-width: 1700px) { .topnav-links a { padding: 0 8px !important; gap: 5px !important; } }
+@media (max-width: 1560px) { .topnav-links a { padding: 0 6px !important; } }
+@media (max-width: 1360px) { .topnav-icon { display: none !important; } .topnav-links a { padding: 0 9px !important; } }
 @media (max-width: 640px) {
   .topnav { position: static; gap: 12px !important; padding: 0 12px !important; }
   .section-nav { top: 0; }

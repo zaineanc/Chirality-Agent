@@ -44,6 +44,7 @@ export default function TopNav({ active, badges = {}, overMap = false, bell = nu
             <React.Fragment key={page.key}>
               {newGroup && <span style={s.divider} aria-hidden="true" />}
               <a href={`#/${page.path}`} style={look} aria-current={ariaCurrent}>
+                {page.icon && <span className="topnav-icon" style={s.icon}><Icon as={page.icon} size={14} /></span>}
                 {page.label}
                 {badges[page.key] && <span style={s.navBadge}>{badges[page.key]}</span>}
               </a>
@@ -79,8 +80,9 @@ const s = {
   overMap: { background: C.float, backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)" },
   brand: { display: "flex", alignItems: "center", alignSelf: "center", textDecoration: "none" },
   nav: { display: "flex", alignItems: "stretch", gap: 4, flex: 1 },
+  icon: { display: "inline-flex", opacity: 0.85 },
   link: {
-    display: "flex", alignItems: "center", gap: 8, padding: "0 12px", fontSize: 14, fontWeight: 500, color: C.muted,
+    display: "flex", alignItems: "center", gap: 6, padding: "0 12px", fontSize: 14, fontWeight: 500, color: C.muted,
     textDecoration: "none", whiteSpace: "nowrap"
   },
   divider: { alignSelf: "center", width: 1, height: 18, background: C.line, margin: "0 4px", flex: "none" },

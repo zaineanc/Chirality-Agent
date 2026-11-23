@@ -39,6 +39,14 @@ def _wells():
         forms = dict(conn.execute(select(bc_codes.c.code, bc_codes.c.description).where(bc_codes.c.table_id == "FORT")).all())
         legal = dict(conn.execute(select(business_associates.c.ba_code, business_associates.c.legal_name)).all())
         groups = _group_names(conn)
+    m = derive(m)
+    m["well_name"] = m.wa_num.map(names)
+    return m, forms, legal, groups
+
+
+def derive(m):
+    """bc_well_metrics rows with every metric worked out (NaN where a well lacks it): the Benchmarks page's, and the
+    map's well Details and table (map_data._bc_facts), so they always agree."""
     f = lambda c: pd.to_numeric(m[c], errors="coerce")
     day = lambda c: pd.to_datetime(m[c], errors="coerce")
     stages = f("frac_stages").where(lambda v: v > 0)
@@ -55,8 +63,7 @@ def _wells():
     m["metres_per_day"] = m.td_m / m.days_per_well
     m["days_per_1000m"] = m.days_per_well / m.td_m.where(m.td_m > 0) * 1000
     m["frac_days"] = frac_days.where(frac_days > 0)
-    m["well_name"] = m.wa_num.map(names)
-    return m, forms, legal, groups
+    return m
 
 
 def _placed(med, values, better):

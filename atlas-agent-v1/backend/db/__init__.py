@@ -11,7 +11,8 @@ from .tables_sources import (ghgrp_emissions, ghgrp_sources, well_infrastructure
                              bc_completions, bc_frac_stages, bc_well_metrics, bc_codes, bc_well_locations, bc_facilities, bc_incidents, bc_pipelines,
                              bc_dormant_wells, ab_well_locations, ab_facility_locations,
                              ab_release_locations, ab_pipelines, sk_well_locations, sk_incidents, sk_pipelines,
-                             facility_operator_history, business_associates, federal_grants)
+                             facility_operator_history, business_associates, federal_grants, aer_frac_disclosures,
+                             bcer_frac_disclosures)
 from .tables_companies import (company_links, companies, company_identifiers)
 from .tables_conformed import (incident_events, well_locations, facility_locations, pipeline_segments,
                                inactive_well_events)

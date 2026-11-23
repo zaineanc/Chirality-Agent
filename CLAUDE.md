@@ -89,7 +89,10 @@ If a step fails, explain it using the README's troubleshooting table and ask bef
   facilities, pipeline incidents, dormant wells, pipelines. Since 2026-11-13 also `bc_frac_stages` (every frac stage,
   all years) and `bc_well_metrics` (one row per well: drilling days, depth, reach, rig, pad and campaign days per well,
   target formation and top, stages, treated length, first 6/12 producing months from history since 2007). No proppant
-  or fluid volumes are public. Design: `docs/research/2026-11-13-bc-drilling-completions-benchmark.md` (on disk only).
+  or fluid volumes are in BCER's main files. Design: `docs/research/2026-11-13-bc-drilling-completions-benchmark.md` (on disk only).
+- **Frac water and proppant (since 2026-11-23):** `aer_frac_disclosures` (AER SummaryChemical-WaterUse.csv: per
+  disclosure water m3 and proppant t as reported) and `bcer_frac_disclosures` (BCER FracFocus export, `200:2::CSV`: water
+  m3 and proppant as a mass share; tonnes estimated). Source module `pipeline/step1_sources/frac_fluids.py`.
 - **Federal:** ECCC GHGRP emissions, federal grants.
 - Not in the data: SK facility list and regulator releases, BC spills at wells/facilities, BC fuel gas, BC land
   rights (removed 2026-11-09), operational priorities (`NOT_IN_DATA` in `backend/report/prompt.py`). Formations are
@@ -465,6 +468,31 @@ need a `RUN_LABELS` entry.
   `iris.bcogc.ca/download/hydraulic_fracture_csv.zip` (not opened yet). BCER's drill_csv.zip also holds unread
   casings (liners), abandonment plugs, tests, pay zones, cores and analyses. Land sales: AB results CSV / notice XML
   every ~2 weeks, BC .rpt + shapefile every ~2 months, SK PDFs only; none under an open licence (ask before automating).
+
+- 2026-11-23: **BC drilling and completion facts on the map, and a Liability page** (feedback items we could do with
+  data already in Atlas). `bc_benchmark.derive(m)` now works out every bc_well_metrics metric for Benchmarks *and* the map
+  (`map_data._bc_facts`, read once per map cache; a reach longer than MD is dropped as a bad coordinate): a BC well's
+  `/map/detail` carries `drilling` (spud, RR, drill days, days/well, MD, reach, m/day, days/1000 m, rig, contractor, target
+  formation and top, stages, treated, spacing, frac dates and days, stages/day, RR to frac, first prod., 12-mo boe and per
+  100 m, water/boe, pad wells); Details shows a short block, More details a **Drilling** page (`utils/wellFacts.js`); the
+  map table gains MD, Reach, Drill days, m/day, Stages, Treated ("@<fact>" columns; hidden on pages without BC rows).
+  Selection More details gains **Liability** (`_liability`): its inactive (AB, with non-compliant) and dormant (BC) wells,
+  median years inactive, 10+ yrs, the holders, the 50 longest inactive. Tests in `tests/test_map.py`.
+
+- 2026-11-23: **Top bar icons** (`constants/pages.js` `icon`, 14 px, `.topnav-icon`): links tighten under 1700 / 1560
+  px and the icons go under 1360 px so all nine pages fit (measured: no clipping 1366–1920).
+- 2026-11-23: **Frac water and proppant, two new sources** (`frac_fluids.py`: `AERFracSource` key `aer_frac`,
+  `BCERFracSource` key `bcer_frac`, last in `SOURCES`, in `update_log.SOURCES` and the "pipeline" group; catalogue
+  entries; Sources page entries). fracfocus.ca's own terms forbid copying, so the regulators' files are used (same
+  internal, credited footing as their other data). AB: one row per ingredient; water = the carrier's water rows, proppant
+  = Proppant components in metric tonnes, each component counted once; proppant over 2,000 t a stage or 100,000 t dropped
+  as a unit slip (`rules_version` 2); ~27% of AB disclosures have no water (N2 / CO2 / oil carriers). BC: proppant t =
+  water m3 × proppant % ÷ (total % − proppant %) (water filed under varied purposes; some filings add to 200%), only when
+  proppant is 0.1–60% of the total (92% of disclosures). DB copy load: AB 36,835 disclosures (median 3,907 m3, 650 t),
+  BC 6,820 (median 14,588 m3, ~2,684 t). Map: `map_data._frac_fluids` (water and proppant summed per well, stages the
+  largest disclosed: a second filing repeats them) on `/map/detail` (`frac_fluids`) and as table columns Frac water,
+  Proppant; Details and More details show them (`utils/wellFacts.js fluidRows`, BC's proppant with "~"). The real
+  database gets them on the next update (menu 3, or 10: unchecked sources). Tests `tests/test_frac_fluids.py`, test_map.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

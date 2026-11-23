@@ -9,6 +9,7 @@ import { STATUS, markStyle } from "../../constants/map";
 import { postMapSelectionDetails, postMapCompare } from "../../api/client";
 import { DEAL_FACILITIES } from "../../utils/deals";
 import { BOE_D } from "../../utils/rate";
+import { drillingRows, completionRows, fluidRows } from "../../utils/wellFacts";
 import AlignedChart from "../home/AlignedChart";
 import { FigureTable, PlaceLine, Legend as SideLegend, figureRows, alignedMeasures, alignedSides, alignedUnit, sideTitle,
          MEASURES } from "../home/compareFigures";
@@ -514,6 +515,11 @@ function wellView(d) {
         ["Spud", d.spud_dates?.join(", ")], [dormantLabel, d.dormant?.dormancy_date],
         ["Fractured", fractured],
         ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} /> },
+      // BC's drilling and completion facts (a page left out for a well without them)
+      { title: "Drilling", page: "Drilling", size: drillingRows(d.drilling).length,
+        render: () => <Rows rows={drillingRows(d.drilling)} /> },
+      { title: "Completion & results", page: "Drilling", size: completionRows(d.drilling).length + fluidRows(d.frac_fluids).length,
+        render: () => <Rows rows={[...completionRows(d.drilling), ...fluidRows(d.frac_fluids)]} /> },
       { title: "Site facilities", page: "Nearby", size: d.facilities.length, render: onOpen => <List items={d.facilities.map(f => (
         <button type="button" style={s.link} onClick={() => onOpen("facility", f.id)}>{f.name || f.id} ({f.id})</button>))} /> },
       { title: "Incidents ≤1 km", page: "Nearby", size: d.incidents_nearby.length, render: onOpen => <List items={d.incidents_nearby.map(i => (
@@ -587,6 +593,8 @@ const volumeText = i => {
 
 function selectionView(result, x) {
   const t = result?.totals || {};
+  // older answers (a backend before the liability block) have none: an empty one hides the page
+  const liability = x.liability || { wells: 0, by_operator: [], oldest: [] };
   const m = x.monthly;
   const months = m.months;
   const last = months.length - 1;
@@ -668,6 +676,19 @@ function selectionView(result, x) {
         <><button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("incident", i.id)}>
           {i.date} · {i.product || "Incident"}</button>
           <span style={ui.muted}>{volumeText(i)}</span></>))} /> },
+      // inactive (AB) and dormant (BC) wells in the selection: the liability side of an acquisition
+      { title: "Inactive & dormant", page: "Liability", size: liability.wells, render: () => <Rows rows={liabilityRows(liability)} /> },
+      { title: "Held by", page: "Liability", size: liability.by_operator.length, render: () => <List items={liability.by_operator.map(([name, n]) => (
+        <><span style={s.grow}>{name}</span><span style={s.value}>{num(n)}</span></>))} /> },
+      { title: "Longest inactive", page: "Liability", size: liability.oldest.length, render: onOpen => <List rowHeight={40} items={liability.oldest.map(([id, name, op, since, kind, status]) => (
+        <><span style={s.stackCell}>
+            <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name}</button>
+            <span style={s.subLine}>{op}</span>
+          </span>
+          <span style={{ ...s.stackCell, alignItems: "flex-end" }}>
+            <span style={s.value}>{since || "—"}</span>
+            <span style={s.subLine}>{inactiveNote(kind, status)}</span>
+          </span></>))} /> },
       { title: "Op. changes since 2022", page: "Op. changes", size: x.moves.length, render: () => <List items={x.moves.slice().reverse().map(mv => (
         <><span style={s.grow}>{mv.from_name || mv.from} → {mv.to_name || mv.to}</span>
           <span style={ui.muted}>{monthLabel(mv.month)} · {num(mv.facilities)}</span></>))} /> }
@@ -897,6 +918,27 @@ function OperatorWells({ o, picked, onOpen }) {
   );
 }
 
+// The selection's inactive and dormant wells in figures: how many (Alberta's, its non-compliant ones, BC's), and how
+// long they have been inactive
+function liabilityRows(l) {
+  const rows = [["Wells", num(l.wells)]];
+  if (l.ab_inactive) rows.push(["AB inactive", num(l.ab_inactive)]);
+  if (l.ab_non_compliant) rows.push(["AB non-compliant", num(l.ab_non_compliant)]);
+  if (l.bc_dormant) rows.push(["BC dormant", num(l.bc_dormant)]);
+  if (l.median_years != null) rows.push(["Median years inactive", num(l.median_years, 1)]);
+  if (l.over_10_years) rows.push(["Inactive 10+ yrs", num(l.over_10_years)]);
+  return rows;
+}
+
+// "AB · Non Compliant" / "BC dormant": a listed well's kind, with Alberta's compliance
+function inactiveNote(kind, status) {
+  if (kind === "AB inactive") {
+    if (status) return `AB · ${status}`;
+    return "AB inactive";
+  }
+  return kind;
+}
+
 // A picked well's status and first producing month ("Producing · on Mar 2024"; older wells: no month)
 function wellLine(status, first) {
   const parts = [statusLabel[status] || status];

@@ -430,3 +430,34 @@ federal_grants = Table(
     PrimaryKeyConstraint("agreement_key"),
     Index("ix_federal_grants_recipient", "recipient_legal_name"),
 )
+
+
+# Silver: hydraulic fracturing disclosures (pipeline/step1_sources/frac_fluids.py), one row per well disclosure.
+# Alberta: the AER's SummaryChemical-WaterUse.csv (one row per ingredient; water m3 from the carrier fluid, proppant in
+# metric tonnes as reported). BC: BCER's FracFocus export (one row per ingredient; the total water volume, and proppant
+# only as its share of the fluid's mass, so the tonnes are an estimate: water m3 x proppant % / (total % - proppant %)).
+aer_frac_disclosures = Table(
+    "aer_frac_disclosures", metadata,
+    Column("licence_number", String(10), nullable=False),  # the AER well licence ("0002105")
+    Column("uwi", String(30), nullable=False),
+    Column("start_date", String(10), nullable=False),
+    Column("end_date", String(10)),
+    Column("licensee", String(150)),
+    Column("stages", Integer),
+    Column("water_m3", Float),
+    Column("proppant_t", Float),
+    PrimaryKeyConstraint("licence_number", "uwi", "start_date"),
+    Index("ix_aer_frac_disclosures_licence", "licence_number"),
+)
+
+bcer_frac_disclosures = Table(
+    "bcer_frac_disclosures", metadata,
+    Column("wa_num", String(10), nullable=False),
+    Column("frac_date", String(10), nullable=False),
+    Column("operator", String(150)),
+    Column("water_m3", Float),
+    Column("proppant_pct", Float),        # proppant's share of the fluid's mass, %
+    Column("total_pct", Float),           # every ingredient's share added up, % (~100; 200 = two filings on one date)
+    Column("proppant_t", Float),          # estimated: water_m3 x proppant_pct / (total_pct - proppant_pct)
+    PrimaryKeyConstraint("wa_num", "frac_date"),
+)

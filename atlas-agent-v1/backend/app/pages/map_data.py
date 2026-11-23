@@ -14,7 +14,7 @@ from sqlalchemy import select, func, case
 from ...db import volume_store as VS
 from ...db import (get_engine, loads, well_locations, well_infrastructure, bc_well_metrics, well_production, bc_completions, bc_well_injection,
                  facility_locations, facility_volumes, facility_operator_history, incident_events, bc_incidents,
-                 inactive_well_events, business_associates, bc_codes, pipeline_segments, ab_pipelines, sk_pipelines,
+                 inactive_well_events, business_associates, bc_codes, aer_frac_disclosures, bcer_frac_disclosures, pipeline_segments, ab_pipelines, sk_pipelines,
                  sk_well_locations, sk_incidents, bc_pipelines)
 from ...core.config import DATA_DIR
 from ...db.connection import LOCAL_SQLITE_URL, DatabaseSettings
@@ -1001,7 +1001,12 @@ TABLE_COLUMNS = {
               ("boe_day", "boe_day", "Production (average boe/day, last 12 months)"),
               ("boe_12m", "boe_12m", "Production (boe, last 12 months)"), ("licence", "licence_number", "Licence"),
               ("fluid", "fluid", "Fluid"), ("pool", "pool_name", "Pool"), ("spud", "@spud", "Spud date"),
-              ("direction", "@direction", "Direction"), ("inactive", "dormant", "Inactive"),
+              ("direction", "@direction", "Direction"), ("md", "@td_m", "Measured depth (m, BC)"),
+              ("reach", "@reach_m", "Reach, surface to bottom hole (m, BC)"), ("drill_days", "@drill_days", "Drilling days, spud to rig release (BC)"),
+              ("drill_rate", "@metres_per_day", "Drill rate (m/day, BC)"), ("stages", "@frac_stages", "Frac stages (BC)"),
+              ("treated", "@treated_m", "Treated length (m, BC)"),
+              ("frac_water", "@frac_water_m3", "Frac water (m3, AER and BCER disclosures)"),
+              ("proppant", "@frac_proppant_t", "Proppant (t; BC estimated from mass shares)"), ("inactive", "dormant", "Inactive"),
               ("location", "surface_location", "Surface location"), ("lat", "latitude", "Latitude"),
               ("lon", "longitude", "Longitude")],
     "facilities": [("id", "facility_id", "Facility"), ("name", "facility_name", "Name"), ("type", "facility_type", "Type"),
@@ -1044,6 +1049,92 @@ def _well_extra(d):
         return d["_well_extra"]
 
 
+# A BC well's drilling and completion facts (bc_well_metrics, worked out as Benchmarks does: bc_benchmark.derive) for its
+# Details and the map's table: (key in the derived frame, field name)
+BC_FACTS = ("spud_date", "rig_release_date", "drill_days", "days_per_well", "td_m", "reach_m", "metres_per_day",
+            "days_per_1000m", "rig", "contractor", "target_formation", "target_top_md", "target_top_tvd", "frac_stages",
+            "treated_m", "stage_spacing", "frac_first", "frac_last", "frac_days", "stages_per_day", "rr_to_frac",
+            "first_prod_month", "boe_12", "boe_12_per_100m", "water_per_boe_12", "pad_id", "campaign_wells")
+
+
+def _bc_facts(d):
+    """{WA number: {fact: value}} for every BC well in bc_well_metrics, read once per map data (empty without the table:
+    an older database); the target formation by BCER's name."""
+    with _extra_lock:
+        if "_bc_facts" not in d:
+            from .bc_benchmark import derive
+            try:
+                with get_engine().connect() as conn:
+                    m = pd.read_sql(select(bc_well_metrics), conn)
+                    fort = dict(conn.execute(select(bc_codes.c.code, bc_codes.c.description).where(
+                        bc_codes.c.table_id == "FORT")).all())
+            except Exception:
+                m = None
+            facts = {}
+            if m is not None and len(m):
+                m = derive(m)
+                m["target_formation"] = [_fort_name(fort, f) for f in m.target_formation]
+                m["drill_days"] = pd.to_numeric(m.drill_days, errors="coerce")
+                # reach = surface to bottom hole, straight; one longer than the hole itself is a bad coordinate
+                m["reach_m"] = pd.to_numeric(m.reach_m, errors="coerce").where(lambda v: ~(v > m.td_m))
+                rows = m[["wa_num", *BC_FACTS]].astype(object).where(m[["wa_num", *BC_FACTS]].notna(), None)
+                for r in rows.itertuples(index=False):
+                    facts[r[0]] = dict(zip(BC_FACTS, r[1:]))
+            d["_bc_facts"] = facts
+        return d["_bc_facts"]
+
+
+def _frac_fluids(d):
+    """{(province, licence): {water_m3, proppant_t, estimated, disclosures, first, last, stages}} from the regulators'
+    frac disclosures (AER as reported, BC's proppant estimated): a well's water and proppant added up over its
+    disclosures, its stages the largest one disclosed (a second filing for the same job repeats them, with no volumes);
+    read once per map data (empty without the tables)."""
+    with _extra_lock:
+        if "_frac_fluids" not in d:
+            out = {}
+            try:
+                with get_engine().connect() as conn:
+                    ab = pd.read_sql(select(aer_frac_disclosures), conn)
+                    bc = pd.read_sql(select(bcer_frac_disclosures), conn)
+            except Exception:
+                ab = bc = None
+            frames = []
+            if ab is not None and len(ab):
+                frames.append(("AB", ab.rename(columns={"licence_number": "licence", "start_date": "first_date"})
+                               .assign(last_date=ab.end_date.fillna(ab.start_date)), False))
+            if bc is not None and len(bc):
+                frames.append(("BC", bc.rename(columns={"wa_num": "licence", "frac_date": "first_date"})
+                               .assign(last_date=bc.frac_date, stages=None), True))
+            for province, f, estimated in frames:
+                f["stages"] = pd.to_numeric(f.stages, errors="coerce")
+                g = f.groupby("licence").agg(water_m3=("water_m3", "sum"), proppant_t=("proppant_t", "sum"),
+                                             proppant_n=("proppant_t", "count"), disclosures=("first_date", "size"),
+                                             first=("first_date", "min"), last=("last_date", "max"),
+                                             stages=("stages", "max"), stages_n=("stages", "count"))
+                for licence, r in g.iterrows():
+                    proppant = None
+                    if r.proppant_n:
+                        proppant = round(float(r.proppant_t), 1)
+                    stages = None
+                    if r.stages_n:
+                        stages = int(r.stages)
+                    water = None
+                    if r.water_m3 > 0:
+                        water = round(float(r.water_m3), 1)
+                    out[(province, licence)] = {"water_m3": water, "proppant_t": proppant, "estimated": estimated,
+                                                "disclosures": int(r.disclosures), "first": r["first"], "last": r["last"],
+                                                "stages": stages}
+            d["_frac_fluids"] = out
+        return d["_frac_fluids"]
+
+
+def _well_facts(d, province, licence):
+    """A well's drilling and completion facts (BC only), None without any."""
+    if province != "BC":
+        return None
+    return _bc_facts(d).get(licence)
+
+
 def _table_frame(d, kind, rows):
     """The table's columns for those rows of a kind's cache (in that order); "@" columns from _well_extra."""
     df = d[kind].iloc[rows]
@@ -1057,6 +1148,15 @@ def _table_frame(d, kind, rows):
         extra, keys = {}, []
     looked = {"@spud": [extra.get(k, (None, None))[0] for k in keys],
               "@direction": [extra.get(k, (None, None))[1] for k in keys]}
+    if kind == "wells":  # frac water and proppant (AB and BC), then BC's drilling and completion facts ("@<fact>")
+        fluids = _frac_fluids(d)
+        looked["@frac_water_m3"] = [(fluids.get(k) or {}).get("water_m3") for k in keys]
+        looked["@frac_proppant_t"] = [(fluids.get(k) or {}).get("proppant_t") for k in keys]
+        facts = _bc_facts(d)
+        for name, column, _ in TABLE_COLUMNS[kind]:
+            if column and column.startswith("@") and column not in looked:
+                fact = column[1:]
+                looked[column] = [_fact(facts, p, lic, fact) for p, lic in keys]
     columns = {}
     for name, column, _ in TABLE_COLUMNS[kind]:
         if column is None:  # operator_name: the operator code's name
@@ -1066,6 +1166,13 @@ def _table_frame(d, kind, rows):
         else:
             columns[name] = df[column].values
     return pd.DataFrame(columns)
+
+
+def _fact(facts, province, licence, fact):
+    """One BC well's fact for the table (None elsewhere or without it)."""
+    if province != "BC":
+        return None
+    return (facts.get(licence) or {}).get(fact)
 
 
 def _table_rows(d, kind, codes, statuses, province, formation, field, rate, top, bbox, sort, desc, selection=None,
@@ -1303,7 +1410,7 @@ def _selection_details(wells, facilities, shapes, codes, statuses, layers, provi
     f = d["formations"]
     by_formation = f[f.prow.isin(rows)].groupby("formation").boe.sum().sort_values(ascending=False)
     share_total = by_formation.sum()
-    top = chosen[chosen.boe_12m > 0].sort_values("boe_12m", ascending=False).head(TOP_WELLS)
+    best = chosen[chosen.boe_12m > 0].sort_values("boe_12m", ascending=False).head(TOP_WELLS)
     chosen_f = d["facilities"][f_mask]
     since = (date.today() - timedelta(days=INCIDENT_YEARS * 365)).isoformat()
     inc = d["incidents"][i_mask]
@@ -1313,7 +1420,8 @@ def _selection_details(wells, facilities, shapes, codes, statuses, layers, provi
     return {
         "monthly": monthly, "operators_monthly": operators_monthly,
         "formations": [[n, round(float(v / share_total), 4)] for n, v in by_formation.items() if share_total and v > 0],
-        "top_wells": [[r.id, r.well_name or r.label, names(r.operator), r.status, float(r.boe_day)] for r in top.itertuples()],
+        "top_wells": [[r.id, r.well_name or r.label, names(r.operator), r.status, float(r.boe_day)] for r in best.itertuples()],
+        "liability": _liability(d, chosen, names),
         "facilities_by_type": [[t, int(n)] for t, n in _as_text(chosen_f.facility_type).fillna("Unknown").value_counts().items()],
         "incidents": [{"id": r.key, "date": r.date, "product": r.substance, "volume_m3": r.volume_released,
                        "operator": r.operator_name} for r in inc.itertuples()],
@@ -1321,6 +1429,35 @@ def _selection_details(wells, facilities, shapes, codes, statuses, layers, provi
                    "to_name": names(r.operator_ba), "facilities": int(r.facility_id)}
                   for r in mv.sort_values("start_month").itertuples()],
     }
+
+
+LIABILITY_WELLS = 50  # the longest-inactive wells a selection lists
+
+
+def _liability(d, chosen, names):
+    """The selection's inactive (AB, Directive 013) and dormant (BC) wells, for its More details: how many, Alberta's
+    non-compliant ones, years inactive (median, and 10+), the operators holding most, and the longest-inactive wells
+    first ([id, name, operator, since, kind, status]). Empty counts without any."""
+    x = d["dormant"]
+    x = x[x.id.isin(set(chosen.id))]
+    out = {"wells": int(len(x)), "ab_inactive": int((x.kind == "AB inactive").sum()),
+           "ab_non_compliant": int(((x.kind == "AB inactive") & (_as_text(x.status) == "Non Compliant")).sum()),
+           "bc_dormant": int((x.kind == "BC dormant").sum()), "median_years": None, "over_10_years": 0,
+           "by_operator": [], "oldest": []}
+    if not len(x):
+        return out
+    since = pd.to_datetime(x.since, errors="coerce")
+    years = (pd.Timestamp(date.today()) - since).dt.days / 365.25
+    if years.notna().any():
+        out["median_years"] = round(float(years.median()), 1)
+        out["over_10_years"] = int((years >= 10).sum())
+    held = x.groupby("operator").size().sort_values(ascending=False).head(TOP_OPERATORS)
+    out["by_operator"] = [[names(c), int(n)] for c, n in held.items()]
+    label = dict(zip(chosen.id, chosen.well_name.fillna(chosen.label)))
+    oldest = x.assign(_since=since).sort_values("_since", na_position="last").head(LIABILITY_WELLS)
+    out["oldest"] = [[r.id, label.get(r.id) or r.id, names(r.operator), r.since, r.kind, r.status]
+                     for r in oldest.itertuples()]
+    return out
 
 
 def _monthly_products(d, rows):
@@ -1903,7 +2040,8 @@ def _well_detail(conn, d, item_id):
             "production": {"months": prod.month.tolist(),
                            "boe_day": [round(float(b) / _days(m), 1) for b, m in zip(boe, prod.month)],
                            **{k: prod[k].round(1).tolist() for k in volumes}},
-            "fracs": fracs, "injection": injection,
+            "fracs": fracs, "injection": injection, "drilling": _well_facts(d, province, licence),
+            "frac_fluids": _frac_fluids(d).get((province, licence)),
             "facilities": [{"id": x.facility_id, "name": x.facility_name} for x in facilities.itertuples()],
             "incidents_nearby": nearby}
 

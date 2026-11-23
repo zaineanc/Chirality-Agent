@@ -830,6 +830,62 @@ def test_compare_aligned_curves_and_figures():
     assert list(map_data._producing_columns(gap, np.array([1]))[0, :3]) == [1, 4, -1], "downtime isn't a month"
 
 
+def test_bc_well_facts_in_details_and_the_table(map_db):
+    """A BC well's drilling and completion facts (bc_well_metrics, worked out as Benchmarks does) come with its Details
+    and as the table's BC columns; a reach longer than the hole is a bad coordinate and is dropped; other wells have
+    none."""
+    from sqlalchemy import insert
+    from backend import db
+    with map_db.get_engine().begin() as conn:
+        conn.execute(insert(db.bc_well_metrics), [
+            dict(wa_num="00001", spud_date="2021-01-01", rig_release_date="2021-01-21", drill_days=20, td_m=5000,
+                 reach_m=2500, rig="PRECISION 546", target_formation="5000", target_top_md=2100, frac_stages=40,
+                 treated_m=2400, frac_first="2021-03-01", frac_last="2021-03-10", campaign_days_per_well=20, horizontal=1)])
+        conn.execute(insert(db.bc_well_metrics), [dict(wa_num="00003", td_m=1000, reach_m=4000, horizontal=0)])
+        conn.execute(insert(db.bc_codes), [dict(table_id="FORT", code="5000", description="MONTNEY")])
+    map_db._cache.clear()
+    facts = map_db.detail("well", "00001")["drilling"]
+    assert (facts["td_m"], facts["reach_m"], facts["frac_stages"], facts["rig"]) == (5000, 2500, 40, "PRECISION 546")
+    assert facts["metres_per_day"] == 250 and facts["stage_spacing"] == 60 and facts["frac_days"] == 10
+    assert facts["target_formation"] and facts["target_formation"].lower() == "montney"
+    assert map_db.detail("well", "00003")["drilling"]["reach_m"] is None, "a reach past the hole's length"
+    assert map_db.detail("well", "00002")["drilling"] is None
+    t = map_db.table("wells", sort="md", desc=True)
+    f = t["fields"]
+    assert {"md", "reach", "drill_days", "drill_rate", "stages", "treated"} <= set(f)
+    assert [r[f.index("md")] for r in t["rows"]][:2] == [5000, 1000], "deepest first"
+
+
+def test_frac_water_and_proppant_per_well(map_db):
+    """A well's frac disclosures, added up: water and proppant in its Details (BC's proppant marked an estimate) and the
+    table's columns; a well without any has none."""
+    from sqlalchemy import insert
+    from backend import db
+    with map_db.get_engine().begin() as conn:
+        conn.execute(insert(db.bcer_frac_disclosures), [
+            dict(wa_num="00001", frac_date="2025-03-01", water_m3=10000.0, proppant_pct=20.0, total_pct=100.0, proppant_t=2500.0),
+            dict(wa_num="00001", frac_date="2025-09-01", water_m3=5000.0, proppant_pct=0.0, total_pct=100.0, proppant_t=None)])
+    map_db._cache.clear()
+    ff = map_db.detail("well", "00001")["frac_fluids"]
+    assert (ff["water_m3"], ff["proppant_t"], ff["estimated"], ff["disclosures"]) == (15000.0, 2500.0, True, 2)
+    assert (ff["first"], ff["last"]) == ("2025-03-01", "2025-09-01")
+    assert map_db.detail("well", "00003")["frac_fluids"] is None
+    t = map_db.table("wells", sort="frac_water", desc=True)
+    f = t["fields"]
+    first = t["rows"][0]
+    assert (first[f.index("id")], first[f.index("frac_water")], first[f.index("proppant")]) == ("00001", 15000.0, 2500.0)
+
+
+def test_selection_lists_its_inactive_and_dormant_wells(map_db):
+    """A selection's More details carries its liability: the inactive / dormant wells inside it, how long they have
+    been, and who holds them (the dormant well 00002 here)."""
+    box = [[-121.5, 55.5], [-120.5, 55.5], [-120.5, 56.5], [-121.5, 56.5], [-121.5, 55.5]]
+    li = map_db.selection_details([], [], [box])["liability"]
+    assert (li["wells"], li["bc_dormant"], li["ab_inactive"]) == (1, 1, 0)
+    assert li["oldest"][0][0] == "00002" and li["oldest"][0][3] == "2023-12-31" and li["by_operator"][0][1] == 1
+    assert li["median_years"] is not None and li["median_years"] > 2
+
+
 def test_map_table_has_licence_fluid_spud_direction_and_12_month_boe(map_db):
     """The wells table also carries licence, fluid, pool, 12-month boe, inactive, spud date and direction: spud and direction
     from the well records (any horizontal event makes the well horizontal), BC's well metrics where those are blank;

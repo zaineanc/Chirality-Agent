@@ -98,6 +98,21 @@ export const SOURCES = [
     files: [{ label: "Inactive Well Licence List (XLSX)", url: "https://static.aer.ca/prd/data/codes/Inactive_Well_Licence_List.xlsx" }]
   },
   {
+    name: "AER hydraulic fracturing water and chemical use",
+    short: "Frac water and proppant (AB)",
+    feeds: ["technology", "water"],
+    regions: ["Alberta"],
+    provider: "Alberta Energy Regulator",
+    site: "https://www.aer.ca/data-and-performance-reports/activity-and-data/lists-and-activities/hydraulic-fracture-fluid-data",
+    summary: "What operators disclose for each frac: water, proppant, additives.",
+    contains: ["Lic., UWI, stages, start / end dates, total water (m³), each component with its amount (proppant in t), ingredients"],
+    usedFor: "Each well's frac water and proppant: well Details, the map table",
+    updates: "Pipe-delimited CSV (~220 MB), monthly",
+    citedAs: [],
+    notes: "As operators disclose them. Internal use with attribution; outside Chirality needs the AER's OK.",
+    files: [{ label: "Summary chemical and water use (CSV)", url: "https://static.aer.ca/prd/documents/by-topic/hydraulic-fracturing/SummaryChemical-WaterUse.csv" }]
+  },
+  {
     name: "AER in-situ performance presentations",
     short: "In-situ decks",
     feeds: ["technology", "emissions", "water", "priorities"],
@@ -245,6 +260,21 @@ export const SOURCES = [
       { label: "Pipeline segments (map service)", url: "https://geoweb-ags.bc-er.ca/arcgis/rest/services/PASR/PASR_PL_SEGMENT_LN/FeatureServer/0" },
       { label: "Open Government Licence – British Columbia", url: "https://www2.gov.bc.ca/gov/content/data/open-data/open-government-licence-bc" }
     ]
+  },
+  {
+    name: "BCER hydraulic fracturing disclosures (FracFocus)",
+    short: "Frac water and proppant (BC)",
+    feeds: ["technology", "water"],
+    regions: ["British Columbia"],
+    provider: "BC Energy Regulator",
+    site: "https://www.bc-er.ca/data-reports/data-centre/",
+    summary: "What operators disclose to FracFocus for each BC frac.",
+    contains: ["WA number, frac date, total water (m³), each ingredient's share of the fluid's mass"],
+    usedFor: "Each well's frac water, and proppant estimated from its mass share: well Details, the map table",
+    updates: "CSV (~40 MB, the whole history); new disclosures within 30 days of a completion",
+    citedAs: [],
+    notes: "Proppant is published as a share of mass only: tonnes = water m³ × proppant % ÷ (total % − proppant %), an estimate. Internal use only, credited.",
+    files: [{ label: "Complete FracFocus data (CSV)", url: "https://reports.bc-er.ca/ogc/f?p=200:2::CSV" }]
   },
   {
     name: "Alberta Township System (ATS v4.1)",

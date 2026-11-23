@@ -5,6 +5,7 @@ import { C, ui } from "../../styles/theme";
 import { Box, Maximize2, X } from "lucide-react";
 import Icon from "../common/Icon";
 import WellFiles from "./WellFiles";
+import { briefRows } from "../../utils/wellFacts";
 import { monthAtRate, rateUnit } from "../../utils/rate";
 
 // The right-hand panel for one clicked point: a well, a facility or a pipeline incident (GET /map/detail). Related points
@@ -122,6 +123,9 @@ function Well({ d, siblings, onOpen, onClose, onMore, on3d, rate }) {
                    ["Fractured", fractured],
                    ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} />
       <Trend title="Production" months={p.months} values={boe} unit={rateUnit(rate)} digits={digits} />
+      {briefRows(d.drilling, d.frac_fluids).length > 0 && (
+        <div style={s.block}><div style={ui.label}>Drilling & completion</div><Rows rows={briefRows(d.drilling, d.frac_fluids)} /></div>
+      )}
       <WellFiles wellId={d.id} />
       <Links title="Same-point wells" onOpen={onOpen} items={siblings.map(wellLink)} />
       <Links title="Site facilities" onOpen={onOpen}
