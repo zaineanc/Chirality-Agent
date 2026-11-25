@@ -1,11 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { BOE_D } from "../utils/rate";
-import Card from "../components/common/Card";
 import Figures from "../components/common/Figures";
 import OperatorSelect from "../components/common/OperatorSelect";
 import PageHeader from "../components/common/PageHeader";
 import useTargetPage from "../hooks/useTargetPage";
-import DataTable, { fileName } from "../components/data/DataTable";
+import { fileName } from "../components/data/DataTable";
 import { namedRows } from "../utils/rows";
 import { monthLabel } from "../components/data/TimeSeriesChart";
 import { whole, signedPct } from "../components/data/units";
@@ -13,10 +12,13 @@ import DealTimeline, { timelineMoves } from "../components/data/DealTimeline";
 import { downloadTransferAssets, downloadTransferWells, getAcquisitions, getProduction, getTransferAssets,
          getTransferWells } from "../api/client";
 import MoveAssets from "../components/data/MoveAssets";
+import FillTable from "../components/data/FillTable";
+import SubNav from "../components/layout/SubNav";
+import useMediaQuery from "../hooks/useMediaQuery";
 import { Download, Layers3 } from "lucide-react";
 import { toast } from "sonner";
 import Icon from "../components/common/Icon";
-import { C, ui, styleIf } from "../styles/theme";
+import { ui } from "../styles/theme";
 
 // Acquisitions: every operator move in Petrinex Facility Operator History (month × seller × buyer: asset transfers,
 // mergers, internal moves), for every operator or one target's company group. For moves inside the volume data, the
@@ -34,9 +36,11 @@ const wellRate = v => {
 };
 
 const col = (key, label, format, digits) => ({ key, label, value: r => r.get(key), format, digits });
-// The tables, by asset type: the moves themselves, then every move's wells, facilities and pipelines (each its own
-// table with a CSV of every row); a tab the operator has nothing for is left out
-const TABS = [["moves", "Moves"], ["wells", "Wells"], ["facilities", "Facilities"], ["pipelines", "Pipelines"]];
+// The page's sections, in its sub navigation: the timeline, the moves, every move's wells, facilities and pipelines
+// (each a table with a CSV of every row) and the buyers; a section the operator has nothing for is left out
+const TABS = [["timeline", "Timeline"], ["moves", "Moves"], ["wells", "Wells"], ["facilities", "Facilities"],
+              ["pipelines", "Pipelines"], ["buyers", "Buyers"]];
+const ASSET_TABS = ["wells", "facilities", "pipelines"];
 const moveKey = (month, from, to) => `${month}|${from}|${to}`;
 // one row per well event (UWI) and move: licence, UWI, surface and bottom-hole location, its production in the 12
 // months before and after the move month and the latest month, and the Alberta pipelines starting or ending at its site
@@ -139,7 +143,8 @@ export default function AcquisitionsPage({ status, dataVersion }) {
     return () => { current = false; };
   }, [target, dataVersion]);
   const [assetsOf, setAssetsOf] = useState(null);  // the move whose wells and pipelines are open
-  const [tab, setTab] = useState("moves");          // the table shown
+  const [tab, setTab] = useState("timeline");       // the section shown
+  const phone = useMediaQuery("(max-width: 860px)"); // a phone: the page scrolls, tables keep a set height
   const [wellsData, setWellsData] = useState(null); // every move's wells (fetched with the operator's moves)
   const [assetData, setAssetData] = useState({});   // every move's facilities / pipelines, asked for when opened
   const [saving, setSaving] = useState(false);
@@ -157,17 +162,20 @@ export default function AcquisitionsPage({ status, dataVersion }) {
       { wells: r.get("wells"), pipelines: r.get("pipelines") }));
     return out;
   }, [wellsData]);
-  // the tabs with data (no data, no option): wells and pipelines by the moves' counts, facilities with any move
+  // the timeline: a move it can draw or (a target's) production
+  const showTimeline = !target || timelineMoves(moves).length > 0 || (production || []).some(r => r.boe_per_day);
+  // the sections with data (no data, no option): wells and pipelines by the moves' counts, facilities with any move
   const tabs = useMemo(() => {
-    const has = { moves: true, facilities: true, wells: false, pipelines: false };
+    const has = { timeline: showTimeline, moves: true, facilities: true, wells: false, pipelines: false,
+                  buyers: buyers.length > 0 };
     counts.forEach(c => {
       if (c.wells) has.wells = true;
       if (c.pipelines) has.pipelines = true;
     });
     return TABS.filter(([key]) => has[key]);
-  }, [counts]);
-  let tabOn = tab;  // a tab the operator has nothing for falls back to Moves
-  if (!tabs.some(([key]) => key === tab)) tabOn = "moves";
+  }, [counts, showTimeline, buyers]);
+  let tabOn = tab;  // a section the operator has nothing for falls back to the first it has
+  if (!tabs.some(([key]) => key === tab)) tabOn = tabs[0][0];
   const countOf = (r, what) => (counts.get(moveKey(r.get("month"), r.get("from_ba"), r.get("to_ba"))) || {})[what] || 0;
   // a new operator: the facilities and pipelines tables are asked for again when opened
   useEffect(() => { setAssetData({}); }, [target, dataVersion]);
@@ -227,7 +235,6 @@ export default function AcquisitionsPage({ status, dataVersion }) {
   // only what has data: an operator with no moves gets one line instead of empty figures, charts and tables; the
   // timeline only with a move it can draw or (a target's) production
   const none = !!data && !moves.length;
-  const timeline = !target || timelineMoves(moves).length > 0 || (production || []).some(r => r.boe_per_day);
   const slug = target || "all_operators";
 
   if (!status) return <div style={ui.page}><div style={ui.muted}>Loading…</div></div>;
@@ -237,80 +244,74 @@ export default function AcquisitionsPage({ status, dataVersion }) {
   if (range) compared = ` · prod. compared ${monthLabel(range.compared_from)} – ${monthLabel(range.compared_to)}`;
   let opacity = 1;  // faded while another operator loads
   if (loading) opacity = 0.5;
+  // the sub navigation's right end: an asset table's CSV (and whether only its newest rows are shown), else the group
+  let aside = null;
+  if (ASSET_TABS.includes(tabOn) && assetTable) {
+    aside = (
+      <>
+        {assetTable.truncated && (
+          <span style={ui.muted}>Newest {whole(assetTable.rows.length)} of {whole(assetTable.total)}</span>
+        )}
+        <button type="button" style={s.download} disabled={saving} onClick={saveAssets}>
+          <Icon as={Download} />CSV
+        </button>
+      </>
+    );
+  } else if (data?.group_name) {
+    aside = <span style={ui.muted}>{data.group_name}</span>;
+  }
+  const fill = !phone;  // one screen on a wide window: the section fills the page below the sub navigation
+  let pageStyle = s.page;
+  if (phone) pageStyle = ui.page;
 
   return (
-    <div style={ui.page}>
-      <PageHeader title="Transfers" sub={`Petrinex${compared}`}>
+    <div style={pageStyle}>
+      <PageHeader title="Transfers" sub={`Petrinex${compared}`} compact={fill}>
         <OperatorSelect targets={targets} value={target} onChange={setTarget} all />
       </PageHeader>
 
       {error && <div style={ui.alert}>{error}</div>}
       {!data && loading && <div style={ui.muted}>Loading… (~20 s after an update)</div>}
-      {sum && !none && (
-        <Figures dim={loading} items={figureItems(sum, target)} />
-      )}
+      {sum && !none && <Figures dim={loading} items={figureItems(sum, target)} compact={fill} />}
 
       {data && none && <div style={{ ...ui.muted, opacity }}>No moves recorded.</div>}
       {data && !none && (
-        <div style={{ ...s.stack, opacity }}>
-          {timeline && (
-            <Card title="Timeline" aside={data.group_name && <span style={ui.muted}>{data.group_name}</span>}>
-              <DealTimeline key={target} target={target} moves={moves} production={production} />
-            </Card>
-          )}
-
-          <Card title={tabs.find(([key]) => key === tabOn)[1]} aside={(
-            <span style={s.aside}>
-              {tabOn !== "moves" && assetTable?.truncated && (
-                <span style={ui.muted}>Newest {whole(assetTable.rows.length)} of {whole(assetTable.total)}</span>
-              )}
-              {tabOn !== "moves" && assetTable && (
-                <button type="button" style={s.download} disabled={saving} onClick={saveAssets}>
-                  <Icon as={Download} />CSV
-                </button>
-              )}
-              {tabOn === "moves" && data.group_name && <span style={ui.muted}>{data.group_name}</span>}
-            </span>)}>
-            {tabs.length > 1 && (
-              <div style={s.tabs} role="tablist" aria-label="Transfers by asset">
-                {tabs.map(([key, label]) => (
-                  <button key={key} type="button" role="tab" aria-selected={tabOn === key}
-                    style={styleIf(s.tab, tabOn === key, s.tabOn)} onClick={() => setTab(key)}>{label}</button>
-                ))}
+        <>
+          <SubNav items={tabs} value={tabOn} onChange={setTab} label="Transfers" aside={aside} />
+          <div style={{ ...s.section, opacity }}>
+            {tabOn === "timeline" && (
+              <div style={s.scroll}>
+                <DealTimeline key={target} target={target} moves={moves} production={production} />
               </div>
             )}
             {tabOn === "moves" && (
-              <DataTable key={target} columns={moveColumns} rows={moves} newestFirst collapsible={false} height={480}
+              <FillTable fill={fill} key={target} columns={moveColumns} rows={moves} newestFirst collapsible={false}
                 file={fileName("acquisitions", slug)} />
             )}
-            {tabOn !== "moves" && !assetTable && <div style={ui.muted}>Loading…</div>}
-            {tabOn !== "moves" && assetTable && (
-              <DataTable key={`${target}|${tabOn}`} columns={ASSET_COLUMNS[tabOn]} rows={assetTable.rows}
-                collapsible={false} height={480} file={fileName("transferred", tabOn, slug)} />
+            {ASSET_TABS.includes(tabOn) && !assetTable && <div style={ui.muted}>Loading…</div>}
+            {ASSET_TABS.includes(tabOn) && assetTable && (
+              <FillTable fill={fill} key={`${target}|${tabOn}`} columns={ASSET_COLUMNS[tabOn]} rows={assetTable.rows}
+                collapsible={false} file={fileName("transferred", tabOn, slug)} />
             )}
-          </Card>
-
-          {assetsOf && <MoveAssets move={assetsOf} onClose={() => setAssetsOf(null)} />}
-
-          {buyers.length > 0 && (
-            <Card title="By buyer">
-              <DataTable key={target} columns={BUYER_COLUMNS} rows={buyers} collapsible={false} height={420}
+            {tabOn === "buyers" && (
+              <FillTable fill={fill} key={target} columns={BUYER_COLUMNS} rows={buyers} collapsible={false}
                 file={fileName("acquisitions_by_buyer", slug)} />
-            </Card>
-          )}
-        </div>
+            )}
+          </div>
+        </>
       )}
+      {assetsOf && <MoveAssets move={assetsOf} onClose={() => setAssetsOf(null)} />}
     </div>
   );
 }
 
 const s = {
-  stack: { display: "flex", flexDirection: "column", gap: 16 },
+  // a wide window: the page fills the window under the top bar and never scrolls (App's fixed layout)
+  page: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px 14px",
+          display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
+  section: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
+  scroll: { flex: 1, minHeight: 0, overflowY: "auto", paddingTop: 8 },
   assets: { ...ui.linkBtn, fontSize: 12, whiteSpace: "nowrap" },
-  tabs: { display: "flex", gap: "0 4px", borderBottom: `1px solid ${C.line}`, marginBottom: 10, overflowX: "auto" },
-  tab: { background: "none", border: "none", borderBottom: "2px solid transparent", color: C.muted, cursor: "pointer",
-         fontFamily: "inherit", fontSize: 14, padding: "6px 12px 8px", whiteSpace: "nowrap" },
-  tabOn: { color: C.text, borderBottom: `2px solid ${C.text}`, fontWeight: 600 },
   aside: { display: "flex", alignItems: "center", gap: 12 },
   download: { ...ui.button, ...ui.buttonSecondary, padding: "4px 10px", fontSize: 13 }
 };

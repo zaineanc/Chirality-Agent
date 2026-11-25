@@ -146,7 +146,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   const benchStatus = React.useMemo(() => scopeStatus(statusState.status, account), [statusState.status, account]);
   // The Data overview and Sources fill the window and never scroll on a wide screen (their panels scroll inside); on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
-  const fixed = (page === "data" || page === "source-info" || page === "benchmarks") && !phone;
+  const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents"].includes(page) && !phone;
   const [lastReport, setLastReport] = useState(null);  // {job's started_at, finished_at, result}: kept across later jobs
   const [seen, setSeen] = useState(null);              // the report the user last opened (its started_at)
 

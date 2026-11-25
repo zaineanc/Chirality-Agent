@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo } from "react";
-import Card from "../components/common/Card";
 import Figures from "../components/common/Figures";
 import OperatorSelect from "../components/common/OperatorSelect";
 import PageHeader from "../components/common/PageHeader";
 import useTargetPage from "../hooks/useTargetPage";
-import DataTable, { fileName } from "../components/data/DataTable";
+import { fileName } from "../components/data/DataTable";
+import FillTable from "../components/data/FillTable";
+import useMediaQuery from "../hooks/useMediaQuery";
 import { namedRows } from "../utils/rows";
 import { getIncidents } from "../api/client";
 import { ui } from "../styles/theme";
@@ -66,6 +67,8 @@ const GROUPS = [
 export default function IncidentsPage({ status, dataVersion }) {
   const { targets, target, setTarget, data, loading, error } = useTargetPage(status, "atlas.incidents.operator", getIncidents, dataVersion);
   const rows = useMemo(() => namedRows(data), [data]);
+  const phone = useMediaQuery("(max-width: 860px)");  // a phone: the page scrolls, the table keeps a set height
+  const fill = !phone;
   // the log is AER's (Alberta) only: just the operators with Alberta data (all of them while the provinces are unknown,
   // a fresh database); a remembered pick without Alberta data goes back to All operators
   const albertan = useMemo(() => {
@@ -107,22 +110,26 @@ export default function IncidentsPage({ status, dataVersion }) {
     let opacity = 1;
     if (loading) opacity = 0.5;
     releases = (
-      <div style={{ opacity }}>
-        <DataTable key={target} columns={columns} rows={rows} newestFirst collapsible={false} height={640}
+      <div style={{ ...s.section, opacity }}>
+        <FillTable fill={fill} fallback={640} key={target} columns={columns} rows={rows} newestFirst collapsible={false}
           file={fileName("aer_releases", target || "all_operators", figures?.first, figures?.latest)} />
       </div>
     );
   }
 
+  let pageStyle = s.page;  // one screen on a wide window (App's fixed layout); a phone scrolls
+  if (phone) pageStyle = ui.page;
+  let sub = `AER releases${retrieved}`;
+  if (data?.group_name) sub = `${sub} · ${data.group_name}`;
   return (
-    <div style={ui.page}>
-      <PageHeader title="Incidents" sub={`AER releases${retrieved}`}>
+    <div style={pageStyle}>
+      <PageHeader title="Incidents" sub={sub} compact={fill}>
         <OperatorSelect targets={albertan} value={target} onChange={setTarget} all />
       </PageHeader>
 
       {error && <div style={ui.alert}>{error}</div>}
       {figures && (
-        <Figures dim={loading} items={[
+        <Figures dim={loading} compact={fill} items={[
           { label: "Releases", value: count(figures.releases) },
           { label: "Last 12-mo", value: count(figures.lastYear), note: `to ${figures.latest}` },
           { label: "Licensees", value: count(figures.licensees) },
@@ -132,9 +139,13 @@ export default function IncidentsPage({ status, dataVersion }) {
         <div style={ui.warning}>Location, lic. and impact columns: after next update.</div>
       )}
 
-      <Card title="Releases" aside={data?.group_name && <span style={ui.muted}>{data.group_name}</span>}>
-        {releases}
-      </Card>
+      {releases}
     </div>
   );
 }
+
+const s = {
+  page: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px 14px",
+          display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
+  section: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }
+};

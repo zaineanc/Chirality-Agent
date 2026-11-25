@@ -554,6 +554,12 @@ need a `RUN_LABELS` entry.
   location, wells linked in the move, operator now and side; Pipelines: one row per AB line at a moved well's site (from,
   to, site matched, substance, status, length, OD, licensee now, side). The Assets filter chips are gone; the moves' row
   button is now "Assets" (the per-move window stays).
+  Then **one screen** (2026-11-25, user): Transfers and Incidents join App's `fixed` pages (no page scroll on a wide
+  window; a phone scrolls). Compact header (`PageHeader compact`, `Figures compact`), then Transfers' sub navigation
+  (`components/layout/SubNav.js`: Timeline | Moves | Wells | Facilities | Pipelines | Buyers, each only with data; the open
+  asset table's CSV at its right end) and the section filling the rest; tables through `components/data/FillTable.js`
+  (measures its box, the rows scroll inside). Incidents: header, figures, the releases table filling the page (one
+  section, so no sub navigation).
 
 - 2026-11-23: **Land sales layer** (feedback). Home's Layers → Land: parcels filled by bonus $/ha (`LAND_SALE_BANDS`,
   violet; no bid grey; offered = dashed outline), periods Next / Month / Year / All (`atlas.map.landPeriod`); offered only
