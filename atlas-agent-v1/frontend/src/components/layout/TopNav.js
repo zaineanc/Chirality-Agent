@@ -7,7 +7,8 @@ import Logo from "../common/Logo";
 import ThemeToggle from "../common/ThemeToggle";
 
 // The top bar: the Atlas mark, one link per page (constants/pages.js, in its groups, a divider between) with an optional badge (e.g. "New" on Report),
-// then the What's new bell, the light / dark switch, the signed-in test account (mock sign-in) and Chirality's logo.
+// then the What's new bell, the light / dark switch and the signed-in test account (mock sign-in). Chirality's logo sits
+// under ATLAS ("Atlas by Chirality").
 // The current page is ink with an ink rule along the bottom.
 export default function TopNav({ active, badges = {}, overMap = false, bell = null, account = null, onSignOut = null }) {
   useEffect(() => {  // when the tabs scroll sideways: keep the current one in view
@@ -29,7 +30,7 @@ export default function TopNav({ active, badges = {}, overMap = false, bell = nu
   if (overMap) barStyle = { ...s.bar, ...s.overMap };
   return (
     <header ref={bar} className="topnav" style={barStyle}>
-      <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo size={20} fontSize={20} /></a>
+      <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo size={20} fontSize={20} byline="logo" /></a>
 
       <nav className="topnav-links" style={s.nav}>
         {PAGES.map((page, i) => {
@@ -64,9 +65,6 @@ export default function TopNav({ active, badges = {}, overMap = false, bell = nu
           </span>
         )}
       </div>
-      <div className="topnav-logo" style={s.right}>
-        <img src={`${process.env.PUBLIC_URL}/chirality-logo-white.gif`} alt="Chirality Research" style={s.companyLogo} />
-      </div>
     </header>
   );
 }
@@ -89,7 +87,6 @@ const s = {
   linkActive: { color: C.text, fontWeight: 600, boxShadow: `inset 0 -2px 0 ${C.text}` },
   navBadge: { fontSize: 11, fontWeight: 600, color: C.onInk, background: C.text, borderRadius: R.chip, padding: "1px 8px" },
   right: { display: "flex", alignItems: "center", gap: 12 },
-  companyLogo: { height: 26, display: "block", opacity: 0.85, filter: "var(--company-logo)" },
   account: { display: "inline-flex", alignItems: "center", gap: 8, padding: "4px 4px 4px 12px", background: C.raised,
              borderRadius: R.chip, maxWidth: 260 },
   org: { fontSize: 13, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },

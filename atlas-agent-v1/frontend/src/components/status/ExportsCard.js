@@ -113,7 +113,7 @@ export default function ExportsCard({ id, status, compact = false }) {
 const s = {
   panels: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: 12 },
   panel: {
-    background: C.raised, borderRadius: 6, padding: "12px 14px",
+    background: C.raised, borderRadius: 2, padding: "12px 14px",
     display: "flex", flexDirection: "column", gap: 4, minWidth: 0
   },
   title: { ...ui.label, color: C.text },

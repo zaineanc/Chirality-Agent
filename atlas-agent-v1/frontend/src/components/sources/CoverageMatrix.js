@@ -105,7 +105,7 @@ const s = {
              position: "sticky", left: 0, background: C.surface, zIndex: 1 },
   rowTop: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 },
   varName: { fontSize: 14, fontWeight: 700, color: C.text },
-  status: { fontSize: 12, fontWeight: 600, border: "1px solid", borderRadius: 6, padding: "1px 8px", whiteSpace: "nowrap" },
+  status: { fontSize: 12, fontWeight: 600, border: "1px solid", borderRadius: 2, padding: "1px 8px", whiteSpace: "nowrap" },
   cell: { textAlign: "center", borderBottom: `1px solid ${C.raised}`, padding: 4 },
   lit: { background: tint(C.subject, 8) },
   litSolid: { background: `color-mix(in srgb, ${C.subject} 8%, ${C.surface})` },  // the same highlight, opaque, for the pinned column

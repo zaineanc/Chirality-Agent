@@ -109,7 +109,7 @@ const s = {
   actions: { display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" },
   download: { textDecoration: "none" },
   columns: { display: "grid", gridTemplateColumns: "minmax(140px, max-content) 1fr", gap: "4px 16px", margin: "12px 0 0",
-             fontSize: 13, maxHeight: 320, overflowY: "auto", padding: "10px 12px", background: C.surface, borderRadius: 8 },
+             fontSize: 13, maxHeight: 320, overflowY: "auto", padding: "10px 12px", background: C.surface, borderRadius: 4 },
   name: { fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace", color: C.text, overflowWrap: "anywhere" },
   doc: { margin: 0, color: C.muted }
 };

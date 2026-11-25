@@ -46,13 +46,15 @@ export function styleIf(base, when, extra) {
 export const FONT = "'IBM Plex Sans', 'Segoe UI', sans-serif";
 export const FONT_DISPLAY = "'IBM Plex Sans Condensed', 'Arial Narrow', sans-serif";
 
-// Corners by what a thing is: square-ish, never pills (controls and tags 4, panels 6, what floats 8)
-export const R = { float: 8, panel: 6, control: 4, chip: 4 };
+// Corners by what a thing is: nearly square, never pills (controls, tags and panels 2, what floats 4; user, 2026-11-25:
+// "less rounded squares")
+export const R = { float: 4, panel: 2, control: 2, chip: 2 };
 
 // Styles shared by several components; each component keeps its own styles next to it
 export const ui = {
   page: { maxWidth: 1320, margin: "0 auto", padding: "28px 28px 48px", display: "flex", flexDirection: "column", gap: 20 },
-  card: { background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.panel, padding: "18px 20px" },
+  // a section: a title over a hairline rule, no box around it (user, 2026-11-25: "less boxes")
+  card: { borderTop: `1px solid ${C.line}`, padding: "16px 0 4px" },
   cardHeader: {
     display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14
   },

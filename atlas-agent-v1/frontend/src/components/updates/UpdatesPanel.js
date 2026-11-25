@@ -271,6 +271,6 @@ const st = {
                 background: "transparent", padding: "10px 8px", textAlign: "left", color: C.text, fontFamily: FONT,
                 cursor: "pointer" },
   tick: { display: "flex", alignItems: "center", justifyContent: "center", width: 16, height: 16, padding: 0,
-          borderRadius: 4, border: `1.5px solid ${C.muted}`, background: "transparent", color: C.bg, cursor: "pointer" },
+          borderRadius: 2, border: `1.5px solid ${C.muted}`, background: "transparent", color: C.bg, cursor: "pointer" },
   tickOn: { borderColor: C.text, background: C.text }
 };

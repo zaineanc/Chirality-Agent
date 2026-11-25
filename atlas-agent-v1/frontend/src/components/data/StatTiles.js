@@ -41,7 +41,7 @@ export default function StatTiles({ tiles }) {
 
 const s = {
   row: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 },
-  tile: { background: C.raised, borderRadius: R.control + 2, padding: "11px 14px", display: "flex", flexDirection: "column",
+  tile: { padding: "4px 0", display: "flex", flexDirection: "column",
           gap: 3, minWidth: 0 },
   label: { fontSize: 12, color: C.muted, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" },
   badge: { fontSize: 10, color: C.onInk, background: C.text, borderRadius: R.chip, padding: "0 6px", fontWeight: 600 },

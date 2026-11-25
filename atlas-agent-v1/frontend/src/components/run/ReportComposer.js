@@ -154,10 +154,10 @@ const s = {
   count: { fontSize: 13, fontWeight: 600, color: C.muted },
   slots: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: 10, marginBottom: 14 },
   slot: {
-    display: "flex", alignItems: "center", gap: 10, background: C.raised, borderRadius: 6, padding: "10px 12px", minWidth: 0
+    display: "flex", alignItems: "center", gap: 10, background: C.raised, borderRadius: 2, padding: "10px 12px", minWidth: 0
   },
   slotEmpty: {
-    display: "flex", alignItems: "center", gap: 10, border: `1px dashed ${C.line}`, borderRadius: 6, padding: "10px 12px",
+    display: "flex", alignItems: "center", gap: 10, border: `1px dashed ${C.line}`, borderRadius: 2, padding: "10px 12px",
     color: C.muted, fontSize: 14
   },
   slotNo: {

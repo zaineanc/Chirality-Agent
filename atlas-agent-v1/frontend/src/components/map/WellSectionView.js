@@ -145,5 +145,5 @@ export default function WellSectionView({ data, colours = {}, hidden = new Set()
 
 const s = {
   box: { flex: 1, minHeight: 300, display: "flex", gap: 12, overflow: "hidden" },
-  svg: { display: "block", background: C.bg, borderRadius: 6, flex: "none" }
+  svg: { display: "block", background: C.bg, borderRadius: 2, flex: "none" }
 };

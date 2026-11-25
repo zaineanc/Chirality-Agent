@@ -104,7 +104,7 @@ const s = {
   table: { width: "100%", borderCollapse: "collapse", minWidth: 760 },
   th: { ...ui.label, textAlign: "right", padding: "0 12px 8px", borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap",
         verticalAlign: "bottom" },
-  badge: { marginLeft: 6, fontSize: 9, color: C.onInk, background: C.text, borderRadius: 8, padding: "1px 5px" },
+  badge: { marginLeft: 6, fontSize: 9, color: C.onInk, background: C.text, borderRadius: 4, padding: "1px 5px" },
   name: { padding: "8px 12px", borderBottom: `1px solid ${C.raised}`, fontSize: 14, fontWeight: 700, color: C.text,
           whiteSpace: "nowrap" },
   unit: { display: "block", fontSize: 12, fontWeight: 400, color: C.muted },

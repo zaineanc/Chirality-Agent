@@ -198,5 +198,5 @@ const s = {
   mine: { background: tint(C.subject, 14) },
   scoreCell: { display: "flex", alignItems: "center", gap: 10 },
   scoreTrack: { flex: 1, height: 8, background: C.raised, borderRadius: 4, overflow: "hidden" },
-  scoreBar: { display: "block", height: "100%", borderRadius: 4 }
+  scoreBar: { display: "block", height: "100%", borderRadius: 2 }
 };

@@ -420,7 +420,7 @@ const s = {
   field: { flex: "none", overflow: "hidden", textOverflow: "ellipsis", paddingRight: 10 },
   fieldLabel: { color: C.muted },
   fieldValue: { color: C.text },
-  box: { flex: 1, minHeight: 240, overflow: "auto", borderRadius: 6, background: C.bg },
+  box: { flex: 1, minHeight: 240, overflow: "auto", borderRadius: 2, background: C.bg },
   svg: { display: "block" },
   legend: { display: "flex", flexWrap: "wrap", gap: "4px 14px" },
   key: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, color: C.textSoft },

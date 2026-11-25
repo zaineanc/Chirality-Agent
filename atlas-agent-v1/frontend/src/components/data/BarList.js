@@ -67,7 +67,7 @@ export default function BarList({ items, color, formatValue, unit }) {
 const s = {
   wrap: { display: "flex", flexDirection: "column", gap: 2 },
   row: { display: "grid", gridTemplateColumns: "minmax(90px, 32%) 1fr", alignItems: "center", gap: 10, padding: "3px 4px",
-         borderRadius: 8, position: "relative", outline: "none" },
+         borderRadius: 4, position: "relative", outline: "none" },
   rowOn: { background: C.hover },
   clickable: { cursor: "pointer" },
   label: { fontSize: 13, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },

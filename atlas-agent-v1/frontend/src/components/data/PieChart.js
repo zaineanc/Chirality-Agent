@@ -91,7 +91,7 @@ const s = {
              maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   readName: { color: C.text, fontWeight: 600 },
   legend: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 2, width: "100%" },
-  item: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, padding: "2px 6px", borderRadius: 6,
+  item: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, padding: "2px 6px", borderRadius: 2,
           outline: "none" },
   itemOn: { background: C.raised },
   swatch: { width: 10, height: 10, borderRadius: 2, flex: "none" },

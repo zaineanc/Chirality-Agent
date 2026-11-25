@@ -63,10 +63,10 @@ const s = {
   },
   link: {
     display: "inline-flex", alignItems: "center", gap: 6, background: "none", border: "1px solid transparent",
-    borderRadius: 8, color: C.muted, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, padding: "5px 12px"
+    borderRadius: 4, color: C.muted, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, padding: "5px 12px"
   },
   active: { color: C.text, border: `1px solid ${C.line}`, background: C.surface },  // the full border: React can't undo a borderColor alone
   badge: {
-    background: C.text, color: C.onInk, borderRadius: 8, fontSize: 10, padding: "1px 5px"
+    background: C.text, color: C.onInk, borderRadius: 4, fontSize: 10, padding: "1px 5px"
   }
 };

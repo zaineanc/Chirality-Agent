@@ -96,12 +96,12 @@ const s = {
   wrap: { position: "relative", display: "inline-flex", alignItems: "center", verticalAlign: "middle" },
   icon: {
     display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, padding: 0,
-    background: "none", border: "none", color: C.muted, cursor: "help", borderRadius: 8
+    background: "none", border: "none", color: C.muted, cursor: "help", borderRadius: 4
   },
   tip: { position: "fixed", zIndex: 80, width: "max-content", maxWidth: `min(320px, calc(100vw - ${EDGE * 2}px))` },
   box: {
     display: "block", background: C.surface, border: `1px solid ${C.line}`,
-    borderRadius: 8, padding: "10px 12px", fontSize: 13, lineHeight: 1.5, color: C.textSoft,
+    borderRadius: 4, padding: "10px 12px", fontSize: 13, lineHeight: 1.5, color: C.textSoft,
     textTransform: "none", letterSpacing: "normal", fontWeight: 400, boxShadow: C.shadowFloat,
     whiteSpace: "normal", textAlign: "left"
   }

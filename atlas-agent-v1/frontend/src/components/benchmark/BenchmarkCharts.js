@@ -624,7 +624,7 @@ export function CountBars({ rows, name, height: room, xTitle = "Wells", yTitle =
 }
 
 const s = {
-  card: { position: "fixed", zIndex: 60, width: 252, background: C.surface, border: `1px solid ${C.line}`, borderRadius: 8,
+  card: { position: "fixed", zIndex: 60, width: 252, background: C.surface, border: `1px solid ${C.line}`, borderRadius: 4,
           padding: "8px 10px", boxShadow: C.shadowFloat, pointerEvents: "none" },
   cardTitle: { fontSize: 13, fontWeight: 700, color: C.text, marginBottom: 2, overflowWrap: "anywhere" },
   cardLine: { fontSize: 12.5, color: C.textSoft, lineHeight: 1.5, fontVariantNumeric: "tabular-nums" }

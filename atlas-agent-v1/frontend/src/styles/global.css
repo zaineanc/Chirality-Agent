@@ -31,11 +31,11 @@ code {
 .markdown-content ul, .markdown-content ol { padding-left: 20px; margin: 6px 0; }
 .markdown-content li { margin-bottom: 4px; }
 .markdown-content code {
-  background: var(--surface-raised); border-radius: 4px;
+  background: var(--surface-raised); border-radius: 2px;
   padding: 1px 5px; font-size: 12px; color: var(--ink);
 }
 .markdown-content pre {
-  background: var(--surface-raised); border-radius: 6px;
+  background: var(--surface-raised); border-radius: 2px;
   padding: 12px; overflow-x: auto;
 }
 .markdown-content pre code { background: none; border: none; padding: 0; }
@@ -125,8 +125,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .topnav-links::-webkit-scrollbar { display: none; }
 /* nine page links and the account fit a 1366–1500 px screen with a little less room around each link */
 @media (max-width: 1500px) { .topnav-links a { padding: 0 9px !important; } .topnav { gap: 18px !important; } }
-/* under 1440 px the Chirality logo at the bar's end gives its room to the page links */
-@media (max-width: 1440px) { .topnav-logo { display: none !important; } }
 /* the top bar's page icons (constants/pages.js icon): the links tighten as the window narrows, and below 1360 px the
    icons go so every page still fits */
 @media (max-width: 1700px) { .topnav-links a { padding: 0 8px !important; gap: 5px !important; } }
@@ -135,7 +133,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 640px) {
   .topnav { position: static; gap: 12px !important; padding: 0 12px !important; }
   .section-nav { top: 0; }
-  .topnav-logo { display: none !important; }
   /* four page tabs don't fit a phone: they scroll sideways inside the bar instead of widening the page */
   .topnav-links { overflow-x: auto; scrollbar-width: none; min-width: 0; }
   .topnav-links a { padding: 0 10px !important; }
@@ -156,25 +153,25 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 /* The map (Home) */
 .map-canvas { width: 100%; height: 100%; }  /* MapLibre makes its container position: relative */
-.map-tip .maplibregl-popup-content { background: var(--float); color: var(--ink); padding: 5px 9px; font: 13px 'IBM Plex Sans', sans-serif; border-radius: 8px; box-shadow: var(--shadow-float); }
+.map-tip .maplibregl-popup-content { background: var(--float); color: var(--ink); padding: 5px 9px; font: 13px 'IBM Plex Sans', sans-serif; border-radius: 2px; box-shadow: var(--shadow-float); }
 .map-tip .maplibregl-popup-tip { display: none; }
 .map-tip { pointer-events: none; }
 /* the chooser for wells drawn on one point (MapView stackChooser) */
 .map-chooser .maplibregl-popup-content { background: var(--surface-panel); color: var(--ink); padding: 8px 6px 6px;
-  font: 13px 'IBM Plex Sans', sans-serif; border-radius: 8px; box-shadow: var(--shadow-float); max-height: 280px;
+  font: 13px 'IBM Plex Sans', sans-serif; border-radius: 2px; box-shadow: var(--shadow-float); max-height: 280px;
   overflow-y: auto; }
 .map-chooser .maplibregl-popup-tip { border-top-color: var(--surface-panel); border-bottom-color: var(--surface-panel); }
 .map-chooser .maplibregl-popup-close-button { color: var(--muted); font-size: 18px; padding: 0 6px; }
 .map-chooser-title { font-size: 12px; color: var(--muted); padding: 0 22px 6px 6px; }
 .map-chooser-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left;
-  background: none; border: none; border-radius: 4px; padding: 5px 6px; color: var(--ink); cursor: pointer; font: inherit; }
+  background: none; border: none; border-radius: 2px; padding: 5px 6px; color: var(--ink); cursor: pointer; font: inherit; }
 .map-chooser-row:hover, .map-chooser-row:focus-visible { background: var(--surface-raised); outline: none; }
 .map-chooser-name { color: var(--ink); font-weight: 600; }
 .map-chooser-sub { font-size: 12px; color: var(--muted); }  /* the hover name must never catch the click meant for the point under it */
 .maplibregl-ctrl-attrib { font-family: 'IBM Plex Sans', sans-serif; }
 .maplibregl-ctrl-attrib.maplibregl-compact { background: var(--float) !important; color: var(--muted); }
 .maplibregl-ctrl-attrib a { color: var(--muted) !important; }
-.maplibregl-ctrl-group { background: var(--float) !important; border-radius: 6px !important; box-shadow: var(--shadow-float) !important; }
+.maplibregl-ctrl-group { background: var(--float) !important; border-radius: 2px !important; box-shadow: var(--shadow-float) !important; }
 .maplibregl-ctrl-group button + button { border-top: 1px solid var(--line) !important; }
 .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: var(--map-icon); }
 .maplibregl-ctrl-group button.map-ruler { display: grid; place-items: center; color: var(--ink-soft); }
@@ -187,10 +184,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .home-map .map-canvas { width: 100%; height: 100%; }
 .float-panel {
   background: var(--float); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-float);
+  border: 1px solid var(--line); border-radius: 2px; box-shadow: var(--shadow-float);
 }
 .home-note { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 8px 14px;
-  background: var(--float); border: 1px solid var(--line); border-radius: 4px; color: var(--ink-soft); font-size: 13px; }
+  background: var(--float); border: 1px solid var(--line); border-radius: 2px; color: var(--ink-soft); font-size: 13px; }
 .home-note-error { color: var(--bad); }
 /* Phone: the map first, then the panels as tabs under it */
 .home-phone { position: fixed; inset: var(--nav-h, 60px) 0 0 0; }
@@ -199,14 +196,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
    controls stay above it while it is open */
 /* flush with the bottom and both sides of the screen: only its top edge is drawn, with rounded top corners */
 .home-table { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; flex-direction: column;
-  border-width: 1px 0 0 0 !important; border-radius: 8px 8px 0 0 !important;
+  border-width: 1px 0 0 0 !important; border-radius: 2px 4px 0 0 !important;
   min-height: 0; }
 .home-table-handle { position: absolute; top: -5px; left: 0; right: 0; height: 10px; cursor: ns-resize; touch-action: none; z-index: 2; }
 .home-table-handle::after { content: ""; position: absolute; left: 50%; top: 4px; width: 44px; height: 4px; margin-left: -22px;
   border-radius: 2px; background: var(--line-control); }
 .home-table-handle:hover::after { background: var(--ink); }
 .home-table-tab { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 4; display: inline-flex;
-  border-bottom-width: 0 !important; border-radius: 8px 8px 0 0 !important;
+  border-bottom-width: 0 !important; border-radius: 2px 4px 0 0 !important;
   align-items: center; gap: 8px; padding: 9px 16px; color: var(--ink); font: inherit; font-size: 14px; font-weight: 500;
   cursor: pointer; }
 /* The side navbar (Home): a slim icon rail along the left under the top bar, and the one open panel beside it; both stop
@@ -215,7 +212,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   align-items: center; gap: 6px; padding: 12px 0; background: var(--rail); backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px); border-right: 1px solid var(--line); }
 .side-rail-button { position: relative; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px;
-  border: none; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
+  border: none; border-radius: 2px; background: none; color: var(--muted); cursor: pointer; }
 .side-rail-button:hover { background: var(--surface-raised); color: var(--ink); }
 .side-rail-button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
 .side-rail-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -230,7 +227,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @keyframes demo-timer { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 /* on a phone the demo card sits above the bottom tab bar */
 @media (max-width: 760px) { .demo-card { bottom: 70px !important; right: 16px !important; max-height: 45vh; overflow-y: auto; } }
-.side-badge { position: absolute; top: 3px; right: 3px; border-radius: 4px; display: flex; align-items: center;
+.side-badge { position: absolute; top: 3px; right: 3px; border-radius: 2px; display: flex; align-items: center;
   justify-content: center; }
 .side-panel { position: absolute; top: calc(var(--nav-h, 60px) + 12px); left: 60px; width: min(320px, calc(100vw - 76px)); z-index: 5;
   max-height: calc(100% - var(--nav-h, 60px) - 24px);  /* as tall as its content, at most down to the bottom */
@@ -246,7 +243,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .side-tabs .side-rail-button { min-width: 0; padding: 0 1px; }
 @media (max-width: 430px) { .side-tab-label { font-size: 10px; letter-spacing: -0.1px; } }
 .side-sheet { position: fixed; left: 0; right: 0; bottom: 58px; max-height: 62vh; z-index: 6; display: flex; flex-direction: column;
-  min-height: 0; overflow: hidden; border-radius: 8px 8px 0 0 !important; border-bottom: none !important; }
+  min-height: 0; overflow: hidden; border-radius: 2px 4px 0 0 !important; border-bottom: none !important; }
 .home-phone .home-map { position: absolute; inset: 0 0 58px 0; height: auto; }
 .table-open .maplibregl-ctrl-bottom-right, .table-open .maplibregl-ctrl-bottom-left { bottom: var(--table-h); }
 .map-table-row:hover td { background: var(--surface-raised); }
@@ -312,3 +309,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .rate-slider input[type="range"]:active::-webkit-slider-thumb { cursor: grabbing; }
 .rate-slider input[type="range"]:focus-visible { outline: none; }
 .rate-slider input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* headline figures: the first of a row has no rule before it (Figures.js) */
+.figure-cell:first-child { border-left: none !important; padding-left: 0 !important; }

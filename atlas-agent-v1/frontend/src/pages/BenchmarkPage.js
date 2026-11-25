@@ -16,7 +16,7 @@ import { BookOpen } from "lucide-react";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { getBcBenchmark, getMapSearch } from "../api/client";
-import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
+import { C, FONT_DISPLAY, ui } from "../styles/theme";
 
 // Benchmarks (Rushmore-style, docs/research/2026-11-13-bc-drilling-completions-benchmark.md; every number from
 // /data/bc-benchmark). One screen on a desktop, nothing to scroll:
@@ -616,7 +616,7 @@ const s = {
   body: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "12px 20px 14px", display: "grid",
           gridTemplateColumns: "264px minmax(0, 1fr)", gap: 14, boxSizing: "border-box", transition: "opacity 120ms" },
   bodyPhone: { padding: "10px 12px 18px", display: "flex", flexDirection: "column", gap: 10 },
-  stage: { background: C.surface, borderRadius: R.panel, padding: "12px 16px", minWidth: 0, minHeight: 0, display: "flex",
+  stage: { borderLeft: `1px solid ${C.line}`, padding: "12px 0 12px 20px", minWidth: 0, minHeight: 0, display: "flex",
            flexDirection: "column", gap: 8 },
   head: { display: "flex", alignItems: "center", gap: "8px 20px", flexWrap: "wrap" },
   title: { margin: 0, display: "inline-flex", alignItems: "center", gap: 6, fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 700,

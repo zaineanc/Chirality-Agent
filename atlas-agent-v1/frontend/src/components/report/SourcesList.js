@@ -34,7 +34,7 @@ const s = {
   list: { listStyle: "none", margin: "8px 0 0", padding: 0 },
   item: { display: "flex", alignItems: "center", gap: 8, padding: "4px 0", flexWrap: "wrap" },
   badge: {
-    background: C.surface, border: `1px solid ${C.line}`, borderRadius: 8, color: C.muted, fontSize: 11,
+    background: C.surface, border: `1px solid ${C.line}`, borderRadius: 4, color: C.muted, fontSize: 11,
     padding: "1px 5px", flexShrink: 0
   },
   link: { color: C.link, fontSize: 13, textDecoration: "none" }

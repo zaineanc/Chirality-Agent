@@ -80,7 +80,7 @@ export function useChartFrame(months, minWidth, initialWidth) {
 // The tooltip both charts show: the month, then one row per series
 export const tipStyles = {
   tip: {
-    position: "absolute", pointerEvents: "none", background: C.bg, border: `1px solid ${C.line}`, borderRadius: 8,
+    position: "absolute", pointerEvents: "none", background: C.bg, border: `1px solid ${C.line}`, borderRadius: 4,
     padding: "8px 10px", boxShadow: C.shadowFloat
   },
   tipMonth: { fontSize: 12, color: C.muted, marginBottom: 4 },

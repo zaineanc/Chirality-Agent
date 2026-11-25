@@ -98,7 +98,7 @@ const s = {
             fontSize: 13, padding: "7px 0", outline: "none" },
   bulk: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 },
   list: { overflowY: "auto", background: C.bg, borderRadius: R.control, padding: 4 },
-  row: { display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", borderRadius: 6, cursor: "pointer",
+  row: { display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", borderRadius: 2, cursor: "pointer",
          fontSize: 13, color: C.textSoft },
   rowActive: { background: C.raised, color: C.text },
   rowOn: { color: C.text, fontWeight: 700 },

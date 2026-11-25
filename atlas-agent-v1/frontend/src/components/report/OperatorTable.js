@@ -29,7 +29,7 @@ export default function OperatorTable({ rows }) {
 }
 
 const s = {
-  wrapper: { overflowX: "auto", marginTop: 8, borderRadius: 8, border: `1px solid ${C.line}` },
+  wrapper: { overflowX: "auto", marginTop: 8, borderRadius: 4, border: `1px solid ${C.line}` },
   table: { width: "100%", borderCollapse: "collapse", fontSize: 13 },
   th: {
     background: C.surface, color: C.text, fontWeight: 700, padding: "8px 12px", textAlign: "left",

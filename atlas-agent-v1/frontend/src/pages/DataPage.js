@@ -513,7 +513,7 @@ const s = {
   bodyPhone: { padding: "12px 12px 20px", display: "flex", flexDirection: "column", gap: 12 },
   rail: { display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflowY: "auto" },
   credit: { marginTop: "auto", fontSize: 11, lineHeight: 1.5, color: C.muted, textDecoration: "none", padding: "0 12px" },
-  stage: { background: C.surface, borderRadius: R.panel, padding: "16px 20px 14px", minHeight: 0, minWidth: 0,
+  stage: { borderLeft: `1px solid ${C.line}`, padding: "16px 0 14px 24px", minHeight: 0, minWidth: 0,
            display: "flex", flexDirection: "column", gap: 12 },
   // The title, the view's own picks (wrapping in their own box) and Chart / Table at the far right
   stageHead: { display: "flex", alignItems: "flex-start", gap: "8px 16px" },

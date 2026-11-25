@@ -297,7 +297,7 @@ const s = {
   bar: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 14px 8px" },
   title: { ...ui.iconRow, fontWeight: 600, fontSize: 14, color: C.text },
   segmented: { display: "flex", padding: 2, borderRadius: R.control, background: C.raised },
-  segment: { padding: "4px 10px", border: "none", borderRadius: 6, background: "none", color: C.textSoft, fontFamily: "inherit",
+  segment: { padding: "4px 10px", border: "none", borderRadius: 2, background: "none", color: C.textSoft, fontFamily: "inherit",
              fontSize: 13, cursor: "pointer" },
   segmentOn: { background: C.textSoft, color: C.onInk, fontWeight: 600 },
   count: { fontSize: 13, color: C.muted, fontVariantNumeric: "tabular-nums" },

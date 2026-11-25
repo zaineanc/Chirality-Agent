@@ -697,7 +697,7 @@ const s = {
   cardName: { display: "block", fontSize: 13.5, fontWeight: 600, color: C.text, lineHeight: 1.3 },
   cardSub: { display: "block", fontSize: 12, color: C.muted, marginTop: 1 },
   // the profile
-  stage: { background: C.surface, borderRadius: R.panel, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12,
+  stage: { borderLeft: `1px solid ${C.line}`, padding: "16px 0 16px 24px", display: "flex", flexDirection: "column", gap: 12,
            minWidth: 0 },
   stageHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, flexWrap: "wrap" },
   stageTitle: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 21, color: C.text, lineHeight: 1.2 },
@@ -741,7 +741,7 @@ const s = {
            color: C.muted, fontSize: 13, background: C.surface, borderRadius: R.panel },
   emptyTitle: { fontSize: 15, color: C.text },
   // the upload form
-  form: { background: C.surface, borderRadius: R.panel, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12 },
+  form: { borderTop: `1px solid ${C.line}`, padding: "16px 0", display: "flex", flexDirection: "column", gap: 12 },
   field: { display: "flex", flexDirection: "column", gap: 5, minWidth: 0 },
   row2: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 },
   input: { ...ui.input, width: "100%", boxSizing: "border-box", minWidth: 0, fontFamily: "inherit" },

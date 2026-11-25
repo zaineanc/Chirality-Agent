@@ -1026,7 +1026,7 @@ const s = {
                 border: `1px solid ${C.line}`, background: C.surface, color: C.text, cursor: "pointer" },
   shareLabel: { width: "38%", flex: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   shareTrack: { flex: 1, height: 10, borderRadius: 5, background: C.surface, overflow: "hidden" },
-  shareBar: { display: "block", height: "100%", background: BLUE, borderRadius: 5 },
+  shareBar: { display: "block", height: "100%", background: BLUE, borderRadius: 2 },
   grow: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" },
   value: { color: C.text, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", minWidth: 42, textAlign: "right" },
   stackCell: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" },

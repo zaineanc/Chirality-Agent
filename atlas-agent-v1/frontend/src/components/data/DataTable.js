@@ -337,10 +337,10 @@ const s = {
   toolbar: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 10 },
   search: { ...ui.input, minWidth: 0, width: 200, fontSize: 13, padding: "6px 10px" },
   tool: {
-    background: "transparent", color: C.textSoft, border: `1px solid ${C.line}`, borderRadius: 4, padding: "5px 12px",
+    background: "transparent", color: C.textSoft, border: `1px solid ${C.line}`, borderRadius: 2, padding: "5px 12px",
     fontFamily: "inherit", fontSize: 13, fontWeight: 500, cursor: "pointer", whiteSpace: "nowrap"
   },
-  chip: { display: "inline-flex", alignItems: "stretch", border: `1px solid ${C.line}`, borderRadius: 4,
+  chip: { display: "inline-flex", alignItems: "stretch", border: `1px solid ${C.line}`, borderRadius: 2,
           background: tint(C.text, 8), maxWidth: "100%" },
   chipText: {
     background: "none", border: "none", color: C.text, fontFamily: "inherit", fontSize: 13, padding: "5px 4px 5px 10px",
@@ -351,7 +351,7 @@ const s = {
   on: { border: `1px solid ${C.textSoft}` },  // the menu that is open
   count: { marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 12, fontSize: 12, color: C.muted,
            whiteSpace: "nowrap" },
-  panel: { marginTop: 8, padding: "12px 14px", background: C.raised, borderRadius: 6, display: "flex",
+  panel: { marginTop: 8, padding: "12px 14px", background: C.raised, borderRadius: 2, display: "flex",
            flexDirection: "column", gap: 10, maxWidth: 520 },
   groupRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 },
   panelEnd: { display: "flex", justifyContent: "flex-end", gap: 16 },
@@ -361,7 +361,7 @@ const s = {
   off: { opacity: 0.35, cursor: "default" },
   pageText: { fontSize: 12, color: C.textSoft, fontVariantNumeric: "tabular-nums" },
   exportButton: { padding: "7px 12px" },
-  wrap: { overflow: "auto", marginTop: 12, borderRadius: 6, background: C.bg },
+  wrap: { overflow: "auto", marginTop: 12, borderRadius: 2, background: C.bg },
   table: { width: "100%", borderCollapse: "collapse", fontSize: 13 },
   thead: { position: "sticky", top: 0, zIndex: 2, background: C.bg },
   band: { background: C.bg, color: C.muted, textAlign: "left", padding: "5px 10px", fontSize: 12, fontWeight: 600, borderLeft: `1px solid ${C.line}`, whiteSpace: "nowrap" },

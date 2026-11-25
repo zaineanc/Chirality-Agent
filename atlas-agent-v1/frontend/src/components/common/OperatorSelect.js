@@ -49,7 +49,7 @@ const s = {
   row: { display: "flex", alignItems: "stretch", gap: 4, minWidth: 0 },
   select: { ...ui.input, minWidth: 240, maxWidth: "100%", flex: "1 1 auto", padding: "6px 10px" },
   step: {
-    background: C.raised, color: C.textSoft, border: `1px solid ${C.line}`, borderRadius: 4, padding: "0 10px", fontFamily: "inherit",
+    background: C.raised, color: C.textSoft, border: `1px solid ${C.line}`, borderRadius: 2, padding: "0 10px", fontFamily: "inherit",
     fontSize: 16, fontWeight: 600, cursor: "pointer", flex: "none"
   },
   off: { color: C.muted, opacity: 0.45, cursor: "default" }

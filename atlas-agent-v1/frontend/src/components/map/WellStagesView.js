@@ -349,7 +349,7 @@ const s = {
   pickedCard: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "8px 12px",
                 background: C.raised, borderRadius: R.panel, fontSize: 13, color: C.text, flexWrap: "wrap" },
   pickedLine: { display: "block", fontSize: 12.5, color: C.textSoft, fontVariantNumeric: "tabular-nums" },
-  card: { position: "fixed", zIndex: 60, width: 252, background: C.surface, border: `1px solid ${C.line}`, borderRadius: 8,
+  card: { position: "fixed", zIndex: 60, width: 252, background: C.surface, border: `1px solid ${C.line}`, borderRadius: 4,
           padding: "8px 10px", boxShadow: C.shadowFloat, pointerEvents: "none" },
   cardTitle: { fontSize: 13, fontWeight: 700, color: C.text, marginBottom: 2 },
   cardLine: { fontSize: 12.5, color: C.textSoft, lineHeight: 1.5, fontVariantNumeric: "tabular-nums" }

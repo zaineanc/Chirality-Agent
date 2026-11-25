@@ -149,10 +149,14 @@ need a `RUN_LABELS` entry.
   `cssColor`). The map's own colours (`constants/map.js`, MapView paint) are the same in both themes.
 - Look (user, 2026-11-18: the Atlas Design Kit, "professional" light + dark): neutral surfaces, ink text, the main
   action and a picked chip/segment in ink (`ui.chipOn`), the current page an ink rule under its top-nav link; colour only
-  where it means something (subject, quartiles, changes, warnings); gold only in the Atlas mark. Square-ish corners (`R`:
-  4 controls/chips, 6 panels, 8 floating), no pills, no left-border accent stripes. Theme: `hooks/useTheme.js` (localStorage
+  where it means something (subject, quartiles, changes, warnings); gold only in the Atlas mark. Nearly square corners (`R`:
+  2 controls/chips/panels, 4 floating; user 2026-11-25 "less rounded squares"), no pills, no left-border accent stripes.
+  **Few boxes** (user, 2026-11-25): a section (`Card`, `ui.card`) is a title over a hairline top rule, no box; headline
+  figures (`Figures`, `StatTiles`) are divided by hairlines, no tiles; pages' main stage (Operators, Benchmarks, Sources,
+  Shared) is unfilled with a hairline against its rail. Only floating things (dialogs, popovers, tips) keep a surface. Theme: `hooks/useTheme.js` (localStorage
   `atlas.theme`, else the computer's setting; set before first paint in `index.js`), sun / moon `common/ThemeToggle.js` in
-  the top bar and on sign-in. Logo: `common/Logo.js` (`Mark` = the "Horizon" mark since 2026-11-19: no tile, a land line with one peak and a
+  the top bar and on sign-in. Logo: `common/Logo.js` (`byline="logo"` = "by" + Chirality's logo under ATLAS: the top bar since 2026-11-25, its
+  old right-end Chirality logo removed; `Mark` = the "Horizon" mark since 2026-11-19: no tile, a land line with one peak and a
   gold sun to the east, 40 × 32 grid cropped to y 3–28; `size` = height), favicon `public/favicon.svg` (+ PNGs from it).
 - Remembered choices: localStorage `atlas.*` keys, always in try/catch (`hooks/useRemembered.js`).
 - Backend tests compare `constants/operatorFields.js` with `prompt.py` and `constants/sources.js` with the URLs reports
@@ -540,6 +544,13 @@ need a `RUN_LABELS` entry.
   SK Daily Well Bulletin archive since 2003 (licensee amendments → transfer dates), BCER Pipeline Project/Segment Details
   CSV (from / to NTS or DLS), BCER BIL-291 facility-well linkages (real BC well-to-facility link); no public well licence
   transfer list in BC; AER sells its Licensee Change List.
+  Then **transfers by asset type** (2026-11-25, user: the per-move popup was unintuitive): one card with tabs **Moves |
+  Wells | Facilities | Pipelines** (Wells / Pipelines only with data); each table across every move with a CSV of every
+  row (`/data/acquisitions/wells.csv`, `/data/acquisitions/by-asset/{facilities|pipelines}[.csv]`,
+  `acquisitions.asset_transfers` / `_asset_tables`, ~10 s after the wells view, warmed at start). Facilities: name, type,
+  location, wells linked in the move, operator now and side; Pipelines: one row per AB line at a moved well's site (from,
+  to, site matched, substance, status, length, OD, licensee now, side). The Assets filter chips are gone; the moves' row
+  button is now "Assets" (the per-move window stays).
 
 - 2026-11-23: **Land sales layer** (feedback). Home's Layers → Land: parcels filled by bonus $/ha (`LAND_SALE_BANDS`,
   violet; no bid grey; offered = dashed outline), periods Next / Month / Year / All (`atlas.map.landPeriod`); offered only
