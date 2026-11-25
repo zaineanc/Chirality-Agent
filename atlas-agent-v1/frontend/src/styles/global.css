@@ -153,12 +153,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 /* The map (Home) */
 .map-canvas { width: 100%; height: 100%; }  /* MapLibre makes its container position: relative */
-.map-tip .maplibregl-popup-content { background: var(--float); color: var(--ink); padding: 5px 9px; font: 13px 'IBM Plex Sans', sans-serif; border-radius: 2px; box-shadow: var(--shadow-float); }
+.map-tip .maplibregl-popup-content { background: var(--float); color: var(--ink); padding: 5px 9px; font: 13px 'IBM Plex Sans', sans-serif; border-radius: 4px; box-shadow: var(--shadow-float); }
 .map-tip .maplibregl-popup-tip { display: none; }
 .map-tip { pointer-events: none; }
 /* the chooser for wells drawn on one point (MapView stackChooser) */
 .map-chooser .maplibregl-popup-content { background: var(--surface-panel); color: var(--ink); padding: 8px 6px 6px;
-  font: 13px 'IBM Plex Sans', sans-serif; border-radius: 2px; box-shadow: var(--shadow-float); max-height: 280px;
+  font: 13px 'IBM Plex Sans', sans-serif; border-radius: 4px; box-shadow: var(--shadow-float); max-height: 280px;
   overflow-y: auto; }
 .map-chooser .maplibregl-popup-tip { border-top-color: var(--surface-panel); border-bottom-color: var(--surface-panel); }
 .map-chooser .maplibregl-popup-close-button { color: var(--muted); font-size: 18px; padding: 0 6px; }
@@ -184,7 +184,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .home-map .map-canvas { width: 100%; height: 100%; }
 .float-panel {
   background: var(--float); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--line); border-radius: 2px; box-shadow: var(--shadow-float);
+  border: 1px solid var(--line); border-radius: 4px; box-shadow: var(--shadow-float);
 }
 .home-note { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 8px 14px;
   background: var(--float); border: 1px solid var(--line); border-radius: 2px; color: var(--ink-soft); font-size: 13px; }
@@ -196,14 +196,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
    controls stay above it while it is open */
 /* flush with the bottom and both sides of the screen: only its top edge is drawn, with rounded top corners */
 .home-table { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; flex-direction: column;
-  border-width: 1px 0 0 0 !important; border-radius: 2px 4px 0 0 !important;
+  border-width: 1px 0 0 0 !important; border-radius: 4px 4px 0 0 !important;
   min-height: 0; }
 .home-table-handle { position: absolute; top: -5px; left: 0; right: 0; height: 10px; cursor: ns-resize; touch-action: none; z-index: 2; }
 .home-table-handle::after { content: ""; position: absolute; left: 50%; top: 4px; width: 44px; height: 4px; margin-left: -22px;
   border-radius: 2px; background: var(--line-control); }
 .home-table-handle:hover::after { background: var(--ink); }
 .home-table-tab { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 4; display: inline-flex;
-  border-bottom-width: 0 !important; border-radius: 2px 4px 0 0 !important;
+  border-bottom-width: 0 !important; border-radius: 4px 4px 0 0 !important;
   align-items: center; gap: 8px; padding: 9px 16px; color: var(--ink); font: inherit; font-size: 14px; font-weight: 500;
   cursor: pointer; }
 /* The side navbar (Home): a slim icon rail along the left under the top bar, and the one open panel beside it; both stop
@@ -243,7 +243,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .side-tabs .side-rail-button { min-width: 0; padding: 0 1px; }
 @media (max-width: 430px) { .side-tab-label { font-size: 10px; letter-spacing: -0.1px; } }
 .side-sheet { position: fixed; left: 0; right: 0; bottom: 58px; max-height: 62vh; z-index: 6; display: flex; flex-direction: column;
-  min-height: 0; overflow: hidden; border-radius: 2px 4px 0 0 !important; border-bottom: none !important; }
+  min-height: 0; overflow: hidden; border-radius: 4px 4px 0 0 !important; border-bottom: none !important; }
 .home-phone .home-map { position: absolute; inset: 0 0 58px 0; height: auto; }
 .table-open .maplibregl-ctrl-bottom-right, .table-open .maplibregl-ctrl-bottom-left { bottom: var(--table-h); }
 .map-table-row:hover td { background: var(--surface-raised); }
@@ -321,3 +321,34 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 /* a table filter's column list (ColumnList pick mode): the row under the pointer */
 .column-pick:hover { background: var(--surface-raised) !important; }
+
+/* the front page (LandingPage.js): a feature's screenshot left of its text every other row (in the wide column); on a
+   narrow screen the text over its screenshot, the three more stacked, the rows' name over its line, the footer in two */
+.landing-feature-flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr) !important; }
+.landing-feature-flip .landing-shot { order: -1; }
+.landing-link:hover { color: var(--ink) !important; text-decoration: underline; }
+@media (max-width: 860px) {
+  .landing-feature, .landing-feature-flip { grid-template-columns: 1fr !important; gap: 24px !important; }
+  .landing-feature-flip .landing-shot { order: 0; }
+  .landing-more { grid-template-columns: 1fr !important; gap: 24px !important; }
+  .landing-footer { grid-template-columns: 1fr 1fr !important; }
+}
+@media (max-width: 640px) {
+  .landing-row { grid-template-columns: 1fr !important; }
+}
+/* the front page's motion: on load the horizon rises, then the headline, the line, the buttons and the app's screenshot
+   come up in turn; each feature fades up once as it comes into view (.landing-reveal + .is-in, LandingPage.js useReveal) */
+@keyframes landing-up { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes landing-horizon { from { opacity: 0; transform: translateY(48px); } to { opacity: 1; transform: none; } }
+.landing-hero svg { animation: landing-horizon 1300ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.landing-in { animation: landing-up 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: 150ms; }
+.landing-in-2 { animation-delay: 280ms; }
+.landing-in-3 { animation-delay: 410ms; }
+.landing-in-4 { animation-duration: 1000ms; animation-delay: 560ms; }
+.landing-reveal { opacity: 0; transform: translateY(28px);
+  transition: opacity 700ms ease, transform 800ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+.landing-reveal.is-in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .landing-hero svg, .landing-in { animation: none !important; }
+  .landing-reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
+}

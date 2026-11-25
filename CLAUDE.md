@@ -232,7 +232,24 @@ need a `RUN_LABELS` entry.
   Unrestricted Use Data Licence v2.0. GHGRP, grants = OGL-Canada. OpenFreeMap base map free; EOX Sentinel-2 satellite
   CC BY-NC-SA. Never automate SEDAR+, Indeed or LinkedIn.
 - **Hosting:** not Vercel; needs an always-on server with a disk and sign-in first. Not planned yet.
-- **Mock sign-in (2026-11-16, demo only, not security):** `pages/LoginPage.js` shows first (nothing loads until an
+- **Front page (2026-11-25):** `pages/LandingPage.js` shows first: the lockup and Sign in, a hero over `HorizonBackdrop`
+  ("Western Canada's oil and gas data, on one map." + one sentence + Sign in); then laid out like a product page (the
+  user's model: S&P's Rushmore Reviews page, which blocks automated fetching): two features with a screenshot each,
+  alternating sides (Map, Operator data; `public/landing/{map,operators}-{light,dark}.jpg`, taken from the DB copy with
+  no company named: map at province zoom with the pointer off it, controls hidden; Operators' Summary panel only),
+  rows for Benchmarks / Transfers / Shared, a closing Sign in, and Chirality Research's footer (Atlas, Company, Legal
+  columns; © year and the data credits). Footer pages: About, Contact, Privacy policy, Terms of service are
+  PLACEHOLDERS (said on the page); Data sources lists the real credits and licences. Retake screenshots with care: a
+  hover tooltip or the rail names companies.
+  Then **centred and finished** (user: "incomplete and unpolished"): one centred 1,200 px column; the hero centred with
+  Sign in + "See what's inside", the whole app's screenshot (`app-*`: Alberta by production, Layers open) rising out of
+  the horizon; four features alternating (Map `map-*` = wells + land sale parcels, Operator data, Benchmarks' Overview,
+  Transfers' timeline); "More in Atlas" (Shared, Incidents, Reports) in three columns; a centred closing band; the footer
+  centred. Motion (global.css `.landing-*`): on load the horizon rises then headline, line, buttons, screenshot in turn;
+  each feature fades up once in view (`useReveal`, IntersectionObserver); none with prefers-reduced-motion. Also fixed:
+  the corner pass had turned floating radii 8 → 4 → 2 px in global.css; map tips, menus and phone sheets are 4 px again. Sign in → `LoginPage` (an "‹ Atlas" link back) → Home (`#/`, the map);
+  signing out returns to the front page (`Gate` in App.js, `signingIn`). Nothing loads from the backend before sign-in.
+- **Mock sign-in (2026-11-16, demo only, not security):** `pages/LoginPage.js` comes after the front page (nothing loads until an
   account is picked; not kept across reloads); accounts in `business_context/demo_accounts.json` (git-ignored: it names a
   target operator; example `_example_demo_accounts.json`). Every call sends `X-Atlas-Account`; `routes/auth.py` refuses
   `/data/bc-benchmark` without one (401), keeps a member to its own operator (403) and its peers anonymous; `POST /jobs`

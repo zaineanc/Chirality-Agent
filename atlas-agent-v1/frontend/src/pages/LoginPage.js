@@ -4,10 +4,13 @@ import { C, R, ui } from "../styles/theme";
 import Logo from "../components/common/Logo";
 import ThemeToggle from "../components/common/ThemeToggle";
 import HorizonBackdrop from "../components/common/HorizonBackdrop";
+import Icon from "../components/common/Icon";
+import { ChevronLeft } from "lucide-react";
 
 // MOCK sign-in (backend/app/routes/auth.py): the first thing Atlas shows. The form signs in a test account by its email
 // (no password check); the developer list below signs one in with a click. Real sign-in replaces both.
-export default function LoginPage({ onSignIn }) {
+//   onBack: back to the front page (pages/LandingPage.js)
+export default function LoginPage({ onSignIn, onBack = null }) {
   const [accounts, setAccounts] = useState(null);
   const [email, setEmail] = useState("");
   const [error, setError] = useState(null);
@@ -25,6 +28,7 @@ export default function LoginPage({ onSignIn }) {
   return (
     <div style={s.page}>
       <HorizonBackdrop />
+      {onBack && <button type="button" style={s.back} onClick={onBack}><Icon as={ChevronLeft} />Atlas</button>}
       <div style={s.toggle}><ThemeToggle /></div>
       <div style={s.card}>
         <div style={s.brand}><Logo size={30} fontSize={32} byline /></div>
@@ -67,6 +71,7 @@ const s = {
   page: { minHeight: "100vh", display: "grid", placeItems: "center", background: C.bg, padding: "24px 16px", boxSizing: "border-box",
           position: "relative", overflow: "hidden" },
   toggle: { position: "absolute", top: 16, right: 16, zIndex: 1 },
+  back: { ...ui.linkBtn, position: "absolute", top: 20, left: 16, zIndex: 1, fontSize: 14 },
   card: { width: "min(380px, 100%)", background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.panel, padding: "28px 26px",
           display: "flex", flexDirection: "column", gap: 22, boxShadow: C.shadowFloat, position: "relative" },
   brand: { display: "flex" },
