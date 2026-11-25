@@ -109,6 +109,25 @@ function isReady(kind, draft, a, b) {
 }
 
 const END_LABEL = { a: "From", b: "To" };
+// Today on the computer's clock ("2026-11-25", local time, not UTC), and its month
+const today = () => new Date().toLocaleDateString("en-CA");
+// The month list's latest month up to this month (a table's months stop at its data); the first one if all are later
+function monthUpToNow(options) {
+  const now = today().slice(0, 7);
+  const past = options.filter(m => m <= now);
+  if (past.length) return past[past.length - 1];
+  return options[0];
+}
+
+// An end's label, with "Today" / "This month" beside the To end (sets it to now)
+function EndLabel({ end, nowLabel, onNow }) {
+  return (
+    <span style={s.endLabel}>
+      <span style={ui.label}>{END_LABEL[end]}</span>
+      {end === "b" && <button type="button" style={s.now} onClick={onNow}>{nowLabel}</button>}
+    </span>
+  );
+}
 
 // The panel that adds or edits one filter, in two steps: the column (the table's columns in order, under their groups,
 // searchable), then its condition, with a link back to the columns. Enter applies, Esc or a click outside cancels.
@@ -222,18 +241,19 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
 
         {!picking && kind.kind === "month" && ["a", "b"].map(end => (
           <div key={end} style={s.field}>
-            <span style={ui.label}>{END_LABEL[end]}</span>
+            <EndLabel end={end} nowLabel="This month" onNow={() => set({ b: monthUpToNow(kind.options) })} />
             <MonthPicker label={END_LABEL[end]} value={draft[end]} options={kind.options}
               rangeFrom={draft.a} rangeTo={draft.b} onChange={m => set({ [end]: m })} />
           </div>
         ))}
 
         {!picking && kind.kind === "date" && ["a", "b"].map(end => (
-          <label key={end} style={s.field}>
-            <span style={ui.label}>{END_LABEL[end]}</span>
-            <input type="date" style={{ ...s.input, colorScheme: "dark" }} aria-label={END_LABEL[end]}
-              min={kind.min} max={kind.max} value={draft[end]} onChange={e => set({ [end]: e.target.value })} />
-          </label>
+          <div key={end} style={s.field}>
+            <EndLabel end={end} nowLabel="Today" onNow={() => set({ b: today() })} />
+            {/* no upper limit: the data's latest date can be before today */}
+            <input type="date" style={s.input} aria-label={END_LABEL[end]}
+              min={kind.min} value={draft[end]} onChange={e => set({ [end]: e.target.value })} />
+          </div>
         ))}
 
         {!picking && kind.kind === "values" && (
@@ -271,6 +291,8 @@ const s = {
   // inside the table's floating popup (DataTable s.pop): no frame of its own
   panel: { display: "flex", flexDirection: "column", gap: 12 },
   step: { fontSize: 12, fontWeight: 600, color: C.muted },
+  endLabel: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 },
+  now: { ...ui.linkBtn, fontSize: 12 },
   head: { display: "flex", alignItems: "center", gap: 12, minWidth: 0 },
   groupName: { color: C.muted, fontWeight: 500 },
   fields: { display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" },
