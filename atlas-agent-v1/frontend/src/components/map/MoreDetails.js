@@ -2,10 +2,11 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import TimeSeriesChart, { monthLabel } from "../data/TimeSeriesChart";
 import ColumnChart from "../data/ColumnChart";
+import BarList from "../data/BarList";
 import StatTiles from "../data/StatTiles";
 import RangeBrush from "../data/RangeBrush";
 import { BLUE, AQUA, ORANGE, TOTAL, BBL_PER_M3, BOE_PER_E3M3, whole, compact, pctChange } from "../data/units";
-import { STATUS, markStyle } from "../../constants/map";
+import { STATUS, PIPELINE_STATUS, markStyle } from "../../constants/map";
 import { postMapSelectionDetails, postMapCompare } from "../../api/client";
 import { DEAL_FACILITIES } from "../../utils/deals";
 import { BOE_D } from "../../utils/rate";
@@ -449,6 +450,22 @@ function List({ items, empty = "None.", rowHeight = 30 }) {
 }
 
 // Shares as bars, paged like a list: [{ key, label, share (a fraction, 0–1) }]
+// A breakdown ([[label, value]], largest first, "Other" last) as ranked bars with each value and its share
+const PIPELINE_STATUS_NAME = Object.fromEntries(PIPELINE_STATUS);
+const MAX_BARS = 12;  // a longer list folds its smallest into "Other" (the backend's own breakdowns already do)
+function Bars({ list, unit = "", digits = 0, names = {} }) {
+  const total = list.reduce((sum, [, v]) => sum + v, 0) || 1;
+  if (list.length > MAX_BARS + 1) {
+    const rest = list.slice(MAX_BARS).reduce((sum, [, v]) => sum + v, 0);
+    list = [...list.slice(0, MAX_BARS).filter(([label]) => label !== "Other"), ["Other", rest]];
+  }
+  return (
+    <BarList color={BLUE} unit={unit} formatValue={v => num(v, digits)} shareOf={`of ${unit}`}
+      items={list.map(([label, v]) => ({ key: label, label: names[label] || label, value: v, share: v / total,
+                                         muted: label === "Other" }))} />
+  );
+}
+
 function Shares({ items, empty }) {
   return <List empty={empty} rowHeight={30} items={items.map(it => {
     const pct = it.share * 100;
@@ -659,6 +676,19 @@ function selectionView(result, x) {
     ],
     charts, marks: [...byMonth.values()],
     sections: [
+      // the breakdowns as charts: the wells (formation, fluid, direction), then the facilities and pipelines
+      { title: "Wells by formation", page: "Mix", size: (x.wells_by_formation || []).length,
+        render: () => <Bars list={x.wells_by_formation} unit="wells" /> },
+      { title: "Wells by fluid", page: "Mix", size: (x.wells_by_fluid || []).length,
+        render: () => <Bars list={x.wells_by_fluid} unit="wells" /> },
+      { title: "Wells by direction", page: "Mix", size: (x.wells_by_direction || []).length,
+        render: () => <Bars list={x.wells_by_direction} unit="wells" /> },
+      { title: "Fac. by type", page: "Fac./pipelines", size: x.facilities_by_type.length,
+        render: () => <Bars list={x.facilities_by_type} unit="fac." /> },
+      { title: "Pipelines by type, km", page: "Fac./pipelines", size: (result?.pipelines || []).length,
+        render: () => <Bars list={result.pipelines} unit="km" digits={1} /> },
+      { title: "Pipelines by status, km", page: "Fac./pipelines", size: (x.pipelines_by_status || []).length,
+        render: () => <Bars list={x.pipelines_by_status} unit="km" digits={1} names={PIPELINE_STATUS_NAME} /> },
       { title: "Ops · boe share, 12-mo", page: "Ops/formations", size: (result?.operators || []).length, render: () => (
         <Shares items={(result?.operators || []).map(([ba, name, share]) => ({ key: ba, label: name, share }))} />) },
       { title: "Formations, 12-mo", page: "Ops/formations", size: x.formations.length, render: () => (
@@ -672,9 +702,7 @@ function selectionView(result, x) {
       { title: "Wells by status", page: "Wells", size: byStatus.length, render: () => <List items={byStatus.map(([k, label, c]) => (
         <><span style={{ ...s.dot, background: c }} aria-hidden="true" /><span style={s.grow}>{label}</span>
           <span style={s.value}>{num(t.by_status[k])}</span></>))} /> },
-      { title: "Fac. by type", page: "Fac./incidents", size: x.facilities_by_type.length, render: () => <List items={x.facilities_by_type.map(([type, n]) => (
-        <><span style={s.grow}>{type}</span><span style={s.value}>{num(n)}</span></>))} /> },
-      { title: "Incidents 5-yr", page: "Fac./incidents", size: x.incidents.length, render: onOpen => <List items={x.incidents.map(i => (
+      { title: "Incidents 5-yr", page: "Incidents", size: x.incidents.length, render: onOpen => <List items={x.incidents.map(i => (
         <><button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("incident", i.id)}>
           {i.date} · {i.product || "Incident"}</button>
           <span style={ui.muted}>{volumeText(i)}</span></>))} /> },
@@ -863,63 +891,63 @@ function AlignedPage({ x, operators }) {
   );
 }
 
-// One operator's column on Compare's Wells page: its wells by status in one line, its formations (12-mo boe share,
-// top FORMATIONS_SHOWN), then its picked wells (with their own figures) or else its largest wells, paged to fit
-const FORMATIONS_SHOWN = 4;
-function OperatorWells({ o, picked, onOpen }) {
-  const statuses = STATUS.filter(([k]) => o.d.by_status?.[k]);
-  const formations = (o.d.formations || []).slice(0, FORMATIONS_SHOWN);
-  let wells = <List rowHeight={40} empty="No prod." items={(o.d.top_wells || []).map(([id, name, status, boe]) => (
-    <><span style={s.stackCell}>
-        <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name || id}</button>
-        <span style={s.subLine}>{statusLabel[status] || status}</span>
-      </span>
-      <span style={s.value}>{num(boe, 1)} {BOE_D}</span></>))} />;
-  let wellsTitle = "Top wells";
-  if (picked.length) {
-    wellsTitle = `Picked · ${num(picked.length)}`;
-    wells = <List rowHeight={40} items={picked.map(([id, name, status, first, , ip3, cum12]) => (
-      <><span style={s.stackCell}>
-          <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name || id}</button>
-          <span style={s.subLine}>{wellLine(status, first)}</span>
-        </span>
-        <span style={{ ...s.stackCell, alignItems: "flex-end" }}>
-          <span style={s.value}>{wellFigure(ip3, v => `${num(v)} ${BOE_D}`, "3-mo")}</span>
-          <span style={s.subLine}>{wellFigure(cum12, v => `${(v / 1000).toFixed(1)} Mboe`, "12-mo")}</span>
-        </span></>))} />;
-  }
-  return (
-    <div style={s.opWells}>
-      {statuses.length > 0 && (
-        <div style={s.statusLine}>
-          {statuses.map(([k, label, c]) => (
-            <span key={k} style={s.statusItem}><span style={{ ...s.dot, background: c }} aria-hidden="true" />{label}
-              <b style={s.statusCount}>{num(o.d.by_status[k])}</b></span>
-          ))}
-        </div>
-      )}
-      {formations.length > 0 && (
-        <div style={s.miniBlock}>
-          <span style={s.miniTitle}>Formations · 12-mo</span>
-          {formations.map(([name, share]) => {
-            let shown = (share * 100).toFixed(0);
-            if (share < 0.01) shown = "<1";
-            return (
-              <div key={name} style={s.miniRow}>
-                <span style={s.shareLabel} title={name}>{name}</span>
-                <span style={s.shareTrack}><span style={{ ...s.shareBar, width: `${Math.max(1, Math.min(100, share * 100))}%` }} /></span>
-                <span style={s.value}>{shown}%</span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      <span style={s.miniTitle}>{wellsTitle}</span>
-      {wells}
-    </div>
-  );
-}
-
+// One operator's column on Compare's Wells page: its wells by status in one line, its formations (12-mo boe share,
+// top FORMATIONS_SHOWN), then its picked wells (with their own figures) or else its largest wells, paged to fit
+const FORMATIONS_SHOWN = 4;
+function OperatorWells({ o, picked, onOpen }) {
+  const statuses = STATUS.filter(([k]) => o.d.by_status?.[k]);
+  const formations = (o.d.formations || []).slice(0, FORMATIONS_SHOWN);
+  let wells = <List rowHeight={40} empty="No prod." items={(o.d.top_wells || []).map(([id, name, status, boe]) => (
+    <><span style={s.stackCell}>
+        <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name || id}</button>
+        <span style={s.subLine}>{statusLabel[status] || status}</span>
+      </span>
+      <span style={s.value}>{num(boe, 1)} {BOE_D}</span></>))} />;
+  let wellsTitle = "Top wells";
+  if (picked.length) {
+    wellsTitle = `Picked · ${num(picked.length)}`;
+    wells = <List rowHeight={40} items={picked.map(([id, name, status, first, , ip3, cum12]) => (
+      <><span style={s.stackCell}>
+          <button type="button" style={{ ...s.link, ...s.grow }} onClick={() => onOpen("well", id)}>{name || id}</button>
+          <span style={s.subLine}>{wellLine(status, first)}</span>
+        </span>
+        <span style={{ ...s.stackCell, alignItems: "flex-end" }}>
+          <span style={s.value}>{wellFigure(ip3, v => `${num(v)} ${BOE_D}`, "3-mo")}</span>
+          <span style={s.subLine}>{wellFigure(cum12, v => `${(v / 1000).toFixed(1)} Mboe`, "12-mo")}</span>
+        </span></>))} />;
+  }
+  return (
+    <div style={s.opWells}>
+      {statuses.length > 0 && (
+        <div style={s.statusLine}>
+          {statuses.map(([k, label, c]) => (
+            <span key={k} style={s.statusItem}><span style={{ ...s.dot, background: c }} aria-hidden="true" />{label}
+              <b style={s.statusCount}>{num(o.d.by_status[k])}</b></span>
+          ))}
+        </div>
+      )}
+      {formations.length > 0 && (
+        <div style={s.miniBlock}>
+          <span style={s.miniTitle}>Formations · 12-mo</span>
+          {formations.map(([name, share]) => {
+            let shown = (share * 100).toFixed(0);
+            if (share < 0.01) shown = "<1";
+            return (
+              <div key={name} style={s.miniRow}>
+                <span style={s.shareLabel} title={name}>{name}</span>
+                <span style={s.shareTrack}><span style={{ ...s.shareBar, width: `${Math.max(1, Math.min(100, share * 100))}%` }} /></span>
+                <span style={s.value}>{shown}%</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <span style={s.miniTitle}>{wellsTitle}</span>
+      {wells}
+    </div>
+  );
+}
+
 // The selection's inactive and dormant wells in figures: how many (Alberta's, its non-compliant ones, BC's), and how
 // long they have been inactive
 function liabilityRows(l) {

@@ -905,3 +905,16 @@ def test_map_table_has_licence_fluid_spud_direction_and_12_month_boe(map_db):
     assert (rows["00002"][f.index("spud")], rows["00002"][f.index("direction")]) == ("2019-02-03", "Horizontal")
     assert rows["00003"][f.index("spud")] is None
     assert [r[f.index("id")] for r in t["rows"]] == ["00001", "00002", "00003"], "latest spud first, blank last"
+
+
+def test_more_details_mix_breakdowns():
+    """Selection More details' Mix charts: counts largest first with the rest as "Other", fluid codes named (an unknown
+    code as filed), pipeline km grouped."""
+    import pandas as pd
+    from backend.app.pages import map_data as M
+    values = pd.Series(["a"] * 5 + ["b"] * 3 + ["c", "d", None, " "])
+    assert M._counted(values, top=2) == [["a", 5], ["b", 3], ["Other", 2]]
+    assert (M._fluid_name("CR-OIL"), M._fluid_name("GAS"), M._fluid_name("UND"), M._fluid_name(None)) == ("Oil", "Gas", "UND", None)
+    pipes = pd.DataFrame({"length_m": [1500.0, 500.0, 2000.0], "status_group": ["in_service", "in_service", "abandoned"]})
+    assert M._km_by(pipes, pipes.status_group) == [["abandoned", 2.0], ["in_service", 2.0]] or \
+        M._km_by(pipes, pipes.status_group) == [["in_service", 2.0], ["abandoned", 2.0]]

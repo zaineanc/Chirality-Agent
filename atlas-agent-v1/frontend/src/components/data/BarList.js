@@ -7,7 +7,8 @@ import { C, R } from "../../styles/theme";
 // item ("Other") shows its value and share without a bar; an item with onClick opens it (click or Enter), e.g. on the map
 const CARD_W = 260;  // px: the card's width, for flipping it left of the pointer near the right edge
 
-export default function BarList({ items, color, formatValue, unit }) {
+//   shareOf: what a share is of, in the hover card ("of production"; "of wells", "of km" for counts and lengths)
+export default function BarList({ items, color, formatValue, unit, shareOf = "of production" }) {
   const [hover, setHover] = useState(null);   // { key, x, y } (x, y in the window, for the card)
   // Scaled to the named items: a catch-all "Other" (muted) can be larger than any of them, so it gets no bar
   const max = Math.max(1, ...items.filter(i => !i.muted).map(i => i.value));
@@ -55,7 +56,7 @@ export default function BarList({ items, color, formatValue, unit }) {
       {at && (
         <div role="tooltip" style={{ ...s.card, left, top: hover.y + 14 }}>
           <div style={s.cardTitle}>{at.label}</div>
-          <div style={s.cardValue}>{formatValue(at.value)} {unit} · {(at.share * 100).toFixed(1)}% of production</div>
+          <div style={s.cardValue}>{formatValue(at.value)} {unit} · {(at.share * 100).toFixed(1)}% {shareOf}</div>
           {[].concat(at.detail || []).filter(Boolean).map(line => <div key={line} style={s.cardLine}>{line}</div>)}
           {at.onClick && <div style={s.cardHint}>Show on map</div>}
         </div>

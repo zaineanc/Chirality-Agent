@@ -4,13 +4,13 @@ import Icon from "../common/Icon";
 import { C, R } from "../../styles/theme";
 
 // A table's columns as a list in the table's own order, under their group headings (the table's header band), with a
-// search box (a column's name or its group). Two uses:
+// search box (a column's name or its group). It never scrolls (navigation fits its popup): the groups flow into side-by-
+// side columns as wide as the popup allows, a group never split. Two uses:
 //   checks: each column a checkbox (shown or hidden), a group heading's checkbox shows or hides the whole group
 //           (selected: the shown keys; onToggle(key); onSetMany(keys, on))
 //   pick:   click a column (or Enter on the first match) to choose it (onPick(key)), e.g. the column to filter on
 //   columns: [{ key, label, group }]
-export default function ColumnList({ columns, mode = "pick", selected = [], onToggle, onSetMany, onPick, autoFocus = true,
-                                     height = 320 }) {
+export default function ColumnList({ columns, mode = "pick", selected = [], onToggle, onSetMany, onPick, autoFocus = true }) {
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
   // the matching columns, in order, cut into runs of one group (a group can come back later in the table)
@@ -41,7 +41,7 @@ export default function ColumnList({ columns, mode = "pick", selected = [], onTo
         <input style={s.search} type="search" value={query} placeholder="Search columns" autoFocus={autoFocus}
           aria-label="Search columns" onChange={e => setQuery(e.target.value)} onKeyDown={onKey} />
       </label>
-      <div style={{ ...s.list, maxHeight: height }} role="listbox" aria-label="Columns" aria-multiselectable={checks || undefined}>
+      <div style={s.list} role="listbox" aria-label="Columns" aria-multiselectable={checks || undefined}>
         {sections.map((sec, i) => {
           const keys = sec.columns.map(c => c.key);
           const shown = keys.filter(k => selected.includes(k)).length;
@@ -89,8 +89,9 @@ const s = {
                borderRadius: R.control, padding: "0 10px", color: C.muted },
   search: { flex: 1, minWidth: 0, background: "transparent", border: "none", color: C.text, fontFamily: "inherit",
             fontSize: 13, padding: "7px 0", outline: "none" },
-  list: { overflowY: "auto", display: "flex", flexDirection: "column", gap: 6 },
-  section: { display: "flex", flexDirection: "column" },
+  // side-by-side columns of at least 150 px, as many as fit (two on a phone); a group stays in one column
+  list: { columns: "150px auto", columnGap: 16 },
+  section: { display: "flex", flexDirection: "column", breakInside: "avoid", marginBottom: 6 },
   groupRow: { display: "flex", alignItems: "center", gap: 8, padding: "4px 6px", cursor: "pointer" },
   groupPlain: { cursor: "default" },
   groupName: { fontSize: 12, fontWeight: 600, color: C.muted },

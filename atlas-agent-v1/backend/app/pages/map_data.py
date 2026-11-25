@@ -1449,11 +1449,62 @@ def selection_details(wells, facilities, shapes, codes=None, statuses=None, laye
                                      facility_statuses, pipeline_statuses))
 
 
+FLUID_NAMES = {"CR-OIL": "Oil", "OIL": "Oil", "GAS": "Gas", "WATER": "Water", "CR-BIT": "Bitumen", "BIT": "Bitumen",
+               "COND": "Condensate", "CO2": "CO2", "STEAM": "Steam", "LIQ": "Liquids"}
+MIX_TOP = 12  # bars per breakdown; the rest go into "Other"
+
+
+def _fluid_name(code):
+    """A well's fluid code as a word ("CR-OIL" → "Oil"); a code without a known name stays as filed; blank stays blank."""
+    if not isinstance(code, str):
+        return code
+    return FLUID_NAMES.get(code, code)
+
+
+def _counted(values, top=MIX_TOP):
+    """[[label, n]] largest first, the rest summed into "Other" (blank values left out)."""
+    counts = values.dropna()
+    counts = counts[counts.astype(str).str.strip() != ""].value_counts()
+    out = [[str(k), int(v)] for k, v in counts.head(top).items()]
+    rest = int(counts.iloc[top:].sum())
+    if rest:
+        out.append(["Other", rest])
+    return out
+
+
+def _km_by(pipes, by, top=MIX_TOP):
+    """[[label, km]] of the pipelines grouped by `by` (a series), largest first, the rest as "Other"."""
+    km = (pipes.length_m.groupby(by.fillna("Other")).sum() / 1000).sort_values(ascending=False)
+    km = km[km > 0]
+    out = [[str(k), round(float(v), 1)] for k, v in km.head(top).items()]
+    rest = float(km.iloc[top:].sum())
+    if rest:
+        out.append(["Other", round(rest, 1)])
+    return out
+
+
+def _mix(d, chosen, pipes, w_mask):
+    """A selection's breakdowns for More details' Mix charts: its wells by fluid (Petrinex / BCER fluid, named), by
+    drilling direction (the table's: any horizontal event = horizontal) and by formation (the formation filter's list:
+    Alberta's pool formation, every one a Saskatchewan completion or a BC well produced from, so a well can count in
+    several); its pipelines' km by status and by substance."""
+    wf = d["well_formations"]
+    in_selection = np.isin(wf.row.values, np.flatnonzero(w_mask))
+    fluid = _as_text(chosen.fluid).str.upper().map(_fluid_name)
+    extra = _well_extra(d)
+    direction = pd.Series([(extra.get((p, n)) or (None, None))[1] for p, n in zip(chosen.province, chosen.licence_number)],
+                          dtype=object)
+    return {"wells_by_fluid": _counted(fluid), "wells_by_direction": _counted(direction),
+            "wells_by_formation": _counted(_as_text(wf.formation[in_selection])),
+            "pipelines_by_status": _km_by(pipes, _as_text(pipes.status_group)),
+            "pipelines_by_substance": _km_by(pipes, _as_text(pipes.substance))}
+
+
 def _selection_details(wells, facilities, shapes, codes, statuses, layers, province=None, formation=None, field=None, rate=None, top=None,
                        facility_statuses=None, pipeline_statuses=None):
     d = _data()
-    w_mask, f_mask, i_mask = _select(d, wells, facilities, shapes, codes, statuses, layers, province, formation, field, rate, top,
-                                     facility_statuses, pipeline_statuses)[:3]
+    w_mask, f_mask, i_mask, _, _, p_mask = _select(d, wells, facilities, shapes, codes, statuses, layers, province, formation,
+                                                   field, rate, top, facility_statuses, pipeline_statuses)
     days, m = d["days"], d["matrix"]
     rows = _rows_of(d, w_mask)
     monthly = {"months": d["months"], **_monthly_products(d, rows)}
@@ -1481,6 +1532,7 @@ def _selection_details(wells, facilities, shapes, codes, statuses, layers, provi
         "top_wells": [[r.id, r.well_name or r.label, names(r.operator), r.status, float(r.boe_day)] for r in best.itertuples()],
         "liability": _liability(d, chosen, names),
         "facilities_by_type": [[t, int(n)] for t, n in _as_text(chosen_f.facility_type).fillna("Unknown").value_counts().items()],
+        **_mix(d, chosen, d["pipelines"][p_mask], w_mask),
         "incidents": [{"id": r.key, "date": r.date, "product": r.substance, "volume_m3": r.volume_released,
                        "operator": r.operator_name} for r in inc.itertuples()],
         "moves": [{"month": r.start_month, "from": r.previous, "from_name": names(r.previous), "to": r.operator_ba,

@@ -203,6 +203,11 @@ need a `RUN_LABELS` entry.
   "X against its peers" title on Benchmarks; titles are the view's name). Labels concise with standard abbreviations (P50,
   Pctl, Q1, boe/d, YoY, MoM, Hz, ops, 12-mo); anything that needs explaining goes in an InfoTip (`common/InfoTip.js`).
 - Real-world cross-checks cite fetched sources or Atlas queries, never memory.
+- **Navigation never scrolls** (user, 2026-11-25): menus, popups, pickers, filter and column panels, tab and side lists
+  must show everything at once, with no scroll bar inside: flow long lists into side-by-side columns, size the popup to
+  its content (Columns / Filter: 400 / 640 / 880 px by the table's column count), cap a long value list at what fits
+  with "type to narrow" (a filter's values: 10), and scroll an opened popup into view on a phone. Tables (rows) are the
+  exception and scroll inside themselves.
 - **Every chart titles both axes** (user, 2026-11-18): `TimeSeriesChart` / `ColumnChart` take `xTitle` (default "Month")
   and `yTitle` (measure and unit, e.g. "Prod. (avg boe/d)"; `AxisTitles` draws both axis lines); Benchmarks' charts
   take xTitle / yTitle too. Pies, sparklines and the range brush have no axes.
@@ -567,6 +572,20 @@ need a `RUN_LABELS` entry.
   partly); Filter = two steps: pick a column (button columns, `tableOnly`, left out), then its condition with a
   "‹ Columns" link back; editing a chip opens on its condition. The old A–Z PickList with group tags and the Groups chip
   row are gone (PickList stays for a filter's values).
+  Then **no scrolling inside**: ColumnList flows into side-by-side columns (min 150 px; groups never split), the popup is
+  400 / 640 / 880 px wide by column count (`popWidth`), a filter's value list shows `VALUES_SHOWN` 10 (type to narrow),
+  an opened popup scrolls into view (phones). Measured: Incidents' 35 columns 880 × 410, Moves 640 × 381, no scroll.
+  Then **examples in every filter** (user), from the column's own values (`columnKinds`): numbers "e.g." the median
+  (between: 25th / 75th percentile, two significant figures), text the most common value's first word (the values
+  search and "contains"), dates and months a line "e.g. <first> to Today · data <first> – <last>".
+  Then **date filters' Today** (the To end = today, local clock; no upper limit on the date input) and month filters'
+  **This month** (the latest month in the data up to now).
+- 2026-11-25: **Selection More details: chart pages** (user). `/map/selection/details` adds `_mix`: wells by fluid
+  (`FLUID_NAMES`, an unknown code as filed), by direction (`_well_extra`), by formation (`well_formations`, a well in each of
+  its formations), pipeline km by status group and substance (`_counted` / `_km_by`: top 12 + "Other"). New pages **Mix**
+  (wells by formation, fluid, direction) and **Fac./pipelines** (facilities by type, pipelines by type and status, km),
+  each a `BarList` (`Bars` in MoreDetails, max 12 bars; BarList's `shareOf` names what a share is of). "Fac./incidents"
+  is now "Incidents". Facility / pipeline charts follow the map's layers (off = no data, no page).
 
 - 2026-11-23: **Land sales layer** (feedback). Home's Layers → Land: parcels filled by bonus $/ha (`LAND_SALE_BANDS`,
   violet; no bid grey; offered = dashed outline), periods Next / Month / Year / All (`atlas.map.landPeriod`); offered only

@@ -157,10 +157,22 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
     return next;
   });
   const toggleColumn = key => setColumns([key], hidden.includes(key));
+  // the popups' width: wide enough that every column shows without scrolling (the list flows into side-by-side columns),
+  // never wider than the table
+  let popWidth = "min(400px, 100%)";
+  if (tableColumns.length > 24) popWidth = "min(880px, 100%)";
+  else if (tableColumns.length > 10) popWidth = "min(640px, 100%)";
   // the columns a filter can use: not a button column (its value is a key, not data)
   const filterColumns = tableColumns.filter(c => !c.tableOnly);
   // the Columns popup closes on a click outside it (its own button toggles it) or Esc; the filter editor does the same
   const columnsBox = useRef(null);
+  const filterBox = useRef(null);
+  // an opened popup scrolls into view whole (a phone, where the page scrolls and the table sits low)
+  useEffect(() => {
+    if (editing == null) return;
+    const box = columnsBox.current || filterBox.current;
+    box?.scrollIntoView?.({ block: "nearest" });
+  }, [editing]);
   useEffect(() => {
     if (editing !== "columns") return;
     const away = e => {
@@ -250,7 +262,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
             </span>
           </div>
           {editing === "columns" && (
-            <div ref={columnsBox} style={s.pop} role="dialog" aria-label="Columns shown">
+            <div ref={columnsBox} style={{ ...s.pop, width: popWidth }} role="dialog" aria-label="Columns shown">
               <ColumnList mode="checks" columns={tableColumns} selected={shown.map(c => c.key)} onToggle={toggleColumn}
                 onSetMany={(keys, on) => setColumns(keys, on)} />
               <span style={s.panelEnd}>
@@ -260,7 +272,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
             </div>
           )}
           {editing != null && editing !== "columns" && (editing === "new" || editingFilter) && (
-            <div style={s.pop}>
+            <div ref={filterBox} style={{ ...s.pop, width: popWidth }}>
               <FilterEditor key={editing} columns={filterColumns} kinds={kinds} initial={editingFilter}
                 onApply={save} onRemove={() => remove(editing)} onCancel={() => setEditing(null)} />
             </div>
@@ -345,8 +357,9 @@ const s = {
   // the toolbar, and its Filter / Columns popups floating under it (over the rows, which stay where they are)
   tools: { position: "relative" },
   toolbar: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 10 },
-  pop: { position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 40, width: "min(400px, 100%)",
-         maxHeight: "min(480px, 70vh)", overflowY: "auto", boxSizing: "border-box", padding: 12, display: "flex",
+  // no scroll inside (navigation fits its popup, user 2026-11-25): its width follows the table's columns (popWidth)
+  pop: { position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 40,
+         boxSizing: "border-box", padding: 12, display: "flex",
          flexDirection: "column", gap: 10, background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.float,
          boxShadow: C.shadowFloat },
   search: { ...ui.input, minWidth: 0, width: 200, fontSize: 13, padding: "6px 10px" },

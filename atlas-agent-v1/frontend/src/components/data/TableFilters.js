@@ -17,13 +17,35 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SHOWN_VALUES = 3;  // values named in a chip before "+N more"
 const NUMBER_OPS = [["gte", "at least"], ["lte", "at most"], ["between", "between"], ["eq", "equal to"]];
 const SYMBOL = { gte: "≥", lte: "≤", eq: "=" };
+// a value list shows this many matches (it never scrolls: search narrows the rest)
+const VALUES_SHOWN = 10;
 
-// The kind of filter each column gets, from its values: number, month (options = the months), date (min and max), or
-// values (options = each value with how many rows have it; any text column)
+// A number rounded to two significant figures, for an example ("12,345.6" → 12000, 0.0347 → 0.035)
+function roundExample(v) {
+  if (!v) return 0;
+  const step = 10 ** (Math.floor(Math.log10(Math.abs(v))) - 1);
+  return Number((Math.round(v / step) * step).toPrecision(2));
+}
+// The value at fraction q of a sorted list (q 0.5 = the median)
+const quantile = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
+// A word from a text value to show as a "contains" example: its first word of 3+ letters, else the start of it
+function exampleWord(text) {
+  const word = String(text).split(/[\s,.;:()/-]+/).find(w => w.length >= 3);
+  return word || String(text).slice(0, 12);
+}
+
+// The kind of filter each column gets, from its values: number (with examples: the median, the 25th and 75th
+// percentiles), month (options = the months), date (min and max), or values (options = each value with how many rows
+// have it, and the most common one as an example; any text column)
 export function columnKinds(columns, rows) {
   return Object.fromEntries(columns.map(c => {
     const values = rows.map(r => c.value(r)).filter(v => v != null && v !== "");
-    if (values.some(v => typeof v === "number")) return [c.key, { kind: "number" }];
+    if (values.some(v => typeof v === "number")) {
+      const sorted = values.filter(v => typeof v === "number").sort((x, y) => x - y);
+      return [c.key, { kind: "number", example: { mid: roundExample(quantile(sorted, 0.5)),
+                                                    low: roundExample(quantile(sorted, 0.25)),
+                                                    high: roundExample(quantile(sorted, 0.75)) } }];
+    }
     const distinct = [...new Set(values.map(String))];
     if (distinct.length && distinct.every(v => MONTH.test(v))) return [c.key, { kind: "month", options: distinct.sort() }];
     if (distinct.length && distinct.every(v => DATE.test(v))) {
@@ -32,7 +54,9 @@ export function columnKinds(columns, rows) {
     }
     const counts = new Map();
     for (const v of values) counts.set(String(v), (counts.get(String(v)) || 0) + 1);
-    return [c.key, { kind: "values", options: [...counts].map(([value, count]) => ({ value, label: value, count })) }];
+    let example = null;  // the most common value
+    counts.forEach((n, v) => { if (!example || n > counts.get(example)) example = v; });
+    return [c.key, { kind: "values", example, options: [...counts].map(([value, count]) => ({ value, label: value, count })) }];
   }));
 }
 
@@ -119,6 +143,14 @@ function monthUpToNow(options) {
   return options[0];
 }
 
+// a value as its column shows it ("2026-06" → "Jun 2026" for a month column), else as it is
+const asShown = (column, v) => {
+  if (column.format) return column.format(v);
+  return v;
+};
+// "e.g. 1,200": an example value as a placeholder (raw numbers, as the filter compares them)
+const eg = v => `e.g. ${Number(v).toLocaleString()}`;
+
 // An end's label, with "Today" / "This month" beside the To end (sets it to now)
 function EndLabel({ end, nowLabel, onNow }) {
   return (
@@ -127,6 +159,28 @@ function EndLabel({ end, nowLabel, onNow }) {
       {end === "b" && <button type="button" style={s.now} onClick={onNow}>{nowLabel}</button>}
     </span>
   );
+}
+
+// "Search buyer, e.g. Tourmaline": the values list's search, with a word from the column's most common value
+function valuesExample(column, kind) {
+  const search = `Search ${column.label.toLowerCase()}`;
+  if (!kind.example) return search;
+  return `${search}, e.g. ${exampleWord(kind.example)}`;
+}
+// "e.g. Tourmaline": a "contains" example, a word from the most common value
+function containsExample(kind) {
+  if (!kind.example) return "Text";
+  return `e.g. ${exampleWord(kind.example)}`;
+}
+
+// A number filter's example: the median for "at least / at most / equal to"; for "between" the 25th percentile (From)
+// and the 75th (To)
+function numberExample(kind, op, end) {
+  const ex = kind.example;
+  if (!ex) return "";
+  if (op !== "between") return eg(ex.mid);
+  if (end === "a") return eg(ex.low);
+  return eg(ex.high);
 }
 
 // The panel that adds or edits one filter, in two steps: the column (the table's columns in order, under their groups,
@@ -228,12 +282,14 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
             <label style={s.field}>
               <span style={ui.label}>{valueLabel}</span>
               <input style={{ ...s.input, ...s.number }} inputMode="decimal" aria-label={valueLabel} value={draft.a}
+                placeholder={numberExample(kind, draft.op, "a")}
                 onChange={e => set({ a: e.target.value })} />
             </label>
             {draft.op === "between" && (
               <label style={s.field}>
                 <span style={ui.label}>To</span>
-                <input style={{ ...s.input, ...s.number }} inputMode="decimal" aria-label="To" value={draft.b} onChange={e => set({ b: e.target.value })} />
+                <input style={{ ...s.input, ...s.number }} inputMode="decimal" aria-label="To" value={draft.b}
+                  placeholder={numberExample(kind, draft.op, "b")} onChange={e => set({ b: e.target.value })} />
               </label>
             )}
           </>
@@ -256,6 +312,15 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
           </div>
         ))}
 
+        {!picking && kind.kind === "date" && kind.min && (
+          <span style={s.example}>e.g. {kind.min} to Today · data {kind.min} – {kind.max}</span>
+        )}
+        {!picking && kind.kind === "month" && kind.options.length > 0 && (
+          <span style={s.example}>
+            e.g. {asShown(column, kind.options[0])} to This month · data {asShown(column, kind.options[0])} – {asShown(column, kind.options[kind.options.length - 1])}
+          </span>
+        )}
+
         {!picking && kind.kind === "values" && (
           <div style={s.values}>
             <div style={s.modes} role="group" aria-label="Match">
@@ -266,10 +331,12 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
             </div>
             {draft.op === "in" && (
               <PickList options={kind.options} multi selected={draft.values} onToggle={toggle} onSetMany={setMany} autoFocus
-                placeholder={`Search ${column.label.toLowerCase()}`} label={`${column.label} values`} />
+                limit={VALUES_SHOWN} height={VALUES_SHOWN * 34}
+                placeholder={valuesExample(column, kind)} label={`${column.label} values`} />
             )}
             {draft.op !== "in" && (
-              <input style={s.input} aria-label="Contains" value={draft.text || ""} autoFocus placeholder="Text"
+              <input style={s.input} aria-label="Contains" value={draft.text || ""} autoFocus
+                placeholder={containsExample(kind)}
                 onChange={e => set({ text: e.target.value })} />
             )}
           </div>
@@ -291,6 +358,7 @@ const s = {
   // inside the table's floating popup (DataTable s.pop): no frame of its own
   panel: { display: "flex", flexDirection: "column", gap: 12 },
   step: { fontSize: 12, fontWeight: 600, color: C.muted },
+  example: { flex: "1 1 100%", fontSize: 12, color: C.muted },
   endLabel: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 },
   now: { ...ui.linkBtn, fontSize: 12 },
   head: { display: "flex", alignItems: "center", gap: 12, minWidth: 0 },
