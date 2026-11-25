@@ -6,7 +6,7 @@ from sqlalchemy import select
 from ...db import volume_store as VS
 from ...db import (get_engine, facility_operator_history, facility_volumes, facility_transfers, loads,
                  volume_facilities, well_infrastructure, well_locations, facility_locations, ab_pipelines,
-                 business_associates)
+                 business_associates, bc_well_production, well_production)
 from ...core.metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS
 from ...core.provinces import code_province
 from .incident_log import _group_names
@@ -245,6 +245,157 @@ def _read_in(conn, query_of, values):
     return pd.concat(parts, ignore_index=True)
 
 
+# ---- UWIs and each well's production around its move ----
+# A well event's UWI: Alberta's and Saskatchewan's Petrinex well id is "ABWI" / "SKWI" + the 16-character UWI; BC's comes
+# with BCER's production (one per WA number and event). The UWI's location is the well's bottom hole (its producing
+# location), which differs from the surface location for directional and horizontal wells. Production is read per UWI
+# (BC: per WA number and event) from well_production: the 12-month average before the move month and after it (avg boe/d:
+# the window's boe over its calendar days; months a well didn't report count as zero), and the data's latest month.
+WINDOW_MONTHS = 12
+MIN_WINDOW_MONTHS = 3     # a window with fewer months inside the data (moves near its start or end) gives no figure
+READ_CHUNK = 500_000
+
+
+def _uwi_parts(raw):
+    """(survey and exception, location, event) of a 16-character UWI, or None: DLS "100010100115W400" →
+    ("100", "01-01-001-15W4", "00"); NTS (BC) "200C079J094A1100" → ("200", "C-079-J/094-A-11", "00")."""
+    raw = str(raw or "").strip().upper()
+    if len(raw) != 16:
+        return None
+    if raw[12] == "W" and raw[3:12].isdigit():
+        return raw[:3], f"{raw[3:5]}-{raw[5:7]}-{raw[7:10]}-{raw[10:12]}W{raw[13]}", raw[14:16]
+    if raw[0] == "2" and raw[4:7].isdigit() and raw[8:11].isdigit() and raw[12:14].isdigit():
+        return raw[:3], f"{raw[3]}-{raw[4:7]}-{raw[7]}/{raw[8:11]}-{raw[11]}-{raw[12:14]}", raw[14:16]
+    return None
+
+
+def format_uwi(raw):
+    """A UWI as it's written ("100/01-01-001-15W4/00"), or None."""
+    parts = _uwi_parts(raw)
+    if parts is None:
+        return None
+    return f"{parts[0]}/{parts[1]}/{parts[2]}"
+
+
+def uwi_location(raw):
+    """A UWI's location: the bottom hole ("01-01-001-15W4", "C-079-J/094-A-11"), or None."""
+    parts = _uwi_parts(raw)
+    if parts is None:
+        return None
+    return parts[1]
+
+
+def _raw_uwi(well_id):
+    """Petrinex's well id → its UWI ("ABWI100010100115W400" → "100010100115W400"); anything else as it is."""
+    text = str(well_id or "")
+    if text[:4] in ("ABWI", "SKWI"):
+        return text[4:]
+    return text or None
+
+
+def _bc_events(conn):
+    """BC's well events with a UWI (WA number, its production key "<WA>-<event>", the UWI), from BCER's production."""
+    b = bc_well_production.c
+    ev = pd.read_sql(select(b.wa_num, b.event, b.uwi).distinct(), conn).dropna(subset=["wa_num"])
+    ev["prod_id"] = ev.wa_num + "-" + ev.event.fillna("00")
+    return ev.drop_duplicates("prod_id").rename(columns={"wa_num": "licence_number", "uwi": "uwi_raw"})[
+        ["licence_number", "prod_id", "uwi_raw"]]
+
+
+def _with_events(wells, events):
+    """Each well row once per well event: Alberta and Saskatchewan rows already are (their `well_id`); BC rows get one
+    row per WA number's production event (a well that never produced keeps one row without a UWI)."""
+    wells = wells.copy()
+    bc = wells.province == "BC"
+    other = wells[~bc].copy()
+    other["prod_id"] = other.well_id
+    other["uwi_raw"] = other.well_id.map(_raw_uwi)
+    bc_rows = wells[bc].drop(columns=["well_id"], errors="ignore").merge(events, on="licence_number", how="left")
+    return pd.concat([other, bc_rows], ignore_index=True).drop(columns=["well_id"], errors="ignore")
+
+
+def production_windows(conn, keys):
+    """For `keys` (columns prod_id, month: the move month "YYYY-MM"), in its order: boe_d_before, boe_d_after (the
+    WINDOW_MONTHS months before / after the move month, avg boe/d) and boe_d_latest (the data's latest month). A well
+    with no production at all gets none. Every production row is read once and placed with lookups and bincount (as
+    map_data._production), so ~11 million rows take seconds."""
+    out = pd.DataFrame({"boe_d_before": np.nan, "boe_d_after": np.nan, "boe_d_latest": np.nan}, index=keys.index)
+    months = VS.months(conn, well_production)
+    wanted = keys.prod_id.dropna().unique()
+    if not months or not len(wanted):
+        return out
+    index = pd.Series(np.arange(len(wanted)), index=wanted)
+    month_at = pd.Series(np.arange(len(months)), index=months)
+    cells, weights = [], []
+    chunks = VS.read(conn, well_production, ["well_id", "month", "oil_m3", "cond_m3", "gas_e3m3"], chunksize=READ_CHUNK)
+    for chunk in chunks:
+        r = chunk.well_id.map(index).to_numpy()
+        c = chunk.month.map(month_at).to_numpy()
+        keep = ~(np.isnan(r) | np.isnan(c))
+        if not keep.any():
+            continue
+        values = ((chunk.oil_m3.fillna(0) + chunk.cond_m3.fillna(0)) * BBL_PER_M3
+                  + chunk.gas_e3m3.fillna(0) * BOE_PER_10E3M3_GAS).to_numpy()
+        cells.append(r[keep].astype(np.int64) * len(months) + c[keep].astype(np.int64))
+        weights.append(values[keep])
+    size = len(wanted) * len(months)
+    boe = np.zeros(size)
+    if cells:
+        boe = np.bincount(np.concatenate(cells), weights=np.concatenate(weights), minlength=size)
+    boe = boe.reshape(len(wanted), len(months))
+    seen = np.zeros(len(wanted), bool)  # wells with any production row (none = not in the production data)
+    seen[boe.any(axis=1)] = True
+    days = np.array([calendar.monthrange(int(m[:4]), int(m[5:7]))[1] for m in months], float)
+    cum = np.concatenate([np.zeros((len(wanted), 1)), boe.cumsum(axis=1)], axis=1)
+    day_cum = np.concatenate([[0.0], days.cumsum()])
+    has = keys.prod_id.isin(index.index).to_numpy()
+    rows = index.reindex(keys.prod_id).fillna(0).astype(int).to_numpy()
+    move = keys.month.astype(str).to_numpy()
+    pos = np.searchsorted(np.array(months), move)            # the move month's place (or the next month's)
+    in_data = (pos < len(months)) & (np.array(months + [""])[np.minimum(pos, len(months))] == move)
+    n = len(months)
+
+    def window(lo, hi):
+        lo, hi = np.clip(lo, 0, n), np.clip(hi, 0, n)
+        span = day_cum[hi] - day_cum[lo]
+        total = cum[rows, hi] - cum[rows, lo]
+        value = np.divide(total, span, out=np.full(len(rows), np.nan), where=span > 0)
+        value[(hi - lo) < MIN_WINDOW_MONTHS] = np.nan
+        return value
+
+    after_lo = pos + in_data.astype(int)  # the month after the move (the move month itself is in neither window)
+    ok = has & seen[rows]
+    out["boe_d_before"] = np.where(ok, window(pos - WINDOW_MONTHS, pos), np.nan)
+    out["boe_d_after"] = np.where(ok, window(after_lo, after_lo + WINDOW_MONTHS), np.nan)
+    out["boe_d_latest"] = np.where(ok, boe[rows, -1] / days[-1], np.nan)
+    return out.round(1)
+
+
+def _add_uwi(rows):
+    """`rows` (with uwi_raw) plus uwi and bh_location."""
+    rows = rows.reset_index(drop=True)
+    rows["uwi"] = rows.uwi_raw.map(format_uwi)
+    rows["bh_location"] = rows.uwi_raw.map(uwi_location)
+    return rows.drop(columns=["uwi_raw"])
+
+
+def _add_uwi_and_production(conn, rows):
+    """`rows` (with prod_id, uwi_raw, month) plus uwi, bh_location and the production windows."""
+    rows = _add_uwi(rows)
+    return pd.concat([rows, production_windows(conn, rows[["prod_id", "month"]])], axis=1)
+
+
+WINDOW_FIELDS = ["boe_d_before", "boe_d_after", "boe_d_latest"]
+
+
+def _move_windows(month, from_ba, to_ba, wells):
+    """One move's wells plus their production windows, taken from the precomputed wells view (_well_transfers)."""
+    rows, _ = _well_transfers()
+    mine = rows[(rows.month == month) & (rows.from_ba == from_ba) & (rows.to_ba == to_ba)]
+    mine = mine[["prod_id", *WINDOW_FIELDS]].drop_duplicates("prod_id")
+    return wells.merge(mine, on="prod_id", how="left")
+
+
 def _bc_wells_at(conn, moved_ids):
     """BC has no well-to-facility link: the wells at a moved facility's surface location (same normalized location),
     with the facility they sit with."""
@@ -264,6 +415,18 @@ def _bc_wells_at(conn, moved_ids):
     return at.merge(held, on="licence_number", how="left").assign(province="BC")
 
 
+def _bc_events_of(conn, wells):
+    """_bc_events for the BC WA numbers in `wells` only (one move)."""
+    b = bc_well_production.c
+    was = list(wells.loc[wells.province == "BC", "licence_number"].dropna().unique())
+    ev = _read_in(conn, lambda chunk: select(b.wa_num, b.event, b.uwi).distinct().where(b.wa_num.in_(chunk)), was)
+    if ev is None or not len(ev):
+        return pd.DataFrame(columns=["licence_number", "prod_id", "uwi_raw"])
+    ev["prod_id"] = ev.wa_num + "-" + ev.event.fillna("00")
+    return ev.drop_duplicates("prod_id").rename(columns={"wa_num": "licence_number", "uwi": "uwi_raw"})[
+        ["licence_number", "prod_id", "uwi_raw"]]
+
+
 def _move_frames(month, from_ba, to_ba):
     """(moved facilities, wells, pipelines, BA names) of one move as frames, each well and pipeline marked `side`
     (see move_assets); None when there's no such move."""
@@ -276,19 +439,21 @@ def _move_frames(month, from_ba, to_ba):
         groups = _group_names(conn)
         names = dict(conn.execute(select(business_associates.c.ba_code, business_associates.c.legal_name)).all())
         ids = list(moved.facility_id)
-        linked = _read_in(conn, lambda chunk: select(w.province, w.licence_number, w.linked_facility_id, w.licensee_ba,
-                                                     w.status_mode, w.status_fluid).where(w.linked_facility_id.in_(chunk)),
-                          ids)
+        linked = _read_in(conn, lambda chunk: select(w.well_id, w.province, w.licence_number, w.linked_facility_id,
+                                                     w.licensee_ba, w.status_mode, w.status_fluid)
+                          .where(w.linked_facility_id.in_(chunk)), ids)
         frames = []
         if linked is not None and len(linked):
             frames.append(linked.rename(columns={"linked_facility_id": "facility_id"}))
         bc = _bc_wells_at(conn, ids)
         if bc is not None and len(bc):
             frames.append(bc)
-        columns = ["province", "licence_number", "facility_id", "licensee_ba", "status_mode", "status_fluid"]
+        columns = ["well_id", "province", "licence_number", "facility_id", "licensee_ba", "status_mode", "status_fluid"]
         wells = pd.DataFrame(columns=columns)
         if frames:
-            wells = pd.concat(frames, ignore_index=True)[columns].drop_duplicates(["province", "licence_number"])
+            wells = pd.concat(frames, ignore_index=True).reindex(columns=columns)
+        wells = _with_events(wells, _bc_events_of(conn, wells))
+        wells = _add_uwi(wells.drop_duplicates(["province", "licence_number", "prod_id"]))
         places = _read_in(conn, lambda lics: select(loc.province, loc.licence_number, loc.well_name, loc.surface_location)
                           .where(loc.licence_number.in_(lics)), wells.licence_number)
         if places is None:
@@ -302,6 +467,7 @@ def _move_frames(month, from_ba, to_ba):
             pipes = pd.DataFrame(columns=["licence_line", "from_location", "to_location", "substance", "status",
                                           "length_m", "diameter_mm", "operator_ba"])
         pipes = pipes.drop_duplicates("licence_line")
+    wells = _move_windows(month, from_ba, to_ba, wells)
     side = lambda ba: _side(ba, to_ba, from_ba, groups)
     wells["side"] = [side(b) for b in wells.licensee_ba]
     wells["licensee"] = wells.licensee_ba.map(names)
@@ -342,12 +508,15 @@ def move_assets(month, from_ba, to_ba):
 
 
 # The CSVs' columns (the window's, under the same names) for the zip
-WELL_FIELDS = ["licence_number", "province", "surface_location", "well_name", "status_mode", "status_fluid",
+WELL_FIELDS = ["licence_number", "uwi", "province", "surface_location", "bh_location", "boe_d_before", "boe_d_after",
+               "boe_d_latest", "well_name", "status_mode", "status_fluid",
                "licensee_ba", "licensee", "side", "facility_id"]
 PIPE_FIELDS = ["licence_line", "from_location", "to_location", "substance", "status", "length_m", "diameter_mm",
                "operator_ba", "licensee", "side"]
 FACILITY_FIELDS = ["facility_id", "facility_name", "subtype", "province"]
-CSV_HEADERS = {"licence_number": "Licence", "province": "Province", "surface_location": "Surface location",
+CSV_HEADERS = {"licence_number": "Licence", "uwi": "UWI", "bh_location": "Bottom-hole location (UWI)",
+               "boe_d_before": "Before, 12-mo (avg boe/d)", "boe_d_after": "After, 12-mo (avg boe/d)",
+               "boe_d_latest": "Latest month (avg boe/d)", "province": "Province", "surface_location": "Surface location",
                "well_name": "Name", "status_mode": "Status", "status_fluid": "Fluid", "licensee_ba": "Licensee BA",
                "licensee": "Licensee", "side": "Now (buyer, seller or other)", "facility_id": "Facility",
                "licence_line": "Licence-line", "from_location": "From", "to_location": "To", "substance": "Substance",
@@ -375,11 +544,13 @@ def move_assets_zip(month, from_ba, to_ba):
 # ---- every move's wells (the Transfers page's Assets filter): licence, surface location, the pipelines at its site ----
 WELL_ROWS = 20_000      # well rows sent to the page for every operator (newest first); one operator's are all sent
 PIPES_PER_SITE = 10     # pipelines listed per well site (the count says how many there are)
-WELL_TRANSFER_FIELDS = ["month", "from_ba", "from_name", "to_ba", "to_name", "province", "licence_number",
-                        "surface_location", "pipe_from", "pipe_to", "pipe_lines", "pipe_count", "licensee_ba",
+WELL_TRANSFER_FIELDS = ["month", "from_ba", "from_name", "to_ba", "to_name", "province", "licence_number", "uwi",
+                        "surface_location", "bh_location", "boe_d_before", "boe_d_after", "boe_d_latest", "pipe_from", "pipe_to", "pipe_lines", "pipe_count", "licensee_ba",
                         "licensee", "side", "facility_id"]
 WELL_TRANSFER_HEADERS = {"month": "Month", "from_ba": "Seller BA", "from_name": "Seller", "to_ba": "Buyer BA",
-                         "to_name": "Buyer", "province": "Province", "licence_number": "Well licence",
+                         "to_name": "Buyer", "province": "Province", "licence_number": "Well licence", "uwi": "UWI",
+                         "bh_location": "Bottom-hole location (UWI)", "boe_d_before": "Before, 12-mo (avg boe/d)",
+                         "boe_d_after": "After, 12-mo (avg boe/d)", "boe_d_latest": "Latest month (avg boe/d)",
                          "surface_location": "Surface location", "pipe_from": "Pipeline from", "pipe_to": "Pipeline to",
                          "pipe_lines": "Pipeline licence-lines", "pipe_count": "Pipelines at the site",
                          "licensee_ba": "Licensee BA now", "licensee": "Licensee now",
@@ -418,7 +589,7 @@ def _compute_well_transfers(conn):
     distinct pipelines at their sites."""
     moves = _facility_moves(conn)[["facility_id", "month", "from_ba", "to_ba"]]
     w, loc, f = well_infrastructure.c, well_locations.c, facility_locations.c
-    linked = pd.read_sql(select(w.province, w.licence_number, w.linked_facility_id, w.licensee_ba)
+    linked = pd.read_sql(select(w.well_id, w.province, w.licence_number, w.linked_facility_id, w.licensee_ba)
                          .where(w.linked_facility_id.isnot(None)), conn).rename(columns={"linked_facility_id": "facility_id"})
     places = pd.read_sql(select(loc.province, loc.licence_number, loc.surface_location), conn)
     bc_sites = pd.read_sql(select(f.facility_id, f.location).where(f.province == "BC"), conn).dropna()
@@ -426,8 +597,10 @@ def _compute_well_transfers(conn):
     bc_held = pd.read_sql(select(w.licence_number, w.licensee_ba).where(w.province == "BC"), conn).drop_duplicates("licence_number")
     bc_wells = bc_wells.merge(bc_held, on="licence_number", how="left")[["province", "licence_number", "facility_id",
                                                                        "licensee_ba"]]
-    wells = pd.concat([linked, bc_wells], ignore_index=True).drop_duplicates(["province", "licence_number", "facility_id"])
-    rows = moves.merge(wells, on="facility_id").drop_duplicates(["month", "from_ba", "to_ba", "province", "licence_number"])
+    wells = pd.concat([linked, bc_wells], ignore_index=True)
+    wells = _with_events(wells, _bc_events(conn)).drop_duplicates(["province", "licence_number", "prod_id", "facility_id"])
+    rows = moves.merge(wells, on="facility_id").drop_duplicates(["month", "from_ba", "to_ba", "province", "licence_number",
+                                                                 "prod_id"])
     rows = rows.merge(places, on=["province", "licence_number"], how="left")
     per_site, pairs = _site_pipelines(conn)
     ab = rows.province == "AB"
@@ -445,12 +618,14 @@ def _compute_well_transfers(conn):
     rows["licensee"] = rows.licensee_ba.map(names)
     rows["from_name"] = rows.from_ba.map(names)
     rows["to_name"] = rows.to_ba.map(names)
-    rows = rows.sort_values(["month", "from_ba", "to_ba", "licence_number"], ascending=[False, True, True, True])
+    rows = _add_uwi_and_production(conn, rows)
+    rows = rows.sort_values(["month", "from_ba", "to_ba", "licence_number", "uwi"], ascending=[False, True, True, True, True])
     key = ["month", "from_ba", "to_ba"]
     sites = rows.loc[rows.province == "AB", key + ["surface_location"]].drop_duplicates().rename(
         columns={"surface_location": "site"})
     lines = sites.merge(pairs, on="site").drop_duplicates(key + ["licence_line"]).groupby(key).size().rename("pipelines")
-    counts = rows.groupby(key).size().rename("wells").to_frame().join(lines).fillna(0).astype(int).reset_index()
+    counts = rows.groupby(key).licence_number.nunique().rename("wells").to_frame().join(lines).fillna(0).astype(int)
+    counts = counts.reset_index()  # wells = licences (a licence's legs and re-entries are its UWI rows)
     return rows.reset_index(drop=True), counts
 
 
@@ -490,3 +665,101 @@ def well_transfers_csv(ba_codes=None):
     rows, _ = _well_transfers()
     rows = _of_codes(rows, ba_codes)
     return rows[WELL_TRANSFER_FIELDS].rename(columns=WELL_TRANSFER_HEADERS).to_csv(index=False)
+
+
+# ---- Transfers by asset type: every move's facilities and pipelines as tables (the page's Facilities and Pipelines
+# tabs), beside the wells view; each as JSON (capped for every operator, like the wells) and CSV (every row) ----
+FACILITY_TRANSFER_FIELDS = ["month", "from_ba", "from_name", "to_ba", "to_name", "province", "facility_id",
+                            "facility_name", "subtype", "location", "wells", "operator_now", "side"]
+FACILITY_TRANSFER_HEADERS = {"month": "Month", "from_ba": "Seller BA", "from_name": "Seller", "to_ba": "Buyer BA",
+                             "to_name": "Buyer", "province": "Province", "facility_id": "Facility", "facility_name": "Name",
+                             "subtype": "Type", "location": "Location", "wells": "Wells linked",
+                             "operator_now": "Operator now", "side": "Now (buyer, seller or other)"}
+PIPE_TRANSFER_FIELDS = ["month", "from_ba", "from_name", "to_ba", "to_name", "licence_line", "from_location",
+                        "to_location", "site", "substance", "status", "length_m", "diameter_mm", "licensee", "side"]
+PIPE_TRANSFER_HEADERS = {"month": "Month", "from_ba": "Seller BA", "from_name": "Seller", "to_ba": "Buyer BA",
+                         "to_name": "Buyer", "licence_line": "Licence-line", "from_location": "Pipeline from",
+                         "to_location": "Pipeline to", "site": "Well site matched", "substance": "Substance",
+                         "status": "Status", "length_m": "Length (m)", "diameter_mm": "Outside diameter (mm)",
+                         "licensee": "Licensee now", "side": "Now (buyer, seller or other)"}
+ASSET_KINDS = {"facilities": (FACILITY_TRANSFER_FIELDS, FACILITY_TRANSFER_HEADERS),
+               "pipelines": (PIPE_TRANSFER_FIELDS, PIPE_TRANSFER_HEADERS)}
+
+
+def _sides(conn, rows, ba_column):
+    """Buyer / Seller / Other per row: whether `ba_column` (today's operator or licensee) is the move's buyer's or
+    seller's company group."""
+    groups = _group_names(conn)
+    group_of = lambda s: s.map(groups)
+    same = lambda a, b: (a == b) | (group_of(a).notna() & (group_of(a) == group_of(b)))
+    side = np.select([same(rows[ba_column], rows.to_ba), same(rows[ba_column], rows.from_ba)], ["Buyer", "Seller"],
+                     "Other")
+    return np.where(rows[ba_column].notna(), side, None)
+
+
+def _compute_asset_tables(conn, wells):
+    """{"facilities": every move's facilities (name, type, location, how many of the move's wells report to it, today's
+    operator and whether that's the buyer's), "pipelines": every Alberta pipeline at a moved well's site, one row per
+    move and line (from, to, the site it matched, substance, status, length, OD, today's licensee)}."""
+    names = dict(conn.execute(select(business_associates.c.ba_code, business_associates.c.legal_name)).all())
+    f = facility_locations.c
+    moves = _facility_moves(conn)
+    h = facility_operator_history.c
+    now = pd.read_sql(select(h.facility_id, h.operator_ba, h.start_month), conn).sort_values("start_month")
+    now = now.drop_duplicates("facility_id", keep="last").set_index("facility_id").operator_ba
+    places = pd.read_sql(select(f.facility_id, f.location), conn).drop_duplicates("facility_id").set_index("facility_id")
+    key = ["month", "from_ba", "to_ba"]
+    linked = wells.groupby(key + ["facility_id"]).licence_number.nunique().rename("wells")
+    fac = moves.merge(linked, left_on=key + ["facility_id"], right_index=True, how="left")
+    fac["wells"] = fac.wells.fillna(0).astype(int)
+    fac["location"] = fac.facility_id.map(places.location)
+    fac["operator_ba_now"] = fac.facility_id.map(now)
+    fac["operator_now"] = fac.operator_ba_now.map(names)
+    fac["side"] = _sides(conn, fac, "operator_ba_now")
+    fac["from_name"] = fac.from_ba.map(names)
+    fac["to_name"] = fac.to_ba.map(names)
+    fac = fac.sort_values(key + ["facility_id"], ascending=[False, True, True, True]).reset_index(drop=True)
+
+    a = ab_pipelines.c
+    _, pairs = _site_pipelines(conn)
+    sites = wells.loc[wells.province == "AB", key + ["surface_location"]].dropna().drop_duplicates()
+    pipes = sites.rename(columns={"surface_location": "site"}).merge(pairs, on="site")
+    pipes = pipes.drop_duplicates(key + ["licence_line"])
+    lines = pd.read_sql(select(a.licence_line, a.from_location, a.to_location, a.substance, a.status, a.length_m,
+                               a.diameter_mm, a.operator_ba), conn).drop_duplicates("licence_line")
+    pipes = pipes.merge(lines, on="licence_line", how="left")
+    pipes["licensee"] = pipes.operator_ba.map(names)
+    pipes["side"] = _sides(conn, pipes, "operator_ba")
+    pipes["from_name"] = pipes.from_ba.map(names)
+    pipes["to_name"] = pipes.to_ba.map(names)
+    pipes = pipes.sort_values(key + ["licence_line"], ascending=[False, True, True, True]).reset_index(drop=True)
+    return {"facilities": fac, "pipelines": pipes}
+
+
+def _asset_tables():
+    """The facilities and pipelines tables, worked out once per data build from the wells view."""
+    wells, _ = _well_transfers()
+    with _lock, get_engine().connect() as conn:
+        key = conn.execute(select(loads.c.loaded_at).where(loads.c.source == "facility_transfers")).scalar()
+        if _cache.get("assets_key") != key or "assets" not in _cache:
+            _cache["assets"] = _compute_asset_tables(conn, wells)
+            _cache["assets_key"] = key
+    return _cache["assets"]
+
+
+def asset_transfers(kind, ba_codes=None):
+    """{"rows": the kind's table (newest first; for every operator the newest WELL_ROWS), "total", "truncated"}."""
+    fields, _ = ASSET_KINDS[kind]
+    rows = _of_codes(_asset_tables()[kind], ba_codes)
+    shown = rows
+    if ba_codes is None:
+        shown = rows.head(WELL_ROWS)
+    return {"rows": _rows(shown, fields), "total": int(len(rows)), "truncated": bool(len(shown) < len(rows))}
+
+
+def asset_transfers_csv(kind, ba_codes=None):
+    """The kind's table, every row, as CSV with readable headers."""
+    fields, headers = ASSET_KINDS[kind]
+    rows = _of_codes(_asset_tables()[kind], ba_codes)
+    return rows[fields].rename(columns=headers).to_csv(index=False)
+

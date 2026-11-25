@@ -6,6 +6,7 @@ import Icon from "../common/Icon";
 import DataTable, { fileName } from "./DataTable";
 import { monthLabel } from "./TimeSeriesChart";
 import { whole } from "./units";
+import { BOE_D } from "../../utils/rate";
 import { downloadMoveAssets, getMoveAssets } from "../../api/client";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";
 
@@ -21,8 +22,17 @@ const NOW_COLOUR = { Buyer: C.good, Seller: C.caution, Other: C.muted };
 
 const col = (key, label, extra) => ({ key, label, value: r => r.get(key), ...extra });
 const nowColumn = col("side", "Now", { format: v => <span style={{ color: NOW_COLOUR[v] || C.text, fontWeight: 600 }}>{v}</span> });
+// a well's rate: one decimal under 10 (small wells), else whole
+const rate = v => {
+  if (Math.abs(v) < 10) return Number(v).toFixed(1);
+  return whole(v);
+};
 const WELL_COLUMNS = [
-  col("licence_number", "Licence"), col("province", "Prov."), col("surface_location", "Surface location"),
+  col("licence_number", "Licence"), col("uwi", "UWI"), col("province", "Prov."), col("surface_location", "Surface location"),
+  col("bh_location", "BH location"),
+  col("boe_d_before", `Before (${BOE_D})`, { format: rate, digits: 1 }),
+  col("boe_d_after", `After (${BOE_D})`, { format: rate, digits: 1 }),
+  col("boe_d_latest", `Latest (${BOE_D})`, { format: rate, digits: 1 }),
   col("well_name", "Name"), col("status_mode", "Status"), col("status_fluid", "Fluid"),
   col("licensee", "Licensee"), col("licensee_ba", "BA"), nowColumn, col("facility_id", "Facility")];
 const PIPE_COLUMNS = [

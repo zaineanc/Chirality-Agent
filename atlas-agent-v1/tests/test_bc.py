@@ -72,7 +72,8 @@ def test_only_the_shared_table_writers_declare_provinces():
     declared = {s.key: s.provinces for s in SOURCES if s.provinces}
     assert declared == {"petrinex_well_infrastructure": ("AB", "SK"), "petrinex_operator_history": ("AB", "SK"),
                         "petrinex_business_associates": ("AB", "SK"), "bcer": ("BC",),
-                        "ab_land_sales": ("AB",), "sk_land_sales": ("SK",)}  # land_sale_parcels, one province each
+                        "ab_land_sales": ("AB",), "sk_land_sales": ("SK",),
+                        "bc_land_sales": ("BC",)}  # land_sale_parcels, one province each
 
 
 def _fake_bcer(monkeypatch, drill, prod=None, facindex=None):

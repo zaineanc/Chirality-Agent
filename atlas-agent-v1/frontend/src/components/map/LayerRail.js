@@ -112,7 +112,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
                                    floating = false, basemap = "satellite", onBasemap, facilityStatuses,
                                    onFacilityStatuses, pipelineStatuses, onPipelineStatuses, firstStatuses, onReset, atDefault = true,
                                    rate = "day", onRate, names, onNames, landPeriod = "year", onLandPeriod,
-                                   landPeriods = [] }) {
+                                   landPeriods = [], landBuyer = "", onLandBuyer, landBuyers = [] }) {
   const [folded, setFolded] = useRemembered("atlas.map.layerGroupsFolded", []);   // groups folded away
   const [opened, setOpened] = useRemembered("atlas.map.layerOptions", ["wells"]);  // layers whose options are open
   const [kindsOpen, setKindsOpen] = useState(false);                                // the facility marker key
@@ -137,7 +137,11 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
     }
     if (key === "facilities" && facilityStatuses) return ofText(facilityStatuses.size, FACILITY_STATUS.length, "statuses");
     if (key === "pipelines" && pipelineStatuses) return ofText(pipelineStatuses.size, PIPELINE_STATUS.length, "statuses");
-    if (key === "land_sales") return landPeriods.find(([k]) => k === landPeriod)?.[1] || null;
+    if (key === "land_sales") {
+      const period = landPeriods.find(([k]) => k === landPeriod)?.[1] || "";
+      if (landBuyer.trim()) return `${period} · ${landBuyer.trim()}`;
+      return period || null;
+    }
     return null;
   };
 
@@ -207,6 +211,15 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
       <>
         {landPeriods.length > 1 && <Segmented label="Sales shown" options={landPeriods} value={landPeriod}
           onChange={onLandPeriod} />}
+        {onLandBuyer && landBuyers.length > 0 && (
+          <>
+            <input type="search" list="land-buyers" style={s.buyer} placeholder="Buyer" aria-label="Buyer"
+              value={landBuyer} onChange={e => onLandBuyer(e.target.value)} />
+            <datalist id="land-buyers">
+              {landBuyers.map(b => <option key={b} value={b} />)}
+            </datalist>
+          </>
+        )}
         <div style={s.ticks}>
           {LAND_SALE_BANDS.map(([, label, c]) => (
             <div key={label} style={s.keyRow}>
@@ -437,6 +450,7 @@ const s = {
   keyRow: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, padding: "3px 0", minWidth: 0 },
   dot: { width: 10, height: 10, borderRadius: "50%", flex: "none" },
   unit: { fontSize: 12, color: C.muted, marginTop: 2 },
+  buyer: { ...ui.input, width: "100%", boxSizing: "border-box", fontSize: 13, padding: "5px 8px", margin: "6px 0 2px" },
   landSwatch: { width: 14, height: 10, borderRadius: 2, flex: "none", boxSizing: "border-box" },
   line: { width: 18, height: 0, display: "inline-block" },
   lineKey: { display: "flex", gap: 14, flexWrap: "wrap", padding: "2px 0" },

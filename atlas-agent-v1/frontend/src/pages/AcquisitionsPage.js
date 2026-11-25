@@ -10,12 +10,13 @@ import { namedRows } from "../utils/rows";
 import { monthLabel } from "../components/data/TimeSeriesChart";
 import { whole, signedPct } from "../components/data/units";
 import DealTimeline, { timelineMoves } from "../components/data/DealTimeline";
-import { downloadTransferWells, getAcquisitions, getProduction, getTransferWells } from "../api/client";
+import { downloadTransferAssets, downloadTransferWells, getAcquisitions, getProduction, getTransferAssets,
+         getTransferWells } from "../api/client";
 import MoveAssets from "../components/data/MoveAssets";
 import { Download, Layers3 } from "lucide-react";
 import { toast } from "sonner";
 import Icon from "../components/common/Icon";
-import { ui, styleIf } from "../styles/theme";
+import { C, ui, styleIf } from "../styles/theme";
 
 // Acquisitions: every operator move in Petrinex Facility Operator History (month × seller × buyer: asset transfers,
 // mergers, internal moves), for every operator or one target's company group. For moves inside the volume data, the
@@ -26,17 +27,40 @@ const PROVINCES = { AB: "Alberta", SK: "Saskatchewan", BC: "British Columbia" };
 const KINDS = { "asset transfer": "Asset transfer", merger: "Merger", internal: "Internal" };
 const pct = v => signedPct(v);
 const avg = v => whole(v);
+// a well's rate: one decimal under 10 (small wells), else whole
+const wellRate = v => {
+  if (Math.abs(v) < 10) return Number(v).toFixed(1);
+  return whole(v);
+};
 
 const col = (key, label, format, digits) => ({ key, label, value: r => r.get(key), format, digits });
-// The Assets filter: every move, or only those with wells (or pipelines at their wells' sites), by /data/acquisitions/wells
-const ASSETS = [["all", "All"], ["wells", "Wells"], ["pipelines", "Pipelines"]];
+// The tables, by asset type: the moves themselves, then every move's wells, facilities and pipelines (each its own
+// table with a CSV of every row); a tab the operator has nothing for is left out
+const TABS = [["moves", "Moves"], ["wells", "Wells"], ["facilities", "Facilities"], ["pipelines", "Pipelines"]];
 const moveKey = (month, from, to) => `${month}|${from}|${to}`;
-// one row per well and move: its licence, surface location and the Alberta pipelines starting or ending there
+// one row per well event (UWI) and move: licence, UWI, surface and bottom-hole location, its production in the 12
+// months before and after the move month and the latest month, and the Alberta pipelines starting or ending at its site
 const WELL_COLUMNS = [
   col("month", "Month", monthLabel), col("from_name", "Seller"), col("to_name", "Buyer"), col("province", "Prov."),
-  col("licence_number", "Licence"), col("surface_location", "Surface location"),
+  col("licence_number", "Licence"), col("uwi", "UWI"), col("surface_location", "Surface location"),
+  col("bh_location", "BH location"),
+  col("boe_d_before", `Before (${BOE_D})`, wellRate, 1), col("boe_d_after", `After (${BOE_D})`, wellRate, 1),
+  col("boe_d_latest", `Latest (${BOE_D})`, wellRate, 1),
   col("pipe_from", "Pipeline from"), col("pipe_to", "Pipeline to"), col("pipe_lines", "Licence-line"),
   col("pipe_count", "Pipelines", whole, 0), col("licensee", "Licensee now"), col("side", "Now")];
+// one row per facility and move: what it is, where, how many of the move's wells report to it, who operates it today
+const FACILITY_COLUMNS = [
+  col("month", "Month", monthLabel), col("from_name", "Seller"), col("to_name", "Buyer"), col("province", "Prov."),
+  col("facility_id", "Facility"), col("facility_name", "Name"), col("subtype", "Type"), col("location", "Location"),
+  col("wells", "Wells", whole, 0), col("operator_now", "Operator now"), col("side", "Now")];
+// one row per Alberta pipeline and move: a line starting or ending at one of the move's well sites
+const PIPELINE_COLUMNS = [
+  col("month", "Month", monthLabel), col("from_name", "Seller"), col("to_name", "Buyer"),
+  col("licence_line", "Licence-line"), col("from_location", "Pipeline from"), col("to_location", "Pipeline to"),
+  col("site", "Well site"), col("substance", "Substance"), col("status", "Status"),
+  col("length_m", "Length (m)", whole, 0), col("diameter_mm", "OD (mm)", undefined, 1),
+  col("licensee", "Licensee now"), col("side", "Now")];
+const ASSET_COLUMNS = { wells: WELL_COLUMNS, facilities: FACILITY_COLUMNS, pipelines: PIPELINE_COLUMNS };
 
 // Columns in groups (the table's header band; Columns shows or hides a group)
 const grouped = groups => groups.flatMap(([group, cols]) => cols.map(c => ({ ...c, group })));
@@ -115,8 +139,9 @@ export default function AcquisitionsPage({ status, dataVersion }) {
     return () => { current = false; };
   }, [target, dataVersion]);
   const [assetsOf, setAssetsOf] = useState(null);  // the move whose wells and pipelines are open
-  const [asset, setAsset] = useState("all");        // the Assets filter
+  const [tab, setTab] = useState("moves");          // the table shown
   const [wellsData, setWellsData] = useState(null); // every move's wells (fetched with the operator's moves)
+  const [assetData, setAssetData] = useState({});   // every move's facilities / pipelines, asked for when opened
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     let current = true;
@@ -132,30 +157,42 @@ export default function AcquisitionsPage({ status, dataVersion }) {
       { wells: r.get("wells"), pipelines: r.get("pipelines") }));
     return out;
   }, [wellsData]);
-  // the filter's options with data (no data, no option)
-  const assetOptions = useMemo(() => {
-    const has = { all: true, wells: false, pipelines: false };
+  // the tabs with data (no data, no option): wells and pipelines by the moves' counts, facilities with any move
+  const tabs = useMemo(() => {
+    const has = { moves: true, facilities: true, wells: false, pipelines: false };
     counts.forEach(c => {
       if (c.wells) has.wells = true;
       if (c.pipelines) has.pipelines = true;
     });
-    return ASSETS.filter(([key]) => has[key]);
+    return TABS.filter(([key]) => has[key]);
   }, [counts]);
-  let assetOn = asset;  // an option the operator has no data for falls back to All
-  if (!assetOptions.some(([key]) => key === asset)) assetOn = "all";
+  let tabOn = tab;  // a tab the operator has nothing for falls back to Moves
+  if (!tabs.some(([key]) => key === tab)) tabOn = "moves";
   const countOf = (r, what) => (counts.get(moveKey(r.get("month"), r.get("from_ba"), r.get("to_ba"))) || {})[what] || 0;
-  const shownMoves = useMemo(() => {
-    if (assetOn === "all") return moves;
-    return moves.filter(r => countOf(r, assetOn) > 0);
-  }, [moves, assetOn, counts]);  // eslint-disable-line react-hooks/exhaustive-deps
-  const wellRows = useMemo(() => {
-    const rows = namedRows(wellsData?.wells);
-    if (assetOn === "pipelines") return rows.filter(r => r.get("pipe_count") > 0);
-    return rows;
-  }, [wellsData, assetOn]);
-  const saveWells = () => {
+  // a new operator: the facilities and pipelines tables are asked for again when opened
+  useEffect(() => { setAssetData({}); }, [target, dataVersion]);
+  useEffect(() => {
+    if (tabOn !== "facilities" && tabOn !== "pipelines") return;
+    if (assetData[tabOn]) return;
+    let current = true;
+    getTransferAssets(tabOn, target).then(d => { if (current) setAssetData(all => ({ ...all, [tabOn]: d })); })
+      .catch(e => { if (current) toast.error(e.message); });
+    return () => { current = false; };
+  }, [tabOn, target, assetData]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // the open asset table's rows, total and whether only the newest are shown
+  let assetTable = null;
+  if (tabOn === "wells" && wellsData) {
+    assetTable = { rows: namedRows(wellsData.wells), total: wellsData.total, truncated: wellsData.truncated };
+  } else if (assetData[tabOn]) {
+    const d = assetData[tabOn];
+    assetTable = { rows: namedRows(d.rows), total: d.total, truncated: d.truncated };
+  }
+  const saveAssets = () => {
     setSaving(true);
-    downloadTransferWells(target).catch(e => toast.error(`Download failed: ${e.message}`)).finally(() => setSaving(false));
+    let download;  // the wells have their own CSV route; facilities and pipelines share one
+    if (tabOn === "wells") download = downloadTransferWells(target);
+    else download = downloadTransferAssets(tabOn, target);
+    download.catch(e => toast.error(`Download failed: ${e.message}`)).finally(() => setSaving(false));
   };
   // the moves' columns the data has, after an Assets button per move (its wells, pipelines and their licences)
   const moveColumns = useMemo(() => {
@@ -171,7 +208,7 @@ export default function AcquisitionsPage({ status, dataVersion }) {
     const assets = { key: "assets", label: "Assets", tableOnly: true, value: keyOf,
                      format: key => (
                        <button type="button" style={s.assets} onClick={() => open(key)}>
-                         <Icon as={Layers3} size={13} />Wells
+                         <Icon as={Layers3} size={13} />Assets
                        </button>) };
     const columns = [assets, ...MOVE_COLUMNS.filter(c => data?.moves.fields.includes(c.key) || c.key === "kind"
       || c.key === "province")];
@@ -222,33 +259,36 @@ export default function AcquisitionsPage({ status, dataVersion }) {
             </Card>
           )}
 
-          {assetOptions.length > 1 && (
-            <div style={s.filter} role="group" aria-label="Assets">
-              <span style={ui.muted}>Assets</span>
-              {assetOptions.map(([key, label]) => (
-                <button key={key} type="button" aria-pressed={assetOn === key}
-                  style={styleIf(ui.chip, assetOn === key, ui.chipOn)} onClick={() => setAsset(key)}>{label}</button>
-              ))}
-            </div>
-          )}
-
-          <Card title="Moves" aside={data.group_name && <span style={ui.muted}>{data.group_name}</span>}>
-            <DataTable key={`${target}|${assetOn}`} columns={moveColumns} rows={shownMoves} newestFirst
-              collapsible={false} height={480} file={fileName("acquisitions", slug, assetOn)} />
-          </Card>
-
-          {assetOn !== "all" && wellsData && (
-            <Card title="Wells" aside={(
-              <span style={s.aside}>
-                {wellsData.truncated && <span style={ui.muted}>Newest {whole(wellsData.wells.rows.length)} of {whole(wellsData.total)}</span>}
-                <button type="button" style={s.download} disabled={saving} onClick={saveWells}>
+          <Card title={tabs.find(([key]) => key === tabOn)[1]} aside={(
+            <span style={s.aside}>
+              {tabOn !== "moves" && assetTable?.truncated && (
+                <span style={ui.muted}>Newest {whole(assetTable.rows.length)} of {whole(assetTable.total)}</span>
+              )}
+              {tabOn !== "moves" && assetTable && (
+                <button type="button" style={s.download} disabled={saving} onClick={saveAssets}>
                   <Icon as={Download} />CSV
                 </button>
-              </span>)}>
-              <DataTable key={`${target}|${assetOn}`} columns={WELL_COLUMNS} rows={wellRows}
-                collapsible={false} height={480} file={fileName("transferred_wells", slug, assetOn)} />
-            </Card>
-          )}
+              )}
+              {tabOn === "moves" && data.group_name && <span style={ui.muted}>{data.group_name}</span>}
+            </span>)}>
+            {tabs.length > 1 && (
+              <div style={s.tabs} role="tablist" aria-label="Transfers by asset">
+                {tabs.map(([key, label]) => (
+                  <button key={key} type="button" role="tab" aria-selected={tabOn === key}
+                    style={styleIf(s.tab, tabOn === key, s.tabOn)} onClick={() => setTab(key)}>{label}</button>
+                ))}
+              </div>
+            )}
+            {tabOn === "moves" && (
+              <DataTable key={target} columns={moveColumns} rows={moves} newestFirst collapsible={false} height={480}
+                file={fileName("acquisitions", slug)} />
+            )}
+            {tabOn !== "moves" && !assetTable && <div style={ui.muted}>Loading…</div>}
+            {tabOn !== "moves" && assetTable && (
+              <DataTable key={`${target}|${tabOn}`} columns={ASSET_COLUMNS[tabOn]} rows={assetTable.rows}
+                collapsible={false} height={480} file={fileName("transferred", tabOn, slug)} />
+            )}
+          </Card>
 
           {assetsOf && <MoveAssets move={assetsOf} onClose={() => setAssetsOf(null)} />}
 
@@ -267,7 +307,10 @@ export default function AcquisitionsPage({ status, dataVersion }) {
 const s = {
   stack: { display: "flex", flexDirection: "column", gap: 16 },
   assets: { ...ui.linkBtn, fontSize: 12, whiteSpace: "nowrap" },
-  filter: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" },
+  tabs: { display: "flex", gap: "0 4px", borderBottom: `1px solid ${C.line}`, marginBottom: 10, overflowX: "auto" },
+  tab: { background: "none", border: "none", borderBottom: "2px solid transparent", color: C.muted, cursor: "pointer",
+         fontFamily: "inherit", fontSize: 14, padding: "6px 12px 8px", whiteSpace: "nowrap" },
+  tabOn: { color: C.text, borderBottom: `2px solid ${C.text}`, fontWeight: 600 },
   aside: { display: "flex", alignItems: "center", gap: 12 },
   download: { ...ui.button, ...ui.buttonSecondary, padding: "4px 10px", fontSize: 13 }
 };

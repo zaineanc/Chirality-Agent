@@ -30,6 +30,7 @@ RESULTS = """<ROOT><MineralType>PETROLEUM AND NATURAL GAS<SaleDate>2026/11/18
 <Parcel><ParcelNumber>0002</ParcelNumber><ContractFlag>A</ContractFlag><Status>NO OFFERS</Status><Bonus>0</Bonus>
 <DollarPerHectare>0</DollarPerHectare></Parcel>
 </SaleDate></MineralType></ROOT>"""
+BC_POINT_3005 = (1231091.528, 1629810.283)  # BC WFS, title polygon 11146, first corner
 SQUARE = [[[-111.3, 49.6], [-111.2, 49.6], [-111.2, 49.7], [-111.3, 49.7], [-111.3, 49.6]]]
 
 
@@ -100,8 +101,27 @@ def test_map_layer_and_details(tmp_path, monkeypatch):
     assert page.provinces() == {"AB": 2}
     body = json.loads(gzip.decompress(page.geojson_gzip("AB")))
     assert [f["properties"] for f in body["features"]] == [{"_id": "AB|2026-11-18 A0001", "s": "Sold", "d": "2026-11-18",
-                                                            "h": 2000.0}], "a parcel without an outline isn't drawn"
+                                                            "h": 2000.0, "b": "BROKER LTD. (60%); OTHER LTD. (40%)"}], "a parcel without an outline isn't drawn"
     assert body["sales"] == ["2026-11-18"] and body["offered"] == []
     found = page.detail("AB|2026-11-18 A0001")
     assert found["kind"] == "land_sale" and found["rings"] == SQUARE and found["buyer"].startswith("BROKER")
     assert page.detail("AB|nope") is None
+
+
+def test_bc_albers_matches_bcs_own_map_service():
+    """Points of a petroleum title as BC's WFS serves them in EPSG:3005 and EPSG:4326 (fetched 2026-11-23)."""
+    from backend.core.geo import bc_albers_to_lonlat
+    assert bc_albers_to_lonlat(1_000_000, 0) == (-126.0, 45.0)
+    lon, lat = bc_albers_to_lonlat(*BC_POINT_3005)
+    assert abs(lon - -121.91412968) < 1e-6 and abs(lat - 59.59160195) < 1e-6
+
+
+def test_bc_rights_owners_and_links():
+    assert L._bc_rights(["I PNG DB 34012 ARTEX-HALFWAY-DOIG", None]) == "PNG down to the base of Artex-Halfway-Doig"
+    assert L._bc_rights(["I PNG AZ", "E NG IN 33017 MONTNEY"]) == "PNG all zones; excl. NG in the Montney"
+    assert L._bc_owners({"OWNER1": "MURPHY OIL COMPANY LTD. (100%)"}) == "MURPHY OIL COMPANY LTD."
+    assert L._bc_owners({"OWNER1": "A LTD. (50%)", "OWNER2": "B LTD. (50%)"}) == "A LTD. (50%); B LTD. (50%)"
+    page = (b'<a href="/assets/x/results-2026-2027/nov26_disposed.zip">S</a>'
+            b'<a href="https://www2.gov.bc.ca/assets/x/nov26res.rpt">R</a><a href="/x/nov26res.pdf">P</a>')
+    assert L.bc_page_links(page, r"(_disposed\.zip|res\.rpt)$") == [
+        "https://www2.gov.bc.ca/assets/x/results-2026-2027/nov26_disposed.zip", "https://www2.gov.bc.ca/assets/x/nov26res.rpt"]

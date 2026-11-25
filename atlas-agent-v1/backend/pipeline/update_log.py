@@ -35,6 +35,7 @@ SOURCES = [
     ("bcer_frac", "BCER frac disclosures", 35),
     ("ab_land_sales", "Alberta land sales", 14),
     ("sk_land_sales", "Saskatchewan land sales", 60),
+    ("bc_land_sales", "BC land sales", 60),
 ]
 LABELS = {key: label for key, label, _ in SOURCES}
 # The update's later steps, as alerts name their failures
@@ -50,7 +51,7 @@ GROUPS = {"petrinex_volumetric": "volumetric", "petrinex_volumetric_sk": "volume
           **{k: "pipeline" for k in ("bcer", "bcer_registers", "aer_spatial", "sk_energy", "ghgrp",
                                      "federal_grants", "petrinex_operator_history", "petrinex_business_associates",
                                      "petrinex_well_infrastructure", "aer_frac", "bcer_frac",
-                                     "ab_land_sales", "sk_land_sales")}}
+                                     "ab_land_sales", "sk_land_sales", "bc_land_sales")}}
 UPDATE_NAMES = {"petrinex_reference": "petrinex", "petrinex_volumetric": "volumetric_ab", "petrinex_volumetric_sk": "volumetric_sk"}
 OVERDUE_FACTOR = 1.5
 

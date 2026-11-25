@@ -87,6 +87,31 @@ def acquisition_wells_csv(target: str | None = None):
                     headers={"Content-Disposition": f'attachment; filename="transferred_wells_{name}.csv"'})
 
 
+@router.get("/data/acquisitions/by-asset/{kind}.csv")
+def acquisition_by_asset_csv(kind: str, target: str | None = None):
+    """Transfers' facilities or pipelines table as CSV, every row."""
+    from ..pages.acquisitions import ASSET_KINDS, asset_transfers_csv
+    if kind not in ASSET_KINDS:
+        raise HTTPException(status_code=404, detail=f"No asset table {kind!r}")
+    codes, name = None, "all_operators"
+    if target:
+        codes, name = _target_codes(target)[1], target.replace(" ", "_")
+    return Response(asset_transfers_csv(kind, codes), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="transferred_{kind}_{name}.csv"'})
+
+
+@router.get("/data/acquisitions/by-asset/{kind}")
+def acquisition_by_asset(request: Request, kind: str, target: str | None = None):
+    """Transfers' facilities or pipelines table (every move's), for every operator or the target's moves."""
+    from ..pages.acquisitions import ASSET_KINDS, asset_transfers
+    if kind not in ASSET_KINDS:
+        raise HTTPException(status_code=404, detail=f"No asset table {kind!r}")
+    codes = None
+    if target:
+        codes = _target_codes(target)[1]
+    return _json(request, asset_transfers(kind, codes))
+
+
 @router.get("/data/acquisitions/assets.zip")
 def acquisition_assets_zip(month: str, from_ba: str, to_ba: str):
     """One move's assets as a zip of CSVs: wells, pipelines and facilities, every row."""

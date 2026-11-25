@@ -647,6 +647,7 @@ def test_a_moves_assets_corroborate_it_from_the_licences(tmp_path, monkeypatch):
     from backend.app.pages import acquisitions as A
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'assets.db').as_posix()}")
     monkeypatch.setattr(A, "get_engine", lambda: engine)
+    monkeypatch.setattr(A, "_cache", {})
     history = lambda ba, start, end: {"facility_id": "ABBT0000001", "province": "AB", "facility_subtype_desc": "BATTERY",
                                       "facility_name": "Battery 1", "operator_ba": ba, "start_month": start, "end_month": end}
     well = lambda licence, ba: {"well_id": f"ABWI{licence}", "province": "AB", "licence_number": licence,
@@ -678,7 +679,8 @@ def test_a_moves_assets_corroborate_it_from_the_licences(tmp_path, monkeypatch):
     with zipfile.ZipFile(_io.BytesIO(A.move_assets_zip("2024-05", "T001", "T002"))) as z:
         assert sorted(z.namelist()) == ["facilities.csv", "pipelines.csv", "wells.csv"]
         wells_csv = z.read("wells.csv").decode()
-        assert wells_csv.startswith("Licence,Province,Surface location") and "01-01-001-01W4" in wells_csv
+        assert wells_csv.startswith("Licence,UWI,Province,Surface location,Bottom-hole location (UWI)")
+        assert "01-01-001-01W4" in wells_csv
         assert "100-1,09-09-009-09W4,01-01-001-01W4" in z.read("pipelines.csv").decode()
     # the page's Assets filter: every move's wells with surface location and pipeline from / to, and per-move counts
     monkeypatch.setattr(A, "_cache", {})
@@ -694,4 +696,78 @@ def test_a_moves_assets_corroborate_it_from_the_licences(tmp_path, monkeypatch):
     assert rows["0000002"][f.index("pipe_count")] == 0 and v["total"] == 2 and not v["truncated"]
     assert A.well_transfers(["T999"])["total"] == 0, "a target with no moves gets none"
     csv = A.well_transfers_csv(["T002"])
-    assert "Surface location,Pipeline from,Pipeline to" in csv and "09-09-009-09W4" in csv
+    header = csv.splitlines()[0].split(",")
+    assert {"UWI", "Surface location", "Pipeline from", "Pipeline to"} <= set(header) and "09-09-009-09W4" in csv
+
+
+def test_uwis_are_written_and_located_from_their_16_characters():
+    from backend.app.pages import acquisitions as A
+    assert A.format_uwi("100010100115W400") == "100/01-01-001-15W4/00"
+    assert A.uwi_location("100140504304W500") == "14-05-043-04W5"
+    assert A.format_uwi("200C079J094A1100") == "200/C-079-J/094-A-11/00", "BC's NTS form"
+    assert A.uwi_location("200C079J094A1100") == "C-079-J/094-A-11"
+    assert A.format_uwi("") is None and A.format_uwi("12345") is None
+    assert A._raw_uwi("ABWI100010100115W400") == "100010100115W400" and A._raw_uwi("SKWI101010100112W200")[0] == "1"
+
+
+def test_production_windows_around_a_move(tmp_path, monkeypatch):
+    """12 months before / after the move month (the move month in neither), avg boe/d over calendar days; months a well
+    didn't report count as zero; too few months inside the data give no figure; a well never in the data gets none."""
+    import calendar
+    import pandas as pd
+    from sqlalchemy import insert
+    from backend import db
+    from backend.app.pages import acquisitions as A
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'prod.db').as_posix()}")
+    months = [f"{y}-{m:02d}" for y in (2024, 2025) for m in range(1, 13)]
+    rows = [{"well_id": "ABWI1", "month": m, "province": "AB", "oil_m3": 10.0} for m in months]
+    rows = [r for r in rows if r["month"] != "2024-06"]  # a month off (another well reports it): counts as zero
+    rows.append({"well_id": "ABWI2", "month": "2024-06", "province": "AB", "oil_m3": 1.0})
+    put_rows(engine, db.well_production, rows)
+    keys = pd.DataFrame({"prod_id": ["ABWI1", "ABWI1", "ABWI9"], "month": ["2025-01", "2024-02", "2025-01"]})
+    with engine.connect() as conn:
+        w = A.production_windows(conn, keys)
+    days = lambda ms: sum(calendar.monthrange(int(m[:4]), int(m[5:]))[1] for m in ms)
+    before = [m for m in months if "2024-01" <= m <= "2024-12"]
+    after = [m for m in months if "2025-02" <= m <= "2025-12"]
+    boe = 10 * 6.2898
+    assert w.boe_d_before[0] == round(boe * (len(before) - 1) / days(before), 1)
+    assert w.boe_d_after[0] == round(boe * len(after) / days(after), 1)
+    assert w.boe_d_latest[0] == round(boe / 31, 1)
+    assert pd.isna(w.boe_d_before[1]), "one month inside the data before Feb 2024: too few"
+    assert w.boe_d_before[2] != w.boe_d_before[2] and pd.isna(w.boe_d_latest[2]), "a well never in the data"
+
+
+def test_transfers_by_asset_type_tables(tmp_path, monkeypatch):
+    """The Facilities and Pipelines tabs: every move's facilities (name, wells linked, today's operator and side) and
+    the Alberta pipelines at its wells' sites (from, to, site matched, licensee), with CSVs of every row."""
+    from sqlalchemy import insert
+    from backend import db
+    from backend.app.pages import acquisitions as A
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'tabs.db').as_posix()}")
+    monkeypatch.setattr(A, "get_engine", lambda: engine)
+    monkeypatch.setattr(A, "_cache", {})
+    history = lambda ba, start, end: {"facility_id": "ABBT0000001", "province": "AB", "facility_subtype_desc": "BATTERY",
+                                      "facility_name": "Battery 1", "operator_ba": ba, "start_month": start, "end_month": end}
+    with engine.begin() as conn:
+        conn.execute(insert(db.facility_operator_history), [history("T001", "2010-01", "2024-04"),
+                                                            history("T002", "2024-05", None)])
+        conn.execute(insert(db.well_infrastructure), [{"well_id": "ABWI100010100101W400", "province": "AB",
+                                                       "licence_number": "0000001", "licensee_ba": "T002",
+                                                       "linked_facility_id": "ABBT0000001"}])
+        conn.execute(insert(db.well_locations), [{"province": "AB", "licence_number": "0000001",
+                                                  "surface_location": "01-01-001-01W4"}])
+        conn.execute(insert(db.ab_pipelines), [
+            {"segment_id": "1", "licence_line": "100-1", "from_location": "09-09-009-09W4", "to_location": "01-01-001-01W4",
+             "status": "Operating", "operator_ba": "T002"}])
+        conn.execute(insert(db.business_associates), [{"ba_code": "T002", "province": "AB", "legal_name": "BUYER LTD."}])
+    fac = A.asset_transfers("facilities")
+    row = dict(zip(fac["rows"]["fields"], fac["rows"]["rows"][0]))
+    assert (row["facility_id"], row["wells"], row["operator_now"], row["side"]) == ("ABBT0000001", 1, "BUYER LTD.", "Buyer")
+    pipes = A.asset_transfers("pipelines", ["T002"])
+    line = dict(zip(pipes["rows"]["fields"], pipes["rows"]["rows"][0]))
+    assert (line["licence_line"], line["from_location"], line["site"], line["side"]) == (
+        "100-1", "09-09-009-09W4", "01-01-001-01W4", "Buyer")
+    assert A.asset_transfers("pipelines", ["T999"])["total"] == 0
+    assert A.asset_transfers_csv("facilities").startswith("Month,Seller BA,Seller,Buyer BA,Buyer,Province,Facility")
+    assert "Pipeline from,Pipeline to,Well site matched" in A.asset_transfers_csv("pipelines")

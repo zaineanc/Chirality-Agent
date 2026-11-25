@@ -1,3 +1,4 @@
+import math
 import re
 
 # Locations for the map: survey location text and coordinates. No heavy imports.
@@ -103,3 +104,54 @@ def normalize_location(text):
         return ""
     s = re.sub(r"\s+", "", text).upper()
     return re.sub(r"^(NTS|DLS)", "", s)
+
+
+# BC Albers (EPSG:3005, NAD83): the projection BC's land files come in, in metres. Its inverse (Snyder, "Map Projections:
+# A Working Manual", 1987, Albers equal-area conic on the ellipsoid, eqs. 14-15 to 14-21 and 3-16) turns its x, y back into
+# longitude and latitude. NAD83 and WGS84 differ by about a metre here, which a map doesn't show.
+GRS80_A = 6378137.0
+GRS80_F = 1 / 298.257222101
+BC_ALBERS = {"lat0": 45.0, "lon0": -126.0, "lat1": 50.0, "lat2": 58.5, "x0": 1_000_000.0, "y0": 0.0}
+_E2 = 2 * GRS80_F - GRS80_F ** 2
+_E = math.sqrt(_E2)
+
+
+def _albers_q(phi):
+    s = math.sin(phi)
+    return (1 - _E2) * (s / (1 - _E2 * s * s) - (1 / (2 * _E)) * math.log((1 - _E * s) / (1 + _E * s)))
+
+
+def _albers_m(phi):
+    s = math.sin(phi)
+    return math.cos(phi) / math.sqrt(1 - _E2 * s * s)
+
+
+def _albers_constants(p=BC_ALBERS):
+    phi0, phi1, phi2 = (math.radians(p[k]) for k in ("lat0", "lat1", "lat2"))
+    m1, m2 = _albers_m(phi1), _albers_m(phi2)
+    q0, q1, q2 = _albers_q(phi0), _albers_q(phi1), _albers_q(phi2)
+    n = (m1 * m1 - m2 * m2) / (q2 - q1)
+    c = m1 * m1 + n * q1
+    rho0 = GRS80_A * math.sqrt(c - n * q0) / n
+    return n, c, rho0
+
+
+_BC_N, _BC_C, _BC_RHO0 = _albers_constants()
+
+
+def bc_albers_to_lonlat(x, y):
+    """(lon, lat) in degrees of a BC Albers point (metres)."""
+    p = BC_ALBERS
+    dx, dy = x - p["x0"], _BC_RHO0 - (y - p["y0"])
+    rho = math.hypot(dx, dy)
+    theta = math.atan2(dx, dy)
+    q = (_BC_C - (rho * _BC_N / GRS80_A) ** 2) / _BC_N
+    phi = math.asin(max(-1.0, min(1.0, q / 2)))
+    for _ in range(8):  # converges to well under a millimetre in two or three steps
+        s = math.sin(phi)
+        step = ((1 - _E2 * s * s) ** 2 / (2 * math.cos(phi))) * (
+            q / (1 - _E2) - s / (1 - _E2 * s * s) + (1 / (2 * _E)) * math.log((1 - _E * s) / (1 + _E * s)))
+        phi += step
+        if abs(step) < 1e-12:
+            break
+    return p["lon0"] + math.degrees(theta / _BC_N), math.degrees(phi)

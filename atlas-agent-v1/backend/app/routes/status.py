@@ -80,6 +80,8 @@ def _warm_pages(version=None):
             # and Transfers' wells view (~9 s), so its Assets filter doesn't wait either
             from ..pages.acquisitions import _well_transfers
             _well_transfers()
+            from ..pages.acquisitions import _asset_tables
+            _asset_tables()  # and its Facilities and Pipelines tabs (~10 s more)
         except Exception as e:
             print(f"[web] Map table extras not prepared: {e}")
     threading.Thread(target=warm, daemon=True).start()

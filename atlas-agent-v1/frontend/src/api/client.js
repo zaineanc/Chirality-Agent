@@ -198,6 +198,12 @@ export const getMoveAssets = ({ month, from_ba, to_ba }) =>
 export const getTransferWells = target => request(`/data/acquisitions/wells${targetQuery(real(target))}`);
 export const downloadTransferWells = target =>
   download(`/data/acquisitions/wells.csv${targetQuery(real(target))}`, () => `transferred_wells_${target || "all_operators"}.csv`);
+// Transfers by asset type: every move's facilities or pipelines (kind), and the same as CSV (every row)
+export const getTransferAssets = (kind, target) =>
+  request(`/data/acquisitions/by-asset/${kind}${targetQuery(real(target))}`);
+export const downloadTransferAssets = (kind, target) =>
+  download(`/data/acquisitions/by-asset/${kind}.csv${targetQuery(real(target))}`,
+           () => `transferred_${kind}_${target || "all_operators"}.csv`);
 // The same as a zip of CSVs (wells, pipelines, facilities; every row)
 export const downloadMoveAssets = ({ month, from_ba, to_ba }) =>
   download(`/data/acquisitions/assets.zip?${query({ month, from_ba, to_ba })}`, () => `transfer_${month}_${from_ba}_${to_ba}.zip`);

@@ -1,10 +1,13 @@
+import io
 import json
 import re
+import zipfile
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timezone
 import pandas as pd
 from ...db import land_sale_parcels
-from ..common import quality
+from ...core.geo import bc_albers_to_lonlat
+from ..common import quality, shapefile
 from ..common.base import PipelineSource
 from ..common.bronze import fetch, read
 from ..common.companies import link
@@ -392,3 +395,202 @@ class SKLandSaleSource(PipelineSource):
                 quality.share_filled(d, "lat", 0.95),
                 quality.not_negative(d, "per_ha"),
                 quality.at_least(int(latest[:4] or 0), date.today().year - 1, "latest issue year", "map service")]
+
+
+# ---- British Columbia: the Ministry's Crown P&NG sale notices and results ----
+#   Each sale (about every two months) has a notice with an "Offered" shapefile (every parcel offered, its title number,
+#   type, hectares and rights) and, once held, results: a report (.rpt) and a "Disposed" shapefile (the parcels sold, with
+#   bonus, $/ha and the buyers' shares). Both shapefiles are in BC Albers (core/geo.py turns them into degrees). An offered
+#   parcel missing from the sold ones had no acceptable bid once the sale's results are out; before, it's Offered (still to
+#   come) or Pending. The notices page lists the current year's notices only, so earlier sales' unsold parcels aren't drawn.
+#   Licence: the Province's sale files are for internal use; Atlas is an internal research tool (the user, 2026-11-23),
+#   credited. Showing them outside Chirality needs the Province's permission (pngtitles@gov.bc.ca).
+BC_SITE = "https://www2.gov.bc.ca"
+BC_RESULTS_URL = f"{BC_SITE}/gov/content/industry/natural-gas-oil/petroleum-natural-gas-tenure/sales-results-statistics"
+BC_NOTICES_URL = f"{BC_SITE}/gov/content/industry/natural-gas-oil/petroleum-natural-gas-tenure/crown-sales-notices"
+BC_RESULTS_PAGE = "sales_results.html"
+BC_NOTICES_PAGE = "sales_notices.html"
+BC_FIRST_YEAR = 2024            # results pages read from this year on (Alberta's sales start in 2024 too)
+BC_FILE = re.compile(r"([a-z]{3}\d{2})(_disposed\.zip|res\.rpt|_offered\.zip)$")
+BC_TYPES = {"PNG": "Lease", "DL": "Drilling licence", "PERMIT": "Permit"}
+# a right's zone part as BC files it: AZ = all zones, DB = down to the base of, BB = below the base of, IN = in the
+BC_RIGHTS = {"AZ": "all zones", "DB": "down to the base of", "BB": "below the base of", "IN": "in the"}
+
+
+def bc_page_links(page, pattern):
+    """The absolute URLs of `page`'s links matching `pattern` (a regular expression on the URL)."""
+    text = page.decode("utf-8", errors="replace")
+    out = []
+    for href in re.findall(r'href="([^"]+)"', text):
+        if not re.search(pattern, href):
+            continue
+        if href.startswith("/"):
+            href = BC_SITE + href
+        if href not in out:
+            out.append(href)
+    return out
+
+
+def _bc_rights(fields):
+    """A tract's rights in words: "I PNG DB 34012 ARTEX-HALFWAY-DOIG" → "PNG down to the base of Artex-Halfway-Doig"."""
+    out = []
+    for right in fields:
+        if not right:
+            continue
+        words = right.split()
+        flag = ""  # each right starts I (included) or E (excluded from the title)
+        if words and words[0] in ("I", "E"):
+            if words[0] == "E":
+                flag = "excl. "
+            words = words[1:]
+        text = flag + " ".join(words)
+        if len(words) >= 2 and words[1] in BC_RIGHTS:
+            rest = [w for w in words[2:] if not w.isdigit()]  # the zone's number is BC's code for it
+            text = flag + " ".join([words[0], BC_RIGHTS[words[1]], " ".join(rest).title()]).strip()
+        if text not in out:
+            out.append(text)
+    return "; ".join(out) or None
+
+
+def _bc_owners(row):
+    """The buyers ("MURPHY OIL COMPANY LTD. (100%)" → the name; shares kept when split)."""
+    names = []
+    for i in range(1, 11):
+        owner = row.get(f"OWNER{i}")
+        if not owner:
+            continue
+        names.append(re.sub(r"\s*\(100(\.0+)?%\)$", "", owner.strip()))
+    return "; ".join(names) or None
+
+
+def _bc_rings(parts):
+    """A shapefile record's parts (BC Albers) as rings of [lon, lat]."""
+    rings = []
+    for part in parts or []:
+        ring = []
+        for x, y in part:
+            lon, lat = bc_albers_to_lonlat(float(x), float(y))
+            ring.append([round(lon, 5), round(lat, 5)])
+        if len(ring) > 3:
+            rings.append(ring)
+    return rings
+
+
+def _bc_shapes(content, suffix):
+    """A sale's shapefile zip as [(attributes dict, rings)]."""
+    with zipfile.ZipFile(io.BytesIO(content)) as zf:
+        attributes, geometries = shapefile.read(zf, suffix)
+    rows = attributes.astype(object).where(attributes.notna(), None).to_dict("records")
+    return [(row, _bc_rings(g)) for row, g in zip(rows, geometries)]
+
+
+def _bc_date(text):
+    """ "20261104" → "2026-11-04" (None when it isn't a date)."""
+    text = str(text or "").strip()[:8]
+    if len(text) != 8 or not text.isdigit():
+        return None
+    return f"{text[:4]}-{text[4:6]}-{text[6:]}"
+
+
+def _bc_number(value):
+    number = pd.to_numeric(value, errors="coerce")
+    if pd.isna(number):
+        return None
+    return float(number)
+
+
+def _bc_row(row, rings, status, sold):
+    """One land_sale_parcels row from a shapefile record (`sold`: the Disposed file's, with bonus and buyers)."""
+    sale_date = _bc_date(row.get("SALE_DATE"))
+    title = str(row.get("TITLE_NO") or "").strip()
+    lat, lon = _centre(rings)
+    out = {"province": "BC", "parcel_id": f"{sale_date} {title}", "sale_date": sale_date, "parcel": title,
+           "contract_type": BC_TYPES.get(str(row.get("TYPE") or "").strip(), row.get("TYPE")), "region": None,
+           "status": status, "hectares": _bc_number(row.get("HECTARES")), "bonus": None, "per_ha": None, "buyer": None,
+           "rights": _bc_rights([row.get(f"TRCRGHT{i}") for i in range(9)]), "lands": None,
+           "geometry": json.dumps(rings, separators=(",", ":")), "lat": lat, "lon": lon}
+    if sold:
+        out.update(bonus=_bc_number(row.get("BONUS")), per_ha=_bc_number(row.get("DOLLAR_HA")), buyer=_bc_owners(row))
+    return out
+
+
+def bc_parcels(raw):
+    """Every BC sale's parcels: sold ones from the Disposed files, the rest of each notice's Offered parcels as No bid
+    (results out), Offered (sale still to come) or Pending."""
+    files = {}
+    for name in raw:
+        m = BC_FILE.search(name)
+        if m:
+            files.setdefault(m.group(1), {})[m.group(2)] = raw[name]
+    rows, sold_keys = [], set()
+    for sale in sorted(files):
+        parts = files[sale]
+        if "_disposed.zip" in parts:
+            for row, rings in _bc_shapes(parts["_disposed.zip"], "_disposed"):
+                r = _bc_row(row, rings, "Sold", True)
+                sold_keys.add(r["parcel_id"])
+                rows.append(r)
+    today = date.today().isoformat()
+    for sale in sorted(files):
+        parts = files[sale]
+        if "_offered.zip" not in parts:
+            continue
+        held = "res.rpt" in parts or "_disposed.zip" in parts
+        for row, rings in _bc_shapes(parts["_offered.zip"], "_offered"):
+            r = _bc_row(row, rings, "Pending", False)
+            if r["parcel_id"] in sold_keys:
+                continue
+            if held:
+                r["status"] = "No bid"
+            elif (r["sale_date"] or "") >= today:
+                r["status"] = "Offered"
+            rows.append(r)
+    d = pd.DataFrame(rows, columns=COLUMNS)
+    return d.dropna(subset=["sale_date"]).drop_duplicates(["province", "parcel_id"])
+
+
+class BCLandSaleSource(PipelineSource):
+    key = "bc_land_sales"
+    name = "British Columbia Crown P&NG land sales"
+    provinces = ("BC",)
+    rules_version = 2  # 2: excluded rights and "IN" zones in words
+
+    def fetch(self, previous):
+        results = fetch(BC_RESULTS_URL, timeout=120)
+        notices = fetch(BC_NOTICES_URL, timeout=120)
+        files = {BC_RESULTS_PAGE: (BC_RESULTS_URL, results), BC_NOTICES_PAGE: (BC_NOTICES_URL, notices)}
+        # this year's results are on the main page; earlier years each on their own page
+        links = bc_page_links(results, r"(_disposed\.zip|res\.rpt)$")
+        for page_url in bc_page_links(results, r"sales-results-statistics/\d{4}-sale-results$"):
+            year = int(re.search(r"(\d{4})-sale-results$", page_url).group(1))
+            if year >= BC_FIRST_YEAR:
+                links += bc_page_links(fetch(page_url, timeout=120), r"(_disposed\.zip|res\.rpt)$")
+        links += bc_page_links(notices, r"_offered\.zip$")
+        today = date.today().strftime("%y%m")
+        for url in links:
+            name = url.rsplit("/", 1)[-1]
+            if not BC_FILE.search(name) or name in files:
+                continue
+            # a sale's files don't change once posted, except a notice before its sale (parcels withdrawn)
+            if name in previous and not name.endswith("_offered.zip"):
+                files[name] = (url, None)
+            else:
+                files[name] = (url, fetch(url, timeout=120))
+        return files
+
+    def to_silver(self, raw):
+        return {land_sale_parcels: bc_parcels(raw)}, NO_LINKS
+
+    def checks(self, tables, links):
+        d = tables[land_sale_parcels]
+        sold = d[d.status == "Sold"]
+        latest = ""
+        if len(sold):
+            latest = sold.sale_date.max()
+        return [quality.min_rows(d, 20, "parcels"),
+                quality.unique(d, ["province", "parcel_id"]),
+                quality.share_filled(sold, "per_ha", 0.95),
+                quality.share_filled(d, "lat", 0.95),
+                quality.not_negative(d, "bonus"),
+                quality.at_least(int(latest[:4] or 0), date.today().year - 1, "latest sale year", "about every two months")]
+

@@ -95,7 +95,9 @@ If a step fails, explain it using the README's troubleshooting table and ask bef
   m3 and proppant as a mass share; tonnes estimated). Source module `pipeline/step1_sources/frac_fluids.py`.
 - **Land sales (since 2026-11-23):** `land_sale_parcels` (AB: Alberta Energy's P&NG offering notices + results since 2024,
   parcels drawn as their ATS sections / quarters / LSDs, the next sales "Offered"; SK: current dispositions with a bonus
-  bid, $/ha, issue date as sale date, today's holder). Sources `ab_land_sales`, `sk_land_sales` (`land_sales.py`).
+  bid, $/ha, issue date as sale date, today's holder; BC: the Ministry's Disposed / Offered shapefiles since Dec 2024, BC
+  Albers turned into degrees by `core/geo.py bc_albers_to_lonlat`, internal use: the user, 2026-11-23). Sources
+  `ab_land_sales`, `sk_land_sales`, `bc_land_sales` (`land_sales.py`).
 - **Federal:** ECCC GHGRP emissions, federal grants.
 - Not in the data: SK facility list and regulator releases, BC spills at wells/facilities, BC fuel gas, BC land
   rights (removed 2026-11-09), operational priorities (`NOT_IN_DATA` in `backend/report/prompt.py`). Formations are
@@ -527,16 +529,30 @@ need a `RUN_LABELS` entry.
   plus each move's well and pipeline counts (Moves gains Wells / Pipelines columns; a filter keeps moves with them). Worked
   out once per facility_transfers load (`_well_transfers`, ~9 s, warmed at start); every operator = the newest
   `WELL_ROWS` 20,000 rows on the page, `/data/acquisitions/wells.csv` = every row. Test in test_gold.
+  Then **UWI and production per well** (2026-11-25): one row per well event (UWI: AB/SK = Petrinex well id minus
+  "ABWI"/"SKWI"; BC = BCER's production UWI per WA number and event, so only BC wells that produced since 2022 have one),
+  written by `format_uwi` (DLS "100/01-01-001-15W4/00", BC NTS "200/C-079-J/094-A-11/00"), the **bottom-hole location**
+  it encodes (`uwi_location`), and `production_windows`: 12-mo avg boe/d before and after the move month (the move month
+  in neither; months a well didn't report = 0; < 3 months inside the data = none) and the latest month, read from
+  well_production by UWI with bincount (`_well_transfers` ~20 s, warmed at start; a move's window reuses it). Columns UWI,
+  BH location, Before / After / Latest in the wells table, the move window and every CSV. Wells per move = licences.
+  Research (2026-11-25, not built): SK "List of Licensed Pipelines" xlsx (AR010: From / To LLD + end types, monthly),
+  SK Daily Well Bulletin archive since 2003 (licensee amendments → transfer dates), BCER Pipeline Project/Segment Details
+  CSV (from / to NTS or DLS), BCER BIL-291 facility-well linkages (real BC well-to-facility link); no public well licence
+  transfer list in BC; AER sells its Licensee Change List.
 
 - 2026-11-23: **Land sales layer** (feedback). Home's Layers → Land: parcels filled by bonus $/ha (`LAND_SALE_BANDS`,
   violet; no bid grey; offered = dashed outline), periods Next / Month / Year / All (`atlas.map.landPeriod`); offered only
-  where a province shown has sales (`/map/land-sales/provinces`; BC has none: its sale files are internal use only). Route
+  where a province shown has sales (`/map/land-sales/provinces`), and a **Buyer** search (suggestions = the buyers in the
+  data; any part of a name, joint bids match either; feature property `b`). Route
   `/map/land-sales?province=` (gzipped GeoJSON, `app/pages/land_sales.py`, cached per load); `/map/detail` kind `land_sale`
   (id "<province>|<parcel_id>"): Details = status, buyer (SK holder), bonus, $/ha, area, type, rights, lands, and
   **Wells inside** (the outline becomes the selection's areas: Selection shows its wells, production, More details). Checked
   on the copy: AB 3,642 parcels (69 sales, $993 M), SK 10,358 ($1.58 B; bid x ha = the Province's $29 M for 2026-10). AB's
   first load ~2 min (sections fetched once into bronze `sections.json`). Licences: AB non-commercial with credit, ATS OGL-AB,
-  SK Standard Unrestricted Use v2.0. Tests `tests/test_land_sales.py`. The real database gets it on the next update.
+  SK Standard Unrestricted Use v2.0, BC internal use (Atlas is an internal tool; outside Chirality needs the Province's OK).
+  BC on the copy: 24 sold since Dec 2024 ($87.6 M), 13 no bid (2026 notices). Tests `tests/test_land_sales.py`. The real
+  database gets it on the next update.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

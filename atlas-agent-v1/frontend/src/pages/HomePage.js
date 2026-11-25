@@ -64,6 +64,18 @@ function inLandPeriod(p, period, latest) {
   if (!start) return true;
   return p.s !== "Offered" && (p.d || "") >= start;
 }
+// the Buyer filter: parcels whose buyer (SK: holder) contains the text, any case; joint bids match on either name
+const buyerFilter = text => ["in", text.toLowerCase(), ["downcase", ["coalesce", ["get", "b"], ""]]];
+const hasBuyer = (p, text) => (p.b || "").toLowerCase().includes(text.toLowerCase());
+// every buyer name in the parcels (a joint bid's names one by one, their shares dropped), A to Z
+function buyerNames(features) {
+  const names = new Set();
+  features.forEach(f => (f.properties.b || "").split("; ").forEach(n => {
+    const name = n.replace(/\s*\([\d.]+%\)$/, "").trim();
+    if (name) names.add(name);
+  }));
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
 // a parcel's outline rings as selection shapes ([lon, lat] corners, the closing corner dropped)
 const ringShapes = rings => rings.filter(r => r.length > 3).map(r => r.slice(0, -1));
 const POINT_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];  // asked for per view
@@ -176,6 +188,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const [landProvinces, setLandProvinces] = useState(null);         // { AB: parcels, SK: parcels }: where land sales are
   const [landData, setLandData] = useState({});                      // each province's parcels, asked for when shown
   const [landPeriod, setLandPeriod] = useRemembered("atlas.map.landPeriod", "year");
+  const [landBuyer, setLandBuyer] = useState("");                    // the Buyer filter's text ("" = every buyer)
   const [colourBy, setColourBy] = useState("status");
   const [statuses, setStatuses] = useState(FIRST_STATUSES);
   const [facilityStatuses, setFacilityStatuses] = useState(ALL_FACILITY_STATUSES);
@@ -309,9 +322,14 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     let period = landPeriod;
     if (!periods.some(([k]) => k === period)) period = "year";
     const features = parts.flatMap(d => d.features);
-    return { geojson: { type: "FeatureCollection", features }, periods, period, filter: landFilterOf(period, latest),
-             count: features.filter(f => inLandPeriod(f.properties, period, latest)).length, loaded: parts.length > 0 };
-  }, [landShown, landData, landPeriod]);
+    const buyer = landBuyer.trim();
+    let filter = landFilterOf(period, latest);
+    if (buyer && filter) filter = ["all", filter, buyerFilter(buyer)];
+    else if (buyer) filter = buyerFilter(buyer);
+    const shown = f => inLandPeriod(f.properties, period, latest) && (!buyer || hasBuyer(f.properties, buyer));
+    return { geojson: { type: "FeatureCollection", features }, periods, period, filter, buyers: buyerNames(features),
+             count: features.filter(shown).length, loaded: parts.length > 0 };
+  }, [landShown, landData, landPeriod, landBuyer]);
   let landCount = null;  // the layer row's count, once its parcels are in
   if (land.loaded) landCount = land.count;
 
@@ -955,7 +973,7 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       onFacilityStatuses={setFacilityStatuses} pipelineStatuses={pipelineStatuses} onPipelineStatuses={setPipelineStatuses}
       firstStatuses={[...FIRST_STATUSES]} onReset={resetLayers} atDefault={layersAtDefault} rate={rate} onRate={setRate}
       names={names || FIRST_NAMES} onNames={setNames} landPeriod={land.period} onLandPeriod={setLandPeriod}
-      landPeriods={land.periods} />
+      landPeriods={land.periods} landBuyer={landBuyer} onLandBuyer={setLandBuyer} landBuyers={land.buyers} />
   );
   let mapPipelines = null;
   if (show.pipelines) mapPipelines = pipes.data;

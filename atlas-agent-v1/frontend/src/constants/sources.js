@@ -145,6 +145,22 @@ export const SOURCES = [
     files: []
   },
   {
+    name: "BC Crown P&NG sale notices and results",
+    short: "Land sales (BC)",
+    feeds: ["acquisitions"],
+    regions: ["British Columbia"],
+    provider: "Government of British Columbia (Ministry of Energy and Climate Solutions)",
+    site: "https://www2.gov.bc.ca/gov/content/industry/natural-gas-oil/petroleum-natural-gas-tenure/sales-results-statistics",
+    summary: "Every Crown P&NG sale since Dec 2024: parcels sold, bonus, $/ha, buyers.",
+    contains: ["Sold parcels (Disposed shapefile): title, lease or drilling licence, hectares, bonus, $/ha, buyers, rights",
+               "This year's notices (Offered shapefile): every parcel offered, so unsold ones show as No bid"],
+    usedFor: "Home's Land sales layer (BC)",
+    updates: "Shapefiles and reports per sale, about every two months",
+    citedAs: [],
+    notes: "Internal use, credited; outside Chirality needs the Province's permission. Earlier years' unsold parcels aren't drawn.",
+    files: []
+  },
+  {
     name: "AER in-situ performance presentations",
     short: "In-situ decks",
     feeds: ["technology", "emissions", "water", "priorities"],

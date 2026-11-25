@@ -2,14 +2,14 @@
 as GeoJSON per province, how many each province has (no data, no option), and one parcel's details.
 
 A feature's id is "<province>|<parcel_id>"; its properties are what the map draws and filters on: s (status), d (sale
-date), h ($/ha). The GeoJSON is built once per load of the province's source and kept gzipped."""
+date), h ($/ha), b (the buyer, or SK's holder). The GeoJSON is built once per load of the province's source and kept gzipped."""
 import gzip
 import json
 import threading
 from sqlalchemy import func, select
 from ...db import get_engine, land_sale_parcels, loads
 
-SOURCE_OF = {"AB": "ab_land_sales", "SK": "sk_land_sales"}
+SOURCE_OF = {"AB": "ab_land_sales", "SK": "sk_land_sales", "BC": "bc_land_sales"}
 _cache, _lock = {}, threading.Lock()
 
 
@@ -30,6 +30,8 @@ def _feature(row):
     props = {"_id": f"{row.province}|{row.parcel_id}", "s": row.status, "d": row.sale_date}
     if row.per_ha is not None:
         props["h"] = round(row.per_ha, 2)
+    if row.buyer:
+        props["b"] = row.buyer
     return {"type": "Feature", "properties": props,
             "geometry": {"type": "MultiPolygon", "coordinates": [[ring] for ring in rings]}}
 
@@ -42,7 +44,7 @@ def geojson_gzip(province):
     with _lock, get_engine().connect() as conn:
         key = _loaded(conn, province)
         if province not in _cache or _cache[province][0] != key:
-            rows = conn.execute(select(t.province, t.parcel_id, t.status, t.sale_date, t.per_ha, t.geometry)
+            rows = conn.execute(select(t.province, t.parcel_id, t.status, t.sale_date, t.per_ha, t.buyer, t.geometry)
                                 .where(t.province == province)).all()
             features = [_feature(r) for r in rows if r.geometry and r.geometry != "[]"]
             sold = sorted({r.sale_date for r in rows if r.sale_date and r.status != "Offered"}, reverse=True)
