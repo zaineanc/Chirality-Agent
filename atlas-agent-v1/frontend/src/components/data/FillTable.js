@@ -31,6 +31,7 @@ export default function FillTable({ fill = true, fallback = 480, ...table }) {
 }
 
 const s = {
-  fill: { flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" },
+  // not overflow: hidden, so the table's Filter / Columns popups can float past its edge
+  fill: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
   free: {}
 };

@@ -560,6 +560,13 @@ need a `RUN_LABELS` entry.
   asset table's CSV at its right end) and the section filling the rest; tables through `components/data/FillTable.js`
   (measures its box, the rows scroll inside). Incidents: header, figures, the releases table filling the page (one
   section, so no sub navigation).
+- 2026-11-25: **Tables' Filter and Columns reworked** (user: "very unintuitive"). Both open as a floating popup under the
+  toolbar (`DataTable s.pop`, solid surface, closes on Esc / a click outside), so the rows stay put (on one-screen pages
+  the table used to vanish). `components/data/ColumnList.js`: the columns in the table's order under their group headings
+  (the header band), searchable; Columns = checkboxes (a heading's checkbox shows / hides its group, indeterminate when
+  partly); Filter = two steps: pick a column (button columns, `tableOnly`, left out), then its condition with a
+  "‹ Columns" link back; editing a chip opens on its condition. The old A–Z PickList with group tags and the Groups chip
+  row are gone (PickList stays for a filter's values).
 
 - 2026-11-23: **Land sales layer** (feedback). Home's Layers → Land: parcels filled by bonus $/ha (`LAND_SALE_BANDS`,
   violet; no bid grey; offered = dashed outline), periods Next / Month / Year / All (`atlas.map.landPeriod`); offered only

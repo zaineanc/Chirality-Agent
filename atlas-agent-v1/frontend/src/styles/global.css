@@ -318,3 +318,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 860px) {
   .rail-stage { border-left: none !important; padding-left: 0 !important; border-top: 1px solid var(--line); }
 }
+
+/* a table filter's column list (ColumnList pick mode): the row under the pointer */
+.column-pick:hover { background: var(--surface-raised) !important; }

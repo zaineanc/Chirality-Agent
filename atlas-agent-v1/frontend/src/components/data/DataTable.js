@@ -1,10 +1,10 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Button from "../common/Button";
 import DownloadIcon from "../common/DownloadIcon";
 import { FilterEditor, columnKinds, filterTest, describe } from "./TableFilters";
-import PickList from "./PickList";
+import ColumnList from "./ColumnList";
 import { saveBlob } from "../../utils/saveFile";
-import { C, ui, tint } from "../../styles/theme";
+import { C, R, ui, tint } from "../../styles/theme";
 import { Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, Eye, ListFilter, Table2, X } from "lucide-react";
 import Icon from "../common/Icon";
 
@@ -157,8 +157,22 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
     return next;
   });
   const toggleColumn = key => setColumns([key], hidden.includes(key));
-  const groupKeys = g => tableColumns.filter(c => c.group === g).map(c => c.key);
-  const groupShown = g => groupKeys(g).some(k => !hidden.includes(k));
+  // the columns a filter can use: not a button column (its value is a key, not data)
+  const filterColumns = tableColumns.filter(c => !c.tableOnly);
+  // the Columns popup closes on a click outside it (its own button toggles it) or Esc; the filter editor does the same
+  const columnsBox = useRef(null);
+  useEffect(() => {
+    if (editing !== "columns") return;
+    const away = e => {
+      if (columnsBox.current && !columnsBox.current.contains(e.target) && !e.target.closest("[data-filter-trigger]")) {
+        setEditing(null);
+      }
+    };
+    const esc = e => { if (e.key === "Escape") setEditing(null); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [editing]);
 
   const exportCsv = () => {
     const out = columns.filter(c => !c.tableOnly && (c.csvOnly || !hidden.includes(c.key)));
@@ -206,6 +220,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
       )}
       {open && (
         <>
+          <div style={s.tools}>
           <div style={s.toolbar}>
             <input type="search" style={s.search} value={search} placeholder="Search"
               onChange={e => { setSearch(e.target.value); setPage(0); }} aria-label="Search the table" />
@@ -235,19 +250,9 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
             </span>
           </div>
           {editing === "columns" && (
-            <div style={s.panel} role="group" aria-label="Columns shown">
-              {groups.length > 1 && (
-                <div style={s.groupRow}>
-                  <span style={ui.label}>Groups</span>
-                  {groups.map(g => (
-                    <button key={g} type="button" aria-pressed={groupShown(g)} onClick={() => setColumns(groupKeys(g), !groupShown(g))}
-                      style={{ ...ui.chip, padding: "4px 11px", ...(groupShown(g) && ui.chipOn) }}>{g}</button>
-                  ))}
-                </div>
-              )}
-              <PickList multi autoFocus placeholder="Search columns" label="Columns shown" height={260}
-                options={tableColumns.map(c => ({ value: c.key, label: c.label, hint: c.group }))}
-                selected={shown.map(c => c.key)} onToggle={toggleColumn} onSetMany={(keys, on) => setColumns(keys, on)} />
+            <div ref={columnsBox} style={s.pop} role="dialog" aria-label="Columns shown">
+              <ColumnList mode="checks" columns={tableColumns} selected={shown.map(c => c.key)} onToggle={toggleColumn}
+                onSetMany={(keys, on) => setColumns(keys, on)} />
               <span style={s.panelEnd}>
                 {hidden.length > 0 && <button type="button" style={ui.linkBtn} onClick={() => setHidden([])}><Icon as={Eye} />Show all</button>}
                 <button type="button" style={ui.linkBtn} onClick={() => setEditing(null)}><Icon as={Check} />Done</button>
@@ -255,9 +260,12 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
             </div>
           )}
           {editing != null && editing !== "columns" && (editing === "new" || editingFilter) && (
-            <FilterEditor key={editing} columns={tableColumns} kinds={kinds} initial={editingFilter}
-              onApply={save} onRemove={() => remove(editing)} onCancel={() => setEditing(null)} />
+            <div style={s.pop}>
+              <FilterEditor key={editing} columns={filterColumns} kinds={kinds} initial={editingFilter}
+                onApply={save} onRemove={() => remove(editing)} onCancel={() => setEditing(null)} />
+            </div>
           )}
+          </div>
           <div style={{ ...s.wrap, maxHeight: height }}>
             <table className="data-table" style={s.table}>
               <thead style={s.thead}>
@@ -334,7 +342,13 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
 
 const s = {
   bar: { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "10px 24px", flexWrap: "wrap", marginTop: 10 },
+  // the toolbar, and its Filter / Columns popups floating under it (over the rows, which stay where they are)
+  tools: { position: "relative" },
   toolbar: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 10 },
+  pop: { position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 40, width: "min(400px, 100%)",
+         maxHeight: "min(480px, 70vh)", overflowY: "auto", boxSizing: "border-box", padding: 12, display: "flex",
+         flexDirection: "column", gap: 10, background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.float,
+         boxShadow: C.shadowFloat },
   search: { ...ui.input, minWidth: 0, width: 200, fontSize: 13, padding: "6px 10px" },
   tool: {
     background: "transparent", color: C.textSoft, border: `1px solid ${C.line}`, borderRadius: 2, padding: "5px 12px",
@@ -351,9 +365,6 @@ const s = {
   on: { border: `1px solid ${C.textSoft}` },  // the menu that is open
   count: { marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 12, fontSize: 12, color: C.muted,
            whiteSpace: "nowrap" },
-  panel: { marginTop: 8, padding: "12px 14px", background: C.raised, borderRadius: 2, display: "flex",
-           flexDirection: "column", gap: 10, maxWidth: 520 },
-  groupRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 },
   panelEnd: { display: "flex", justifyContent: "flex-end", gap: 16 },
   check: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: C.textSoft, cursor: "pointer" },
   actions: { display: "inline-flex", alignItems: "center", gap: 16, flexWrap: "wrap" },

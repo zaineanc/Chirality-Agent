@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import Button from "../common/Button";
 import { C, ui } from "../../styles/theme";
-import { Check, ChevronDown, Trash2, X } from "lucide-react";
+import { Check, ChevronLeft, Trash2, X } from "lucide-react";
 import Icon from "../common/Icon";
 import PickList from "./PickList";
+import ColumnList from "./ColumnList";
 import MonthPicker from "./MonthPicker";
 
 // The filter menu of the tables: a search box, Filter (pick a column from a searchable A–Z list, then a condition that
@@ -109,7 +110,8 @@ function isReady(kind, draft, a, b) {
 
 const END_LABEL = { a: "From", b: "To" };
 
-// The panel that adds or edits one filter. Enter applies, Esc or a click outside cancels.
+// The panel that adds or edits one filter, in two steps: the column (the table's columns in order, under their groups,
+// searchable), then its condition, with a link back to the columns. Enter applies, Esc or a click outside cancels.
 export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCancel }) {
   // Editing starts from the filter (an empty end as ""); a new filter from the first column
   const [draft, setDraft] = useState(() => {
@@ -140,7 +142,6 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
     setDraft({ ...fresh(c, kinds[key]), id: draft.id });
     setPicking(false);
   };
-  const columnOptions = columns.map(c => ({ value: c.key, label: c.label, hint: c.group }));
   const a = parseNumber(draft.a), b = parseNumber(draft.b);
   const ready = isReady(kind, draft, a, b);
   // Numbers are applied parsed (only between keeps a second one); month and date ends go in order, whichever was
@@ -179,20 +180,23 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
 
   return (
     <form ref={ref} style={s.panel} onSubmit={apply} role="dialog" aria-label={title}>
-      <div style={s.fields}>
-        <div style={s.field}>
-          <span style={ui.label}>Column</span>
-          <button ref={first} type="button" style={s.columnBtn} aria-expanded={picking} aria-label={`Column: ${column.label}`}
-            onClick={() => setPicking(p => !p)}>
-            <span style={s.columnName}>{column.label}</span><Icon as={ChevronDown} />
+      {picking && (
+        <>
+          <span style={s.step}>Filter on</span>
+          <ColumnList mode="pick" columns={columns} onPick={pickColumn} height={300} />
+        </>
+      )}
+      {!picking && (
+        <div style={s.head}>
+          <button ref={first} type="button" style={ui.linkBtn} onClick={() => setPicking(true)}>
+            <Icon as={ChevronLeft} />Columns
           </button>
+          <span style={s.columnName} title={column.label}>
+            {column.group && <span style={s.groupName}>{column.group} · </span>}{column.label}
+          </span>
         </div>
-        {picking && (
-          <div style={s.picker}>
-            <PickList options={columnOptions} value={draft.key} onPick={pickColumn} autoFocus
-              placeholder="Search columns" label="Columns" height={260} />
-          </div>
-        )}
+      )}
+      <div style={s.fields}>
 
         {!picking && kind.kind === "number" && (
           <>
@@ -252,26 +256,29 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
         )}
       </div>
 
-      <div style={s.buttons}>
-        {initial && <button type="button" style={{ ...ui.linkBtn, marginRight: "auto" }} onClick={onRemove}><Icon as={Trash2} />Remove</button>}
-        <button type="button" style={ui.linkBtn} onClick={onCancel}><Icon as={X} />Cancel</button>
-        <Button type="submit" style={s.apply} disabled={!ready}><Icon as={Check} />{applyLabel}</Button>
-      </div>
+      {!picking && (
+        <div style={s.buttons}>
+          {initial && <button type="button" style={{ ...ui.linkBtn, marginRight: "auto" }} onClick={onRemove}><Icon as={Trash2} />Remove</button>}
+          <button type="button" style={ui.linkBtn} onClick={onCancel}><Icon as={X} />Cancel</button>
+          <Button type="submit" style={s.apply} disabled={!ready}><Icon as={Check} />{applyLabel}</Button>
+        </div>
+      )}
     </form>
   );
 }
 
 const s = {
-  panel: { marginTop: 8, padding: 12, background: C.surface, border: `1px solid ${C.line}`, display: "flex",
-           flexDirection: "column", gap: 12 },
+  // inside the table's floating popup (DataTable s.pop): no frame of its own
+  panel: { display: "flex", flexDirection: "column", gap: 12 },
+  step: { fontSize: 12, fontWeight: 600, color: C.muted },
+  head: { display: "flex", alignItems: "center", gap: 12, minWidth: 0 },
+  groupName: { color: C.muted, fontWeight: 500 },
   fields: { display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" },
   field: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0, flex: "0 1 auto" },
   input: { ...ui.input, minWidth: 0, maxWidth: "100%", fontSize: 13, padding: "5px 8px" },
   number: { width: 120, textAlign: "right" },
-  columnBtn: { ...ui.input, display: "inline-flex", alignItems: "center", gap: 8, minWidth: 220, maxWidth: "100%", fontSize: 13,
-               padding: "5px 10px", cursor: "pointer", textAlign: "left" },
-  columnName: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  picker: { flex: "1 1 100%", minWidth: 0, maxWidth: 560 },
+  columnName: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 14,
+                fontWeight: 600, color: C.text },
   values: { flex: "1 1 100%", minWidth: 0, maxWidth: 560, display: "flex", flexDirection: "column", gap: 8 },
   modes: { display: "flex", gap: 6, flexWrap: "wrap" },
   buttons: { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 16, flexWrap: "wrap" },
