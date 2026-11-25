@@ -183,10 +183,11 @@ function Select({ label, value, onChange, options }) {
 const st = {
   // Wide screens: the page fills the window under the top bar (App fixes the shell's height) and never scrolls
   page: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px 18px",
-          display: "grid", gridTemplateColumns: "268px minmax(0, 1fr)", gap: 16 },
+          display: "grid", gridTemplateColumns: "264px minmax(0, 1fr)", gap: 16 },
   pagePhone: { padding: "12px 12px 20px", display: "flex", flexDirection: "column", gap: 12 },
   phoneHead: { display: "flex", flexDirection: "column", gap: 10 },
-  rail: { display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflowY: "auto" },
+  // the side list: level with the stage's first line (both start 16 px down)
+  rail: { display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflowY: "auto", paddingTop: 16 },
   railHead: { padding: "2px 12px 0" },
   h1: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 24, fontWeight: 700, color: C.text, lineHeight: 1.15 },
   lastUpdate: { fontSize: 12, color: C.textSoft, marginTop: 4 },

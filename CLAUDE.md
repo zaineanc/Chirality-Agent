@@ -153,7 +153,10 @@ need a `RUN_LABELS` entry.
   2 controls/chips/panels, 4 floating; user 2026-11-25 "less rounded squares"), no pills, no left-border accent stripes.
   **Few boxes** (user, 2026-11-25): a section (`Card`, `ui.card`) is a title over a hairline top rule, no box; headline
   figures (`Figures`, `StatTiles`) are divided by hairlines, no tiles; pages' main stage (Operators, Benchmarks, Sources,
-  Shared) is unfilled with a hairline against its rail. Only floating things (dialogs, popovers, tips) keep a surface. Theme: `hooks/useTheme.js` (localStorage
+  Shared) is unfilled with a hairline against its rail. Only floating things (dialogs, popovers, tips) keep a surface.
+  **Side lists** (Operators, Sources, Benchmarks, Shared; 2026-11-25): one frame, a 264 px rail, a 16 px gap, the stage 24 px
+  after its hairline, the rail starting level with the stage's first line; items are borderless rows, the picked one a light
+  `C.raised` fill; on a phone (860 px) `.rail-stage` swaps the left hairline for a top one. Theme: `hooks/useTheme.js` (localStorage
   `atlas.theme`, else the computer's setting; set before first paint in `index.js`), sun / moon `common/ThemeToggle.js` in
   the top bar and on sign-in. Logo: `common/Logo.js` (`byline="logo"` = "by" + Chirality's logo under ATLAS: the top bar since 2026-11-25, its
   old right-end Chirality logo removed; `Mark` = the "Horizon" mark since 2026-11-19: no tile, a land line with one peak and a

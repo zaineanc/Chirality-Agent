@@ -262,7 +262,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
 
   // the company group's name, when it is not just the operator's
   let group = "";
-  if (data?.group_name && data.group_name.toUpperCase() !== target.toUpperCase()) group = `${data.group_name} · `;
+  if (data?.group_name && data.group_name.toUpperCase() !== target.toUpperCase()) group = data.group_name;
   const codes = data?.ba_codes?.length || 0;
   let codesLabel = "BA codes";
   if (codes === 1) codesLabel = "BA code";
@@ -405,15 +405,18 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
                   <button type="button" style={{ ...ui.linkBtn, alignSelf: "flex-start" }} onClick={closeItem}>Back to {target}</button>
                 </div>
               )}
-              {!item && <div style={s.whoText}>{group}{codes} {codesLabel}</div>}
+              {!item && (  // the company group (when it isn't the operator's own name) over its BA codes
+                <div style={s.whoText}>
+                  {group && <div style={s.whoGroup}>{group}</div>}
+                  <div>{codes} {codesLabel}</div>
+                </div>
+              )}
               <ViewList views={views.map(v => ({ key: v.key, label: v.label, ...v.rail }))} value={current.key}
                 onChange={setView} />
-              <a href="#/sources" style={s.credit}>Data: Petrinex (© Government of Alberta), AER, BCER,
-                Gov. of Canada</a>
             </aside>
           )}
 
-          <section id="data-stage" role="tabpanel" aria-label={current.label} style={s.stage}>
+          <section id="data-stage" className="rail-stage" role="tabpanel" aria-label={current.label} style={s.stage}>
             <div className="stage-head" style={s.stageHead}>
               <h1 style={s.title}>{current.label}</h1>
               <div className="stage-controls" style={s.headControls}>
@@ -498,6 +501,7 @@ const s = {
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   who: { marginLeft: "auto", display: "flex", alignItems: "center", gap: 14, minWidth: 0 },
   whoText: { fontSize: 12, lineHeight: 1.5, color: C.muted, padding: "2px 12px 0" },
+  whoGroup: { color: C.textSoft, fontWeight: 600, overflowWrap: "anywhere" },
   noProduction: { width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px", display: "flex",
                   flexDirection: "column", gap: 12, boxSizing: "border-box" },
   item: { display: "flex", flexDirection: "column", gap: 2, padding: "2px 12px 0", minWidth: 0 },
@@ -509,10 +513,10 @@ const s = {
                border: `1px solid ${C.line}`, borderRadius: R.chip, background: C.raised, color: C.textSoft, cursor: "pointer" },
   exportButton: { padding: "6px 12px" },
   body: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px 18px",
-          display: "grid", gridTemplateColumns: "268px minmax(0, 1fr)", gap: 16, transition: "opacity 120ms" },
+          display: "grid", gridTemplateColumns: "264px minmax(0, 1fr)", gap: 16, transition: "opacity 120ms" },
   bodyPhone: { padding: "12px 12px 20px", display: "flex", flexDirection: "column", gap: 12 },
-  rail: { display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflowY: "auto" },
-  credit: { marginTop: "auto", fontSize: 11, lineHeight: 1.5, color: C.muted, textDecoration: "none", padding: "0 12px" },
+  // the side list: level with the stage's first line (both start 16 px down)
+  rail: { display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflowY: "auto", paddingTop: 16 },
   stage: { borderLeft: `1px solid ${C.line}`, padding: "16px 0 14px 24px", minHeight: 0, minWidth: 0,
            display: "flex", flexDirection: "column", gap: 12 },
   // The title, the view's own picks (wrapping in their own box) and Chart / Table at the far right

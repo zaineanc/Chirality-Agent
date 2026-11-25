@@ -534,7 +534,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
         <div style={{ ...bodyStyle, opacity: bodyOpacity }}>
           {viewPicker}
 
-          <section id="bench-stage" role="tabpanel" aria-label={viewName} style={s.stage}>
+          <section id="bench-stage" className="rail-stage" role="tabpanel" aria-label={viewName} style={s.stage}>
             <div style={s.head}>
               <h1 style={s.title}>{viewName}
                 {meta && (
@@ -614,9 +614,9 @@ const s = {
   anon: { ...ui.chip, ...ui.chipOn, padding: "3px 10px", fontSize: 12.5, fontWeight: 600, cursor: "default" },
   select: { ...ui.input, minWidth: 0, padding: "6px 10px", cursor: "pointer", maxWidth: "100%" },
   body: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "12px 20px 14px", display: "grid",
-          gridTemplateColumns: "264px minmax(0, 1fr)", gap: 14, boxSizing: "border-box", transition: "opacity 120ms" },
+          gridTemplateColumns: "264px minmax(0, 1fr)", gap: 16, boxSizing: "border-box", transition: "opacity 120ms" },
   bodyPhone: { padding: "10px 12px 18px", display: "flex", flexDirection: "column", gap: 10 },
-  stage: { borderLeft: `1px solid ${C.line}`, padding: "12px 0 12px 20px", minWidth: 0, minHeight: 0, display: "flex",
+  stage: { borderLeft: `1px solid ${C.line}`, padding: "12px 0 12px 24px", minWidth: 0, minHeight: 0, display: "flex",
            flexDirection: "column", gap: 8 },
   head: { display: "flex", alignItems: "center", gap: "8px 20px", flexWrap: "wrap" },
   title: { margin: 0, display: "inline-flex", alignItems: "center", gap: 6, fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 700,

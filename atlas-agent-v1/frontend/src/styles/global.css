@@ -312,3 +312,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 /* headline figures: the first of a row has no rule before it (Figures.js) */
 .figure-cell:first-child { border-left: none !important; padding-left: 0 !important; }
+
+/* a page's stage beside its side list (Operators, Benchmarks, Shared): a rule on its left; on a phone the list sits above
+   it, so the rule goes on top instead (the pages' PHONE breakpoint, 860 px) */
+@media (max-width: 860px) {
+  .rail-stage { border-left: none !important; padding-left: 0 !important; border-top: 1px solid var(--line); }
+}

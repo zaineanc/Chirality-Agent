@@ -86,7 +86,8 @@ function Track({ row }) {
 
 const TRACK = 44;
 const s = {
-  rail: { display: "flex", flexDirection: "column", gap: 1, minHeight: 0, overflowY: "auto" },
+  // level with the stage's first line (both start 12 px down)
+  rail: { display: "flex", flexDirection: "column", gap: 1, minHeight: 0, overflowY: "auto", paddingTop: 12 },
   head: { fontSize: 11.5, fontWeight: 600, color: C.muted, padding: "10px 10px 3px", marginTop: 4,
           borderTop: `1px solid ${C.line}` },
   row: { display: "grid", gridTemplateColumns: `minmax(0, 1fr) auto ${TRACK}px`, alignItems: "center", gap: 10, minHeight: 30,

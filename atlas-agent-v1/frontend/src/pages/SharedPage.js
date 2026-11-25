@@ -284,7 +284,7 @@ function Profile({ profile, groupBy, onGroupBy, category, onCategory, wells3d, o
                  ["Provinces", [...profile.provinces].join(", ") || "—"], ["Formations", profile.formations.size],
                  ["Latest", day(profile.latest)]];
   return (
-    <section style={s.stage} aria-label={profile.name}>
+    <section className="rail-stage" style={s.stage} aria-label={profile.name}>
       <div style={s.profileHead}>
         {!phone && <span style={s.monogramLarge}>{initials(profile.name)}</span>}
         <div style={s.profileName}>
@@ -679,15 +679,18 @@ const s = {
   summary: { fontSize: 13, color: C.textSoft, marginTop: -4 },
   summaryMuted: { fontSize: 12.5, color: C.muted, fontWeight: 400 },
   // the two-column bodies; a phone stacks them
-  body: { display: "grid", gridTemplateColumns: "minmax(220px, 290px) minmax(0, 1fr)", gap: 14, alignItems: "start" },
+  body: { display: "grid", gridTemplateColumns: "264px minmax(0, 1fr)", gap: 16, alignItems: "start" },
   bodyUploads: { display: "grid", gridTemplateColumns: "minmax(280px, 380px) minmax(0, 1fr)", gap: 14, alignItems: "start" },
   stack: { display: "flex", flexDirection: "column", gap: 12 },
   // the operator cards: they stay in view while the files scroll
-  rail: { display: "flex", flexDirection: "column", gap: 6, position: "sticky", top: 74, maxHeight: "calc(100vh - 96px)",
+  // the operator rows, level with the stage's first line; they stay in view while the files scroll
+  rail: { display: "flex", flexDirection: "column", gap: 2, paddingTop: 16, position: "sticky", top: 74,
+          maxHeight: "calc(100vh - 96px)",
           overflowY: "auto" },
-  card: { display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: C.surface,
-          border: `1px solid ${C.line}`, borderRadius: R.panel, cursor: "pointer", fontFamily: "inherit", textAlign: "left" },
-  cardOn: { background: C.raised, border: `1px solid ${C.lineControl}` },
+  // a row, no box; the picked one a light fill (the whole border is set: React drops a lone borderColor override)
+  card: { display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", background: "transparent",
+          border: "1px solid transparent", borderRadius: R.control, cursor: "pointer", fontFamily: "inherit", textAlign: "left" },
+  cardOn: { background: C.raised, border: "1px solid transparent" },
   monogram: { width: 32, height: 32, flex: "none", borderRadius: "50%", background: C.raised, color: C.text,
               display: "inline-flex", alignItems: "center", justifyContent: "center", fontFamily: FONT_DISPLAY,
               fontWeight: 700, fontSize: 13, border: `1px solid ${C.line}` },

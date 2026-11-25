@@ -60,11 +60,11 @@ export default function ViewList({ views, value, onChange, horizontal = false, c
 }
 
 const s = {
-  list: { display: "flex", flexDirection: "column", gap: 4 },
+  list: { display: "flex", flexDirection: "column", gap: 2 },
   row: { display: "flex", gap: 6, overflowX: "auto", scrollbarWidth: "none" },
   item: {
     display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, width: "100%", textAlign: "left",
-    background: "transparent", border: "1px solid transparent", borderRadius: R.panel - 2, padding: "10px 12px",
+    background: "transparent", border: "1px solid transparent", borderRadius: R.control, padding: "8px 12px",
     cursor: "pointer", fontFamily: "inherit", color: C.textSoft
   },
   itemRow: { width: "auto", flex: "none", borderRadius: R.chip, padding: "7px 14px", background: "transparent",
@@ -72,7 +72,7 @@ const s = {
   itemOn: { background: C.raised },
   text: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0 },
   label: { fontSize: 13, fontWeight: 600, color: C.textSoft, whiteSpace: "nowrap" },
-  value: { fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 700, color: C.text, lineHeight: 1.15, whiteSpace: "nowrap",
+  value: { fontFamily: FONT_DISPLAY, fontSize: 18, fontWeight: 700, color: C.text, lineHeight: 1.15, whiteSpace: "nowrap",
            overflow: "hidden", textOverflow: "ellipsis", fontVariantNumeric: "tabular-nums" },
   sub: { fontSize: 12, color: C.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }
 };
