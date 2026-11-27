@@ -142,8 +142,8 @@ need a `RUN_LABELS` entry.
 - `components/` by feature, `hooks/`, `api/client.js` (every backend call; `API = ""` built, `:8000` in development),
   `constants/`, `utils/`, `demo/` (guided demo with anonymized names).
 - Styling: inline style objects. Colours are CSS custom properties in `styles/tokens.css` (light `:root`, dark
-  `[data-theme="dark"]`); `styles/theme.js` maps them (`C` = `var(--…)`, `tint()` = color-mix), plus `FONT` IBM Plex Sans,
-  `FONT_DISPLAY` IBM Plex Sans Condensed, `R`, `ui`, `styleIf(base, when, extra)` (a picked / switched-off look: e.g.
+  `[data-theme="dark"]`); `styles/theme.js` maps them (`C` = `var(--…)`, `tint()` = color-mix), plus `FONT` Barlow,
+  `FONT_DISPLAY` Barlow Semi Condensed (bundled: `@fontsource/barlow`, `/barlow-semi-condensed` 5.3.0), `R`, `ui`, `styleIf(base, when, extra)` (a picked / switched-off look: e.g.
   `styleIf(ui.chip, on, ui.chipOn)`). Never write a literal colour in a component: add a token with both values. Hover/media rules in `styles/global.css`. No Tailwind or component kit. Icons lucide-react (`common/Icon.js`),
   toasts sonner, map MapLibre GL 4.7.1, 3D well view three.js on demand (`utils/lazyWithReload.js`; it reads colours with
   `cssColor`). The map's own colours (`constants/map.js`, MapView paint) are the same in both themes.
@@ -685,6 +685,14 @@ need a `RUN_LABELS` entry.
   `sources/` paths fixed), `business_context/README.md` 121 → 31 (one operator per report, `demo_accounts.json`),
   `reference/README.md` 26 → 24. Outdated claims removed (BC-only map page, two operators per report, the old
   LLM_MODEL). `alerts.py` / `connection.py` still point at its "Error codes" / "Company database" sections.
+
+- 2026-11-27: **Light mode crisper** (user): `--surface-ground` #f4f5f7 -> #ffffff (sections are unfilled, so a grey
+  ground made every page grey on grey), `--surface-raised` #e9ecf0 -> #eef1f4 (picked / hovered rows, headers), and a
+  new `--surface-input` (light #ffffff, dark = raised) used by `ui.input` (`C.input`): fields white inside their border.
+  Dark unchanged. Text tokens still clear 4.5:1 and line-control / peer 3:1 on white.
+- 2026-11-27: **Font: Barlow** (user picked it from Barlow / Archivo / Public Sans rendered on Operators): Barlow for the
+  interface, Barlow Semi Condensed for titles, figures and the wordmark, bundled in `index.js` (IBM Plex packages
+  removed); `theme.js` FONT / FONT_DISPLAY and global.css's fallbacks. The front page's screenshots still show Plex.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

@@ -6,9 +6,12 @@
 :root {
   color-scheme: light;
   /* surfaces */
-  --surface-ground: #f4f5f7;   /* page background */
+  /* light: a white page (sections are unfilled, so a grey ground made every page grey on grey); a light grey only
+     marks what is picked, hovered or a header; inputs white inside their border (2026-11-27) */
+  --surface-ground: #ffffff;   /* page background */
   --surface-panel: #ffffff;    /* panels, cards, charts, tables, dialogs, menus */
-  --surface-raised: #e9ecf0;   /* inputs, picked rows, hovered rows, table headers */
+  --surface-raised: #eef1f4;   /* picked rows, hovered rows, table headers */
+  --surface-input: #ffffff;    /* text fields and selects */
   --float: rgba(255, 255, 255, 0.92);  /* panels floating over the map */
   --rail: rgba(255, 255, 255, 0.9);    /* Home's side rail and phone tab bar */
   --scrim: rgba(21, 25, 30, 0.45);     /* behind a dialog */
@@ -81,6 +84,7 @@
   --surface-ground: #1b1e22;
   --surface-panel: #23272c;
   --surface-raised: #2d3238;
+  --surface-input: #2d3238;
   --float: rgba(35, 39, 44, 0.92);
   --rail: rgba(27, 30, 34, 0.9);
   --scrim: rgba(8, 10, 12, 0.66);

@@ -5,7 +5,8 @@
 export const C = {
   bg: "var(--surface-ground)",       // page background
   surface: "var(--surface-panel)",   // panels, cards, charts, tables, dialogs, menus
-  raised: "var(--surface-raised)",   // inputs, picked rows, hovered rows, table headers
+  raised: "var(--surface-raised)",   // picked rows, hovered rows, table headers
+  input: "var(--surface-input)",     // text fields and selects (white in light, raised in dark)
   float: "var(--float)",             // panels floating over the map
   scrim: "var(--scrim)",             // behind a dialog
   hover: "var(--hover)",             // a hovered chart row or slot
@@ -41,10 +42,10 @@ export function styleIf(base, when, extra) {
   return base;
 }
 
-// IBM Plex Sans for the interface and reading; IBM Plex Sans Condensed for titles, big figures and the wordmark. Both
-// bundled in index.js (no font is fetched from the internet).
-export const FONT = "'IBM Plex Sans', 'Segoe UI', sans-serif";
-export const FONT_DISPLAY = "'IBM Plex Sans Condensed', 'Arial Narrow', sans-serif";
+// Barlow for the interface and reading; Barlow Semi Condensed for titles, big figures and the wordmark. Both bundled in
+// index.js (no font is fetched from the internet).
+export const FONT = "'Barlow', 'Segoe UI', sans-serif";
+export const FONT_DISPLAY = "'Barlow Semi Condensed', 'Arial Narrow', sans-serif";
 
 // Corners by what a thing is: nearly square, never pills (controls, tags and panels 2, what floats 4; user, 2026-11-25:
 // "less rounded squares")
@@ -71,7 +72,7 @@ export const ui = {
     color: C.bad, padding: "10px 14px", fontSize: 14, marginTop: 8
   },
   input: {
-    background: C.raised, border: `1px solid ${C.lineControl}`, borderRadius: R.control, color: C.text, fontFamily: FONT,
+    background: C.input, border: `1px solid ${C.lineControl}`, borderRadius: R.control, color: C.text, fontFamily: FONT,
     fontSize: 14, padding: "7px 11px", minWidth: 220
   },
   // Buttons, link buttons and chips lay out an icon (components/common/Icon.js) and their text in a row
