@@ -5,46 +5,27 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PROJECT_ROOT)
 os.chdir(PROJECT_ROOT)
 
-# Each option: (its line in the menu, what it will do, shown before asking to confirm)
+# Each option: (its line in the menu, a short note shown before asking to confirm). Option 3's name is the one other
+# messages point to ("run 'Update data sources' (menu 3)")
 OPTIONS = {
-    "1": ("Update data sources, then email the operator report",
-          "Downloads the latest data (about 5 minutes, ~45 on a first run), then uses 1 of today's free LLM requests "
-          "and emails the report to the recipients in .env."),
-    "2": ("Start Atlas in the browser (http://localhost:8000)",
-          "Builds the app if its code changed (about a minute), starts it and opens it in the browser; stop it with "
-          "Ctrl+C."),
-    "3": ("Update data sources only",
-          "Downloads the latest data from every source and rebuilds the summaries (about 5 minutes, ~45 on a first "
-          "run). No LLM request, no email."),
-    "4": ("Email the operator report only (uses the existing data)",
-          "Uses 1 of today's free LLM requests and emails the report to the recipients in .env. No download."),
-    "5": ("Export the operator and company summaries to CSV, all rows and the target list, plus each target's\n"
-          "     monthly series and every operator's monthly series (data/exports/)",
-          "Writes CSV files to data/exports/. The database isn't changed."),
-    "6": ("Check the database connection (changes nothing)", "Checks the database settings and the connection."),
-    "7": ("List the database tables: rows, last update and what each holds (changes nothing)",
-          "Lists every table with its rows and last update."),
-    "8": ("Write each target's monthly series to the export database (EXPORT_DB_* in .env)",
-          "Rebuilds the monthly series and replaces the target_monthly table in the export database. Nothing else "
-          "there changes."),
-    "9": ("Update data sources, then write the monthly series to the export database",
-          "Downloads the latest data (about 5 minutes), then replaces the target_monthly table in the export "
-          "database."),
-    "10": ("Update only the sources that failed or were never checked",
-           "Updates the sources whose last update failed and those no update has checked yet, then rebuilds the "
-           "summaries. No LLM request, no email."),
-    "11": ("Start Atlas in developer mode (live reload while editing the code: backend :8000, frontend :3000)",
-           "Starts the backend with auto-reload and React's development server; slower pages. Stop them with Ctrl+C."),
-    "12": ("Move the per-well and per-facility volumes to Parquet files (data/lake)",
-           "Copies the two largest tables out of the database into Parquet files, checks every month, then Atlas reads "
-           "the files. Asks before removing the old tables and compacting the database. Stop Atlas first."),
-    "13": ("Copy the Parquet volume files into the database (the way back, or after switching to a company server)",
-           "Copies the Parquet volume files into the database set in .env, checks every month, then Atlas reads the "
-           "database. The files are kept."),
-    "14": ("Check the database's health: integrity, space, tables, volume files, overdue sources (changes nothing)",
-           "Runs the health checks every update ends with and prints them. Reads only."),
+    "1": ("Update data, then email the report", "~5 min (~30 the first time), then 1 LLM request and an email."),
+    "2": ("Open Atlas (localhost:8000)", "Builds the app if its code changed (~1 min). Ctrl+C stops it."),
+    "3": ("Update data sources", "~5 min (~30 the first time). No LLM request, no email."),
+    "4": ("Email the report", "1 LLM request, then an email. No download."),
+    "5": ("Export CSVs (data/exports/)", "Summaries, target list and monthly series. The database isn't changed."),
+    "6": ("Check the database connection", "Read only."),
+    "7": ("List the tables", "Read only."),
+    "8": ("Monthly series to the export database", "Replaces target_monthly there (EXPORT_DB_* in .env)."),
+    "9": ("Update data, then monthly series to the export database", "~5 min, then replaces target_monthly there."),
+    "10": ("Update failed / unchecked sources", "No LLM request, no email."),
+    "11": ("Developer mode (:8000 + :3000)", "Backend with reload and React's dev server. Ctrl+C stops them."),
+    "12": ("Move volumes to Parquet (data/lake)",
+           "Stop Atlas first. Checks every month; asks before removing old tables."),
+    "13": ("Copy Parquet volumes into the database", "Checks every month; the files are kept."),
+    "14": ("Database health check", "Read only."),
 }
-MENU = "\nAtlas by Chirality — Oil & Gas E&P Tool\n" + "".join(f"  {k}  {label}\n" for k, (label, _) in OPTIONS.items())
+# the numbers right-aligned, so the options line up past 9
+MENU = "\nAtlas by Chirality\n" + "".join(f"  {k:>2}  {label}\n" for k, (label, _) in OPTIONS.items())
 
 
 # Options that change the data or use an LLM request: they hold the shared run lock (backend/core/run_lock.py), so only
@@ -55,7 +36,8 @@ LOCKED = {"1", "3", "4", "8", "9", "10", "12", "13"}
 RUN_LABELS = {"1": "update + report (menu 1)", "3": "update (menu 3)", "4": "report (menu 4)", "5": "export (menu 5)",
               "8": "monthly to export database (menu 8)", "9": "update + monthly to export database (menu 9)",
               "10": "update of failed and unchecked sources (menu 10)",
-              "12": "move the volumes to Parquet files (menu 12)", "13": "copy the Parquet volumes into the database (menu 13)"}
+              "12": "move the volumes to Parquet files (menu 12)",
+              "13": "copy the Parquet volumes into the database (menu 13)"}
 
 
 def confirm(choice, ask=None):
