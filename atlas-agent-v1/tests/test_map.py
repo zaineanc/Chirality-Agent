@@ -876,6 +876,31 @@ def test_frac_water_and_proppant_per_well(map_db):
     assert (first[f.index("id")], first[f.index("frac_water")], first[f.index("proppant")]) == ("00001", 15000.0, 2500.0)
 
 
+def test_well_detail_lists_its_frac_chemicals(map_db):
+    """A well's Details carry every ingredient its frac disclosures list, newest job first and in disclosure order
+    within a job; a well without any has none (no Chemicals page)."""
+    from sqlalchemy import insert
+    from backend import db
+    row = dict(province="BC", licence="00001", purpose_filed=None, supplier="Trican", pct_additive=None)
+    with map_db.get_engine().begin() as conn:
+        conn.execute(insert(db.frac_chemicals), [
+            {**row, "job_date": "2025-03-01", "seq": 1, "purpose": "Carrier", "trade_name": "Water",
+             "ingredient": "water", "cas": "7732-18-5", "pct_fluid": 85.0, "mass_kg": 8_500_000.0},
+            {**row, "job_date": "2025-03-01", "seq": 2, "purpose": "Biocide", "trade_name": "BIO-1",
+             "ingredient": "glutaraldehyde", "cas": "111-30-8", "pct_fluid": 0.01, "mass_kg": 1000.0},
+            {**row, "job_date": "2025-09-01", "seq": 1, "purpose": "Friction reducer", "trade_name": "FR-1",
+             "ingredient": "secret polymer", "cas": "Trade secret", "pct_fluid": 0.05, "mass_kg": None}])
+    map_db._cache.clear()
+    chem = map_db.detail("well", "00001")["chemicals"]
+    assert [(c["date"], c["ingredient"]) for c in chem] == [
+        ("2025-09-01", "secret polymer"), ("2025-03-01", "water"), ("2025-03-01", "glutaraldehyde")]
+    bio = chem[2]
+    assert (bio["purpose"], bio["trade"], bio["supplier"], bio["cas"], bio["pct"], bio["kg"]) == (
+        "Biocide", "BIO-1", "Trican", "111-30-8", 0.01, 1000.0)
+    assert chem[0]["kg"] is None
+    assert map_db.detail("well", "00003")["chemicals"] is None
+
+
 def test_selection_lists_its_inactive_and_dormant_wells(map_db):
     """A selection's More details carries its liability: the inactive / dormant wells inside it, how long they have
     been, and who holds them (the dormant well 00002 here)."""

@@ -284,7 +284,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
           )}
           </div>
           <div style={{ ...s.wrap, maxHeight: height }}>
-            <table className="data-table" style={s.table}>
+            <table className="data-table atlas-table" style={s.table}>
               <thead style={s.thead}>
                 {groups.length > 0 && (
                   <tr>

@@ -65,7 +65,7 @@ export default function MetricsTable({ rows, operator, onOpen, phone, ownLabel =
   let rowStyle = { ...s.mrow, ...s.body };
   if (phone) rowStyle = s.card;
   return (
-    <div style={s.tableWrap} role="table" aria-label={`${operator}: metrics`}>
+    <div style={s.tableWrap} className="atlas-table" role="table" aria-label={`${operator}: metrics`}>
       {!phone && (
         <div role="row" style={{ ...s.mrow, ...s.head }}>
           <span role="columnheader">Metric</span>

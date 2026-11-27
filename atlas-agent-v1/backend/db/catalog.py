@@ -34,6 +34,8 @@ TABLES = {
                              "AER frac disclosures: each well's water (m3) and proppant (t), as reported"),
     "bcer_frac_disclosures": ("Silver (cleaned sources)", ["bcer_frac"],
                               "BCER frac disclosures: water (m3), proppant share and estimated tonnes"),
+    "frac_chemicals": ("Silver (cleaned sources)", ["aer_frac", "bcer_frac"],
+                       "Frac disclosures' ingredients, AB and BC: purpose, product, supplier, CAS, % of fluid, est. kg"),
     "land_sale_parcels": ("Silver (cleaned sources)", ["ab_land_sales", "sk_land_sales", "bc_land_sales"],
                           "Crown P&NG land sales, AB, SK and BC: each parcel's sale, bonus, $/ha, buyer, rights and outline"),
     "facility_operator_history": ("Silver (cleaned sources)", ["petrinex_operator_history"],

@@ -12,6 +12,7 @@ import { DEAL_FACILITIES } from "../../utils/deals";
 import { BOE_D } from "../../utils/rate";
 import { drillingRows, completionRows, fluidRows, casingRows } from "../../utils/wellFacts";
 import AlignedChart from "../home/AlignedChart";
+import WellChemicals from "./WellChemicals";
 import { FigureTable, PlaceLine, Legend as SideLegend, figureRows, alignedMeasures, alignedSides, alignedUnit, sideTitle,
          MEASURES } from "../home/compareFigures";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";
@@ -539,6 +540,9 @@ function wellView(d) {
         render: () => <Rows rows={casingRows(d.casings)} /> },
       { title: "Completion & results", page: "Drilling", size: completionRows(d.drilling).length + fluidRows(d.frac_fluids).length,
         render: () => <Rows rows={[...completionRows(d.drilling), ...fluidRows(d.frac_fluids)]} /> },
+      // every ingredient of its frac disclosures (AB and BC; a page left out for a well without any)
+      { title: "Frac chemicals", page: "Chemicals", size: (d.chemicals || []).length,
+        render: () => <WellChemicals rows={d.chemicals} licence={d.licence} /> },
       { title: "Site facilities", page: "Nearby", size: d.facilities.length, render: onOpen => <List items={d.facilities.map(f => (
         <button type="button" style={s.link} onClick={() => onOpen("facility", f.id)}>{f.name || f.id} ({f.id})</button>))} /> },
       { title: "Incidents ≤1 km", page: "Nearby", size: d.incidents_nearby.length, render: onOpen => <List items={d.incidents_nearby.map(i => (
@@ -829,7 +833,7 @@ function compareView(x, operators) {
     charts,
     sections: [
       { title: "Side by side", render: () => (
-        <table style={s.compare}>
+        <table className="atlas-table" style={s.compare}>
           <thead><tr><th style={s.compareTh} />{ops.map(o => (
             <th key={o.name} style={{ ...s.compareTh, textAlign: "right" }} aria-label={o.name}>
               <span style={markStyle(o.shape, o.colour, 10)} /></th>))}</tr></thead>

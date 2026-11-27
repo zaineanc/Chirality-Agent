@@ -17,7 +17,7 @@ function wholeOrDash(v) {
 export default function KeyFigures({ columns, rows }) {
   return (
     <div style={s.wrap}>
-      <table style={s.table}>
+      <table className="atlas-table" style={s.table}>
         <thead>
           <tr>
             <th style={{ ...s.th, textAlign: "left" }} />

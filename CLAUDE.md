@@ -92,7 +92,9 @@ If a step fails, explain it using the README's troubleshooting table and ask bef
   or fluid volumes are in BCER's main files. Design: `docs/research/2026-11-13-bc-drilling-completions-benchmark.md` (on disk only).
 - **Frac water and proppant (since 2026-11-23):** `aer_frac_disclosures` (AER SummaryChemical-WaterUse.csv: per
   disclosure water m3 and proppant t as reported) and `bcer_frac_disclosures` (BCER FracFocus export, `200:2::CSV`: water
-  m3 and proppant as a mass share; tonnes estimated). Source module `pipeline/step1_sources/frac_fluids.py`.
+  m3 and proppant as a mass share; tonnes estimated). Source module `pipeline/step1_sources/frac_fluids.py`. Since
+  2026-11-27 also `frac_chemicals` (AB + BC, each source its own province): every ingredient with purpose, product,
+  supplier, CAS, % of fluid and an estimated kg.
 - **Land sales (since 2026-11-23):** `land_sale_parcels` (AB: Alberta Energy's P&NG offering notices + results since 2024,
   parcels drawn as their ATS sections / quarters / LSDs, the next sales "Offered"; SK: current dispositions with a bonus
   bid, $/ha, issue date as sale date, today's holder; BC: the Ministry's Disposed / Offered shapefiles since Dec 2024, BC
@@ -693,6 +695,36 @@ need a `RUN_LABELS` entry.
 - 2026-11-27: **Font: Barlow** (user picked it from Barlow / Archivo / Public Sans rendered on Operators): Barlow for the
   interface, Barlow Semi Condensed for titles, figures and the wordmark, bundled in `index.js` (IBM Plex packages
   removed); `theme.js` FONT / FONT_DISPLAY and global.css's fallbacks. The front page's screenshots still show Plex.
+- 2026-11-27: **One table style, with column rules** (user): every table carries `className="atlas-table"` (DataTable,
+  MapTable, AssetsView, Scorecard's role=table grid, MoreDetails' compare, OperatorTable, CoverageMatrix, KeyFigures,
+  compareFigures): a `--surface-raised` header band, a 1 px column rule in the new `--col-rule` token (light #e2e6ea,
+  dark #31373d; quieter than row lines) drawn as a right-edge background image (works on sticky cells, adds no width;
+  !important over inline background shorthands), tabular figures. The Overview grid's cells touch (padding, no gap)
+  so its rules run unbroken. A new table should take the class too (global.css `.atlas-table`).
+
+- 2026-11-27: **Frac chemicals** (user: biocides and the rest, not only water). Both frac files already list every
+  ingredient, so no new download: `frac_fluids.py` reads each file once (`aer_tables` / `bcer_tables`) into the
+  disclosures and the new `frac_chemicals` (province, licence, job_date, seq; purpose, purpose_filed, trade_name,
+  supplier, ingredient, cas, pct_fluid, pct_additive, mass_kg; ~600k AB + ~163k BC rows). `purpose_of` puts both
+  regulators' purposes in one list (`PURPOSES`, first match wins; a BC filing naming several = Multiple, "Additive" =
+  Other); AB keeps only a job's latest submission; CAS = the number, "Trade secret" (words or an HMIRC registry number)
+  or none; mass_kg = water m3 x % fluid / the water rows' % (CAS 7732-18-5 or named water; none under 20 %): 99% of AB
+  jobs with water and 95% of BC get one. aer_frac `rules_version` 3, bcer_frac 2, both `provinces` declared. Map:
+  `/map/detail` `chemicals` (read per well, `_chemicals_of`), More details' **Chemicals** page
+  (`components/map/WellChemicals.js`: figures Products / Additives % of fluid / Additives est., job chips when several,
+  purpose chips, the table with CSV). The real database gets it on the next menu 3 update (not menu 10: it only reruns
+  failed / unchecked sources, and a rules_version bump doesn't count), then menu 2 rebuilds the app. The AER page
+  "Hydraulic Fracture Fluid Data" also offers `WaterSourceData.csv` (where each job's water came from): not read yet.
+
+- 2026-11-27: **Exports: completions, land and transfer wells** (`step6_exports/completions.py`, listed in `exports.py`;
+  page groups Completions and Land). New files: `well_transfers` (Registers: the Transfers page's wells, every row),
+  `frac_jobs` (a row per AB / BC disclosure with today's licensee, additives % and kg, biocide kg and products),
+  `frac_chemicals` (every ingredient), `frac_products` (year × operator × purpose × product: jobs, wells, est. kg; base
+  fluid left out), `bc_well_metrics` (with Benchmarks' derived metrics via `bc_benchmark.derive`, imported lazily),
+  `bc_frac_stages`, `bc_casings`, `land_sales` (no outline). New exports read through `S.get_engine()` like the rest
+  (tests patch it there; a direct `backend.db.get_engine` would read the real database in tests). bcer_frac
+  `rules_version` 3 (no mass from a negative share). Real DB: the two frac sources were updated 2026-11-27 (user OK'd)
+  and the new files built; first build on the real data: frac_chemicals 760,696 rows (16.6 MB gz), well_transfers 611,125.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

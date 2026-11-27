@@ -27,7 +27,7 @@ export default function CoverageMatrix({ brief, sources }) {
 
   return (
     <div style={s.wrap} onPointerLeave={() => setHover({ row: null, col: null })}>
-      <table style={s.table}>
+      <table className="atlas-table" style={s.table}>
         <thead>
           <tr>
             <th className="matrix-var" style={s.corner} rowSpan={2}>Variable</th>

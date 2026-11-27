@@ -483,6 +483,29 @@ bcer_frac_disclosures = Table(
     PrimaryKeyConstraint("wa_num", "frac_date"),
 )
 
+# Silver: every ingredient of every frac disclosure, from the same two files (AB and BC rows, each source replacing its
+# own province). Purpose = one list for both regulators (frac_fluids.purpose_of; BC files free text); cas = the CAS
+# number, "Trade secret" (a trade secret or a federal HMIRC registry number), or none; mass_kg estimated as the job's
+# water m3 x the ingredient's % of the fluid / the water rows' % (CAS 7732-18-5 or named water), only when water is
+# 20 %+ of the fluid.
+frac_chemicals = Table(
+    "frac_chemicals", metadata,
+    Column("province", String(2), nullable=False),
+    Column("licence", String(10), nullable=False),        # AB well licence ("0002105"), BC WA number ("01234")
+    Column("job_date", String(10), nullable=False),       # AB start date, BC frac date
+    Column("seq", Integer, nullable=False),               # the ingredient's place in the disclosure
+    Column("purpose", String(40)),
+    Column("purpose_filed", String(200)),
+    Column("trade_name", String(150)),
+    Column("supplier", String(100)),
+    Column("ingredient", String(200)),
+    Column("cas", String(30)),
+    Column("pct_fluid", Float),                           # % of the frac fluid by mass
+    Column("pct_additive", Float),                        # % of its product (additive) by mass
+    Column("mass_kg", Float),
+    PrimaryKeyConstraint("province", "licence", "job_date", "seq"),
+)
+
 # Silver: Crown petroleum and natural gas land sales (pipeline/step1_sources/land_sales.py), one row per parcel. Alberta:
 # Alberta Energy's public offering notices (land, hectares, zone rights) and sale results (status, bonus, $/ha, buyer), each
 # parcel drawn as its sections from the Alberta Township System; the next sales' parcels as "Offered". Saskatchewan: the

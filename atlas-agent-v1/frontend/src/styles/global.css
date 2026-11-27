@@ -266,6 +266,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .data-table .sticky-col { position: sticky; left: 0; z-index: 1; box-shadow: inset -1px 0 0 var(--line); background: var(--surface-panel); }
 .data-table thead .sticky-col { z-index: 3; }
 .data-table thead th button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* Every table (className atlas-table: DataTable, the map's table, Assets, Benchmarks' Overview, More details, the
+   report's, coverage, key figures): a light header band, a hairline between columns (--col-rule, quieter than the row
+   lines) and figures in even widths. The rule is a 1 px background image on each cell's right edge, not a border, so it
+   stays put on sticky headers and columns and adds no width; !important because cells set their own background
+   inline (a shorthand that would otherwise clear the image). */
+.atlas-table thead th, .atlas-table [role=columnheader] { background-color: var(--surface-raised) !important; }
+.atlas-table th:not(:last-child), .atlas-table td:not(:last-child),
+.atlas-table [role=columnheader]:not(:last-child), .atlas-table [role=cell]:not(:last-child) {
+  background-image: linear-gradient(var(--col-rule), var(--col-rule)) !important; background-size: 1px 100% !important;
+  background-position: right top !important; background-repeat: no-repeat !important; }
+.atlas-table td, .atlas-table [role=cell] { font-variant-numeric: tabular-nums; }
+/* the Overview is a grid of cells: they touch (padding instead of a gap) so its column rules run unbroken */
+.atlas-table[role=table] [role=row] { column-gap: 0 !important; align-items: stretch !important; }
+.atlas-table[role=table] [role=cell], .atlas-table[role=table] [role=columnheader] { padding: 4px 8px; }
 
 /* The map's layer rows (LayerRail.js): a soft highlight on hover and a visible ring for the keyboard */
 .layer-row:hover { background: var(--surface-raised) !important; }

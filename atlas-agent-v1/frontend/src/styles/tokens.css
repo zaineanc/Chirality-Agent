@@ -21,6 +21,7 @@
   --line: #d3d8de;             /* dividers, panel edges */
   --line-control: #868f99;     /* borders that carry meaning: inputs, chips, secondary buttons */
   --grid: #eceff2;             /* chart gridlines */
+  --col-rule: #e2e6ea;         /* the hairline between a table's columns (quieter than its row lines) */
   --axis: #9aa3ac;             /* chart axis lines */
   --zero: #b5bdc6;             /* a chart's zero line */
   /* text */
@@ -93,6 +94,7 @@
   --line: #3a4047;
   --line-control: #6d7680;
   --grid: #2c3137;
+  --col-rule: #31373d;
   --axis: #5b636c;
   --zero: #4c545d;
   --ink: #eceef0;

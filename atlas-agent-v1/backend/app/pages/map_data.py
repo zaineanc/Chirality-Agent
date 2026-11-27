@@ -14,7 +14,7 @@ from sqlalchemy import select, func, case
 from ...db import volume_store as VS
 from ...db import (get_engine, loads, well_locations, well_infrastructure, bc_well_metrics, well_production, bc_completions, bc_well_injection,
                  facility_locations, facility_volumes, facility_operator_history, incident_events, bc_incidents,
-                 inactive_well_events, business_associates, bc_codes, aer_frac_disclosures, bcer_frac_disclosures, bc_casings, pipeline_segments, ab_pipelines, sk_pipelines,
+                 inactive_well_events, business_associates, bc_codes, aer_frac_disclosures, bcer_frac_disclosures, frac_chemicals, bc_casings, pipeline_segments, ab_pipelines, sk_pipelines,
                  sk_well_locations, sk_incidents, bc_pipelines)
 from ...core.config import DATA_DIR
 from ...db.connection import LOCAL_SQLITE_URL, DatabaseSettings
@@ -1130,6 +1130,24 @@ def _frac_fluids(d):
         return d["_frac_fluids"]
 
 
+def _chemicals_of(conn, province, licence):
+    """A well's frac chemicals (frac_chemicals: every ingredient of its disclosures), newest job first, disclosure order
+    within a job: [{date, purpose, filed, trade, supplier, ingredient, cas, pct, pct_additive, kg}], or None without any
+    (read per well, not cached: ~760,000 rows in all). A database built before the table has none."""
+    c = frac_chemicals.c
+    try:
+        rows = conn.execute(select(c.job_date, c.purpose, c.purpose_filed, c.trade_name, c.supplier, c.ingredient, c.cas,
+                                   c.pct_fluid, c.pct_additive, c.mass_kg)
+                            .where((c.province == province) & (c.licence == licence))
+                            .order_by(c.job_date.desc(), c.seq)).all()
+    except Exception:
+        return None
+    if not rows:
+        return None
+    keys = ("date", "purpose", "filed", "trade", "supplier", "ingredient", "cas", "pct", "pct_additive", "kg")
+    return [dict(zip(keys, r)) for r in rows]
+
+
 def _bc_casings(d):
     """{WA number: [string, ...]} of every BC well's casing program (bc_casings, shallowest shoe first; each string
     {type, size_mm, grade, shoe_md, liner_top_md, joints, set_date, cement}), read once per map data (empty without the
@@ -2154,7 +2172,7 @@ def _well_detail(conn, d, item_id):
                            "boe_day": [round(float(b) / _days(m), 1) for b, m in zip(boe, prod.month)],
                            **{k: prod[k].round(1).tolist() for k in volumes}},
             "fracs": fracs, "injection": injection, "drilling": _well_facts(d, province, licence),
-            "frac_fluids": _frac_fluids(d).get((province, licence)),
+            "frac_fluids": _frac_fluids(d).get((province, licence)), "chemicals": _chemicals_of(conn, province, licence),
             "casings": _casings_of(d, province, licence),
             "facilities": [{"id": x.facility_id, "name": x.facility_name} for x in facilities.itertuples()],
             "incidents_nearby": nearby}

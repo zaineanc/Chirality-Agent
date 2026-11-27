@@ -5,6 +5,7 @@ import gzip
 import io
 import os
 import pandas as pd
+import pytest
 from sqlalchemy import insert
 
 
@@ -76,3 +77,85 @@ def test_exports_built_listed_and_streamed(temp_companies, tmp_path, monkeypatch
     assert client.get("/exports/nope").status_code == 404
     monkeypatch.setattr(X, "LATEST_DIR", str(tmp_path / "empty"))
     assert client.get("/exports").status_code == 404, "before the first build"
+
+
+def _completion_data(engine):
+    """Made-up frac jobs (one AB, one BC) with their chemicals, a BC well's drilling metrics, stages and casing, and a
+    land sale; the AB well licensed to T001."""
+    from backend import db
+    with engine.begin() as conn:
+        conn.execute(insert(db.well_infrastructure), [
+            {"well_id": "ABWI100010106001W500", "province": "AB", "licence_number": "0000123", "licensee_ba": "T001"}])
+        conn.execute(insert(db.aer_frac_disclosures), [
+            {"licence_number": "0000123", "uwi": "00/01-01-060-01W5/0", "start_date": "2025-03-01",
+             "end_date": "2025-03-04", "licensee": "Northwind AB", "stages": 40, "water_m3": 20000.0, "proppant_t": 4000.0}])
+        conn.execute(insert(db.bcer_frac_disclosures), [
+            {"wa_num": "01234", "frac_date": "2026-10-18", "operator": "NORTHWIND", "water_m3": 10000.0,
+             "proppant_pct": 20.0, "total_pct": 100.0, "proppant_t": 2500.0}])
+        chem = dict(purpose_filed=None, supplier="Trican", pct_additive=None, cas=None)
+        conn.execute(insert(db.frac_chemicals), [
+            {**chem, "province": "AB", "licence": "0000123", "job_date": "2025-03-01", "seq": 1, "purpose": "Carrier",
+             "trade_name": "Water", "ingredient": "water", "pct_fluid": 80.0, "mass_kg": 20_000_000.0},
+            {**chem, "province": "AB", "licence": "0000123", "job_date": "2025-03-01", "seq": 2, "purpose": "Biocide",
+             "trade_name": "BIO-1", "ingredient": "glutaraldehyde", "pct_fluid": 0.01, "mass_kg": 2500.0},
+            {**chem, "province": "AB", "licence": "0000123", "job_date": "2025-03-01", "seq": 3,
+             "purpose": "Friction reducer", "trade_name": "FR-1", "ingredient": "polymer", "cas": "Trade secret",
+             "pct_fluid": 0.05, "mass_kg": 12500.0},
+            {**chem, "province": "BC", "licence": "01234", "job_date": "2026-10-18", "seq": 1, "purpose": "Biocide",
+             "trade_name": "BIO-1", "ingredient": "glutaraldehyde", "pct_fluid": 0.02, "mass_kg": 2000.0}])
+        conn.execute(insert(db.bc_well_metrics), [
+            {"wa_num": "01234", "operator_ba": "BC00001", "field_name": "NIG CREEK", "horizontal": 1,
+             "spud_date": "2026-06-01", "rig_release_date": "2026-06-21", "drill_days": 20, "td_m": 5000.0,
+             "campaign_days_per_well": 10.0, "frac_stages": 50, "treated_m": 2500.0, "frac_first": "2026-10-10",
+             "frac_last": "2026-10-19"}])
+        conn.execute(insert(db.bc_frac_stages), [
+            {"work_key": "W1", "wa_num": "01234", "event": "00", "date": "2026-10-10", "formation_code": "MONTNEY",
+             "top_m": 4000.0, "base_m": 4050.0}])
+        conn.execute(insert(db.bc_casings), [
+            {"wa_num": "01234", "event": "00", "seq": 1, "casing_type": "PROD", "size_mm": 139.7, "shoe_md": 5000.0}])
+        conn.execute(insert(db.land_sale_parcels), [
+            {"province": "AB", "parcel_id": "2026-11-18 A0065", "sale_date": "2026-11-18", "status": "Sold",
+             "hectares": 256.0, "bonus": 512000.0, "per_ha": 2000.0, "buyer": "Northwind AB",
+             "geometry": '{"type":"Polygon","coordinates":[]}', "lat": 54.0, "lon": -116.0}])
+
+
+def test_completion_and_land_exports(temp_companies, tmp_path):
+    """The frac, BC drilling and land exports: a row per frac job with its additives and biocide, every chemical, the
+    products each operator used per year, BC's per-well metrics (derived ones too), stages, casings and land sales
+    (without the outline)."""
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step3_conformed import conformed
+    from backend.pipeline.step4_summaries import operator_summary as S
+    from backend.pipeline.step6_exports import exports as X
+    _data(company_ids.get_engine())
+    _completion_data(company_ids.get_engine())
+    company_ids.build_companies(str(tmp_path / "no_review.csv"))
+    conformed.build_conformed()
+    S.build_operator_summary()
+    folder = str(tmp_path / "latest")
+    keys = ["frac_jobs", "frac_chemicals", "frac_products", "bc_well_metrics", "bc_frac_stages", "bc_casings",
+            "land_sales"]
+    index = X.build_exports(folder, keys=keys)
+    assert set(index["exports"]) == set(keys)
+    assert all(index["exports"][k]["group"] in ("Completions", "Land") for k in keys)
+
+    def read(key):
+        with gzip.open(os.path.join(folder, f"{key}.csv.gz"), "rt", encoding="utf-8") as fh:
+            return pd.read_csv(fh, dtype=str)
+
+    jobs = read("frac_jobs").set_index("province")
+    ab = jobs.loc["AB"]
+    assert (ab.licence, ab.ba_code, ab.stages, ab.water_m3, ab.proppant_t) == ("0000123", "T001", "40", "20000.0", "4000.0")
+    assert float(ab.additive_pct) == pytest.approx(0.06) and float(ab.additive_kg) == 15000.0
+    assert (float(ab.biocide_kg), ab.biocide_products, ab.trade_secret_ingredients) == (2500.0, "BIO-1", "1")
+    assert jobs.loc["BC", "proppant_estimated"] == "1" and ab.proppant_estimated == "0"
+    assert len(read("frac_chemicals")) == 4
+    products = read("frac_products")
+    bio = products[(products.purpose == "Biocide") & (products.province == "AB")].iloc[0]
+    assert (bio.year, bio.trade_name, bio.supplier, bio.jobs, float(bio.est_kg)) == ("2025", "BIO-1", "Trican", "1", 2500.0)
+    assert "Carrier" not in set(products.purpose), "the base fluid isn't a product choice"
+    well = read("bc_well_metrics").iloc[0]
+    assert (well.wa_num, float(well.metres_per_day), float(well.stage_spacing)) == ("01234", 500.0, 50.0)
+    assert len(read("bc_frac_stages")) == 1 and read("bc_casings").iloc[0].casing_type == "PROD"
+    land = read("land_sales")
+    assert "geometry" not in land and land.iloc[0].buyer == "Northwind AB"

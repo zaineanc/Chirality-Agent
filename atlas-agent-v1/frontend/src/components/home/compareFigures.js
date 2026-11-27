@@ -55,7 +55,7 @@ export function figureRows(groups, brief = false) {
 // `delta` B's difference from A
 export function FigureTable({ operators, rows, delta = false }) {
   return (
-    <table style={s.table}>
+    <table className="atlas-table" style={s.table}>
       <thead>
         <tr><th style={s.th} />{operators.map(o => (
           <th key={o.name} style={{ ...s.th, ...s.num }} aria-label={o.name}><span style={markStyle(o.shape, o.colour, 12)} /></th>

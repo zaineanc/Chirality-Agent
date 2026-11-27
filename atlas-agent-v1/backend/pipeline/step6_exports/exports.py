@@ -13,6 +13,7 @@ from ...core.metrics import VOLUMES, EMISSIONS, BBL_PER_M3, BOE_PER_10E3M3_GAS
 from ...core.provinces import code_province
 from ..step4_summaries import operator_summary as S
 from ..step5_monthly import monthly as M
+from . import completions as C
 
 # The Exports page's files, built ready to download at the end of every update (and by menu 5), so a download only
 # streams a file: no query runs when someone clicks. Each export is one table at one grain, keys first, written gzipped to
@@ -248,6 +249,46 @@ def _targets(which):
     return build
 
 
+# What the frac exports' columns hold
+FRAC_DOCS = {
+    "licence": "Well licence (AB) or WA number (BC)", "uwi": "UWI as the AER files it (AB only)",
+    "job_date": "Frac start (AB) or frac date (BC)", "end_date": "Frac end", "operator_filed": "Operator as disclosed",
+    "ba_code": "Today's licensee (operator code)", "stages": "Stages disclosed (AB only)", "water_m3": "Water, m3",
+    "proppant_t": "Proppant, tonnes (BC: estimated from its share of the fluid)",
+    "proppant_estimated": "1 when the proppant is an estimate (BC)", "proppant_per_stage_t": "Proppant ÷ stages, t",
+    "products": "Products (trade names) disclosed", "ingredients": "Ingredients disclosed",
+    "trade_secret_ingredients": "Ingredients filed as a trade secret (no chemical name)",
+    "additive_pct": "Additives' share of the fluid by mass, % (base fluid, proppant and energizer left out)",
+    "additive_kg": "Additives' estimated mass, kg", "biocide_kg": "Biocides' estimated mass, kg",
+    "biocide_products": "Biocide products used",
+    "seq": "Ingredient's place in the disclosure",
+    "purpose": "Purpose, one list for both regulators (Multiple = several filed for one ingredient)",
+    "purpose_filed": "Purpose as filed", "trade_name": "Product (trade name)", "supplier": "Supplier",
+    "ingredient": "Ingredient (chemical) name", "cas": "CAS number, or Trade secret",
+    "pct_fluid": "Share of the frac fluid by mass, %", "pct_additive": "Share of its product by mass, %",
+    "mass_kg": "Estimated mass, kg: the job's water m3 × its share ÷ the water's share (none when water is under 20 %)",
+}
+BC_WELL_DOCS = {
+    "wa_num": "BC well authorization number", "operator_ba": "Operator code", "horizontal": "1 for a horizontal well",
+    "rig_release_date": "Rig release date", "drill_days": "Spud to rig release, days", "td_m": "Total depth, m MD",
+    "reach_m": "Surface to bottom hole, m (straight line)", "rig": "Rig", "contractor": "Drilling contractor",
+    "drilling_events": "Drilling events", "pad_id": "Pad (wells within 60 m)",
+    "campaign_wells": "Wells drilled on the pad in the same campaign (split at 120-day gaps)",
+    "campaign_days_per_well": "Campaign days per well", "target_formation": "Target formation",
+    "target_top_md": "Target top, m MD", "target_top_tvd": "Target top, m TVD", "frac_stages": "Frac stages",
+    "frac_first": "First frac date", "frac_last": "Last frac date", "treated_m": "Treated length, m",
+    "first_prod_month": "First producing month", "prod_months": "Producing months",
+    "gas_6": "Gas in the first 6 producing months, 10³m³", "liquids_6": "Oil + condensate, first 6 months, m3",
+    "water_6": "Water, first 6 months, m3", "gas_12": "Gas, first 12 producing months, 10³m³",
+    "liquids_12": "Oil + condensate, first 12 months, m3", "water_12": "Water, first 12 months, m3",
+    "prod_days_12": "Producing days in the first 12 months", "year": "Spud year",
+    "days_per_well": "Days per well (campaign)", "metres_per_day": "Metres drilled per day",
+    "days_per_1000m": "Days per 1,000 m", "stage_spacing": "Treated length ÷ stages, m", "frac_days": "Frac days",
+    "stages_per_day": "Stages per frac day", "rr_to_frac": "Rig release to first frac, days",
+    "boe_12": "First 12 producing months, boe", "boe_12_per_100m": "12-month boe per 100 m treated",
+    "water_per_boe_12": "12-month water per boe, m3",
+}
+
 EXPORTS = [
     Export("operators_monthly", "Every operator, monthly", "Monthly", "Operator code × month",
            "Each operator code's volumes, ratios and activity per month since January 2022, in its own province.",
@@ -288,6 +329,53 @@ EXPORTS = [
     Export("incidents", "Incidents", "Registers", "One row per incident",
            "AER releases (Alberta) and BC pipeline incidents, as on the Incidents page.", incidents,
            {"source": "aer or bcer", "volume_unit": "m3 or 103m3: never add the two together"}),
+    Export("well_transfers", "Wells in transfers", "Registers", "Well × facility move",
+           "Every well reporting to (or, in BC, sited with) a facility that changed operator: UWI, locations, the "
+           "Alberta pipelines at its site, production before and after, and who holds it now.", C.well_transfers,
+           {"from_ba": "Seller's code", "to_ba": "Buyer's code", "licence_number": "Well licence (BC: WA number)",
+            "uwi": "Unique well identifier (DLS or BC NTS form)", "surface_location": "Surface location",
+            "bh_location": "Bottom-hole location (from the UWI)",
+            "boe_d_before": "Avg boe/d in the 12 months before the move", "boe_d_after": "Avg boe/d in the 12 months after",
+            "boe_d_latest": "Avg boe/d in the latest month", "pipe_from": "Alberta pipelines at the site: from",
+            "pipe_to": "…to", "pipe_lines": "Their licence-lines (first 10)", "pipe_count": "Pipelines at the site",
+            "licensee_ba": "Licensee's code today", "licensee": "Licensee today",
+            "side": "Licensee today is the Buyer, the Seller or Other (by company group)",
+            "facility_id": "The facility that moved"}),
+    Export("frac_jobs", "Frac jobs", "Completions", "One row per frac job (AB and BC disclosures)",
+           "Each disclosed frac job: water, proppant, stages and its additives (share of the fluid, estimated mass, "
+           "biocide), with today's licensee.", C.frac_jobs, FRAC_DOCS),
+    Export("frac_chemicals", "Frac chemicals", "Completions", "Frac job × ingredient",
+           "Every ingredient of every disclosed frac job: purpose, product, supplier, CAS number, share of the fluid "
+           "and estimated mass.", C.frac_chemicals_rows, FRAC_DOCS),
+    Export("frac_products", "Frac products by operator", "Completions", "Year × operator × purpose × product",
+           "Which products each operator pumped each year (base fluid left out): jobs, wells and estimated mass.",
+           C.frac_products, {**FRAC_DOCS, "ba_code": "Today's licensee of the wells (operator code)",
+                             "jobs": "Frac jobs that used the product", "wells": "Wells (licences) those jobs were on",
+                             "est_kg": "Estimated mass pumped, kg (jobs with a water volume)",
+                             "median_kg_per_job": "Median estimated mass per job, kg"}),
+    Export("bc_well_metrics", "BC drilling and completions", "Completions", "One row per BC well (WA number)",
+           "BCER's drilling and completion facts per well with the Benchmarks page's derived metrics.", C.bc_wells,
+           BC_WELL_DOCS),
+    Export("bc_frac_stages", "BC frac stages", "Completions", "One row per BC frac stage",
+           "Every frac stage BCER lists: interval and formation.", C.bc_frac_stage_rows,
+           {"wa_num": "BC well authorization number", "event": "Drilling event", "work_key": "BCER's completion work key",
+            "date": "Stage date", "formation_code": "Formation", "top_m": "Interval top, m MD",
+            "base_m": "Interval base, m MD"}),
+    Export("bc_casings", "BC casing programs", "Completions", "BC well × casing string",
+           "Every casing string BCER lists, liners included.", C.bc_casing_rows,
+           {"wa_num": "BC well authorization number", "event": "Drilling event", "seq": "String order, shallowest first",
+            "casing_type": "COND, SURF, INTR, PROD, LINE or TUBE", "size_mm": "Outside diameter, mm", "grade": "Steel grade",
+            "shoe_md": "Shoe depth, m MD", "liner_top_md": "Liner top, m MD", "joints": "Joints run",
+            "weight_kg_m": "Weight, kg/m", "set_date": "Date set",
+            "cement": "Cement entries as filed (UNC = uncemented)"}),
+    Export("land_sales", "Land sales", "Land", "One row per Crown land sale parcel",
+           "Crown petroleum and natural gas land sales, AB, SK and BC (offered and sold), without the outline.",
+           C.land_sales,
+           {"parcel_id": "Parcel ID (AB: sale date + parcel)", "sale_date": "Sale date (SK: issue date)",
+            "parcel": "Parcel number", "contract_type": "Licence or lease", "region": "Sale region",
+            "status": "Offered, Sold or No bid", "hectares": "Area, ha", "bonus": "Bonus paid, $", "per_ha": "Bonus, $/ha",
+            "buyer": "Buyer (SK: today's holder)", "rights": "Rights (zones)", "lands": "Lands",
+            "lat": "Centre latitude", "lon": "Centre longitude"}),
     Export("operator_summary", "Operator summary", "Summaries", "One row per operator code",
            "The operator summary as the last update built it.", _summary("operator")),
     Export("company_summary", "Company summary", "Summaries", "One row per company group",

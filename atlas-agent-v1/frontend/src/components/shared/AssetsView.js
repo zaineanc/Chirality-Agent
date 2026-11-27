@@ -212,7 +212,7 @@ export default function AssetsView({ account, operators, version, onChanged, onS
       <div style={bodyStyle}>
         <div style={s.tableBox}>
           <div style={s.scroll}>
-            <table style={s.table}>
+            <table className="atlas-table" style={s.table}>
               <thead>
                 <tr>
                   {columns.map(([key, label]) => {

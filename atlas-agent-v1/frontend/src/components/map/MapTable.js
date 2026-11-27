@@ -202,7 +202,7 @@ export default function MapTable({ kinds, query, view, onGo, picked, dataVersion
   if (kinds.length) {
     tableBody = (
       <div ref={body} style={s.body}>
-        <table style={s.table}>
+        <table className="atlas-table" style={s.table}>
           <thead>
             <tr>
               {columns.map(([field, label, role]) => {

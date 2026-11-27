@@ -9,7 +9,7 @@ import { ChevronDown, ChevronRight, Download } from "lucide-react";
 // Exports: every export the last update built, ready to download (GET /exports lists them; a download streams the stored
 // file, so nothing is computed when someone clicks). Grouped as the backend lists them; each with its grain, rows, size,
 // and its columns with what each holds.
-const GROUP_ORDER = ["Monthly", "Yearly", "Registers", "Summaries", "Target list"];
+const GROUP_ORDER = ["Monthly", "Yearly", "Registers", "Completions", "Land", "Summaries", "Target list"];
 // a file size in MB from 1 MB, else in KB (at least 1)
 const size = bytes => {
   if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;

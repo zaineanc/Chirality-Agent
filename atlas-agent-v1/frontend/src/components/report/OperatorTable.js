@@ -8,7 +8,7 @@ export default function OperatorTable({ rows }) {
   const keys = OPERATOR_FIELDS.filter(k => rows.some(row => row[k] && String(row[k]).trim() !== NOT_IN_SOURCES));
   return (
     <div style={s.wrapper}>
-      <table style={s.table}>
+      <table className="atlas-table" style={s.table}>
         <thead>
           <tr>{keys.map(k => <th key={k} style={s.th}>{toHeader(k)}</th>)}</tr>
         </thead>
