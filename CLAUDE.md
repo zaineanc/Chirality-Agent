@@ -247,8 +247,15 @@ need a `RUN_LABELS` entry.
   Transfers' timeline); "More in Atlas" (Shared, Incidents, Reports) in three columns; a centred closing band; the footer
   centred. Motion (global.css `.landing-*`): on load the horizon rises then headline, line, buttons, screenshot in turn;
   each feature fades up once in view (`useReveal`, IntersectionObserver); none with prefers-reduced-motion. Also fixed:
-  the corner pass had turned floating radii 8 → 4 → 2 px in global.css; map tips, menus and phone sheets are 4 px again. Sign in → `LoginPage` (an "‹ Atlas" link back) → Home (`#/`, the map);
+  the corner pass had turned floating radii 8 → 4 → 2 px in global.css; map tips, menus and phone sheets are 4 px again.
+  Then the footer shows Chirality Research's logo GIF (36 px, `--company-logo` filter) and a **Discover more** section
+  (before the closing band) links to chiralityresearch.org, /publications/ and /services/ (new tab); the footer's Company
+  column links the same three plus Contact (the About placeholder is no longer linked). Sign in → `LoginPage` (an "‹ Atlas" link back) → Home (`#/`, the map);
   signing out returns to the front page (`Gate` in App.js, `signingIn`). Nothing loads from the backend before sign-in.
+  Then the four features became one **carousel** (`components/landing/FeatureCarousel.js`, "What's inside"): tabs Map /
+  Operators / Benchmarks / Transfers with a time-left bar, the text beside one 16:10 frame (screenshots cross-fade), ‹ › with
+  n / 4, ← → keys, swipe; moves on every 7 s, pauses on hover / focus, never with reduced motion; the footer's Atlas links
+  open it on a slide (`slide:N`). Phone: the slide stacks, the four tabs stay on one row.
 - **Mock sign-in (2026-11-16, demo only, not security):** `pages/LoginPage.js` comes after the front page (nothing loads until an
   account is picked; not kept across reloads); accounts in `business_context/demo_accounts.json` (git-ignored: it names a
   target operator; example `_example_demo_accounts.json`). Every call sends `X-Atlas-Account`; `routes/auth.py` refuses
@@ -616,6 +623,28 @@ need a `RUN_LABELS` entry.
   SK Standard Unrestricted Use v2.0, BC internal use (Atlas is an internal tool; outside Chirality needs the Province's OK).
   BC on the copy: 24 sold since Dec 2024 ($87.6 M), 13 no bid (2026 notices). Tests `tests/test_land_sales.py`. The real
   database gets it on the next update.
+
+- 2026-11-27: **Shared page rebuilt around the operator's assets** (design `docs/superpowers/specs/2026-11-27-shared-assets-design.md`,
+  on disk only). Tabs (SubNav) **Assets | Files | Library | Review** (Files = the organization's uploads, was Uploads; Library =
+  approved public files, was Showcase; Review admin; members open on Assets, the admin has no Files). Assets
+  (`components/shared/AssetsView.js`): the account operator's wells / facilities / pipelines as the public data has them today
+  (licensee through the company group, `routes/common._target_codes`), kinds with counts, a Licence search (digits match
+  without leading zeros), cascading selects (wells Province / Field / Formation / Status / Rate; facilities Province / Type /
+  Status; pipelines Province / Status / Substance; status = the map's groups), Files All / With files / No files, sortable
+  headers, 100 rows a page from `GET /sharing/assets` (`app/pages/sharing_assets.py`: the map cache's frames, each kind's
+  frame built once per cache in `d["asset_frames"]`; pipelines' licences from ab/sk_pipelines in `d["asset_licences"]`, BC =
+  segment id; BC pipelines with no operator code are nobody's; ~0.05 s a page, the admin's every-operator view ~2 s; the
+  admin picks the operator). A row opens `AssetPanel.js`: facts, Map, its files, the upload form (file, Type, Public /
+  Private, Title, Description, Formation = the well's). Uploads take `asset_kind` + `asset_id` (`well_id` still works); a
+  record keeps `asset` (`sharing.asset_context`, from `/map/detail`) and well records `well` too; `file_counts`,
+  `for_asset`, `GET /sharing/asset/{kind}/{id}`. Files / Library / Review = `components/shared/FilesView.js`: one DataTable
+  each (search, Filter, CSV), Open shows the file beside it (Download, Map, 3D in Library, Remove in Files, flags + note +
+  Reject / Approve in Review). Gone: initials avatars, boxed file cards, icon tiles, tag pills, the standalone upload form,
+  the operator rail. Shared joins App's `fixed` pages. **Show on map reveals the asset** (`HomePage revealPick`): Rate and
+  Top cleared, its layer on, its status group ticked (`pick.group`, else every status of the layer); pipelines pickable from
+  a request. Tests `tests/test_sharing_assets.py`, `test_sharing.py`. Checked on the copy (Vermilion 2,622 wells, 1,422
+  facilities, 2,008 pipelines): search, filters, uploads to a well and a facility, review, Map from a suspended well and a
+  pipeline, phone and dark; build clean.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

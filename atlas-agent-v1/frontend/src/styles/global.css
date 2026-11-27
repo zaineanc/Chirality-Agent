@@ -290,6 +290,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 /* Benchmarks scorecard rows (components/benchmark/Scorecard.js) */
 .bench-row:hover { background: var(--surface-raised) !important; }
+/* the Shared page's asset rows: a click opens the asset */
+.asset-row:hover { background: var(--hover); }
+.asset-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .bench-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
 /* Phone: the top bar keeps only the sign-out button of the account badge (components/layout/TopNav.js) */
@@ -322,14 +325,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* a table filter's column list (ColumnList pick mode): the row under the pointer */
 .column-pick:hover { background: var(--surface-raised) !important; }
 
-/* the front page (LandingPage.js): a feature's screenshot left of its text every other row (in the wide column); on a
-   narrow screen the text over its screenshot, the three more stacked, the rows' name over its line, the footer in two */
-.landing-feature-flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr) !important; }
-.landing-feature-flip .landing-shot { order: -1; }
+/* the front page (LandingPage.js): on a narrow screen the three more stacked, the rows' name over its line, the footer
+   in two */
 .landing-link:hover { color: var(--ink) !important; text-decoration: underline; }
+/* a Discover more link: its rule darkens and its arrow nudges on hover */
+.landing-discover { transition: border-color 160ms ease; }
+.landing-discover:hover { border-top-color: var(--ink) !important; }
+.landing-discover svg { transition: transform 160ms ease; }
+.landing-discover:hover svg { transform: translate(2px, -2px); }
 @media (max-width: 860px) {
-  .landing-feature, .landing-feature-flip { grid-template-columns: 1fr !important; gap: 24px !important; }
-  .landing-feature-flip .landing-shot { order: 0; }
   .landing-more { grid-template-columns: 1fr !important; gap: 24px !important; }
   .landing-footer { grid-template-columns: 1fr 1fr !important; }
 }
@@ -351,4 +355,27 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (prefers-reduced-motion: reduce) {
   .landing-hero svg, .landing-in { animation: none !important; }
   .landing-reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
+}
+
+/* the front page's feature carousel (components/landing/FeatureCarousel.js): the shown screenshot fades in over the
+   others, its text comes up, the active tab's bar fills over the time a slide shows (paused with the carousel); on a
+   narrow screen the screenshot goes under the text; reduced motion: no fade, no bar */
+.carousel-shot { opacity: 0; transition: opacity 600ms ease; }
+.carousel-shot.is-on { opacity: 1; }
+.carousel-text { animation: landing-up 500ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes carousel-fill { from { width: 0; } to { width: 100%; } }
+.carousel-bar { width: 0; animation-name: carousel-fill; animation-timing-function: linear; animation-fill-mode: forwards; }
+.carousel-bar-paused { animation-play-state: paused; }
+.carousel-tabs button:hover { color: var(--ink) !important; }
+@media (max-width: 860px) {
+  .carousel-slide { grid-template-columns: 1fr !important; gap: 20px !important; }
+}
+/* a phone: the four tabs on one row (navigation never wraps or scrolls) */
+@media (max-width: 480px) {
+  .carousel-tabs { gap: 0 !important; }
+  .carousel-tabs button { padding: 10px 8px 14px !important; font-size: 14px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .carousel-shot, .carousel-text { transition: none !important; animation: none !important; }
+  .carousel-bar { display: none !important; }
 }

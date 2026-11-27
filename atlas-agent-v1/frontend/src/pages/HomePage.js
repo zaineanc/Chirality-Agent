@@ -107,6 +107,9 @@ const sameStatuses = (a, b) => a.size === b.size && [...a].every(k => b.has(k));
 // facility and pipeline status groups: every one shown at first (the map as before the filters existed)
 const ALL_FACILITY_STATUSES = new Set(FACILITY_STATUS.map(([k]) => k));
 const ALL_PIPELINE_STATUSES = new Set(PIPELINE_STATUS.map(([k]) => k));
+// a picked point's layer and the status ticks it sits under (Show on map turns both on so the point is visible)
+const PICK_LAYER = { well: "wells", facility: "facilities", pipeline: "pipelines" };
+const PICK_STATUSES = { well: ALL_STATUSES, facility: ALL_FACILITY_STATUSES, pipeline: ALL_PIPELINE_STATUSES };
 // a status filter as a request sends it: the chosen keys, sorted and joined, or null when every one is chosen (= all)
 const groupParam = (chosen, all) => {
   if (chosen.size === all.size) return null;
@@ -131,8 +134,8 @@ const FIRST_SHOW = { wells: true, facilities: FIRST_TYPE !== "wells", incidents:
 
 // demo: the guided demo's run, current step (steps.js), the operator it runs as and the WA number of that operator's well
 // it follows ({ run, step, operator, well }), null outside it; onDemo starts it
-// mapRequest: { targets, province, area, pick: { kind, id, lat, lon }, at } from another page's "Show on map" (applied
-// once per `at`)
+// mapRequest: { targets, province, area, pick: { kind, id, lat, lon, group }, at } from another page's "Show on map"
+// (applied once per `at`; a pick is made visible: Rate and Top cleared, its layer on, its status group ticked)
 export default function HomePage({ statusState, jobState, reportReady, visible, dataVersion, demo, onDemo, mapRequest }) {
   const { status, error: statusError } = statusState;
   const { job, setJob, running } = jobState;
@@ -390,6 +393,24 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const pendingField = useRef(null);
   const pendingFormation = useRef(null);
   const pendingFly = useRef(null);  // a picked point's place, flown to once the map has framed its operator
+  // a picked point made visible whatever the filters were: no Rate or Top limit, its layer shown, its status group ticked
+  // (every status of its layer when the request doesn't say which)
+  const revealPick = p => {
+    const layer = PICK_LAYER[p.kind];
+    if (!layer) return;
+    setRateRange(null);
+    setTop(null);
+    setShow(prev => ({ ...prev, [layer]: true }));
+    const tick = prev => {
+      const next = new Set(prev);
+      if (p.group && PICK_STATUSES[p.kind].has(p.group)) next.add(p.group);
+      else PICK_STATUSES[p.kind].forEach(k => next.add(k));
+      return next;
+    };
+    if (p.kind === "well") setStatuses(tick);
+    else if (p.kind === "facility") setFacilityStatuses(tick);
+    else setPipelineStatuses(tick);
+  };
   const fieldNamed = (fields, name) => (fields || []).find(([f]) => String(f).toLowerCase() === String(name).toLowerCase())?.[0];
   useEffect(() => {
     if (!mapRequest) return;
@@ -412,8 +433,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       setField(null);
       pendingField.current = mapRequest.area || null;
     }
-    const p = mapRequest.pick;  // a well or facility opened in Operator Data: picked, flown to, its Details open
+    const p = mapRequest.pick;  // a well, facility or pipeline from another page: shown, picked, flown to, Details open
     if (p) {
+      revealPick(p);
       setPicked({ kind: p.kind, id: p.id });
       // the map frames the operator once its summary arrives: fly after that, or now when nothing changes
       let place = null;

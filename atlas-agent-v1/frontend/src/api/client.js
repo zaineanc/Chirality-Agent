@@ -116,6 +116,9 @@ export const getWells3d = () => call("/wells/3d");
 export const getSharedFiles = scope => call(`/sharing/files?scope=${encodeURIComponent(scope)}`);
 export const getSharedOperators = () => call("/sharing/operators");
 export const getShareCategories = () => call("/sharing/categories");
+// one page of an operator's assets (wells / facilities / pipelines, filtered on the server), and one asset's files
+export const getSharingAssets = params => call(`/sharing/assets?${query(params)}`);
+export const getAssetShared = (kind, id) => call(`/sharing/asset/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`);
 // a well's shared files the account may see (the map's Details panel), and a file as a table (a CSV, or one sheet)
 export const getWellShared = wellId => call(`/sharing/well/${encodeURIComponent(wellId)}`);
 export const getSharedPreview = (id, sheet) => {
@@ -123,7 +126,7 @@ export const getSharedPreview = (id, sheet) => {
   if (sheet) path += `?sheet=${encodeURIComponent(sheet)}`;
   return call(path);
 };
-// a file tied to a well: a multipart form (file, well_id, category, access, title, description, formation)
+// a file tied to an asset: a multipart form (file, asset_kind, asset_id, category, access, title, description, formation)
 export async function uploadShared(form) {
   notInDemo();
   const res = await fetch(`${API}/sharing/upload`, withAccount({ method: "POST", body: form }));

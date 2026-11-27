@@ -286,9 +286,79 @@ def _save(records):
     os.replace(temp, _index_path())
 
 
+ASSET_KINDS = ("well", "facility", "pipeline")
+
+
+def _asset(record):
+    """The asset a record is tied to, {kind, id, ...}: its `asset`, or (records from before assets) its `well`."""
+    found = record.get("asset")
+    if found:
+        return found
+    return {**(record.get("well") or {}), "kind": "well"}
+
+
+def _visible(record, account):
+    """Whether the account may see a record: approved public files, its own organization's, or anything (the admin)."""
+    if record["status"] == "approved" and record["access"] == "public":
+        return True
+    return record["organization"] == account.get("organization") or _is_admin(account)
+
+
 def _public(record):
-    """A record as the browser gets it: everything but where the file is stored."""
-    return {k: v for k, v in record.items() if k != "stored"}
+    """A record as the browser gets it: everything but where the file is stored, with its asset."""
+    out = {k: v for k, v in record.items() if k != "stored"}
+    out["asset"] = _asset(record)
+    return out
+
+
+def file_counts(account):
+    """{(asset kind, asset id): how many files the account may see on it} (the Assets view's Files column)."""
+    with _lock:
+        records = _load()
+    counts = Counter()
+    for r in records:
+        if _visible(r, account):
+            a = _asset(r)
+            counts[(a.get("kind"), str(a.get("id")))] += 1
+    return dict(counts)
+
+
+def for_asset(account, kind, asset_id):
+    """The files on one asset that the account may see, newest first."""
+    with _lock:
+        records = _load()
+    rows = []
+    for r in records:
+        a = _asset(r)
+        if a.get("kind") == kind and str(a.get("id")) == str(asset_id) and _visible(r, account):
+            rows.append(_public(r))
+    rows.sort(key=lambda r: r["uploaded_at"], reverse=True)
+    return rows
+
+
+def asset_context(kind, asset_id):
+    """The map's facts for an asset, kept on its record (a well: as well_context; a facility or pipeline from the map's
+    details), with "kind"; None when the map doesn't know it."""
+    if kind == "well":
+        well = well_context(asset_id)
+        if well is None:
+            return None
+        return {**well, "kind": "well"}
+    if kind not in ASSET_KINDS:
+        return None
+    from .map_data import detail
+    found = detail(kind, str(asset_id))
+    if not found:
+        return None
+    keys = ("licence", "name", "type", "status", "province", "location", "lat", "lon", "operator", "operator_name",
+            "substance", "from_location", "to_location")
+    context = {k: found.get(k) for k in keys if found.get(k) is not None}
+    context["id"] = str(asset_id)
+    label = context["id"]
+    if kind == "pipeline" and context.get("licence"):
+        label = context["licence"]
+    context.update(kind=kind, label=label, formations=[])
+    return context
 
 
 def _is_admin(account):
@@ -327,11 +397,12 @@ def operators():
                                                      "formations": set(), "provinces": set(), "categories": set(),
                                                      "latest": ""})
         p["files"] += 1
-        p["wells"].add(r["well"]["id"])
+        a = _asset(r)
+        p["wells"].add((a.get("kind"), a.get("id")))
         if r.get("formation"):
             p["formations"].add(r["formation"])
-        if r["well"].get("province"):
-            p["provinces"].add(r["well"]["province"])
+        if a.get("province"):
+            p["provinces"].add(a["province"])
         p["categories"].add(r["category"])
         p["latest"] = max(p["latest"], r["uploaded_at"])
     out = []
@@ -348,19 +419,19 @@ def _safe_name(name):
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", base)[:150]
 
 
-def upload(account, well_id, category, access, title, description, formation, file_name, stream):
+def upload(account, asset_id, category, access, title, description, formation, file_name, stream, asset_kind="well"):
     """Save an upload as pending review; returns the record. Raises ValueError for anything the form got wrong."""
     if category not in CATEGORIES:
         raise ValueError(f"Type must be one of {', '.join(CATEGORIES)}")
     if access not in ("public", "private"):
         raise ValueError("Access must be public or private")
-    well = well_context(well_id)
-    if well is None:
-        raise ValueError(f"No well {well_id!r} on the map")
-    formations = well.pop("formations", [])
+    asset = asset_context(asset_kind, asset_id)
+    if asset is None:
+        raise ValueError(f"No {asset_kind} {asset_id!r} on the map")
+    formations = asset.pop("formations", [])
     flags = []
-    if not _same_operator(well, account) and not _is_admin(account):
-        flags.append("The well's licence isn't under this operator in Atlas: check it was theirs for the data's dates")
+    if not _same_operator(asset, account) and not _is_admin(account):
+        flags.append(f"The {asset_kind}'s licence isn't under this operator in Atlas: check it was theirs for the data's dates")
     record_id = uuid.uuid4().hex[:12]
     name = _safe_name(file_name)
     target_dir = os.path.join(folder(), "files", record_id)
@@ -385,8 +456,10 @@ def upload(account, well_id, category, access, title, description, formation, fi
               "category": category, "file_name": name, "size": size, "access": access, "status": "pending",
               "organization": account.get("organization"), "uploaded_by": account.get("name"),
               "uploaded_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "reviewed_at": None, "review_note": "",
-              "flags": flags, "well": well, "formation": chosen_formation or None,
+              "flags": flags, "asset": asset, "formation": chosen_formation or None,
               "stored": f"files/{record_id}/{name}"}
+    if asset_kind == "well":  # well records keep `well` too (Home's Details and older records read it)
+        record["well"] = {k: v for k, v in asset.items() if k != "kind"}
     with _lock:
         records = _load()
         records.append(record)
@@ -460,15 +533,7 @@ def for_well(account, well_id):
     organization (any status or access; the admin sees all), newest first."""
     with _lock:
         records = _load()
-    rows = []
-    for r in records:
-        if str(r["well"].get("id")) != str(well_id):
-            continue
-        open_to_all = r["status"] == "approved" and r["access"] == "public"
-        if open_to_all or r["organization"] == account.get("organization") or _is_admin(account):
-            rows.append(_public(r))
-    rows.sort(key=lambda r: r["uploaded_at"], reverse=True)
-    return rows
+    return for_asset(account, "well", well_id)
 
 
 def _cell(value):

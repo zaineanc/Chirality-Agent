@@ -152,7 +152,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   const benchStatus = React.useMemo(() => scopeStatus(statusState.status, account), [statusState.status, account]);
   // The Data overview and Sources fill the window and never scroll on a wide screen (their panels scroll inside); on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
-  const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents"].includes(page) && !phone;
+  const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents", "shared"].includes(page) && !phone;
   const [lastReport, setLastReport] = useState(null);  // {job's started_at, finished_at, result}: kept across later jobs
   const [seen, setSeen] = useState(null);              // the report the user last opened (its started_at)
 
@@ -255,7 +255,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
           <ErrorBoundary key={page}>
             {page === "report" && <ReportPage report={shownReport} job={shownJob} reportRunning={!demo && reportRunning} />}
             {page === "data" && <DataPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} demoTarget={demo?.operator} />}
-            {page === "shared" && <SharedPage account={account} onShowOnMap={showOnMap} />}
+            {page === "shared" && <SharedPage account={account} operators={status?.target_operators} onShowOnMap={showOnMap} />}
             {page === "benchmarks" && <BenchmarkPage status={benchStatus} dataVersion={dataVersion} account={account} onShowOnMap={showOnMap}
               tour={benchTour} />}
             {page === "incidents" && <IncidentsPage status={status} dataVersion={dataVersion} />}
