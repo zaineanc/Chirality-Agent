@@ -340,11 +340,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 640px) {
   .landing-row { grid-template-columns: 1fr !important; }
 }
-/* the front page's motion: on load the horizon rises, then the headline, the line, the buttons and the app's screenshot
+/* the front page's motion: on load the map backdrop fades in, then the headline, the line, the buttons and the app's screenshot
    come up in turn; each feature fades up once as it comes into view (.landing-reveal + .is-in, LandingPage.js useReveal) */
 @keyframes landing-up { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
-@keyframes landing-horizon { from { opacity: 0; transform: translateY(48px); } to { opacity: 1; transform: none; } }
-.landing-hero svg { animation: landing-horizon 1300ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes landing-backdrop { from { opacity: 0; transform: scale(1.03); } to { opacity: 1; transform: none; } }
+/* the backdrop's collage on a phone: only the two corner screenshots (AppBackdrop) */
+@media (max-width: 640px) { .backdrop-shot-extra { display: none; } }
+.landing-hero .app-backdrop { animation: landing-backdrop 1400ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 .landing-in { animation: landing-up 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: 150ms; }
 .landing-in-2 { animation-delay: 280ms; }
 .landing-in-3 { animation-delay: 410ms; }
@@ -353,7 +355,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   transition: opacity 700ms ease, transform 800ms cubic-bezier(0.2, 0.7, 0.2, 1); }
 .landing-reveal.is-in { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) {
-  .landing-hero svg, .landing-in { animation: none !important; }
+  .landing-hero .app-backdrop, .landing-in { animation: none !important; }
   .landing-reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
 }
 

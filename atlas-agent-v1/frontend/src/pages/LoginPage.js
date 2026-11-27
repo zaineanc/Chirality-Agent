@@ -3,7 +3,7 @@ import { getAccounts } from "../api/client";
 import { C, R, ui } from "../styles/theme";
 import Logo from "../components/common/Logo";
 import ThemeToggle from "../components/common/ThemeToggle";
-import HorizonBackdrop from "../components/common/HorizonBackdrop";
+import AppBackdrop from "../components/common/AppBackdrop";
 import Icon from "../components/common/Icon";
 import { ChevronLeft } from "lucide-react";
 
@@ -27,7 +27,7 @@ export default function LoginPage({ onSignIn, onBack = null }) {
 
   return (
     <div style={s.page}>
-      <HorizonBackdrop />
+      <AppBackdrop layout="login" />
       {onBack && <button type="button" style={s.back} onClick={onBack}><Icon as={ChevronLeft} />Atlas</button>}
       <div style={s.toggle}><ThemeToggle /></div>
       <div style={s.card}>

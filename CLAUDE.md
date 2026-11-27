@@ -256,6 +256,13 @@ need a `RUN_LABELS` entry.
   Operators / Benchmarks / Transfers with a time-left bar, the text beside one 16:10 frame (screenshots cross-fade), ‹ › with
   n / 4, ← → keys, swipe; moves on every 7 s, pauses on hover / focus, never with reduced motion; the footer's Atlas links
   open it on a slide (`slide:N`). Phone: the slide stacks, the four tabs stay on one row.
+  Then **the hero's and sign-in page's backdrop is a collage of Atlas's screenshots** (user, 2026-11-27):
+  `components/common/AppBackdrop.js` (`layout` hero / login): a solid `--bg` with four framed front-page shots
+  (benchmarks, operators, transfers, app; never the satellite `map-*` shot, which would need its CC BY-NC-SA credit)
+  overlapping off the edges at 55% opacity, the middle cleared by a radial wash (hero: the foot fades into the page);
+  its own z-index 0 layer under the text / card; a phone shows only two (`.backdrop-shot-extra`); fades in on load.
+  HorizonBackdrop is no longer used (file and `--horizon-*` tokens kept). Open: the carousel's Map slide uses the
+  satellite `map-*` shot (needs a credit or a retake on the plain base map).
 - **Mock sign-in (2026-11-16, demo only, not security):** `pages/LoginPage.js` comes after the front page (nothing loads until an
   account is picked; not kept across reloads); accounts in `business_context/demo_accounts.json` (git-ignored: it names a
   target operator; example `_example_demo_accounts.json`). Every call sends `X-Atlas-Account`; `routes/auth.py` refuses

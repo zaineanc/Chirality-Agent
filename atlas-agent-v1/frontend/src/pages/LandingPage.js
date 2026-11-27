@@ -4,7 +4,7 @@ import { ArrowUpRight, ChevronDown, ChevronLeft } from "lucide-react";
 import Icon from "../components/common/Icon";
 import Logo from "../components/common/Logo";
 import ThemeToggle from "../components/common/ThemeToggle";
-import HorizonBackdrop from "../components/common/HorizonBackdrop";
+import AppBackdrop from "../components/common/AppBackdrop";
 import { useTheme } from "../hooks/useTheme";
 import FeatureCarousel from "../components/landing/FeatureCarousel";
 
@@ -153,7 +153,7 @@ function Front({ theme, onSignIn, slide, onSlide }) {
   return (
     <>
       <section style={s.hero} className="landing-hero" aria-labelledby="landing-title">
-        <HorizonBackdrop />
+        <AppBackdrop layout="hero" />
         <div style={s.heroText}>
           <h1 id="landing-title" style={s.title} className="landing-in">Western Canada's oil and gas data, on one map.</h1>
           <p style={s.lead} className="landing-in landing-in-2">
@@ -280,7 +280,8 @@ const s = {
   home: { background: "none", border: "none", padding: 0, cursor: "pointer" },
   barEnd: { display: "flex", alignItems: "center", gap: 14 },
   barButton: { padding: "6px 16px" },
-  // the hero: the copy centred in the sky, the provinces' horizon along its foot; the app's screenshot rises out of it
+  // the hero: the copy centred over a collage of Atlas's screenshots (AppBackdrop), its middle clear; the app's framed
+  // screenshot rises out of its foot
   // the copy in the sky, room under it for the land; the screenshot overlaps only the land
   hero: { position: "relative", overflow: "hidden", display: "flex", justifyContent: "center" },
   heroText: { position: "relative", maxWidth: 780, padding: `clamp(48px, 10vh, 104px) ${GUTTER}px 230px`, display: "flex",
