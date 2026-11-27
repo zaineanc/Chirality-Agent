@@ -3,9 +3,10 @@ import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import Icon from "../common/Icon";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import { getSharingAssets } from "../../api/client";
-import { C, ui, styleIf } from "../../styles/theme";
+import { C, FONT_DISPLAY, ui, styleIf } from "../../styles/theme";
 import { BOE_D } from "../../utils/rate";
 import AssetPanel from "./AssetPanel";
+import OperatorPicker from "./OperatorPicker";
 import { count, titleCase } from "./format";
 
 // The Shared page's Assets view: the operator's wells, facilities and pipelines as the public data has them today, one
@@ -32,7 +33,8 @@ const COLUMNS = {
   wells: [["label", "Licence", r => r.licence], ["location", "Location", r => r.location],
           ["field", "Field", r => titleCase(r.field)], ["formation", "Formation", r => r.formation],
           ["province", "Prov.", r => r.province], ["group", "Status", r => groupWord(r.group)],
-          ["boe_day", BOE_D, r => numberOr(r.boe_day, whole)], ["files", "Files", r => filesCell(r.files)]],
+          ["boe_day", BOE_D, r => numberOr(r.boe_day, whole)], ["uwi", "UWI", r => r.uwi],
+          ["files", "Files", r => filesCell(r.files)]],
   facilities: [["licence", "Facility", r => r.licence], ["name", "Name", r => r.name], ["type", "Type", r => r.type],
                ["location", "Location", r => r.location], ["province", "Prov.", r => r.province],
                ["group", "Status", r => r.status], ["files", "Files", r => filesCell(r.files)]],
@@ -42,6 +44,20 @@ const COLUMNS = {
               ["files", "Files", r => filesCell(r.files)]]
 };
 const NUMERIC = new Set(["boe_day", "length_m", "files"]);
+// what each kind's search matches (sharing_assets._search), and the row fields its example is made of
+const SEARCH = {
+  wells: { words: "Licence, location or UWI", label: "licence, location or UWI", fields: ["licence", "location", "uwi"] },
+  facilities: { words: "Facility ID, name or location", label: "facility ID, name or location",
+                fields: ["licence", "location", "name"] },
+  pipelines: { words: "Licence", label: "licence", fields: ["licence"] }
+};
+// "e.g. 0518429, 15-12-041-12W5 or 102/16-24-041-12W5/00" from a row of the kind (its words when there is none)
+function searchHint(kind, row) {
+  const values = (row && SEARCH[kind].fields.map(f => row[f]).filter(Boolean)) || [];
+  if (!values.length) return SEARCH[kind].words;
+  if (values.length === 1) return `e.g. ${values[0]}`;
+  return `e.g. ${values.slice(0, -1).join(", ")} or ${values[values.length - 1]}`;
+}
 function numberOr(value, format) {
   if (value == null) return "";
   return format(value);
@@ -70,6 +86,10 @@ export default function AssetsView({ account, operators, version, onChanged, onS
   const [error, setError] = useState(null);
   const [picked, setPicked] = useState(null);
   const asked = useRef(0);
+  const pickedOperator = useRef(false);   // the admin chose one (else the first on the list, once the list arrives)
+  useEffect(() => {
+    if (admin && !pickedOperator.current && !operator && operators?.length) setOperator(operators[0].name);
+  }, [admin, operators, operator]);
 
   useEffect(() => {  // the licence search waits for a pause in typing
     const timer = setTimeout(() => setQ(text.trim()), 250);
@@ -77,6 +97,8 @@ export default function AssetsView({ account, operators, version, onChanged, onS
   }, [text]);
   useEffect(() => { setPage(0); }, [kind, q, filters, rate, files, sort, operator]);
   useEffect(() => {
+    // the admin waits for the target list (then opens on its first operator) unless it chose every operator itself
+    if (admin && !operator && !pickedOperator.current) return;
     const id = ++asked.current;
     const params = { kind, q, files, page, ...filters };
     if (kind === "wells") params.rate = rate;  // the Rate filter is the wells' own
@@ -116,6 +138,12 @@ export default function AssetsView({ account, operators, version, onChanged, onS
   const targets = [operator].filter(Boolean);
   const columns = COLUMNS[kind];
   const rows = data?.rows || [];
+  // each kind's example comes from the first row it showed (kept, so it doesn't change with the page or sort)
+  const examples = useRef({});
+  if (data && data.kind === kind && rows[0] && !examples.current[kind]) {  // a row with every part, else the first
+    examples.current[kind] = rows.find(r => SEARCH[kind].fields.every(f => r[f])) || rows[0];
+  }
+  const hint = searchHint(kind, examples.current[kind]);
   const options = data?.options || {};
 
   let first = 0, last = 0;
@@ -128,13 +156,18 @@ export default function AssetsView({ account, operators, version, onChanged, onS
 
   return (
     <div style={s.view}>
-      <div style={s.kinds}>
-        {admin && (
-          <select style={s.operator} value={operator} onChange={e => { setOperator(e.target.value); setPicked(null); }}
-            aria-label="Operator">
-            {(operators || []).map(o => <option key={o.name} value={o.name}>{o.name}</option>)}
-          </select>
+      <div style={s.operatorRow}>
+        {admin && !operators?.length && <span style={s.ownLabel}>Loading operators…</span>}
+        {admin && operators?.length > 0 && (
+          <OperatorPicker value={operator} allLabel="All operators"
+            options={(operators || []).map(o => [o.name, o.name])}
+            onChange={v => { pickedOperator.current = true; examples.current = {}; setOperator(v); setPicked(null); }} />
         )}
+        {!admin && (
+          <span style={s.own}><span style={s.ownLabel}>Operator</span><b style={s.ownName}>{operator}</b></span>
+        )}
+      </div>
+      <div style={s.kinds}>
         <div style={s.kinds} role="tablist" aria-label="Kind">
         {KINDS.filter(([k]) => !data || data.counts[k] > 0 || k === kind).map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => pickKind(k)}
@@ -150,7 +183,7 @@ export default function AssetsView({ account, operators, version, onChanged, onS
         <label style={s.search} htmlFor="asset-search">
           <Icon as={Search} />
           <input id="asset-search" style={s.searchInput} value={text} onChange={e => setText(e.target.value)}
-            placeholder="Licence" autoComplete="off" />
+            placeholder={hint} aria-label={`Search by ${SEARCH[kind].label}`} autoComplete="off" />
           {text && <button type="button" style={s.clearIcon} onClick={() => setText("")} aria-label="Clear the search">
             <Icon as={X} /></button>}
         </label>
@@ -262,12 +295,15 @@ function emptyText(data, filteredOn) {
 const s = {
   view: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10 },
   kinds: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" },
-  operator: { ...ui.input, height: 34, padding: "0 10px", fontSize: 13, marginRight: 8, maxWidth: 280 },
+  operatorRow: { display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" },
+  own: { display: "inline-flex", alignItems: "center", gap: 10 },
+  ownLabel: { fontSize: 13, color: C.muted },
+  ownName: { fontFamily: FONT_DISPLAY, fontSize: 20, color: C.text },
   kind: { ...ui.chip, display: "inline-flex", alignItems: "baseline", gap: 8, padding: "6px 12px", fontSize: 13.5 },
   kindOn: ui.chipOn,
   kindCount: { fontVariantNumeric: "tabular-nums", fontSize: 12.5, opacity: 0.75 },
   tools: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  search: { flex: "1 1 200px", maxWidth: 280, display: "flex", alignItems: "center", gap: 8, ...ui.input, padding: "0 10px",
+  search: { flex: "1 1 260px", maxWidth: 400, display: "flex", alignItems: "center", gap: 8, ...ui.input, padding: "0 10px",
             height: 34, color: C.muted, minWidth: 0, boxSizing: "border-box" },
   searchInput: { flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", color: C.text,
                  fontFamily: "inherit", fontSize: 13.5 },

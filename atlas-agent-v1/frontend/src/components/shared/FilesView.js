@@ -1,8 +1,9 @@
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Box, Download, MapPin, X } from "lucide-react";
+import { AlertTriangle, Box, Download, MapPin, Search, X } from "lucide-react";
 import Icon from "../common/Icon";
 import FillTable from "../data/FillTable";
+import OperatorPicker from "./OperatorPicker";
 import { fileName } from "../data/DataTable";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import lazyWithReload from "../../utils/lazyWithReload";
@@ -13,7 +14,9 @@ import {
   ACCESS_WORD, KIND_WORD, STATUS_WORD, assetName, assetOf, day, download, fileSize, mapRequestFor, titleCase
 } from "./format";
 
-// The Shared page's file lists, one table each (search, filters, CSV from DataTable), a row's Open showing it beside:
+// The Shared page's file lists, one table each under the same filter bar as Assets (search titles and assets; Asset,
+// Type, Status, Access, Province, Formation, each only with more than one value; Columns and CSV from DataTable), a
+// row's Open showing it beside:
 //   files   — the organization's uploads, any status or access: Remove, and Chirality's note;
 //   library — approved public files from every operator: Download, Map, 3D when Atlas has the well's workbook;
 //   review  — the admin's queue: flags to check, a note, Reject / Approve.
@@ -37,6 +40,34 @@ const COLUMN = {
   date: { key: "date", label: "Date", value: f => (f.uploaded_at || "").slice(0, 10) },
   flags: { key: "flags", label: "Flags", value: f => (f.flags || []).length || null, digits: 0 }
 };
+// the filter bar's selects: [key, label, the file's value, the value's word]
+const FILTERS = [
+  ["kind", "Asset", f => asset(f).kind, v => KIND_WORD[v] || v],
+  ["type", "Type", f => f.category, v => v],
+  ["status", "Status", f => f.status, v => STATUS_WORD[v] || v],
+  ["access", "Access", f => f.access, v => ACCESS_WORD[v] || v],
+  ["province", "Province", f => asset(f).province, v => v],
+  ["formation", "Formation", f => f.formation, v => v]
+];
+// what the search looks through: the title, what it holds, the file, and its asset's licence, name, location and UWIs
+const plain = text => String(text || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+function searchText(f) {
+  const a = asset(f);
+  const words = [f.title, f.description, f.file_name, f.category, f.formation, f.organization, a.licence, a.label, a.id,
+                 a.name, a.location, a.field, ...(a.uwis || [])].filter(Boolean);
+  return { words: words.join(" ").toLowerCase(), plain: words.map(plain).join(" ") };
+}
+function matches(f, text) {
+  const needle = text.trim().toLowerCase();
+  if (!needle) return true;
+  const hay = searchText(f);
+  if (needle.split(/\s+/).every(word => hay.words.includes(word))) return true;
+  const code = plain(needle);
+  return code.length > 2 && hay.plain.includes(code);   // a licence, location or UWI in any spelling
+}
+const SEARCH_HINT = { files: "Title, licence, location or UWI", library: "Title, operator, licence or location",
+                      review: "Title, operator, licence or location" };
+
 const COLUMNS = {
   files: ["title", "type", "kind", "asset", "formation", "province", "access", "status", "date"],
   library: ["title", "type", "operator", "kind", "asset", "formation", "province", "date"],
@@ -50,6 +81,10 @@ export default function FilesView({ mode, version, onChanged, onShowOnMap }) {
   const [openId, setOpenId] = useState(null);
   const [wells3d, setWells3d] = useState(() => new Set());
   const [open3d, setOpen3d] = useState(null);
+  const [operator, setOperator] = useState("");   // Library and Review: one operator's files ("" = every one)
+  const [text, setText] = useState("");
+  const [picks, setPicks] = useState({});   // the filter bar's choices, {key: value}
+  useEffect(() => { setText(""); setPicks({}); setOperator(""); setOpenId(null); }, [mode]);
   useEffect(() => {
     getSharedFiles(SCOPE[mode]).then(r => { setRows(r); setError(null); }).catch(e => setError(e.message));
   }, [mode, version]);
@@ -65,14 +100,52 @@ export default function FilesView({ mode, version, onChanged, onShowOnMap }) {
   if (error) return <div style={ui.alert}>{error}</div>;
   if (!rows) return <div style={ui.muted}>Loading…</div>;
   if (!rows.length) return <div style={s.empty}>{EMPTY[mode]}</div>;
-  const opened = rows.find(f => f.id === openId) || null;
+  const organizations = [...new Set(rows.map(f => f.organization))].sort();
+  const pickable = mode !== "files" && organizations.length > 1;
+  let mine = rows;
+  if (pickable && operator) mine = rows.filter(f => f.organization === operator);
+  // each select offers the values of the files the other choices keep, and shows only with more than one
+  const keep = (f, except) => FILTERS.every(([key, , value]) => key === except || !picks[key] || value(f) === picks[key]);
+  const selects = FILTERS.map(([key, label, value, word]) => {
+    const values = [...new Set(mine.filter(f => keep(f, key) && matches(f, text)).map(value).filter(Boolean))].sort();
+    return { key, label, values, word };
+  }).filter(x => x.values.length > 1 || picks[x.key]);
+  const shownRows = mine.filter(f => keep(f, null) && matches(f, text));
+  const filteredOn = Boolean(text.trim() || Object.values(picks).some(Boolean));
+  const pick = (key, value) => setPicks(p => ({ ...p, [key]: value }));
+  const opened = shownRows.find(f => f.id === openId) || null;
   let bodyStyle = s.body;
   if (opened && !phone) bodyStyle = { ...s.body, gridTemplateColumns: "minmax(0, 1fr) 380px" };
   return (
-    <div style={bodyStyle}>
+    <div style={s.view}>
+      {pickable && (
+        <OperatorPicker value={operator} allLabel="All operators" onChange={setOperator}
+          options={organizations.map(o => [o, titleCase(o)])} />
+      )}
+      <div style={s.tools} role="search">
+        <label style={s.search} htmlFor="file-search">
+          <Icon as={Search} />
+          <input id="file-search" style={s.searchInput} value={text} onChange={e => setText(e.target.value)}
+            placeholder={SEARCH_HINT[mode]} aria-label={`Search by ${SEARCH_HINT[mode].toLowerCase()}`} autoComplete="off" />
+          {text && <button type="button" style={s.clearIcon} onClick={() => setText("")} aria-label="Clear the search">
+            <Icon as={X} /></button>}
+        </label>
+        {selects.map(({ key, label, values, word }) => (
+          <select key={key} style={s.select} value={picks[key] || ""} aria-label={label}
+            onChange={e => pick(key, e.target.value)}>
+            <option value="">{label}: All</option>
+            {values.map(v => <option key={v} value={v}>{word(v)}</option>)}
+          </select>
+        ))}
+        {filteredOn && <button type="button" style={s.clear} onClick={() => { setText(""); setPicks({}); }}>Clear</button>}
+      </div>
+      <div style={bodyStyle}>
       <div style={s.tableBox}>
-        <FillTable fill={!phone} key={mode} columns={columns} rows={rows} collapsible={false}
-          file={fileName("shared", mode)} />
+        {!shownRows.length && <div style={s.empty}>No file matches. Clear the filters or search another title.</div>}
+        {shownRows.length > 0 && (
+          <FillTable fill={!phone} key={`${mode}|${operator}`} columns={columns} rows={shownRows} collapsible={false}
+            simple file={fileName("shared", mode, operator)} />
+        )}
       </div>
       {opened && (
         <FilePanel file={opened} mode={mode} phone={phone} wells3d={wells3d} onClose={() => setOpenId(null)}
@@ -83,6 +156,7 @@ export default function FilesView({ mode, version, onChanged, onShowOnMap }) {
           <Well3DView id={open3d.id} name={open3d.name || open3d.label} onClose={() => setOpen3d(null)} />
         </Suspense>
       )}
+      </div>
     </div>
   );
 }
@@ -169,6 +243,16 @@ function FilePanel({ file, mode, phone, wells3d, onClose, onChanged, onShowOnMap
 }
 
 const s = {
+  view: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 12 },
+  // the filter bar, as the Assets tab's
+  tools: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  search: { flex: "1 1 260px", maxWidth: 400, display: "flex", alignItems: "center", gap: 8, ...ui.input, padding: "0 10px",
+            height: 34, color: C.muted, minWidth: 0, boxSizing: "border-box" },
+  searchInput: { flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", color: C.text,
+                 fontFamily: "inherit", fontSize: 13.5 },
+  clearIcon: { background: "none", border: "none", color: C.muted, cursor: "pointer", padding: 2, display: "inline-flex" },
+  select: { ...ui.input, height: 34, padding: "0 8px", fontSize: 13, cursor: "pointer", maxWidth: 200, minWidth: 0 },
+  clear: { ...ui.linkBtn, fontSize: 13 },
   body: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 20 },
   tableBox: { minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column" },
   empty: { padding: "28px 0", color: C.muted, fontSize: 13.5, borderTop: `1px solid ${C.line}` },

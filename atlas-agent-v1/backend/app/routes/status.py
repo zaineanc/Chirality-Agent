@@ -82,6 +82,8 @@ def _warm_pages(version=None):
             _well_transfers()
             from ..pages.acquisitions import _asset_tables
             _asset_tables()  # and its Facilities and Pipelines tabs (~10 s more)
+            from ..pages.sharing_assets import warm as warm_assets
+            warm_assets()  # and the Shared page's Assets view (wells' UWIs, pipelines' licences: ~17 s)
         except Exception as e:
             print(f"[web] Map table extras not prepared: {e}")
     threading.Thread(target=warm, daemon=True).start()

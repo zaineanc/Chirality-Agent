@@ -39,6 +39,7 @@ def _cache():
               "lat": np.array([52.0, 52.01, 52.1, 52.11, 56.0, 56.01])}
     return {"wells": wells, "facilities": facilities, "pipelines": pipelines, "pipe_points": points,
             "asset_licences": {"1": "12345-1", "2": "999-2", "000000027-1": "000000027-1"},
+            "asset_uwis": {"AB-0523679": ["100010100115W400", "100010100115W402"], "BC-100": ["200A001B094A0100"]},
             "operators": {"A001": ("Alpha Energy Ltd.",), "B002": ("Beta Oil Corp.",)}}
 
 
@@ -66,6 +67,19 @@ def test_licence_search_ignores_leading_zeros(cache):
     from backend.app.pages.sharing_assets import assets
     assert _ids(assets({"A001"}, "wells", q="523679")) == ["AB-0523679"]
     assert _ids(assets({"A001"}, "pipelines", q="12345")) == ["1"]
+
+
+def test_search_by_location_or_uwi_in_any_spelling(cache):
+    from backend.app.pages.sharing_assets import assets
+    for text in ("02-02-002-02W5", "020200202w5"):
+        assert _ids(assets(None, "wells", q=text)) == ["AB-0000002"]
+    for text in ("100/01-01-001-15W4/02", "100010100115W402", "01-01-001-15W4"):
+        assert _ids(assets(None, "wells", q=text)) == ["AB-0523679"]
+    assert assets(None, "wells", q="100010100115W402")["rows"][0]["uwi"] == "100/01-01-001-15W4/02"
+    row = assets(None, "wells", q="200A001B094A0100")["rows"][0]
+    assert row["id"] == "BC-100" and row["uwi"] == "200/A-001-B/094-A-01/00"
+    assert assets(None, "wells", q="0523679")["rows"][0]["uwis"] == ["100/01-01-001-15W4/00", "100/01-01-001-15W4/02"]
+    assert _ids(assets(None, "facilities", q="01-01-001-01W5")) == ["ABBT001"]
 
 
 def test_filters_cascade_and_apply_to_their_kind(cache):

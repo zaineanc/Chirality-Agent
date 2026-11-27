@@ -94,6 +94,7 @@ function factsOf(a, statusWord) {
   const add = (label, value) => { if (value != null && value !== "") rows.push([label, value]); };
   add("Province", a.province);
   add("Location", a.location);
+  add("UWI", (a.uwis || []).join(", ") || a.uwi);
   if (a.kind === "well") {
     add("Field", titleCase(a.field));
     add("Formation", a.formation);

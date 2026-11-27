@@ -49,6 +49,11 @@ def _build_frame(d, kind):
     frame = d[kind]
     columns = COLUMNS[kind]
     out = pd.DataFrame({key: frame[column].values for key, column in columns.items()})
+    if kind == "wells":  # the well's UWIs (one per event): searched, the first one shown
+        uwis = _well_uwis(d)
+        lists = [uwis.get(i, []) for i in out["id"].astype(str)]
+        out["uwis"] = [[_formatted(u) for u in found] for found in lists]
+        out["uwi"] = [first_or_none(found) for found in out["uwis"]]
     if kind == "pipelines":
         # the licence each segment is filed under (the cache holds segment ids only), and where it starts: its first
         # route point (rows without a route have none)
@@ -62,6 +67,7 @@ def _build_frame(d, kind):
         lat[has] = points["lat"][first[has]]
         lon[has] = points["lon"][first[has]]
         out["lat"], out["lon"] = lat, lon
+    out["hay"] = _hay(out)
     return out
 
 
@@ -78,6 +84,53 @@ def _licences(d):
     return d["asset_licences"]
 
 
+def first_or_none(values):
+    if values:
+        return values[0]
+    return None
+
+
+def _formatted(raw):
+    """A raw UWI as it's written ("100/01-01-001-15W4/00"; anything else as it is)."""
+    from .acquisitions import format_uwi
+    return format_uwi(raw) or raw
+
+
+def _well_uwis(d):
+    """{map well id: [raw UWI, ...]} once per map cache: AB / SK from the map's well events (Petrinex's well id = "ABWI" /
+    "SKWI" + the UWI), BC from BCER's production (one per WA number and event)."""
+    if "asset_uwis" not in d:
+        found = {}
+        events = d["events"]
+        for well_id, province, licence in zip(events.well_id, events.province, events.licence_number):
+            text = str(well_id or "")
+            if text[:4] in ("ABWI", "SKWI"):
+                found.setdefault(map_data.map_id(province, licence), []).append(text[4:])
+        from sqlalchemy import select
+        from ...db import bc_well_production, get_engine
+        b = bc_well_production.c
+        with get_engine().connect() as conn:
+            rows = conn.execute(select(b.wa_num, b.uwi).distinct()).all()
+        for wa, uwi in rows:
+            if wa and uwi:
+                found.setdefault(map_data.map_id("BC", wa), []).append(str(uwi))
+        d["asset_uwis"] = {k: sorted(set(v)) for k, v in found.items()}
+    return d["asset_uwis"]
+
+
+def _plain_text(value):
+    """Letters and digits only, upper case: "100/01-01-001-15W4/00" and "100010100115W400" read the same."""
+    return "".join(ch for ch in str(value or "").upper() if ch.isalnum())
+
+
+def _matching_uwi(uwis, q):
+    """The first of a well's UWIs that holds the search text (letters and digits only), or None."""
+    text = _plain_text(q)
+    if not text or not uwis:
+        return None
+    return next((u for u in uwis if text in _plain_text(u)), None)
+
+
 def _owned(frame, codes):
     """The rows the company group holds (None = every operator's); rows with no operator code are nobody's."""
     keep = np.array(frame["operator"].notna().values, dtype=bool)
@@ -86,17 +139,28 @@ def _owned(frame, codes):
     return frame[keep]
 
 
+def _hay(frame):
+    """Each row's searchable text (licence, id, location, name, UWIs) as letters and digits, built with the frame."""
+    hay = frame["licence"].map(_plain_text) + " " + frame["id"].map(_plain_text)
+    if "location" in frame:  # wells and facilities: their location and name (Alberta facilities have no location in
+        # the map's data, but their names usually carry it: "Niton 08-23-055-11w5 Oswb")
+        hay = hay + " " + frame["location"].map(_plain_text) + " " + frame["name"].map(_plain_text)
+    if "uwis" in frame:
+        hay = hay + " " + frame["uwis"].map(lambda found: " ".join(_plain_text(u) for u in found))
+    return hay.values
+
+
 def _search(frame, q):
-    """Rows whose licence or id holds the text (case-insensitive), or whose licence digits hold the text's digits
-    (so "523679" finds "0523679")."""
-    text = str(q or "").strip().lower()
+    """Rows whose licence, id, location or UWI holds the text, compared on letters and digits only (so
+    "01-01-001-15W4", "100/01-01-001-15W4/00" and "100010100115W400" all find the same well), or whose licence digits
+    hold the text's digits (so "523679" finds "0523679")."""
+    text = _plain_text(q)
     if not text:
         return frame
-    licence = frame["licence"].astype(str).str.lower()
-    hit = licence.str.contains(text, regex=False) | frame["id"].astype(str).str.lower().str.contains(text, regex=False)
+    hit = frame["hay"].str.contains(text, regex=False)
     digits = _digits(text)
-    if digits:
-        hit |= licence.map(_digits).str.contains(digits.lstrip("0") or "0", regex=False)
+    if digits and digits == text:
+        hit |= frame["licence"].astype(str).map(_digits).str.contains(digits.lstrip("0") or "0", regex=False)
     return frame[hit.values]
 
 
@@ -186,9 +250,12 @@ def assets(codes, kind, q=None, province=None, field=None, formation=None, rate=
     chunk = frame.iloc[page * size:(page + 1) * size]
     rows = []
     for record in chunk.to_dict("records"):
-        row = {k: _cell(v) for k, v in record.items()}
+        row = {k: _cell(v) for k, v in record.items() if k != "hay"}
         row["kind"] = asset_kind
         row["id"] = str(row["id"])
+        matched = _matching_uwi(row.get("uwis"), q)
+        if matched:  # a search that hit one of the well's UWIs shows that one
+            row["uwi"] = matched
         rows.append(row)
     return {"kind": kind, "counts": counts, "total": total, "page": page, "pages": pages, "size": size, "rows": rows,
             "options": options}
@@ -198,3 +265,10 @@ def empty(kind):
     """What an operator with no assets in Atlas sees."""
     return {"kind": kind, "counts": {k: 0 for k in KINDS}, "total": 0, "page": 0, "pages": 1, "size": PAGE, "rows": [],
             "options": {}}
+
+
+def warm():
+    """Build every kind's frame now (the server's start-up warm-up), so the first Assets page doesn't wait."""
+    d = map_data._data()
+    for kind in KINDS:
+        _frame(d, kind)

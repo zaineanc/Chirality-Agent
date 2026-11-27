@@ -645,6 +645,15 @@ need a `RUN_LABELS` entry.
   a request. Tests `tests/test_sharing_assets.py`, `test_sharing.py`. Checked on the copy (Vermilion 2,622 wells, 1,422
   facilities, 2,008 pipelines): search, filters, uploads to a well and a facility, review, Map from a suspended well and a
   pipeline, phone and dark; build clean.
+  Then **operator picker and location / UWI search** (user): `components/shared/OperatorPicker.js` = the operator in large
+  type over a hairline with a chevron, opening a panel with "Type to narrow" and every operator in up to 3 columns (2 under
+  600 px; no scroll; Enter picks the first match); the admin's Assets (+ "All operators"; waits for the target list, then
+  opens on its first operator, so it never starts on the 661k-well view) and Library / Review (filters by uploader); a
+  member sees its operator's name in the same place. The Assets search ("Licence, location or UWI") compares letters and
+  digits only against licence, id, location and every UWI (`d["asset_uwis"]`: AB / SK from the map's well events, BC from
+  bc_well_production; built at start by `sharing_assets.warm()` in the status warm-up, ~15 s), so "01-01-001-15W4",
+  "100/01-01-001-15W4/00" and "100010100115W400" find the same well; wells gain a UWI column (the matched UWI when the
+  search hit one) and the panel lists every UWI.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

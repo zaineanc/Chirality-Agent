@@ -68,8 +68,9 @@ function stickyClass(index) {
   return undefined;
 }
 
+// simple: no search box or Filter button (the page filters the rows itself; Columns and the CSV stay)
 export default function DataTable({ columns, rows, file, newestFirst = false, actions = null, collapsible = true,
-                                    height = 360 }) {
+                                    height = 360, simple = false }) {
   const [opened, setOpen] = useState(false);
   const open = opened || !collapsible;
   const [search, setSearch] = useState("");
@@ -234,12 +235,16 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
         <>
           <div style={s.tools}>
           <div style={s.toolbar}>
-            <input type="search" style={s.search} value={search} placeholder="Search"
-              onChange={e => { setSearch(e.target.value); setPage(0); }} aria-label="Search the table" />
-            <button type="button" data-filter-trigger
-              style={{ ...s.tool, ...ui.iconRow, ...(editing === "new" && s.on) }}
-              onClick={() => toggleEditing("new")} aria-expanded={editing === "new"}>
-              <Icon as={ListFilter} />Filter</button>
+            {!simple && (
+              <input type="search" style={s.search} value={search} placeholder="Search"
+                onChange={e => { setSearch(e.target.value); setPage(0); }} aria-label="Search the table" />
+            )}
+            {!simple && (
+              <button type="button" data-filter-trigger
+                style={{ ...s.tool, ...ui.iconRow, ...(editing === "new" && s.on) }}
+                onClick={() => toggleEditing("new")} aria-expanded={editing === "new"}>
+                <Icon as={ListFilter} />Filter</button>
+            )}
             {tableColumns.length > 1 && (
               <button type="button" data-filter-trigger
                 style={{ ...s.tool, ...ui.iconRow, ...(editing === "columns" && s.on) }}
