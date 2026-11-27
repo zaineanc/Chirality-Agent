@@ -34,7 +34,7 @@ profile and target list: `business_context/README.md`. Full history of every cha
 ## First build: setup tasks to do for a new team member (added 2026-10-05, user asked)
 When someone works in a fresh clone, do these for them, in order, without waiting to be asked. A fresh clone has no
 `atlas-agent-v1/.env`, no `atlas-agent-v1/.venv` or no `atlas-agent-v1/data/metafor.db`. The root `README.md`
-(sections 1–5) is the same procedure for people doing it by hand, with troubleshooting in its section 9. Say in one
+(sections 1–5) is the same procedure for people doing it by hand, with troubleshooting in its section 6. Say in one
 line what each step does as you go; these tasks only make setup easier.
 1. **Check prerequisites:**
    - Python 3.11–3.13, Node 18+ with npm, and git;
@@ -654,6 +654,21 @@ need a `RUN_LABELS` entry.
   bc_well_production; built at start by `sharing_assets.warm()` in the status warm-up, ~15 s), so "01-01-001-15W4",
   "100/01-01-001-15W4/00" and "100010100115W400" find the same well; wells gain a UWI column (the matched UWI when the
   search hit one) and the panel lists every UWI.
+  Then the Assets search's **placeholder follows the kind** ("e.g. <licence>, <location> or <UWI>" from the kind's first
+  row with every part, kept per kind and reset with the operator; facilities "Facility ID, name or location": the search
+  also reads well and facility names, since Alberta facilities have no location in the map's data but their names carry
+  it), and **Files / Library / Review got the Assets filter bar** (`FilesView`): a search over title, description, file,
+  operator and the asset's licence, name, location and UWIs (any spelling), and Asset / Type / Status / Access / Province
+  / Formation selects (each only with 2+ values among what the others keep); the table's own search and Filter are hidden
+  (`DataTable simple`; Columns and CSV stay).
+
+- 2026-11-27: **Every README rewritten concise** (user): root 272 → 102 lines (setup 1–5, troubleshooting 6, handover
+  rules), `atlas-agent-v1/README.md` 617 → 179 (menu, app, report, error codes, data and terms, storage, company
+  database, tests, layout, code style, adding a source, limits), `backend/pipeline/README.md` 521 → 86 (the update's
+  13 steps in `run_update.py` order, the source contract, every source's tables, gold rules; old `pipeline/update.py` /
+  `sources/` paths fixed), `business_context/README.md` 121 → 31 (one operator per report, `demo_accounts.json`),
+  `reference/README.md` 26 → 24. Outdated claims removed (BC-only map page, two operators per report, the old
+  LLM_MODEL). `alerts.py` / `connection.py` still point at its "Error codes" / "Company database" sections.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use
