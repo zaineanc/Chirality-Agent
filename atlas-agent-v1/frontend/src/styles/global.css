@@ -359,25 +359,37 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .landing-reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
 }
 
-/* the front page's feature carousel (components/landing/FeatureCarousel.js): the shown screenshot fades in over the
-   others, its text comes up, the active tab's bar fills over the time a slide shows (paused with the carousel); on a
-   narrow screen the screenshot goes under the text; reduced motion: no fade, no bar */
-.carousel-shot { opacity: 0; transition: opacity 600ms ease; }
-.carousel-shot.is-on { opacity: 1; }
+/* the front page's feature carousel (components/landing/FeatureCarousel.js), a looping cover flow: the window in front,
+   the ones before and after behind it to the left and right (smaller, dimmed; a click brings one forward), the rest
+   behind the middle; every move slides them round the loop. Its words come up, the active tab's bar fills over the time
+   a slide shows (paused with the carousel); reduced motion: no movement, no bar */
+.flow { --flow-card: 58%; --flow-side: 52%; }
+.flow-card { transform: translateX(-50%) scale(0.62); opacity: 0; z-index: 1; filter: saturate(0.6);
+  transition: transform 750ms cubic-bezier(0.2, 0.7, 0.2, 1), opacity 600ms ease, filter 600ms ease; }
+.flow-card[data-pos="0"] { transform: translateX(-50%); opacity: 1; z-index: 3; filter: none; }
+.flow-card[data-pos="-1"], .flow-card[data-pos="1"] { opacity: 0.5; z-index: 2; cursor: pointer; }
+.flow-card[data-pos="-1"] { transform: translateX(calc(-50% - var(--flow-side))) scale(0.8); }
+.flow-card[data-pos="1"] { transform: translateX(calc(-50% + var(--flow-side))) scale(0.8); }
+.flow-card[data-pos="-1"]:hover, .flow-card[data-pos="1"]:hover { opacity: 0.75; }
+.flow-arrow:hover { background: var(--surface-raised) !important; }
+/* a phone: the front window wider, its neighbours just peeking, the ‹ › over its edges; its bar names only its own page */
+@media (max-width: 640px) {
+  .flow { --flow-card: 84%; --flow-side: 70%; }
+  .flow-arrow-prev { left: 2px !important; }
+  .flow-arrow-next { right: 2px !important; }
+}
+@media (max-width: 480px) { .flow-nav-item:not(.is-on) { display: none !important; } }
 .carousel-text { animation: landing-up 500ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 @keyframes carousel-fill { from { width: 0; } to { width: 100%; } }
 .carousel-bar { width: 0; animation-name: carousel-fill; animation-timing-function: linear; animation-fill-mode: forwards; }
 .carousel-bar-paused { animation-play-state: paused; }
 .carousel-tabs button:hover { color: var(--ink) !important; }
-@media (max-width: 860px) {
-  .carousel-slide { grid-template-columns: 1fr !important; gap: 20px !important; }
-}
 /* a phone: the four tabs on one row (navigation never wraps or scrolls) */
 @media (max-width: 480px) {
   .carousel-tabs { gap: 0 !important; }
   .carousel-tabs button { padding: 10px 8px 14px !important; font-size: 14px !important; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .carousel-shot, .carousel-text { transition: none !important; animation: none !important; }
+  .flow-card, .carousel-text { transition: none !important; animation: none !important; }
   .carousel-bar { display: none !important; }
 }

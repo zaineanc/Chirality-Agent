@@ -261,8 +261,17 @@ need a `RUN_LABELS` entry.
   (benchmarks, operators, transfers, app; never the satellite `map-*` shot, which would need its CC BY-NC-SA credit)
   overlapping off the edges at 55% opacity, the middle cleared by a radial wash (hero: the foot fades into the page);
   its own z-index 0 layer under the text / card; a phone shows only two (`.backdrop-shot-extra`); fades in on load.
-  HorizonBackdrop is no longer used (file and `--horizon-*` tokens kept). Open: the carousel's Map slide uses the
-  satellite `map-*` shot (needs a credit or a retake on the plain base map).
+  HorizonBackdrop is no longer used (file and `--horizon-*` tokens kept).
+  Then **the carousel's look** (user): each screenshot sits in an Atlas window (a 38 px bar: the mark, ATLAS and the
+  four pages, the shown one underlined; a phone names only the shown one) over a 16:10 stage on `--bg` where every
+  shot is whole and centred; the shown one fades in and lifts into place (global.css `.carousel-shot`). The Map slide
+  (`map-*`) was retaken on the plain base map across every province (no satellite imagery, so no credit needed).
+  Then **a looping cover flow** (user): every feature is an Atlas window; the shown one in front (58% of the column, 84%
+  on a phone), the ones before and after behind it to the left and right (scale 0.8, half opacity; a click brings one
+  forward), the rest behind the middle; next / previous wrap without end (`place()` in FeatureCarousel.js, global.css
+  `.flow-card[data-pos]`). The words and n / 4 sit centred under it; ‹ › float beside the front window (on its edges on a
+  phone) so they stay on screen with it; the click that ends a swipe is ignored (it would land on the window sliding
+  away). The front page's wrapper clips sideways overflow (`overflowX: clip`, so the top bar stays sticky).
 - **Mock sign-in (2026-11-16, demo only, not security):** `pages/LoginPage.js` comes after the front page (nothing loads until an
   account is picked; not kept across reloads); accounts in `business_context/demo_accounts.json` (git-ignored: it names a
   target operator; example `_example_demo_accounts.json`). Every call sends `X-Atlas-Account`; `routes/auth.py` refuses

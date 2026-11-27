@@ -274,7 +274,9 @@ const GUTTER = 32;    // px: its side margins
 const column = { width: "100%", maxWidth: WIDTH + 2 * GUTTER, margin: "0 auto", padding: `0 ${GUTTER}px`,
                  boxSizing: "border-box" };
 const s = {
-  page: { minHeight: "100vh", display: "flex", flexDirection: "column", background: C.bg, color: C.textSoft },
+  // overflowX clip (not hidden: the top bar stays sticky): the carousel's side windows run off the page's edges
+  page: { minHeight: "100vh", display: "flex", flexDirection: "column", background: C.bg, color: C.textSoft,
+          overflowX: "clip" },
   bar: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, padding: `14px ${GUTTER}px`,
          borderBottom: `1px solid ${C.line}`, position: "sticky", top: 0, zIndex: 5, background: C.bg },
   home: { background: "none", border: "none", padding: 0, cursor: "pointer" },
