@@ -945,3 +945,12 @@ def test_empty_table_behind_its_definition_is_recreated(tmp_path):
     columns = lambda t: {c["name"] for c in inspect(engine).get_columns(t)}
     assert "pad_id" in columns("bc_well_metrics")
     assert columns("bc_frac_stages") == {"work_key", "wa_num"}, "a table with rows is left alone"
+
+
+def test_cors_origins_add_the_deployments_to_the_dev_server():
+    """ATLAS_CORS_ORIGINS (comma-separated, e.g. a Vercel address) adds to React's dev server; spaces, a trailing slash
+    and repeats are tidied; none set keeps the dev server only."""
+    from backend.app.server import cors_origins
+    assert cors_origins(None) == ["http://localhost:3000"]
+    assert cors_origins(" https://atlas.vercel.app/ , https://atlas.example.ca,https://atlas.vercel.app") == [
+        "http://localhost:3000", "https://atlas.vercel.app", "https://atlas.example.ca"]

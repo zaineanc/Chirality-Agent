@@ -11,6 +11,8 @@ venv/
 
 # Generated data (rebuilt with menu option 3), including exports
 /data/
+# Server backups (deploy/backup.sh): copies of the data, never in git
+/backups/
 
 # Business context may be confidential — only the README and templates are committed
 business_context/*

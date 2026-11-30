@@ -54,9 +54,21 @@ class ErrorsAsJson:
 app.add_middleware(ErrorsAsJson)  # added before CORS, so CORS wraps it and adds its headers to the error too
 
 
+def cors_origins(extra):
+    """The addresses whose pages may call this backend: React's dev server (menu 11), plus `extra`, the
+    ATLAS_CORS_ORIGINS setting (comma-separated: e.g. a Vercel front end). The built app served by this backend itself
+    (menu 2, the Docker image) is the same address and needs none."""
+    origins = ["http://localhost:3000"]
+    for origin in (extra or "").split(","):
+        origin = origin.strip().rstrip("/")
+        if origin and origin not in origins:
+            origins.append(origin)
+    return origins
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=cors_origins(os.getenv("ATLAS_CORS_ORIGINS")),
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["Content-Disposition"],  # the monthly export's file name

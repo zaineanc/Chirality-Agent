@@ -1,0 +1,24 @@
+# HTTPS in front of Atlas: Caddy gets and renews the certificate for ATLAS_DOMAIN by itself (ports 80 and 443 must be
+# open to the internet for that, and the domain must point at this server).
+#
+# A password on the whole site, always: Atlas's own sign-in is a demo picker, not security, and AER / BCER data is
+# licensed for internal use only, as is the confidential target list the app shows. Replace this with real sign-in
+# (Entra / Auth0) before anyone outside Chirality uses it.
+{$ATLAS_DOMAIN} {
+	basic_auth {
+		{$ATLAS_USER} {$ATLAS_PASSWORD_HASH}
+	}
+	encode gzip
+	# the app's own gzipped answers (map data, exports) pass through untouched
+	reverse_proxy atlas:8000 {
+		# a large export or a slow first map request: wait for it
+		transport http {
+			read_timeout 10m
+		}
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+}

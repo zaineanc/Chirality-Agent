@@ -1,0 +1,5 @@
+# Shell scripts and the Dockerfile keep Unix line endings, even when checked out on Windows (Linux runs them)
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+Caddyfile text eol=lf

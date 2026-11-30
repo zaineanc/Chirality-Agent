@@ -1,0 +1,17 @@
+# Never in the image: data, secrets, confidential files, client workbooks, local builds and caches
+data/
+.env
+.env.*
+!.env.example
+business_context/
+*.xlsx
+*.xls
+.venv/
+venv/
+**/__pycache__/
+**/*.pyc
+frontend/node_modules/
+frontend/build/
+tests/
+.pytest_cache/
+*.log

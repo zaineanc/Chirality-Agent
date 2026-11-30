@@ -1,0 +1,36 @@
+# Atlas on a web server: the app container and Caddy in front of it for HTTPS (a certificate from Let's Encrypt for
+# ATLAS_DOMAIN). Settings come from .env next to this file (the same file as for local use). See deploy/README.md.
+#   docker compose up -d --build
+services:
+  atlas:
+    build: .
+    image: atlas:latest
+    env_file: .env
+    volumes:
+      - ./data:/app/data                                # database, Parquet volumes, raw files, caches, exports, uploads
+      - ./business_context:/app/business_context:ro      # confidential: company profile, target list, demo accounts
+    expose:
+      - "8000"                                          # reached only through Caddy, never straight from the internet
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      - atlas
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ATLAS_DOMAIN: ${ATLAS_DOMAIN:?set ATLAS_DOMAIN in .env (the address Atlas is served at)}
+      # the site's password (deploy/README.md: never expose Atlas without it)
+      ATLAS_USER: ${ATLAS_USER:?set ATLAS_USER in .env}
+      ATLAS_PASSWORD_HASH: ${ATLAS_PASSWORD_HASH:?set ATLAS_PASSWORD_HASH in .env (caddy hash-password)}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data                                # its certificates, kept across restarts
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -797,6 +797,18 @@ need a `RUN_LABELS` entry.
   the regulator." **Pie: every slice drawn** (`PieChart.drawnParts`: a slice gets at least `MIN_PART` 1.5 % of the
   circle, taken from the larger ones in proportion; labels, legend and readout keep the true share; it used to skip
   slices under 0.5 %).
+- 2026-11-30: **Docker for a web deployment** (user; NOT test-built: Docker isn't installed on the dev machine).
+  `atlas-agent-v1/Dockerfile` (Node 22 stage builds the pages with CI=true; Python 3.13 slim, PyTorch 2.10.0 CPU wheel
+  first, requirements, main.py + backend + reference + the build; user uid 1000; `ATLAS_PROGRESS=0`; `HF_HOME` on the
+  data volume; healthcheck on `/`; `uvicorn backend.app.server:app` on 8000), `.dockerignore` (no data/, .env,
+  business_context/, *.xlsx client workbooks, node_modules, tests), `docker-compose.yml` (atlas with `./data` and
+  `./business_context:ro` volumes + **Caddy** for HTTPS on `ATLAS_DOMAIN`), `deploy/Caddyfile` (**basic_auth always on**:
+  `ATLAS_USER` / `ATLAS_PASSWORD_HASH`, because the in-app sign-in is a demo picker and AER / BCER data + the target list
+  are internal only), `deploy/update.sh` (weekly menu 3 via `docker compose exec`, log in data/logs), `deploy/backup.sh`
+  (SQLite online backup + lake / shared / bronze in a dated archive in `backups/`, last 7; copy off the server),
+  `deploy/README.md` (the steps). Backend: `server.cors_origins` adds `ATLAS_CORS_ORIGINS` (comma-separated, e.g. a
+  Vercel address) to localhost:3000 (test in test_app). `.env.example` gained the web block; `/backups/` git-ignored;
+  root `.gitattributes` keeps *.sh / Dockerfile / *.yml / Caddyfile LF.
 - 2026-11-30: **Setup and handover docs refreshed** (user): root `README.md` (5 GB disk with the measured `data/` sizes,
   `demo_accounts.json` among the confidential files, the update log's shape and its "==== Update finished" end line,
   menu 3 after a rules change, new troubleshooting rows, a "Where things stand" handover with built / mock / waiting and
