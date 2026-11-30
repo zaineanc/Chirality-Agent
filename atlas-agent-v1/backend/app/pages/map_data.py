@@ -1148,6 +1148,43 @@ def _chemicals_of(conn, province, licence):
     return [dict(zip(keys, r)) for r in rows]
 
 
+def frac_days(start, end):
+    """A frac job's length in days, start and end counted (1 for a one-day job; None without a start)."""
+    if not start:
+        return None
+    first = date.fromisoformat(start)
+    last = first
+    if end:
+        last = date.fromisoformat(end)
+    return max((last - first).days + 1, 1)
+
+
+def _frac_jobs_of(conn, province, licence):
+    """A well's frac jobs from the regulators' disclosures, newest first: [{date, end, days, stages, water_m3,
+    proppant_t, estimated}] (BC files one frac date: end = date; its proppant is estimated), or None without any."""
+    try:
+        if province == "AB":
+            a = aer_frac_disclosures.c
+            rows = conn.execute(select(a.start_date, a.end_date, a.stages, a.water_m3, a.proppant_t)
+                                .where(a.licence_number == licence)).all()
+            estimated = 0
+        elif province == "BC":
+            b = bcer_frac_disclosures.c
+            found = conn.execute(select(b.frac_date, b.water_m3, b.proppant_t).where(b.wa_num == licence)).all()
+            # BC files one frac date and no stage count
+            rows = [(day, day, None, water, proppant) for day, water, proppant in found]
+            estimated = 1
+        else:
+            return None
+    except Exception:  # a database built before the frac tables
+        return None
+    jobs = [{"date": start, "end": end or start, "days": frac_days(start, end), "stages": stages, "water_m3": water,
+             "proppant_t": proppant, "estimated": estimated} for start, end, stages, water, proppant in rows]
+    if not jobs:
+        return None
+    return sorted(jobs, key=lambda j: j["date"], reverse=True)
+
+
 def _bc_casings(d):
     """{WA number: [string, ...]} of every BC well's casing program (bc_casings, shallowest shoe first; each string
     {type, size_mm, grade, shoe_md, liner_top_md, joints, set_date, cement}), read once per map data (empty without the
@@ -2172,7 +2209,9 @@ def _well_detail(conn, d, item_id):
                            "boe_day": [round(float(b) / _days(m), 1) for b, m in zip(boe, prod.month)],
                            **{k: prod[k].round(1).tolist() for k in volumes}},
             "fracs": fracs, "injection": injection, "drilling": _well_facts(d, province, licence),
-            "frac_fluids": _frac_fluids(d).get((province, licence)), "chemicals": _chemicals_of(conn, province, licence),
+            "frac_fluids": _frac_fluids(d).get((province, licence)),
+            "chemicals": _chemicals_of(conn, province, licence),
+            "frac_jobs": _frac_jobs_of(conn, province, licence),
             "casings": _casings_of(d, province, licence),
             "facilities": [{"id": x.facility_id, "name": x.facility_name} for x in facilities.itertuples()],
             "incidents_nearby": nearby}

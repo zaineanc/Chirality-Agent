@@ -38,7 +38,8 @@ When someone works in a fresh clone, do these for them, in order, without waitin
 line what each step does as you go; these tasks only make setup easier.
 1. **Check prerequisites:**
    - Python 3.11–3.13, Node 18+ with npm, and git;
-   - about 3 GB of free disk (the first build also downloads ~1.5 GB it doesn't keep);
+   - about 5 GB of free disk (`data/` grows to ~3.5 GB: database ~1.3 GB, raw downloads ~1.2 GB, map cache ~0.6 GB,
+     measured 2026-11-30; the first build also downloads ~1.5 GB of Petrinex files it doesn't keep);
    - the clone isn't under a temp folder (`python -m venv` fails there on Windows).
    Say what's missing and where to get it. Don't install system software without asking.
 2. **Python environment:** create `atlas-agent-v1/.venv` and run
@@ -52,25 +53,30 @@ line what each step does as you go; these tasks only make setup easier.
    - **Ask** for their `OPENROUTER_KEY` and their own `EMAIL_RECIPIENTS`; never invent them. The key goes only in
      `.env`: never in a committed file, and never echo it back.
    - Leave the database settings commented out (local SQLite).
-4. **Business context:** if `business_context/company_profile.md` or `target_operators.csv` is missing, tell them
+4. **Business context:** if `business_context/company_profile.md`, `target_operators.csv` or `demo_accounts.json`
+   (the mock sign-in's accounts) is missing, tell them
    to get the current files from the project lead by a secure channel. They're confidential: never commit them or
    copy them elsewhere. Meanwhile, offer to copy the `_example_*` files so they can try Atlas.
 5. **Frontend:** `cd atlas-agent-v1/frontend && npm install` (under a minute).
 6. **Check the database setting:** run menu 6 (`printf '6\ny\n' | python main.py` from `atlas-agent-v1/`). It
    changes nothing and should report the local SQLite file.
 7. **First data build:** menu 3 (`printf '3\ny\n' | python main.py`).
-   - It takes ~30 min, downloads ~1.5 GB (+ BCER's ~173 MB, ~1 min) and uses **no LLM requests**. Tell them that, then run it in the background.
+   - It takes roughly 30+ min (last timed before the frac and land-sale sources were added), downloads ~1.5 GB of
+     Petrinex files plus the raw files it keeps (BCER ~170 MB, AER frac ~210 MB, BCER frac ~40 MB, land sales) and uses
+     **no LLM requests**. Tell them that, then run it in the background.
    - It's safe to stop and rerun: stored data is skipped.
-   - When it ends, report any failures by their error code (the README lists the codes); a failed source keeps
-     going on the next run.
+   - Its log outlines every step first, then prints "[n/N] <step>: started" / "finished in ..." for each; it is done at
+     the "==== Update finished ... ====" line. Report any "FAILED [E1xx]" / "finished WITH FAILURES" by error code (the
+     README lists the codes); a failed source keeps its previous data and is retried on the next run.
 8. **Verify:**
    - `python -m pytest tests` from `atlas-agent-v1/`, not during an update. With the real target list all pass and 2
-     skip; with only the example list a few fail by design.
+     skip (`test_data_status_staleness` fails once the data is weeks old); with only the example list a few fail by
+     design.
    - Menu 7 lists the tables.
 9. **Show them around:**
    - `python main.py` → 2 builds the app (first time ~1 min) and opens it at http://localhost:8000 (11 = developer mode on :3000);
    - menu 4 (or the panel) writes a report and uses 1 of the day's 50 free requests;
-   - menu 5 exports the dataset.
+   - menu 5 builds the Exports page's files (the update builds them too).
 
 During setup, never:
 - run a report or send email;
@@ -233,7 +239,20 @@ need a `RUN_LABELS` entry.
   decision 2026-10-19); outside Chirality needs the Province's permission. BC pipelines = OGL-BC. SK = Standard
   Unrestricted Use Data Licence v2.0. GHGRP, grants = OGL-Canada. OpenFreeMap base map free; EOX Sentinel-2 satellite
   CC BY-NC-SA. Never automate SEDAR+, Indeed or LinkedIn.
-- **Hosting:** not Vercel; needs an always-on server with a disk and sign-in first. Not planned yet.
+- **Hosting (user's plan, 2026-11-30):** the React build on **Vercel** (static only, its default `*.vercel.app` address,
+  no domain change), sign-in with **Auth0 free**, and a **paid backend service** that holds everything (FastAPI, the
+  updates, all of `data/`, `.env`, `business_context/`): most of the budget goes there. The backend needs a persistent
+  disk (25-50 GB), ~8 GB RAM, always-on with scheduled updates, HTTPS, ideally a Canadian region (researched: DigitalOcean
+  Toronto, AWS Lightsail Montreal, Fly.io Toronto fit; Render and Railway have no Canadian region). Not built: a
+  configurable backend URL for the frontend (`api/client.js` uses the same origin), CORS for the vercel.app origin, Auth0
+  tokens replacing the mock `X-Atlas-Account` (operator limits from user metadata), a scheduled update. To check: Vercel
+  Hobby's terms (may be non-commercial only) and Auth0 free limits. AER / BCER permission still needed before outside users.
+  Then (same day) **leaning to Azure, internal first**: a Linux **Azure VM** (8 GB, Canada Central) with a **managed disk**
+  holding `data/` (SQLite stays: App Service / Container Apps only offer network file shares, bad for SQLite), the app as
+  a systemd service (menu 2's uvicorn), access over **Tailscale** with Microsoft login (or a private network + VPN /
+  Bastion), **Azure Backup** snapshots + a nightly SQLite online backup to **Blob Storage in Canada East**, a weekly
+  menu 3 timer. Later for the JIP: Entra External ID (instead of Auth0), the built Azure SQL connector (managed identity)
+  if several servers, Vercel or Azure Static Web Apps. Prices not checked (Azure pricing calculator).
 - **Front page (2026-11-25):** `pages/LandingPage.js` shows first: the lockup and Sign in, a hero over `HorizonBackdrop`
   ("Western Canada's oil and gas data, on one map." + one sentence + Sign in); then laid out like a product page (the
   user's model: S&P's Rushmore Reviews page, which blocks automated fetching): two features with a screenshot each,
@@ -750,6 +769,39 @@ need a `RUN_LABELS` entry.
   <updated | unchanged (nothing new) | loaded for the first time> (s)" or "FAILED [code]" (`runner.RESULT_WORDS`,
   `aer.update_aer`). ASCII only in these lines (a cp1252 log or pipe). The pipeline step is now labelled "Regulator and
   federal sources (BCER, frac, land sales, GHGRP, grants...)", the map step "Map cache". Same steps and order as before.
+
+- 2026-11-30: **Chemicals tab pie** (user): `WellChemicals.js` draws `PieChart` beside the table: the job's additives
+  (the frontend's `isAdditive` = backend `completions.additives()`: keep in step) by purpose, as shares of their summed %
+  of fluid; colours = `PIE_COLOURS` / `PIE_OTHER` (exported from `views.js`), each purpose's colour fixed by its rank
+  over all the well's jobs (switching jobs never repaints), the rest one "Other" slice; a slice click narrows the table.
+  The figures use the same additives rule now. Phone: pie above the table.
+- 2026-11-30: **Pie slice labels** (user: every pie): `PieChart.js` writes each slice's share inside it from 5 % of the
+  pie, and its name too from 12 % when it fits the chord at 60 % of the radius (cut with "…"); text in `C.text` with a
+  `C.surface` halo (readable on any slice, both themes), no pointer events. Pies: Operators' Areas, the Chemicals tab.
+- 2026-11-30: **Whose frac is it? (checked on the DB copy, not built)**: the AER file's `Licensee` matches today's
+  licensee ~98 % for jobs of every year (2012 included), so it is the current licensee, not the operator at the time;
+  BCER's `Operator` (often a ticker: OVV, CNRL, ARCRES) likewise tracks today's operator once abbreviations are allowed,
+  and BCER's completion and production records carry today's operator on every month. So every job, past operators'
+  included, sits under today's holder. The way to tell a previous operator's job: a transfer of the well (Transfers' wells:
+  the well's reporting facility moving seller → buyer, dated) after the job's month = done before the current holder
+  (by the seller, or earlier). Offered as a "Before transfer" flag; not built.
+- 2026-11-30: **Frac job dates everywhere; Chemicals tab reorganized** (user). `/map/detail` adds `frac_jobs`
+  (`map_data._frac_jobs_of`: [{date, end, days, stages, water_m3, proppant_t, estimated}], newest first; BC end = its one
+  frac date; `map_data.frac_days` counts start and end). Details / Drilling: "Frac dates" ("2 jobs · first – last");
+  Fracs table: Start, End, Days (`operator_fracs` JOB_FIELDS end, days); exports: `frac_jobs.days`, `frac_chemicals`
+  end_date + days (`completions._days`). `WellChemicals.js` rebuilt: Jobs chips ("All jobs" + each job's date range)
+  when several; one Figures row (job date, days, stages, water, proppant, additives % of fluid (one job only: shares
+  don't add across jobs), additives est.); sections "Additives by purpose" (the pie) and "Ingredients" (purpose chips +
+  table with Job date and Days first). **The tab is always there for a well** (user's decision: an exception to "no data,
+  no option"): without frac data it says "No frac data is available for this well: no frac job has been disclosed to
+  the regulator." **Pie: every slice drawn** (`PieChart.drawnParts`: a slice gets at least `MIN_PART` 1.5 % of the
+  circle, taken from the larger ones in proportion; labels, legend and readout keep the true share; it used to skip
+  slices under 0.5 %).
+- 2026-11-30: **Setup and handover docs refreshed** (user): root `README.md` (5 GB disk with the measured `data/` sizes,
+  `demo_accounts.json` among the confidential files, the update log's shape and its "==== Update finished" end line,
+  menu 3 after a rules change, new troubleshooting rows, a "Where things stand" handover with built / mock / waiting and
+  upkeep), this file's first-build tasks (same facts), `atlas-agent-v1/README.md` (menu 3 / 5 / 10, pages incl. the
+  Fracs view and Exports groups, frac chemicals in the data table), `backend/pipeline/README.md` (the log, completions.py).
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

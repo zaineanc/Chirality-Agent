@@ -367,8 +367,8 @@ function production(ctx) {
 
 // --- Production by area: the range's production by area, largest first; a pie of the operator's five largest areas
 // (over all its months, so each area keeps its colour whatever range is picked) and "Other", beside the bars
-const PIE_COLOURS = [BLUE, ORANGE, AQUA, "var(--series-4)", "var(--series-5)"];  // the series order (styles/tokens.css), both themes
-const PIE_OTHER = C.peer;  // a neutral grey that still clears 3:1 on the panel
+export const PIE_COLOURS = [BLUE, ORANGE, AQUA, "var(--series-4)", "var(--series-5)"];  // the series order (styles/tokens.css), both themes
+export const PIE_OTHER = C.peer;  // a neutral grey that still clears 3:1 on the panel
 const PIE_SLICES = PIE_COLOURS.length;
 export function areaTotals(areas, shown, province, rate) {
   if (!areas || !shown.length) return [];

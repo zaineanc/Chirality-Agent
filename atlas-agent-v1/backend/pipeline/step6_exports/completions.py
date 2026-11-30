@@ -25,7 +25,8 @@ def additives(chem):
 def _keys(conn):
     """{BA code: operator_id, group_id, operator_name, group_name} from the operator summary."""
     s = operator_summary.c
-    return pd.read_sql(select(s.ba_code, s.operator_id, s.group_id, s.operator_name, s.group_name), conn).set_index("ba_code")
+    keys = pd.read_sql(select(s.ba_code, s.operator_id, s.group_id, s.operator_name, s.group_name), conn)
+    return keys.set_index("ba_code")
 
 
 def _with_operator(df, conn):
@@ -42,6 +43,13 @@ def _with_operator(df, conn):
     return df
 
 
+def _days(start, end):
+    """Each job's length in days, start and end counted (a missing end: one day)."""
+    first = pd.to_datetime(start, errors="coerce")
+    last = pd.to_datetime(end, errors="coerce").fillna(first)
+    return ((last - first).dt.days + 1).clip(lower=1).astype("Int64")
+
+
 def _jobs(conn):
     """Both regulators' disclosures as one frame: province, licence, uwi, job_date, end_date, operator_filed, stages,
     water_m3, proppant_t, proppant_estimated."""
@@ -51,7 +59,8 @@ def _jobs(conn):
         "wa_num": "licence", "frac_date": "job_date", "operator": "operator_filed"})
     ab = ab.assign(province="AB", proppant_estimated=0)
     bc = bc.assign(province="BC", proppant_estimated=1, end_date=bc.job_date, uwi=None, stages=None)
-    columns = ["province", "licence", "uwi", "job_date", "end_date", "operator_filed", "stages", "water_m3", "proppant_t",
+    columns = ["province", "licence", "uwi", "job_date", "end_date", "operator_filed", "stages", "water_m3",
+               "proppant_t",
                "proppant_estimated"]
     return pd.concat([ab[columns], bc[columns]], ignore_index=True)
 
@@ -82,11 +91,13 @@ def frac_jobs():
     jobs = jobs.merge(per_job, on=key, how="left")
     stages = pd.to_numeric(jobs.stages, errors="coerce")
     jobs["proppant_per_stage_t"] = (jobs.proppant_t / stages.where(stages > 0)).round(1)
+    jobs["days"] = _days(jobs.job_date, jobs.end_date)
     for column in ("stages", "products", "ingredients", "trade_secret_ingredients"):
         jobs[column] = pd.to_numeric(jobs[column], errors="coerce").astype("Int64")
     jobs["additive_pct"] = jobs.additive_pct.round(4)
     jobs[["additive_kg", "biocide_kg"]] = jobs[["additive_kg", "biocide_kg"]].round(1)
-    return jobs[["province", "licence", "uwi", "job_date", "end_date", "operator_filed", "ba_code", "operator_id",
+    return jobs[["province", "licence", "uwi", "job_date", "end_date", "days", "operator_filed", "ba_code",
+                 "operator_id",
                  "group_id", "group_name", "stages", "water_m3", "proppant_t", "proppant_estimated",
                  "proppant_per_stage_t", "products", "ingredients", "trade_secret_ingredients", "additive_pct",
                  "additive_kg", "biocide_kg", "biocide_products"]].sort_values(["job_date", "province", "licence"])
@@ -98,16 +109,18 @@ def frac_chemicals_rows():
         chem = pd.read_sql(select(frac_chemicals), conn)
         if chem.empty:
             return None
-        jobs = _jobs(conn)[["province", "licence", "job_date", "operator_filed"]].drop_duplicates(
+        jobs = _jobs(conn)[["province", "licence", "job_date", "end_date", "operator_filed"]].drop_duplicates(
             ["province", "licence", "job_date"])
         chem = _with_operator(chem.merge(jobs, on=["province", "licence", "job_date"], how="left"), conn)
-    return chem[["province", "licence", "job_date", "seq", "operator_filed", "ba_code", "operator_id", "group_id",
+    chem["days"] = _days(chem.job_date, chem.end_date)
+    return chem[["province", "licence", "job_date", "end_date", "days", "seq", "operator_filed", "ba_code",
+                 "operator_id", "group_id",
                  "purpose", "purpose_filed", "trade_name", "supplier", "ingredient", "cas", "pct_fluid", "pct_additive",
                  "mass_kg"]].sort_values(["job_date", "province", "licence", "seq"])
 
 
 def frac_products():
-    """Operator × year × purpose × product: how many jobs and wells used each additive product (additives() only) and its
+    """Operator × year × purpose × product: how many jobs and wells used each additive product (additives()) and its
     estimated mass, total and per job: which biocides, friction reducers... each operator pumps."""
     c = frac_chemicals.c
     with S.get_engine().connect() as conn:

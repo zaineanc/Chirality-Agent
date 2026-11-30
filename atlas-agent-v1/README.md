@@ -18,14 +18,14 @@ change data or use the LLM take a shared lock (`data/atlas.lock`): one at a time
 |---|---|
 | 1 | Update, then email the report |
 | 2 | The app at http://localhost:8000 (rebuilds `frontend/build` when the code changed) |
-| 3 | Update every data source (no LLM; ~5 min routinely, ~30 min the first time) |
+| 3 | Update every data source (no LLM; ~5 min routinely, roughly 30+ min the first time). The log outlines the steps, prints each one's start and finish ("[n/N] ...: finished in m:ss"), and ends at "==== Update finished ... ====" |
 | 4 | Email the report from the stored data |
-| 5 | CSV exports to `data/exports/`: operator / company summaries, the target-list cuts, monthly series |
+| 5 | CSV exports to `data/exports/`: summaries, the target-list cuts, monthly series, and the Exports page's files (the update builds those too) |
 | 6 | Check the database connection (changes nothing) |
 | 7 | List the tables: rows, last update, purpose |
 | 8 | Write each target's monthly series to the export database (`EXPORT_DB_*`) |
 | 9 | 3, then 8 |
-| 10 | Update only the sources that failed or were never checked |
+| 10 | Update only the sources that failed or were never checked (not a source whose cleaning rules changed: use 3) |
 | 11 | Developer mode: backend :8000 with reload + React dev server :3000 |
 | 12 | Move per-well / per-facility volumes from SQLite to Parquet (installs made before 2026-11-05) |
 | 13 | Copy the Parquet volumes back into the database (or onto a company server) |
@@ -35,9 +35,11 @@ change data or use the LLM take a shared lock (`data/atlas.lock`): one at a time
 
 Sign-in is a **mock** (accounts in `business_context/demo_accounts.json`; a member sees its own operator's benchmarks
 and files). Pages: **Home** (the map: wells, facilities, pipelines, incidents, land sales; filters, selection, compare,
-details), **Operators**, **Benchmarks** (BC drilling and completions vs anonymous peers), **Shared** (operators' files
-on their wells, facilities and pipelines, reviewed by Chirality), **Transfers**, **Incidents**, **Report**,
-**Exports**, **Sources**.
+details: production, drilling, casing, frac chemicals, files, 3D), **Operators** (production, areas, water, flaring,
+activity, fracs: each frac job opens its well), **Benchmarks** (BC drilling and completions vs anonymous peers),
+**Shared** (operators' files on their wells, facilities and pipelines, reviewed by Chirality), **Transfers**,
+**Incidents**, **Report**, **Exports** (monthly, yearly, registers, completions, land; each file with a description of
+every column), **Sources**.
 
 ## The report
 
@@ -79,8 +81,8 @@ failure's code and offers to email that error report (no report text, no target 
 | Source | What | Terms |
 |---|---|---|
 | Petrinex (AB, SK) | Reference lists, monthly volumes (operator, facility, well) since 2022-01, well infrastructure, facility operator history, business associates | Crown copyright, non-commercial, acknowledged |
-| AER | Well licences, releases, inactive wells, in-situ decks (vector DB), ST37 / ST102 / pipeline / release locations, frac water and proppant | Internal, credited; outside Chirality needs AER's OK |
-| BC Energy Regulator | Production, wells, drilling, completions and frac stages, casings, formations, injection, flaring, facilities, pipelines, incidents, dormant wells, FracFocus water and proppant | Internal, credited; outside needs the Province's OK |
+| AER | Well licences, releases, inactive wells, in-situ decks (vector DB), ST37 / ST102 / pipeline / release locations, frac water, proppant and every chemical | Internal, credited; outside Chirality needs AER's OK |
+| BC Energy Regulator | Production, wells, drilling, completions and frac stages, casings, formations, injection, flaring, facilities, pipelines, incidents, dormant wells, FracFocus water, proppant and every chemical | Internal, credited; outside needs the Province's OK |
 | Saskatchewan | Well, incident and pipeline locations | Standard Unrestricted Use v2.0 |
 | Crown land sales (AB, SK, BC) | Parcels, bonus, buyer, outlines | AB non-commercial; SK open; BC internal use |
 | ECCC GHGRP, federal grants | Facility emissions; grants and contributions | OGL-Canada |

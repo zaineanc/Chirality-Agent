@@ -252,7 +252,8 @@ def _targets(which):
 # What the frac exports' columns hold
 FRAC_DOCS = {
     "licence": "Well licence (AB) or WA number (BC)", "uwi": "UWI as the AER files it (AB only)",
-    "job_date": "Frac start (AB) or frac date (BC)", "end_date": "Frac end", "operator_filed": "Operator as disclosed",
+    "job_date": "Frac start (AB) or frac date (BC)", "end_date": "Frac end (BC: the frac date)",
+    "days": "The job's length in days, start and end counted", "operator_filed": "Operator as disclosed",
     "ba_code": "Today's licensee (operator code)", "stages": "Stages disclosed (AB only)", "water_m3": "Water, m3",
     "proppant_t": "Proppant, tonnes (BC: estimated from its share of the fluid)",
     "proppant_estimated": "1 when the proppant is an estimate (BC)", "proppant_per_stage_t": "Proppant ÷ stages, t",

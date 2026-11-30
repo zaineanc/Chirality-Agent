@@ -870,6 +870,11 @@ def test_frac_water_and_proppant_per_well(map_db):
     assert (ff["water_m3"], ff["proppant_t"], ff["estimated"], ff["disclosures"]) == (15000.0, 2500.0, True, 2)
     assert (ff["first"], ff["last"]) == ("2025-03-01", "2025-09-01")
     assert map_db.detail("well", "00003")["frac_fluids"] is None
+    jobs = map_db.detail("well", "00001")["frac_jobs"]
+    assert [(j["date"], j["end"], j["days"], j["water_m3"]) for j in jobs] == [
+        ("2025-09-01", "2025-09-01", 1, 5000.0), ("2025-03-01", "2025-03-01", 1, 10000.0)], "newest first; BC: one date"
+    assert jobs[1]["estimated"] == 1 and jobs[1]["proppant_t"] == 2500.0
+    assert map_db.detail("well", "00003")["frac_jobs"] is None
     t = map_db.table("wells", sort="frac_water", desc=True)
     f = t["fields"]
     first = t["rows"][0]
@@ -937,6 +942,7 @@ def test_operator_fracs_are_its_wells_jobs(map_db):
     job = jobs[0]
     assert (job["id"], job["name"], job["province"], job["month"], job["water_m3"], job["proppant_t"]) == (
         "00001", "WELL ONE", "BC", "2025-03", 10000.0, 2500.0)
+    assert (job["date"], job["end"], job["days"]) == ("2025-03-01", "2025-03-01", 1), "BC: one frac date"
     assert job["estimated"] == 1 and job["biocide_kg"] == 1500.0 and job["biocides"] == "BIO-1"
     assert job["additive_pct"] == pytest.approx(0.012)
     products = [dict(zip(out["products"]["fields"], r)) for r in out["products"]["rows"]]

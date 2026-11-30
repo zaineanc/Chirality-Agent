@@ -3,8 +3,9 @@ import { C } from "../../styles/theme";
 
 // A pie of shares with its legend: slices in the order given (each its own colour, a 2 px gap in the panel's colour
 // between them), the hovered or focused slice brought forward with its name, value and share in the middle row under the
-// pie; the legend names every slice with its share, so identity never rests on colour alone. Slices under 0.5% are left
-// out of the drawing (they stay in the legend).
+// pie; the legend names every slice with its share, so identity never rests on colour alone. Every slice with a share
+// is drawn: a small one gets at least MIN_PART of the circle (taken from the others in proportion), so it can be seen
+// and hovered; its label, legend row and readout keep its true share.
 //   slices: [{ key, label, value, share (0–100), color, muted, onClick }], format(value), unit, size (px); a slice or
 //   legend row with onClick opens it (click or Enter)
 const polar = (r, a) => [r * Math.sin(a), -r * Math.cos(a)];
@@ -22,14 +23,55 @@ function shareText(share) {
   return share.toFixed(0);
 }
 
+// The label inside a slice: its share from LABEL_MIN of the pie, its name too from NAME_MIN when the slice is wide
+// enough at the label's radius (cut with "…"; the legend always has it whole); none on a sliver
+const LABEL_MIN = 0.05;
+const NAME_MIN = 0.12;
+const CHAR_PX = 6.6;  // ~ one character of the 11 px label
+function sliceLabel(x, r) {
+  const part = x.to - x.from;
+  if (part < LABEL_MIN) return null;
+  const whole = part >= 0.9999;
+  // the middle of the slice, ~60 % out (the centre for a whole disc)
+  let at = [0, 0];
+  if (!whole) at = polar(r * 0.6, (x.from + part / 2) * 2 * Math.PI);
+  // the room across the slice there: its chord at that radius, never more than the pie is wide
+  let room = r * 1.4;
+  if (!whole) room = Math.min(2 * r * 0.6 * Math.sin(Math.min(part * Math.PI, Math.PI / 2)), r * 1.4);
+  const fits = Math.floor(room / CHAR_PX);
+  let name = null;
+  if (part >= NAME_MIN && fits >= 5) {
+    name = x.label;
+    if (name.length > fits) name = `${name.slice(0, fits - 1)}…`;
+  }
+  return { at, name, share: `${shareText(x.share)}%` };
+}
+
+// What each slice is drawn as (a part of the circle, 0-1): its share, but at least MIN_PART for any slice with one; the
+// rest of the circle is shared out among the larger slices in proportion. Too many small slices for that: true parts.
+const MIN_PART = 0.015;
+function drawnParts(shares) {
+  const total = shares.reduce((t, v) => t + v, 0) || 1;
+  const parts = shares.map(v => v / total);
+  const small = parts.filter(v => v > 0 && v < MIN_PART);
+  const room = 1 - small.length * MIN_PART;
+  const large = parts.filter(v => v >= MIN_PART).reduce((t, v) => t + v, 0);
+  if (!small.length || room <= 0 || large <= 0) return parts;
+  return parts.map(v => {
+    if (v <= 0) return 0;
+    if (v < MIN_PART) return MIN_PART;
+    return v / large * room;
+  });
+}
+
 export default function PieChart({ slices, format, unit, size = 240, label = "Share of production" }) {
   const [at, setAt] = useState(null);
-  const total = slices.reduce((t, s) => t + s.share, 0) || 1;
   const r = size / 2 - 4;
+  const parts = drawnParts(slices.map(x => x.share));
   let from = 0;
-  const drawn = slices.map(s => {
-    const part = s.share / total, piece = { ...s, from, to: from + part };
-    from += part;
+  const drawn = slices.map((x, k) => {
+    const piece = { ...x, from, to: from + parts[k] };
+    from += parts[k];
     return piece;
   });
   const focus = drawn.find(s => s.key === at);
@@ -41,7 +83,7 @@ export default function PieChart({ slices, format, unit, size = 240, label = "Sh
     <div style={s.wrap}>
       <svg width={size} height={size} viewBox={`${-size / 2} ${-size / 2} ${size} ${size}`} role="img"
         aria-label={`${label}: ${slices.map(x => `${x.label} ${x.share.toFixed(0)}%`).join(", ")}`} style={s.svg}>
-        {drawn.filter(x => x.share >= 0.5).map(x => {
+        {drawn.filter(x => x.to > x.from).map(x => {
           // The hovered slice stands out a little and the others fade
           let radius = r, opacity = 1, cursor = "default";
           if (x.key === at) radius = r + 3;
@@ -53,6 +95,24 @@ export default function PieChart({ slices, format, unit, size = 240, label = "Sh
               opacity={opacity}
               onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)} onClick={x.onClick || undefined}
               style={{ cursor }} />
+          );
+        })}
+        {drawn.map(x => {
+          const label = sliceLabel(x, r);
+          if (!label) return null;
+          const [lx, ly] = label.at;
+          // two lines (name, share) centred on the point, or the share alone
+          if (label.name) {
+            return (
+              <text key={`label-${x.key}`} x={lx} y={ly} style={s.label} aria-hidden="true">
+                <tspan x={lx} dy="-0.25em">{label.name}</tspan>
+                <tspan x={lx} dy="1.2em" style={s.labelShare}>{label.share}</tspan>
+              </text>
+            );
+          }
+          return (
+            <text key={`label-${x.key}`} x={lx} y={ly} dy="0.35em" style={{ ...s.label, ...s.labelShare }}
+              aria-hidden="true">{label.share}</text>
           );
         })}
       </svg>
@@ -87,6 +147,11 @@ export default function PieChart({ slices, format, unit, size = 240, label = "Sh
 const s = {
   wrap: { display: "flex", flexDirection: "column", alignItems: "center", gap: 6, minWidth: 0 },
   svg: { display: "block", overflow: "visible" },
+  // slice labels: the text colour inside a halo of the surface, so they read on any slice colour in either theme;
+  // they never take the pointer (the slice under them keeps its hover and click)
+  label: { fontSize: 11, fontWeight: 500, fill: C.text, stroke: C.surface, strokeWidth: 3, strokeLinejoin: "round",
+           paintOrder: "stroke", textAnchor: "middle", pointerEvents: "none", fontVariantNumeric: "tabular-nums" },
+  labelShare: { fontWeight: 700 },
   readout: { fontSize: 12, color: C.textSoft, minHeight: 18, textAlign: "center", fontVariantNumeric: "tabular-nums",
              maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   readName: { color: C.text, fontWeight: 600 },

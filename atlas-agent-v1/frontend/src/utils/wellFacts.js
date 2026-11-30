@@ -62,12 +62,12 @@ function proppantText(ff) {
 export function fluidRows(ff) {
   if (!ff) return [];
   let filed = null;
-  if (ff.disclosures > 1) filed = `${ff.disclosures} · ${span(ff.first, ff.last)}`;
+  if (ff.disclosures > 1) filed = `${ff.disclosures} jobs · ${span(ff.first, ff.last)}`;
   else if (ff.first) filed = span(ff.first, ff.last);
   let perStage = null;
   if (ff.stages && ff.proppant_t != null) perStage = amount(ff.proppant_t / ff.stages, "t", 1);
-  return [["Frac water", amount(ff.water_m3, "m³")], ["Proppant", proppantText(ff)],
-          ["Stages (disclosed)", amount(ff.stages)], ["Proppant/stage", perStage], ["Disclosed", filed]]
+  return [["Frac dates", filed], ["Frac water", amount(ff.water_m3, "m³")], ["Proppant", proppantText(ff)],
+          ["Stages (disclosed)", amount(ff.stages)], ["Proppant/stage", perStage]]
     .filter(([, v]) => v != null && v !== "");
 }
 
@@ -137,6 +137,9 @@ export function briefRows(f, ff, casings) {
             ["Stages", stagesText(f)]];
   }
   rows.push(["Casing", casingBrief(casings)]);
-  if (ff) rows.push(["Frac water", amount(ff.water_m3, "m³")], ["Proppant", proppantText(ff)]);
+  if (ff) {
+    rows.push(["Frac dates", span(ff.first, ff.last)], ["Frac water", amount(ff.water_m3, "m³")],
+              ["Proppant", proppantText(ff)]);
+  }
   return rows.filter(([, v]) => v != null && v !== "");
 }

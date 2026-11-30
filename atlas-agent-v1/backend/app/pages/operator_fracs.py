@@ -9,8 +9,8 @@ from . import map_data
 # and the additives it pumped per month (base fluid, proppant and energizer left out). "Holds" = the map's
 # licensee today, through the company group's codes, as everywhere else in Atlas. Read-only.
 
-JOB_FIELDS = ["id", "name", "province", "licence", "uwi", "date", "month", "stages", "water_m3", "proppant_t",
-              "estimated", "products", "additive_pct", "additive_kg", "biocide_kg", "biocides"]
+JOB_FIELDS = ["id", "name", "province", "licence", "uwi", "date", "end", "days", "month", "stages", "water_m3",
+              "proppant_t", "estimated", "products", "additive_pct", "additive_kg", "biocide_kg", "biocides"]
 PRODUCT_FIELDS = ["month", "province", "purpose", "trade", "supplier", "jobs", "kg"]
 
 
@@ -59,6 +59,8 @@ def operator_fracs(codes):
                                                                    "proppant_estimated": "estimated"})
     # a well's name, else its UWI (many Alberta wells have no name on the map), else the map's label
     jobs["name"] = jobs.well_name.fillna(jobs.uwi).fillna(jobs.label)
+    jobs["end"] = jobs.end_date.fillna(jobs.date)  # BC files one frac date
+    jobs["days"] = [map_data.frac_days(s, e) for s, e in zip(jobs.date, jobs.end)]
     jobs["month"] = jobs.date.str[:7]
     jobs["stages"] = pd.to_numeric(jobs.stages, errors="coerce")
     jobs["additive_pct"] = jobs.additive_pct.round(4)

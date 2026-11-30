@@ -540,9 +540,10 @@ function wellView(d) {
         render: () => <Rows rows={casingRows(d.casings)} /> },
       { title: "Completion & results", page: "Drilling", size: completionRows(d.drilling).length + fluidRows(d.frac_fluids).length,
         render: () => <Rows rows={[...completionRows(d.drilling), ...fluidRows(d.frac_fluids)]} /> },
-      // every ingredient of its frac disclosures (AB and BC; a page left out for a well without any)
-      { title: "Frac chemicals", page: "Chemicals", size: (d.chemicals || []).length,
-        render: () => <WellChemicals rows={d.chemicals} licence={d.licence} /> },
+      // every ingredient of its frac disclosures (AB and BC); always there for a well, saying so when it has none (the
+      // user's choice, 2026-11-30, an exception to "no data, no option")
+      { title: "Frac chemicals", page: "Chemicals", size: 1,
+        render: () => <WellChemicals rows={d.chemicals} licence={d.licence} jobs={d.frac_jobs} /> },
       { title: "Site facilities", page: "Nearby", size: d.facilities.length, render: onOpen => <List items={d.facilities.map(f => (
         <button type="button" style={s.link} onClick={() => onOpen("facility", f.id)}>{f.name || f.id} ({f.id})</button>))} /> },
       { title: "Incidents ≤1 km", page: "Nearby", size: d.incidents_nearby.length, render: onOpen => <List items={d.incidents_nearby.map(i => (

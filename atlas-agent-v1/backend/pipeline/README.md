@@ -5,6 +5,12 @@ process**, so the database only ever has one writer. **A failing step never stop
 an error code (`core/alerts.py`), keeps its previous data (its write is one transaction that never committed), and the
 next step runs. The run ends with every failure listed. Paths are under `backend/`.
 
+**The log** (`step_log.py`): the plan first ("Update started ..., N steps" and every step numbered), then each step's
+"[n/N] <step>: started" and "finished in m:ss (m:ss so far)" or "finished WITH FAILURES (<keys>)"; inside steps 4 and 5
+each source prints "i/n <name>: finished, updated | unchanged (nothing new) | loaded for the first time" or
+"FAILED [code]". The run is over at "==== Update finished at HH:MM after m:ss: ... ====". The plan, the step lines and
+the terminal's progress bar share one list (`run_update._plan`).
+
 ## The order
 
 | # | Step | Code | Writes |
@@ -18,7 +24,7 @@ next step runs. The run ends with every failure listed. Paths are under `backend
 | 7 | Conformed tables: every province in one shape | `step3_conformed/conformed.py`, `conformed_map.py` | `incident_events`, `well_locations`, `facility_locations`, `pipeline_segments`, `inactive_well_events` |
 | 8 | Facility transfers, then operator and company summaries | `step4_summaries/` | `facility_transfers`, `operator_summary`, `company_summary`, `operator_numbers` |
 | 9 | Each target's monthly series | `step5_monthly/monthly.py` | `target_monthly` |
-| 10 | The Exports page's files (gzipped CSVs + `manifest.json`) | `step6_exports/exports.py` | `data/exports/latest/` |
+| 10 | The Exports page's files (gzipped CSVs + `manifest.json`; completions, land and transfer wells in `completions.py`) | `step6_exports/exports.py` | `data/exports/latest/` |
 | 11 | Map cache | `app/pages/map_data.py prepare()` | `data/cache/map.pkl` + `.npy` |
 | 12 | Company link suggestions (never applied) | `step2_companies/company_candidates.py` | `data/company_candidates.csv` |
 | 13 | SQLite statistics, then the health check (a fail = E302) | `db/`, `db/health.py` | `quality_checks` (`db_health`) |
