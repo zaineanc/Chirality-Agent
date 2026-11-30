@@ -136,3 +136,21 @@ def test_bcer_chemicals_keep_every_ingredient_and_estimate_mass_only_with_enough
     acid = c.loc["hydrochloric acid"]
     assert acid.purpose == "Acid" and acid.mass_kg == pytest.approx(2000 * 0.5 / 90 * 1000, abs=0.1), \
         "a water row filed without a CAS number still counts as the job's water"
+
+
+def test_an_additive_filed_at_an_implausible_share_gets_no_mass():
+    """A product whose ingredients add up to more than 2 % of the fluid (acid: 25 %) was filed as its share of the
+    product, not of the fluid: its share stays as filed, but it gets no mass estimate. A plausible one keeps its mass."""
+    rows = [BC_COLUMNS,
+            bc_row("1234", "18-OCT-2026", "Carrier", "water", "90", cas="7732-18-5"),
+            bc_row("1234", "18-OCT-2026", "Corrosion Inhibitor", "methanol", "4.5", trade="CI-9", cas="67-56-1"),
+            bc_row("1234", "18-OCT-2026", "Corrosion Inhibitor", "inert", "1.5", trade="CI-9"),
+            bc_row("1234", "18-OCT-2026", "Acid", "hydrochloric acid", "12", trade="15% HCl", cas="7647-01-0"),
+            bc_row("1234", "18-OCT-2026", "Bactericide/Biocide", "glutaraldehyde", "0.02", trade="BIO-1",
+                   cas="111-30-8")]
+    _, chemicals = bcer_tables(("\n".join(rows) + "\n").encode("cp1252"))
+    c = chemicals.set_index("ingredient")
+    assert c.loc["methanol", "pct_fluid"] == 4.5, "the share as filed"
+    assert pd.isna(c.loc["methanol", "mass_kg"]) and pd.isna(c.loc["inert", "mass_kg"]), "CI-9 adds to 6 %"
+    assert c.loc["hydrochloric acid", "mass_kg"] == pytest.approx(10000 * 12 / 90 * 1000, abs=1), "acid: up to 25 %"
+    assert c.loc["glutaraldehyde", "mass_kg"] == pytest.approx(10000 * 0.02 / 90 * 1000, abs=0.1)

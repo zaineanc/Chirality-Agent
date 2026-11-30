@@ -1,0 +1,77 @@
+import pandas as pd
+from sqlalchemy import select
+from ...db import frac_chemicals
+from ...pipeline.step6_exports.completions import _jobs, additives
+from . import map_data
+
+# The Operators page's Fracs view: the frac jobs (AER and BCER disclosures) on the wells an operator holds, each tied to
+# its well on the map (the map's id and name: a job opens that well), with water, proppant, stages and its additives;
+# and the additives it pumped per month (base fluid, proppant and energizer left out). "Holds" = the map's
+# licensee today, through the company group's codes, as everywhere else in Atlas. Read-only.
+
+JOB_FIELDS = ["id", "name", "province", "licence", "uwi", "date", "month", "stages", "water_m3", "proppant_t",
+              "estimated", "products", "additive_pct", "additive_kg", "biocide_kg", "biocides"]
+PRODUCT_FIELDS = ["month", "province", "purpose", "trade", "supplier", "jobs", "kg"]
+
+
+def _compact(df, fields):
+    """{fields, rows}: one list per row, NaN as null."""
+    df = df[fields].astype(object).where(df[fields].notna(), None)
+    return {"fields": fields, "rows": df.values.tolist()}
+
+
+def _held_wells(codes):
+    """The map's wells licensed to `codes` today: province, licence, id, well_name (may be missing), label."""
+    wells = map_data._data()["wells"]
+    held = wells[wells.operator.isin(list(codes))]
+    return pd.DataFrame({"province": held.province.values, "licence": held.licence_number.values,
+                         "id": held.id.values, "well_name": held.well_name.values, "label": held.label.values})
+
+
+def operator_fracs(codes):
+    """{"jobs": {fields, rows}, "products": {fields, rows}} for the wells `codes` hold (JOB_FIELDS, PRODUCT_FIELDS),
+    jobs oldest first."""
+    wells = _held_wells(codes)
+    c = frac_chemicals.c
+    with map_data.get_engine().connect() as conn:  # the map's engine (tests patch it there)
+        jobs = _jobs(conn).merge(wells, on=["province", "licence"])
+        chem = pd.DataFrame()
+        if len(jobs):
+            chem = pd.read_sql(select(c.province, c.licence, c.job_date, c.purpose, c.trade_name, c.supplier, c.cas,
+                                      c.ingredient,
+                                      c.pct_fluid, c.mass_kg)
+                               .where(c.licence.in_(sorted(set(jobs.licence)))), conn)
+    if jobs.empty:
+        return {"jobs": _compact(pd.DataFrame(columns=JOB_FIELDS), JOB_FIELDS),
+                "products": _compact(pd.DataFrame(columns=PRODUCT_FIELDS), PRODUCT_FIELDS)}
+    key = ["province", "licence", "job_date"]
+    chem = chem.merge(jobs[key], on=key)  # licences repeat across provinces: keep the held jobs' rows only
+    additive = additives(chem)
+    biocide = chem[chem.purpose == "Biocide"]
+    names = lambda v: "; ".join(sorted(set(v.dropna())))
+    per_job = pd.DataFrame({
+        "products": chem.groupby(key).trade_name.nunique(),
+        "additive_pct": additive.groupby(key).pct_fluid.sum(),
+        "additive_kg": additive.groupby(key).mass_kg.sum(min_count=1),
+        "biocide_kg": biocide.groupby(key).mass_kg.sum(min_count=1),
+        "biocides": biocide.groupby(key).trade_name.agg(names)}).reset_index()
+    jobs = jobs.merge(per_job, on=key, how="left").rename(columns={"job_date": "date",
+                                                                   "proppant_estimated": "estimated"})
+    # a well's name, else its UWI (many Alberta wells have no name on the map), else the map's label
+    jobs["name"] = jobs.well_name.fillna(jobs.uwi).fillna(jobs.label)
+    jobs["month"] = jobs.date.str[:7]
+    jobs["stages"] = pd.to_numeric(jobs.stages, errors="coerce")
+    jobs["additive_pct"] = jobs.additive_pct.round(4)
+    jobs[["additive_kg", "biocide_kg"]] = jobs[["additive_kg", "biocide_kg"]].round(1)
+    jobs = jobs.sort_values(["date", "province", "licence"])
+
+    # products (the additives: base fluid, proppant and energizer left out, as in the additives figures): a product's
+    # ingredients summed per job, then per month, province, purpose, product and supplier
+    pumped = additive.assign(trade_name=lambda f: f.trade_name.fillna("(not named)"),
+                                                    supplier=lambda f: f.supplier.fillna(""))
+    one = pumped.groupby(key + ["purpose", "trade_name", "supplier"]).mass_kg.sum(min_count=1).reset_index()
+    one["month"] = one.job_date.str[:7]
+    by = one.groupby(["month", "province", "purpose", "trade_name", "supplier"])
+    products = pd.DataFrame({"jobs": by.size(), "kg": by.mass_kg.sum(min_count=1).round(1)}).reset_index()
+    products = products.rename(columns={"trade_name": "trade"}).sort_values(["month", "purpose", "trade"])
+    return {"jobs": _compact(jobs, JOB_FIELDS), "products": _compact(products, PRODUCT_FIELDS)}

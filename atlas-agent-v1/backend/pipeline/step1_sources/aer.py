@@ -201,14 +201,15 @@ def update_aer(keys=None):
     failed = []
     todo = list(keys or DATASETS)
     with progress("AER datasets", total=len(todo)) as bar:
-        for key in todo:
+        for n, key in enumerate(todo, 1):
             bar.item(DATASETS[key][0])
+            place = f"[aer] {n}/{len(todo)} {DATASETS[key][0]}"
             try:
                 result = update_dataset(key)
                 rows = load_record(key).get("rows", 0)
-                print(f"[aer] {DATASETS[key][0]}: {result} ({rows:,} rows)")
+                print(f"{place}: finished, {result} ({rows:,} rows)")
             except Exception as e:
-                print(f"[aer] {DATASETS[key][0]} failed [{alerts.record(key, e).code}], keeping the previous data: {e}")
+                print(f"{place}: FAILED [{alerts.record(key, e).code}], keeping the previous data: {e}")
                 failed.append(key)
             bar.advance()
     return failed

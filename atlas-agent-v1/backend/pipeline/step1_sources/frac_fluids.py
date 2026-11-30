@@ -180,6 +180,14 @@ _PURPOSE_RES = [(re.compile(pattern), name) for pattern, name in PURPOSES]
 WATER_CAS = "7732-18-5"
 MIN_WATER_PCT = 20  # a job whose water rows are less of the fluid gives no mass estimate (an N2 / CO2 / oil carrier)
 CAS_RE = r"^\d{2,7}-\d{2}-\d$"
+# The most of the fluid one additive product plausibly makes up, % by mass. Measured on the 2026-11 files: per product
+# and job, 99 % of biocides are under 0.14 %, friction reducers 0.41 %, corrosion inhibitors' median 0.003 %; the few
+# filed above 2 % held 50-93 % of each purpose's estimated mass (shares of the product filed as shares of the fluid).
+# Acid can be a large share (spearheads, acid jobs); the base fluid, proppant, an energizer and BC's multi-product
+# listings ("Multiple") aren't capped.
+MAX_ADDITIVE_PCT = 2.0
+MAX_PRODUCT_PCT = {"Acid": 25.0, "Carrier": float("inf"), "Proppant": float("inf"), "Energizer": float("inf"),
+                   "Multiple": float("inf")}
 
 
 def _one_purpose(part):
@@ -229,8 +237,13 @@ def _chemicals(province, licence, job_date, purpose, filed, trade, supplier, ing
     # additive's own water counts too, a fraction of a percent
     is_water = (out.cas == WATER_CAS) | out.ingredient.fillna("").str.contains(r"\bwater\b", case=False)
     water_pct = out.pct_fluid.where(is_water).groupby([out.licence, out.job_date]).transform("sum")
+    # an additive product whose ingredients add up to more than its plausible share of the fluid was filed as their
+    # share of the product (or the acid), not of the fluid: its share stays as filed, but it gives no mass
+    product = [out.licence, out.job_date, out.purpose.fillna(""), out.trade_name.fillna("")]
+    product_pct = out.pct_fluid.groupby(product).transform("sum")
+    cap = out.purpose.map(MAX_PRODUCT_PCT).fillna(MAX_ADDITIVE_PCT)
     # a negative share (a filing slip) gives no mass
-    usable = (water_pct >= MIN_WATER_PCT) & (out.water_m3 > 0) & (out.pct_fluid >= 0)
+    usable = (water_pct >= MIN_WATER_PCT) & (out.water_m3 > 0) & (out.pct_fluid >= 0) & (product_pct <= cap)
     out["mass_kg"] = (out.water_m3 * out.pct_fluid / water_pct * 1000).where(usable).round(1)
     out["pct_fluid"] = out.pct_fluid.round(6)
     return out.drop(columns="water_m3")
@@ -273,7 +286,7 @@ def chemical_checks(c, minimum):
 class AERFracSource(PipelineSource):
     key = "aer_frac"
     name = "AER hydraulic fracturing water, proppant and chemicals"
-    rules_version = 3  # 2: implausible proppant (a unit slip) dropped; 3: frac_chemicals
+    rules_version = 4  # 2: proppant unit slips dropped; 3: frac_chemicals; 4: implausible additive shares
     provinces = ("AB",)  # frac_chemicals is shared with BCER's disclosures (each replaces its own province)
 
     def fetch(self, previous):
@@ -306,7 +319,7 @@ class AERFracSource(PipelineSource):
 class BCERFracSource(PipelineSource):
     key = "bcer_frac"
     name = "BCER hydraulic fracturing disclosures and chemicals"
-    rules_version = 3  # 2: frac_chemicals; 3: no mass from a negative share
+    rules_version = 4  # 2: frac_chemicals; 3: no mass from a negative share; 4: implausible additive shares
     provinces = ("BC",)  # frac_chemicals is shared with the AER's disclosures (each replaces its own province)
 
     def fetch(self, previous):

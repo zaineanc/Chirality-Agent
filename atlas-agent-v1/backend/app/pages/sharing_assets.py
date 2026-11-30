@@ -24,7 +24,7 @@ COLUMNS = {
                   "province": "province", "type": "line_type", "status": "status", "group": "status_group",
                   "substance": "substance", "length_m": "length_m", "operator": "operator"},
 }
-# the filters each kind offers, in the order the page shows them (cascading: each narrows the next one's values)
+# the filters each kind offers, in the orxdder the page shows them (cascading: each narrows the next one's values)
 FILTERS = {"wells": ("province", "field", "formation", "status"), "facilities": ("province", "type", "status"),
            "pipelines": ("province", "status", "substance")}
 FILTER_COLUMN = {"status": "group"}   # status filters pick a status group (the map's ticks), not the registry's word
@@ -140,11 +140,10 @@ def _owned(frame, codes):
 
 
 def _hay(frame):
-    """Each row's searchable text (licence, id, location, name, UWIs) as letters and digits, built with the frame."""
+    """Each row's searchable text (licence, id, location, UWIs) as letters and digits, built with the frame."""
     hay = frame["licence"].map(_plain_text) + " " + frame["id"].map(_plain_text)
-    if "location" in frame:  # wells and facilities: their location and name (Alberta facilities have no location in
-        # the map's data, but their names usually carry it: "Niton 08-23-055-11w5 Oswb")
-        hay = hay + " " + frame["location"].map(_plain_text) + " " + frame["name"].map(_plain_text)
+    if "location" in frame:
+        hay = hay + " " + frame["location"].map(_plain_text)
     if "uwis" in frame:
         hay = hay + " " + frame["uwis"].map(lambda found: " ".join(_plain_text(u) for u in found))
     return hay.values

@@ -348,7 +348,7 @@ EXPORTS = [
            "Every ingredient of every disclosed frac job: purpose, product, supplier, CAS number, share of the fluid "
            "and estimated mass.", C.frac_chemicals_rows, FRAC_DOCS),
     Export("frac_products", "Frac products by operator", "Completions", "Year × operator × purpose × product",
-           "Which products each operator pumped each year (base fluid left out): jobs, wells and estimated mass.",
+           "Which additive products each operator pumped each year (no water, sand or energizer): jobs, wells, est. mass.",
            C.frac_products, {**FRAC_DOCS, "ba_code": "Today's licensee of the wells (operator code)",
                              "jobs": "Frac jobs that used the product", "wells": "Wells (licences) those jobs were on",
                              "est_kg": "Estimated mass pumped, kg (jobs with a water volume)",

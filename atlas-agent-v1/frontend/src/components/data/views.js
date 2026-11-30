@@ -11,6 +11,7 @@ import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, BLUE, AQUA, ORANGE, TOTAL, whol
 import { FileArchive } from "lucide-react";
 import Icon from "../common/Icon";
 import InfoTip from "../common/InfoTip";
+import { fracs } from "./fracView";
 
 // The Data overview's views. Each is built from the page's picks (ctx) and gives the page what it shows:
 //   { key, label, rail: { value, sub, trend }, kpis: [StatTiles tiles], controls: [{ key, label, options, value }],
@@ -720,7 +721,7 @@ function activity(ctx) {
   };
 }
 
-export const VIEWS = [summary, production, areas, water, flaring, activity];
+export const VIEWS = [summary, production, areas, water, flaring, activity, fracs];
 // one well or facility: no areas or activity (an operator's), and flaring only where a facility reports it
 export const ITEM_VIEWS = [summary, production, water, flaring];
 

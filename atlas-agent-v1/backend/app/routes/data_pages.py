@@ -138,6 +138,15 @@ def bc_benchmark(request: Request, target: str, formation: str | None = None, fi
                                                          last_year, names, well or None)})
 
 
+@router.get("/data/fracs")
+def operator_frac_jobs(request: Request, target: str):
+    """The Operators page's Fracs view: the frac jobs on the wells the target's company group holds (AER and BCER
+    disclosures, each with its map well), and the products pumped per month (pages/operator_fracs.py)."""
+    from ..pages.operator_fracs import operator_fracs
+    group_name, codes = _target_codes(target)
+    return _json(request, {"target": target, "group_name": group_name, **operator_fracs(codes)})
+
+
 _area_cache = {}
 
 

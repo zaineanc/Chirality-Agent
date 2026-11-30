@@ -726,6 +726,31 @@ need a `RUN_LABELS` entry.
   `rules_version` 3 (no mass from a negative share). Real DB: the two frac sources were updated 2026-11-27 (user OK'd)
   and the new files built; first build on the real data: frac_chemicals 760,696 rows (16.6 MB gz), well_transfers 611,125.
 
+- 2026-11-30: **Operators page: Fracs view** (`components/data/fracView.js`, last in `VIEWS`; backend
+  `app/pages/operator_fracs.py`, route `/data/fracs?target=`, loaded on its own like Areas; ~3 s warm, ~30 s with a cold map
+  cache). Jobs = the frac disclosures on the wells the group holds today (the map's licensee, `map_data._data()["wells"]`),
+  each with its map well id and name (well name, else UWI, else the map label); Show Jobs / Water / Proppant (monthly
+  columns) or Chemicals (the additive products by est. kg, a Purpose picker); figures jobs + wells, water, proppant, est.
+  biocide; table = the jobs, each with **Open** (opens that well on the page: `ctx.openWell`), or the products; months from
+  2022 like the other views. Test `test_operator_fracs_are_its_wells_jobs` (test_map).
+  **Mass plausibility** (frac_fluids `rules_version` 4 both): a product whose ingredients add up to more than
+  `MAX_ADDITIVE_PCT` 2 % of the fluid (acid 25 %; carrier, proppant, energizer and BC "Multiple" uncapped) keeps its share
+  as filed but gets no mass (2026-11 files: such filings, e.g. one corrosion inhibitor filed at 4-7 % per ingredient, were
+  under 1 % of rows but held 50-93 % of their purposes' estimated mass). **Additives** everywhere (job figures, the
+  products view, the `frac_jobs` / `frac_products` exports) = `completions.additives()`: no base fluid, proppant or
+  energizer, and no water or sand ingredient wherever filed (`BASE_CAS`, `BASE_NAME`; BC's system listings carry them).
+  After the fix one large operator's median job: additives 0.3 % of the fluid. The real database needs a menu 3 update
+  for the rules change (the DB copy is reloaded). Test traps found twice: read through the module the tests patch
+  (`map_data.get_engine()` / `S.get_engine()`), never `backend.db.get_engine` directly.
+- 2026-11-30: **Update log: steps outlined and clearly finished** (user). `pipeline/step_log.py` `StepLog`: the update
+  prints its plan first ("Update started <date>, N steps" + a numbered list, from `run_update._plan`, which also gives
+  `_step_count`), then per step "[n/N] <label>: started" and "[n/N] <label>: finished in m:ss (m:ss so far)" or
+  "finished WITH FAILURES (<keys>)", then "==== Update finished at HH:MM after m:ss: n of N steps finished, k with failures
+  ====" and the failed keys or "No failures". Inside the multi-source steps each line is "[key] i/n <name>: finished,
+  <updated | unchanged (nothing new) | loaded for the first time> (s)" or "FAILED [code]" (`runner.RESULT_WORDS`,
+  `aer.update_aer`). ASCII only in these lines (a cp1252 log or pipe). The pipeline step is now labelled "Regulator and
+  federal sources (BCER, frac, land sales, GHGRP, grants...)", the map step "Map cache". Same steps and order as before.
+
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use
   `sys.stdout.reconfigure(encoding="utf-8")` for non-ASCII output.

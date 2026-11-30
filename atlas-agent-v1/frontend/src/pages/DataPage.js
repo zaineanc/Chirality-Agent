@@ -14,7 +14,7 @@ import { VIEWS, ITEM_VIEWS, PROVINCES, areaTotals, itemTiles } from "../componen
 import SearchBox from "../components/map/SearchBox";
 import { itemRows } from "../utils/itemRows";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../components/data/units";
-import { getProduction, getAreas, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
+import { getProduction, getAreas, getFracs, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
 import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
 import { ChartLine, MapPin, Table2, X } from "lucide-react";
@@ -32,7 +32,7 @@ import InfoTip from "../components/common/InfoTip";
 const RATES = [["day", "Daily"], ["month", "Monthly"]];
 // Range presets: how many of the latest months to show (null = all)
 const RANGES = [["all", "All", null], ["36", "3-yr", 36], ["24", "2-yr", 24], ["12", "1-yr", 12], ["6", "6-mo", 6]];
-const OPTIONS = { measure: "production", compare: "value", deals: "on", water: "volumes", flaring: "volumes", activity: "drilling" };
+const OPTIONS = { measure: "production", compare: "value", deals: "on", water: "volumes", flaring: "volumes", activity: "drilling", fracs: "jobs", fracPurpose: "all" };
 const PHONE = "(max-width: 860px)";
 // The search's formats (what /map/search matches: any part of a name, licence, code or location, 2 characters or more)
 const code = text => <span style={{ whiteSpace: "nowrap" }}>{text}</span>;
@@ -87,6 +87,8 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   const [data, setData] = useState(null);
   const [areas, setAreas] = useState(null);
   const [areasLoading, setAreasLoading] = useState(false);
+  const [fracs, setFracs] = useState(null);  // the frac jobs on the group's wells (/data/fracs), loaded on their own
+  const [fracsLoading, setFracsLoading] = useState(false);
   const [moves, setMoves] = useState([]);  // the group's facility moves (/data/acquisitions), for the deal marks
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -134,6 +136,12 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
       .then(a => { if (current) setAreas(a); })
       .catch(() => { if (current) setAreas({ areas: [], rows: [] }); })
       .finally(() => { if (current) setAreasLoading(false); });
+    setFracs(null);
+    setFracsLoading(true);
+    getFracs(target)
+      .then(f => { if (current) setFracs(f); })
+      .catch(() => { if (current) setFracs(null); })
+      .finally(() => { if (current) setFracsLoading(false); });
     setMoves([]);
     getAcquisitions(target)
       .then(a => { if (current) setMoves(namedRows(a.moves)); })
@@ -210,11 +218,13 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   // an area picked in Production by area: the map for this operator in that area's province, on that field
   let showArea = null;
   if (onShowOnMap && !item) showArea = a => onShowOnMap({ targets: [target], province: a.province, area: a.name });
+  // a frac job's well, opened on this page (as the search would open it)
+  const openWell = (id, name) => setItem({ kind: "well", id, label: name || id });
   // one well or facility has its own months, not split by province
   let viewProvince = province;
   if (item) viewProvince = "All";
   const ctx = { rows, shown, startAt, end, rate, province: viewProvince, opts, item: itemDetail, areaList, areaRank, areasLoading, deals, fileFor, exportAll, exporting, showArea,
-                wells };
+                wells, fracs, fracsLoading, openWell };
   // one well: no flaring (facilities report it); one facility: every item view
   let builders = VIEWS;
   if (item) builders = ITEM_VIEWS.filter((_, k) => item.kind === "facility" || k < 3);
@@ -222,7 +232,9 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   const views = useMemo(() => {
     if (!shown.length) return [];
     return builders.map(build => build(ctx)).filter(v => v.has !== false);
-  }, [rows, shown, rate, province, opts, areaList, areaRank, areasLoading, deals, exporting, target, wells, itemDetail]);  // eslint-disable-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, shown, rate, province, opts, areaList, areaRank, areasLoading, deals, exporting, target, wells, itemDetail,
+      fracs, fracsLoading]);
   const current = views.find(v => v.key === view) || views[0];
   const brushValues = useMemo(() => rows.map(r => perRate(boeOf(r), r.days, rate)), [rows, rate]);
 

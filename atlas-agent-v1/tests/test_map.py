@@ -901,6 +901,50 @@ def test_well_detail_lists_its_frac_chemicals(map_db):
     assert map_db.detail("well", "00003")["chemicals"] is None
 
 
+def test_operator_fracs_are_its_wells_jobs(map_db):
+    """The Operators page's Fracs: the frac jobs on the wells the operator holds (the map's licensee), each with its map
+    well id and name, water, proppant, additives and biocides; and the products pumped per month (base fluid left out).
+    Another operator's well's job isn't in it."""
+    from sqlalchemy import insert
+    from backend import db
+    from backend.app.pages.operator_fracs import operator_fracs
+    with map_db.get_engine().begin() as conn:
+        conn.execute(insert(db.bcer_frac_disclosures), [
+            dict(wa_num="00001", frac_date="2025-03-01", operator="NW", water_m3=10000.0, proppant_pct=20.0,
+                 total_pct=100.0, proppant_t=2500.0),
+            dict(wa_num="00003", frac_date="2025-04-01", operator="OTHER", water_m3=5000.0, proppant_pct=20.0,
+                 total_pct=100.0, proppant_t=1250.0)])
+        row = dict(province="BC", purpose_filed=None, supplier="Trican", pct_additive=None, cas=None)
+        conn.execute(insert(db.frac_chemicals), [
+            {**row, "licence": "00001", "job_date": "2025-03-01", "seq": 1, "purpose": "Carrier", "trade_name": "Water",
+             "ingredient": "water", "pct_fluid": 80.0, "mass_kg": 10_000_000.0},
+            {**row, "licence": "00001", "job_date": "2025-03-01", "seq": 2, "purpose": "Biocide", "trade_name": "BIO-1",
+             "ingredient": "glutaraldehyde", "pct_fluid": 0.01, "mass_kg": 1250.0},
+            {**row, "licence": "00001", "job_date": "2025-03-01", "seq": 3, "purpose": "Biocide", "trade_name": "BIO-1",
+             "ingredient": "methanol", "pct_fluid": 0.002, "mass_kg": 250.0},
+            # a BC system listing: its water and sand aren't chemicals
+            {**row, "licence": "00001", "job_date": "2025-03-01", "seq": 4, "purpose": "Multiple",
+             "trade_name": "Slickwater", "ingredient": "Fresh Water", "pct_fluid": 70.0, "mass_kg": 8_750_000.0},
+            {**row, "licence": "00001", "job_date": "2025-03-01", "seq": 5, "purpose": "Multiple",
+             "trade_name": "Slickwater", "ingredient": "Crystalline silica", "cas": "14808-60-7", "pct_fluid": 9.0,
+             "mass_kg": 1_125_000.0},
+            {**row, "licence": "00003", "job_date": "2025-04-01", "seq": 1, "purpose": "Biocide", "trade_name": "BIO-2",
+             "ingredient": "x", "pct_fluid": 0.01, "mass_kg": 600.0}])
+    map_db._cache.clear()
+    out = operator_fracs(["BC00010"])
+    jobs = [dict(zip(out["jobs"]["fields"], r)) for r in out["jobs"]["rows"]]
+    assert len(jobs) == 1
+    job = jobs[0]
+    assert (job["id"], job["name"], job["province"], job["month"], job["water_m3"], job["proppant_t"]) == (
+        "00001", "WELL ONE", "BC", "2025-03", 10000.0, 2500.0)
+    assert job["estimated"] == 1 and job["biocide_kg"] == 1500.0 and job["biocides"] == "BIO-1"
+    assert job["additive_pct"] == pytest.approx(0.012)
+    products = [dict(zip(out["products"]["fields"], r)) for r in out["products"]["rows"]]
+    assert products == [{"month": "2025-03", "province": "BC", "purpose": "Biocide", "trade": "BIO-1",
+                         "supplier": "Trican", "jobs": 1, "kg": 1500.0}], "one product, its ingredients summed"
+    assert operator_fracs(["NOBODY"])["jobs"]["rows"] == []
+
+
 def test_selection_lists_its_inactive_and_dormant_wells(map_db):
     """A selection's More details carries its liability: the inactive / dormant wells inside it, how long they have
     been, and who holds them (the dormant well 00002 here)."""

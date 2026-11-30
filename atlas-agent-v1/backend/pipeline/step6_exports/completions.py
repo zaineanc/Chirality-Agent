@@ -9,6 +9,17 @@ from ...db import (well_infrastructure, aer_frac_disclosures, bcer_frac_disclosu
 # land sales and the wells moved in facility transfers. Read-only, from the stored tables.
 
 NOT_ADDITIVE = {"Carrier", "Proppant", "Energizer"}  # the base fluid, the proppant and an energizing gas
+# water and sand are never additives, whatever a row is filed under (BC's "Multiple" system listings carry the system's
+# own water and sand): by CAS number or name
+BASE_CAS = {"7732-18-5", "14808-60-7"}
+BASE_NAME = r"\bwater\b|\bsilica\b|\bsand\b|quartz"
+
+
+def additives(chem):
+    """The rows of `chem` (with purpose, cas, ingredient) that are additive chemicals: not the base fluid, proppant or
+    an energizer, and not water or sand."""
+    base = chem.cas.isin(BASE_CAS) | chem.ingredient.fillna("").str.contains(BASE_NAME, case=False)
+    return chem[~chem.purpose.isin(NOT_ADDITIVE) & ~base]
 
 
 def _keys(conn):
@@ -50,13 +61,14 @@ def frac_jobs():
     c = frac_chemicals.c
     with S.get_engine().connect() as conn:
         jobs = _jobs(conn)
-        chem = pd.read_sql(select(c.province, c.licence, c.job_date, c.purpose, c.trade_name, c.cas, c.pct_fluid,
+        chem = pd.read_sql(select(c.province, c.licence, c.job_date, c.purpose, c.trade_name, c.cas, c.ingredient,
+                                  c.pct_fluid,
                                   c.mass_kg), conn)
         if jobs.empty:
             return None
         jobs = _with_operator(jobs, conn)
     key = ["province", "licence", "job_date"]
-    additive = chem[~chem.purpose.isin(NOT_ADDITIVE)]
+    additive = additives(chem)
     biocide = chem[chem.purpose == "Biocide"]
     joined = lambda v: "; ".join(sorted(set(v.dropna())))
     per_job = pd.DataFrame({
@@ -95,12 +107,12 @@ def frac_chemicals_rows():
 
 
 def frac_products():
-    """Operator × year × purpose × product: how many jobs and wells used each product (base fluid left out) and its
+    """Operator × year × purpose × product: how many jobs and wells used each additive product (additives() only) and its
     estimated mass, total and per job: which biocides, friction reducers... each operator pumps."""
     c = frac_chemicals.c
     with S.get_engine().connect() as conn:
-        chem = pd.read_sql(select(c.province, c.licence, c.job_date, c.purpose, c.trade_name, c.supplier, c.mass_kg)
-                           .where(c.purpose != "Carrier"), conn)
+        chem = additives(pd.read_sql(select(c.province, c.licence, c.job_date, c.purpose, c.trade_name, c.supplier,
+                                            c.cas, c.ingredient, c.mass_kg), conn))
         if chem.empty:
             return None
         chem = _with_operator(chem, conn)

@@ -29,6 +29,10 @@ def run_source(source):
     return "new"
 
 
+# run_source's result, as the update's log says it
+RESULT_WORDS = {"new": "loaded for the first time", "updated": "updated", "unchanged": "unchanged (nothing new)"}
+
+
 def run_pipeline_sources(keys=None):
     """Bronze → silver for every pipeline source (or just `keys`), one after another. One failing source doesn't
     stop the others. Returns the keys that failed."""
@@ -37,13 +41,16 @@ def run_pipeline_sources(keys=None):
     failed = []
     todo = [source for source in SOURCES if not keys or source.key in keys]
     with progress("Pipeline sources", total=len(todo)) as bar:
-        for source in todo:
+        for n, source in enumerate(todo, 1):
             bar.item(source.name)
+            place = f"[{source.key}] {n}/{len(todo)} {source.name}"
+            started = time.time()
             try:
                 result = run_source(source)
-                print(f"[{source.key}] {source.name}: {result}")
+                print(f"{place}: finished, {RESULT_WORDS[result]} ({time.time() - started:.0f} s)")
             except Exception as e:
-                print(f"[{source.key}] {source.name} failed [{alerts.record(source.key, e).code}], keeping the previous data: {e}")
+                code = alerts.record(source.key, e).code
+                print(f"{place}: FAILED [{code}], keeping the previous data: {e}")
                 failed.append(source.key)
             bar.advance()
     return failed
