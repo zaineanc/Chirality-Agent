@@ -17,7 +17,7 @@ import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../compo
 import { getProduction, getAreas, getFracs, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
 import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../styles/theme";
-import { ChartLine, MapPin, PanelLeftClose, PanelLeftOpen, Table2, X } from "lucide-react";
+import { ChartLine, ChevronLeft, ChevronRight, MapPin, PanelLeftClose, PanelLeftOpen, Table2, X } from "lucide-react";
 import Icon from "../components/common/Icon";
 import InfoTip from "../components/common/InfoTip";
 
@@ -238,6 +238,11 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   }, [rows, shown, rate, province, opts, areaList, areaRank, areasLoading, deals, exporting, target, wells, itemDetail,
       fracs, fracsLoading]);
   const current = views.find(v => v.key === view) || views[0];
+  // ‹ › beside the title: the view before or after the open one, wrapping round at either end
+  const stepView = by => {
+    const at = views.indexOf(current);
+    setView(views[(at + by + views.length) % views.length].key);
+  };
   const brushValues = useMemo(() => rows.map(r => perRate(boeOf(r), r.days, rate)), [rows, rate]);
 
   // The selected operator's whole monthly series as a CSV, from the rows already loaded (no backend call): every month
@@ -422,6 +427,14 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
                   title={foldTitle} aria-expanded={railOpen} aria-pressed={railOpen}>
                   <Icon as={foldIcon} size={16} />Views</button>
               )}
+              {views.length > 1 && (
+                <span style={s.steps}>
+                  <button type="button" style={s.step} onClick={() => stepView(-1)} title="Previous view"
+                    aria-label="Previous view"><Icon as={ChevronLeft} size={16} /></button>
+                  <button type="button" style={s.step} onClick={() => stepView(1)} title="Next view"
+                    aria-label="Next view"><Icon as={ChevronRight} size={16} /></button>
+                </span>
+              )}
               <h1 style={s.title}>{current.label}</h1>
               <div className="stage-controls" style={s.headControls}>
                 {(current.controls || []).map(c => (
@@ -547,6 +560,9 @@ const s = {
   stage: { flex: 1, padding: "16px 0 14px", minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 },
   // everything under the stage's head (the list floats over it)
   stageBody: { position: "relative", flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 },
+  steps: { display: "inline-flex", gap: 4, flex: "none" },
+  step: { ...ui.chip, display: "inline-flex", alignItems: "center", justifyContent: "center", width: 30, height: 30,
+          padding: 0 },
   fold: { ...ui.chip, display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 12px", fontSize: 13.5, fontWeight: 600,
           flex: "none" },
   // The title, the view's own picks (wrapping in their own box) and Chart / Table at the far right

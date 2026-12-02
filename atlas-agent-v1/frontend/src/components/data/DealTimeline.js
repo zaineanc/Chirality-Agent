@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { BOE_D } from "../../utils/rate";
 import TimeSeriesChart, { monthLabel } from "./TimeSeriesChart";
 import ColumnChart from "./ColumnChart";
@@ -18,7 +18,27 @@ const LARGEST = 8;           // moves marked when every operator is shown
 export const timelineMoves = moves => moves.filter(r => r.get("kind") !== "internal" && r.get("side") !== "Within the group"
   && r.get("month") >= FROM);
 
-export default function DealTimeline({ target, moves, production }) {
+// fill: the charts share the height of the box the timeline sits in (a wide window); else they keep their own heights
+export default function DealTimeline({ target, moves, production, fill = false }) {
+  const [room, setRoom] = useState(0);
+  const observer = useRef(null);
+  const measure = useCallback(node => {
+    observer.current?.disconnect();
+    if (!node || !fill) return;
+    observer.current = new ResizeObserver(([e]) => setRoom(Math.floor(e.contentRect.height)));
+    observer.current.observe(node);
+  }, [fill]);
+  // the charts' heights: a target's production over its bought / sold columns (about 3 : 2 of what the legends and
+  // note leave), or every operator's one column chart under its legend
+  let prodHeight = 300, colHeight = 160, allHeight = 300;
+  if (room) {
+    const free = room - 140;
+    prodHeight = Math.max(300, Math.floor(free * 0.62));
+    colHeight = Math.max(160, free - prodHeight);
+    allHeight = Math.max(300, room - 44);
+  }
+  let stackStyle = s.stack;
+  if (fill) stackStyle = { ...s.stack, height: "100%" };
   const [mark, setMark] = useState(null);  // "deals" | "all"; null = deals when there are any
   const real = useMemo(() => timelineMoves(moves), [moves]);
   const months = useMemo(() => {
@@ -57,7 +77,7 @@ export default function DealTimeline({ target, moves, production }) {
       legend.push({ label: markLabel, color: C.textSoft, dashed: true });
     }
     return (
-      <div style={s.stack}>
+      <div ref={measure} style={stackStyle}>
         <div style={s.top}>
           <Legend items={legend} />
           {deals.length > 0 && (
@@ -71,13 +91,13 @@ export default function DealTimeline({ target, moves, production }) {
           )}
         </div>
         {producing && (
-          <TimeSeriesChart months={months} height={300} unit={BOE_D} formatValue={whole} formatEnd={compact} yTitle={`Prod. (${BOE_D})`}
+          <TimeSeriesChart months={months} height={prodHeight} unit={BOE_D} formatValue={whole} formatEnd={compact} yTitle={`Prod. (${BOE_D})`}
             series={[{ key: "boe", label: "Prod.", color: BLUE, values: boe }]} marks={marks} />
         )}
         {moved && (
           <>
             <Legend items={[{ label: "Fac. bought", color: BLUE }, { label: "Fac. sold", color: ORANGE }]} />
-            <ColumnChart months={months} height={160} marks={marks} yTitle="Facilities" series={[
+            <ColumnChart months={months} height={colHeight} marks={marks} yTitle="Facilities" series={[
               { key: "bought", label: "Fac. bought", color: BLUE, values: perMonth(r => r.get("side") !== "Sold") },
               { key: "sold", label: "Fac. sold", color: ORANGE, values: perMonth(r => r.get("side") === "Sold"), down: true }]} />
             <span style={s.note}>{marks.length} mo marked since {monthLabel(FROM)}</span>
@@ -88,10 +108,10 @@ export default function DealTimeline({ target, moves, production }) {
   }
   const largest = [...real].sort((a, b) => b.get("facilities") - a.get("facilities")).slice(0, LARGEST);
   return (
-    <div style={s.stack}>
+    <div ref={measure} style={stackStyle}>
       <Legend items={[{ label: "Asset transfers (fac.)", color: BLUE }, { label: "Mergers (fac.)", color: ORANGE },
                       { label: `Top ${LARGEST} moves`, color: C.textSoft, dashed: true }]} />
-      <ColumnChart months={months} height={300} marks={dealMarks(largest, months, { min: 0 })} yTitle="Facilities" series={[
+      <ColumnChart months={months} height={allHeight} marks={dealMarks(largest, months, { min: 0 })} yTitle="Facilities" series={[
         { key: "asset", label: "Asset transfers", color: BLUE, values: perMonth(r => r.get("kind") === "asset transfer") },
         { key: "merger", label: "Mergers", color: ORANGE, values: perMonth(r => r.get("kind") === "merger") }]} />
     </div>

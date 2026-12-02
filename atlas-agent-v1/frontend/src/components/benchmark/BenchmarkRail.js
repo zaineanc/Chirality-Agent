@@ -60,7 +60,7 @@ function describe(r) {
   if (r.value != null) parts.push([r.value, r.unit].filter(Boolean).join(" "));
   if (r.percentile != null) parts.push(`P${Math.round(r.percentile)}`);
   if (r.quartile) parts.push(QUARTILES[r.quartile].name);
-  else if (r.percentile != null && !r.scored) parts.push("Design");
+  else if (r.percentile != null && !r.scored) parts.push("N/A");
   return parts.join(" · ");
 }
 

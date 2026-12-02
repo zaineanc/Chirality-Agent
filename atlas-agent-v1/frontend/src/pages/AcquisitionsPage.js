@@ -281,7 +281,7 @@ export default function AcquisitionsPage({ status, dataVersion }) {
           <div style={{ ...s.section, opacity }}>
             {tabOn === "timeline" && (
               <div style={s.scroll}>
-                <DealTimeline key={target} target={target} moves={moves} production={production} />
+                <DealTimeline key={target} target={target} moves={moves} production={production} fill={fill} />
               </div>
             )}
             {tabOn === "moves" && (
@@ -307,7 +307,7 @@ export default function AcquisitionsPage({ status, dataVersion }) {
 
 const s = {
   // a wide window: the page fills the window under the top bar and never scrolls (App's fixed layout)
-  page: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px 14px",
+  page: { flex: 1, minHeight: 0, width: "100%", padding: "16px 24px 14px",   // the whole window's width
           display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
   section: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
   scroll: { flex: 1, minHeight: 0, overflowY: "auto", paddingTop: 8 },

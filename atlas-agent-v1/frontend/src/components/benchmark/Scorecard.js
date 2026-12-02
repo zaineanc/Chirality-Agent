@@ -6,7 +6,7 @@ import { QUARTILES } from "./quartiles";
 // (components/benchmark/quartiles.js).
 
 export function QuartileTag({ q, long = false }) {
-  if (!q) return <span style={s.mutedCell}>Design</span>;
+  if (!q) return <span style={s.mutedCell}>N/A</span>;   // a design metric: compared, never scored
   const x = QUARTILES[q];
   let word = x.short;
   if (long) word = x.name;

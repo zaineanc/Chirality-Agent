@@ -297,7 +297,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
     rows: cards, file: "bc_metrics",
     columns: [{ key: "metric", label: "Metric", value: c => `${c.label} (${c.unit})` },
               { key: "mine", label: ownColumn, value: c => c.raw.mine },
-              { key: "q", label: "Quartile", value: c => quartileName(c.quartile, "Design") },
+              { key: "q", label: "Quartile", value: c => quartileName(c.quartile, "N/A") },
               { key: "rank", label: "Rank", value: c => rankText(c) },
               ...PERF.map((k, i) => ({ key: k, label: k.toUpperCase(), value: c => c.raw.perf[i] })),
               { key: "min", label: "Min", value: c => c.raw.min }, { key: "mean", label: "Mean", value: c => c.raw.mean },

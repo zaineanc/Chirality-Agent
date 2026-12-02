@@ -835,12 +835,14 @@ need a `RUN_LABELS` entry.
   the window).
 - 2026-12-02: **Operators: Views overlay and Summary cards** (user). The views list is a "Views" button before the title
   (remembered `atlas.data.rail`, closed by default) opening it as a floating panel over the stage (Esc closes; the
-  contents keep their size); the page takes the window's whole width (no 1,480 px cap). Summary = `KpiCards`
+  contents keep their size), then ‹ › buttons step to the previous / next view (wrapping round; `stepView`); the page takes the window's whole width (no 1,480 px cap). Summary = `KpiCards`
   (`KeyFigures.js`): one bordered card per product (value, MoM / YoY / Avg strip; the trend line was removed at the
   user's request), then Active wells and Mix as their own bordered segments, then a Production segment (Total / Oil /
   Condensate / Gas over the range, `FillHeight` in views.js) filling the rest of the screen (260 px on a phone);
   Benchmarks' Overview and Ranking take the stage's height (`height` prop: rows share it, a Ranking row up to 64 px)
-  and the Box chart's rows grow to 72 px (box, whiskers and median scale with the row, `BH`); one card per row on a phone. The old KeyFigures
+  and the Box chart's rows grow to 72 px (box, whiskers and median scale with the row, `BH`); Shared, Transfers and
+  Incidents lost their 1,480 px cap (the window's whole width), and Transfers' Timeline charts share the section's
+  height (`DealTimeline fill`: a target's production about 3 : 2 over its bought / sold columns); one card per row on a phone. The old KeyFigures
   table is gone.
 
 ## Working notes

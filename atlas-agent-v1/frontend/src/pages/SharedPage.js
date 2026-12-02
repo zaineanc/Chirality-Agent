@@ -60,7 +60,7 @@ export default function SharedPage({ account, operators, onShowOnMap }) {
 }
 
 const s = {
-  page: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px 14px",
+  page: { flex: 1, minHeight: 0, width: "100%", padding: "16px 24px 14px",   // the whole window's width
           display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
   head: { display: "flex", alignItems: "center", gap: 12 },
   title: { margin: 0, display: "inline-flex", alignItems: "center", gap: 6, fontFamily: FONT_DISPLAY, fontSize: 24,

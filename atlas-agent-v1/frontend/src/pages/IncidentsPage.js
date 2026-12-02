@@ -145,7 +145,7 @@ export default function IncidentsPage({ status, dataVersion }) {
 }
 
 const s = {
-  page: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px 14px",
+  page: { flex: 1, minHeight: 0, width: "100%", padding: "16px 24px 14px",   // the whole window's width
           display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
   section: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }
 };
