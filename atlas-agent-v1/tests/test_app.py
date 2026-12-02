@@ -36,21 +36,15 @@ def test_list_tables_reads_only_and_flags_leftover_and_missing_tables(tmp_path):
 def test_api_status(monkeypatch):
     from fastapi.testclient import TestClient
     from backend.app import server
-    from backend.app.routes import status as status_routes
-    monkeypatch.setattr(status_routes, "free_requests_left", lambda: {"used": 3, "limit": 50, "remaining": 47})
     data = TestClient(server.app).get("/status").json()
-    assert data["data_note"].startswith("Data: ") and data["requests"]["remaining"] == 47
-    from backend.report.run import REPORT_OPERATORS
-    assert len(data["report_operators"]) == REPORT_OPERATORS == 1 and "email_configured" in data
-    assert len(data["target_operators"]) >= 30 and data["max_operators"] == 1 and isinstance(data["recipients"], list)
+    assert data["data_note"].startswith("Data: ") and len(data["target_operators"]) >= 30
+    assert "requests" not in data and "report_operators" not in data, "no LLM report since 2026-11-30"
 
 
 def test_api_status_keeps_publishing_lag_out_of_the_update_warnings(monkeypatch):
     from fastapi.testclient import TestClient
-    from backend.report import run
+    from backend.pipeline import data_status as run
     from backend.app import server
-    from backend.app.routes import status as status_routes
-    monkeypatch.setattr(status_routes, "free_requests_left", lambda: {"used": 0, "limit": 50, "remaining": 50})
     lag = run.lag_note("2026-08", "2026-09")
     assert lag.startswith("BC Energy Regulator hasn't released September 2026 yet: BC volumes end August 2026")
     assert "Nothing is wrong with Atlas" in lag and run.lag_note("2026-09", "2026-08").startswith("Petrinex hasn't released")
@@ -80,7 +74,8 @@ def test_api_jobs_run_one_at_a_time(monkeypatch):
     assert client.post("/jobs", json={"kind": "nope"}).status_code == 400
     first = client.post("/jobs", json={"kind": "update"}, headers={"X-Atlas-Account": "admin"})  # updates: the admin's (routes/auth.py)
     assert first.status_code == 202 and first.json()["status"] == "running"
-    assert client.post("/jobs", json={"kind": "report"}).status_code == 409, "a second action must not start"
+    second = client.post("/jobs", json={"kind": "update"}, headers={"X-Atlas-Account": "admin"})
+    assert second.status_code == 409, "a second action must not start"
     release.set()
     for _ in range(50):
         job = client.get("/jobs/current").json()
@@ -188,7 +183,7 @@ def test_update_runs_only_the_sources_named(monkeypatch):
     monkeypatch.setattr(build_db, "optimize_database", lambda: 0.1)        # nor its statistics
     monkeypatch.setattr(build_db, "check_health", lambda: {"status": "pass", "checks": []})   # nor its health check
     monkeypatch.setattr(build_db, "write_candidates", lambda: ("x", 0))
-    monkeypatch.setattr(build_db, "update_source", lambda source: calls.append(f"document {source.key}"))
+    monkeypatch.setattr(build_db, "update_petrinex_reference", lambda: calls.append("reference lists"))
     monkeypatch.setattr(build_db, "update_volumetric", lambda province: calls.append(f"volumes {province}") and [])
     monkeypatch.setattr(build_db, "update_aer", lambda keys=None: calls.append(f"aer {keys}") or [])
     monkeypatch.setattr(build_db, "run_pipeline_sources", lambda keys=None: calls.append(f"pipeline {keys}") or ["sk_energy"])
@@ -196,10 +191,10 @@ def test_update_runs_only_the_sources_named(monkeypatch):
     failed = build_db.update_all_sources(keys=["sk_energy", "aer_incidents", "petrinex_volumetric_sk"])
     assert failed == ["sk_energy"]
     assert calls[:3] == ["volumes SK", "aer ['aer_incidents']", "pipeline ['sk_energy']"]
-    assert "build_gold" in calls and not any(c.startswith("document") for c in calls)
+    assert "build_gold" in calls and "reference lists" not in calls
     calls.clear()
     build_db.update_all_sources(keys=["petrinex_reference", "aer"])
-    assert calls[:2] == ["document petrinex", "aer None"], "a group still runs whole"
+    assert calls[:2] == ["reference lists", "aer None"], "a group still runs whole"
     calls.clear()
     build_db.update_all_sources(keys=["volumetric"])
     assert calls[:2] == ["volumes AB", "volumes SK"]
@@ -640,13 +635,13 @@ def test_error_report_email_holds_error_details_only(monkeypatch):
     monkeypatch.setattr(alerts, "ALERT_EMAIL", "me@example.org")  # outside EMAIL_ALLOWED_DOMAINS on purpose
     alerts.start_run()
     alerts.record("aer_incidents", TimeoutError("AER slow"))
-    alerts.record("report", alerts.AtlasError("E501", "rate limit reached"))
-    alerts.send_alert(alerts.failures(), "update + report (menu 1)")
+    alerts.record("exports", alerts.AtlasError("E202", "a column was renamed"))
+    alerts.send_alert(alerts.failures(), "update (menu 3)")
     sender, to, message = sent[-1]
     assert (sender, to) == ("atlas@example.com", "me@example.org")
-    assert "Subject: Atlas: 2 failure(s) in update + report (menu 1)" in message and "(E101, E501)" in message
+    assert "Subject: Atlas: 2 failure(s) in update (menu 3)" in message and "(E101, E202)" in message
     subject, body = alerts.build_alert(alerts.failures(), "x")
-    assert "[E101] aer_incidents" in body and "E501: The free requests are used up" in body
+    assert "[E101] aer_incidents" in body and "E202: Atlas couldn't read the file" in body
 
     monkeypatch.setattr(alerts, "ALERT_EMAIL", "")
     with pytest.raises(alerts.AtlasError, match="ALERT_EMAIL"):
@@ -673,21 +668,21 @@ def test_end_of_run_offers_the_error_report(monkeypatch, capsys):
     assert "Not interactive" in capsys.readouterr().out and len(sent) == 1
 
 
-def test_menu_records_a_stopped_report(monkeypatch, capsys):
+def test_menu_records_a_stopped_export(monkeypatch, capsys):
     import main
     from backend.core import alerts
-    import backend.report as report
+    from backend.pipeline.step4_summaries import operator_summary
     asked = []
 
-    def stopped(**kwargs):
+    def stopped(*args, **kwargs):
         raise alerts.AtlasError("E701", "No data has been ingested yet")
-    replies = iter(["4", "y"])  # the option, then yes to "Continue?"
+    replies = iter(["5", "y"])  # the option, then yes to "Continue?"
     monkeypatch.setattr("builtins.input", lambda prompt="": next(replies))
-    monkeypatch.setattr(report, "run_email_report", stopped)
+    monkeypatch.setattr(operator_summary, "export_csv", stopped)
     monkeypatch.setattr(alerts, "finish_run", lambda label, ask=None: asked.append((label, [f.code for f in alerts.failures()])))
     main.main()
-    assert "Stopped: [E701] report: No data yet." in capsys.readouterr().out
-    assert asked == [("report (menu 4)", ["E701"])]
+    assert "Stopped: [E701] export: No data yet." in capsys.readouterr().out
+    assert asked == [("export (menu 5)", ["E701"])]
 
 
 def test_web_job_failures_and_error_report(monkeypatch):
@@ -713,10 +708,10 @@ def test_web_job_failures_and_error_report(monkeypatch):
     assert sent[0][0] == ["E101"] and sent[0][1].startswith("update (web panel")
 
     def report():
-        raise alerts.AtlasError("E501", "rate limit")
+        raise alerts.AtlasError("E202", "a column was renamed")
     jobs.start("report", report)
     job = _wait_for_job()
-    assert (job["status"], job["error_code"], [f["code"] for f in job["failures"]]) == ("failed", "E501", ["E501"])
+    assert (job["status"], job["error_code"], [f["code"] for f in job["failures"]]) == ("failed", "E202", ["E202"])
 
     jobs.start("update", lambda: {"failed": []})
     _wait_for_job()
@@ -733,11 +728,11 @@ def test_menu_options_ask_to_confirm(monkeypatch, capsys):
     answers = iter(["maybe", "Y"])
     assert main.confirm("3", ask=lambda _: next(answers)) is True, "asked again until y or n"
     assert "Please type y or n." in capsys.readouterr().out
-    assert main.confirm("4", ask=lambda _: "no") is False and "Cancelled" in capsys.readouterr().out
+    assert main.confirm("5", ask=lambda _: "no") is False and "Cancelled" in capsys.readouterr().out
 
     def eof(_):
         raise EOFError
-    assert main.confirm("1", ask=eof) is False, "no answer counts as no"
+    assert main.confirm("6", ask=eof) is False, "no answer counts as no"
     assert set(main.OPTIONS) >= set(main.RUN_LABELS) and all(effect for _, effect in main.OPTIONS.values())
 
     ran = []

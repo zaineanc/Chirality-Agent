@@ -44,12 +44,10 @@ def exports_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def no_network_llm_or_email(monkeypatch):
-    """Any real OpenRouter call or SMTP connection fails the test."""
+def no_email(monkeypatch):
+    """Any real SMTP connection fails the test."""
     import smtplib
-    from langchain_openai import ChatOpenAI
     monkeypatch.setattr(smtplib, "SMTP", lambda *a, **k: pytest.fail("tried to send email"))
-    monkeypatch.setattr(ChatOpenAI, "_generate", lambda *a, **k: pytest.fail("tried to call OpenRouter"))
 
 
 @pytest.fixture
@@ -125,9 +123,7 @@ def temp_pipeline(tmp_path, monkeypatch):
     from sqlalchemy import insert
     from backend import db
     from backend.pipeline.step4_summaries import operator_summary
-    from backend.report import evidence
-    from backend.report.sections import common as ev_common, petrinex as ev_petrinex, aer as ev_aer, federal as ev_federal
-    from backend.report.sections import bcer as ev_bcer
+    from backend.pipeline import data_status
     from backend.pipeline.common import bronze, silver, quality, companies
     from backend.pipeline.step2_companies import company_ids, company_candidates
     from backend.pipeline.step3_conformed import conformed
@@ -135,8 +131,8 @@ def temp_pipeline(tmp_path, monkeypatch):
     from backend.pipeline.step5_monthly import monthly
     from backend.pipeline.step1_sources import grants
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'pipeline.db').as_posix()}")
-    for module in (bronze, silver, quality, companies, company_ids, company_candidates, conformed, grants, evidence, ev_common, ev_petrinex,
-                   ev_aer, ev_federal, ev_bcer, operator_summary, transfers, monthly):
+    for module in (bronze, silver, quality, companies, company_ids, company_candidates, conformed, grants, data_status,
+                   operator_summary, transfers, monthly):
         monkeypatch.setattr(module, "get_engine", lambda: engine)
     monkeypatch.setattr(bronze, "BRONZE_DIR", str(tmp_path / "bronze"))
     with engine.begin() as conn:

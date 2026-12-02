@@ -20,7 +20,6 @@ from . import completions as C
 # data/exports/latest/<key>.csv.gz and served with Content-Encoding: gzip (the browser saves a plain .csv). The index,
 # manifest.json, holds each export's title, grain, rows, size, build time and its columns with what each holds (the data
 # dictionary the page shows). Built from the stored tables only, read-only; one failing export doesn't stop the others.
-# Like the rest of gold, this module must not import backend.documents (it would load the embedding model).
 
 LATEST_DIR = os.path.join(S.EXPORT_DIR, "latest")
 MANIFEST = "manifest.json"

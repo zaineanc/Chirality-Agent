@@ -262,19 +262,6 @@ def test_aer_table_with_new_columns_is_rebuilt_on_the_next_update(temp_aer, monk
     assert aer.update_dataset(key) == "unchanged" and asked[-1] is not None, "back to conditional requests"
 
 
-def test_aer_evidence_section(temp_aer):
-    from datetime import date
-    from backend.report import evidence
-    aer = temp_aer
-    aer.save_snapshot("aer_well_licences", aer.well_licences, aer.parse_well_licences(LICENCES_CSV), "x")
-    loads = {k: aer.load_record(k) for k in aer.DATASETS}
-    text, sources = evidence._aer_evidence(loads, {"T001"}, 3, date(2026, 9, 27))
-    assert "Well licences [WELLS-3]: 2 held" in text and "Issued 1, Abandoned 1" in text
-    assert "Newly issued in the last 12 months (still at Issued): 1." in text
-    assert set(sources) == {"WELLS-3"} and "T001" in sources["WELLS-3"]["source"]
-    assert "Integrity events" not in text  # datasets not loaded are left out
-
-
 def test_real_aer_data_loaded():
     from backend.pipeline.step1_sources.aer import DATASETS, load_record, operator_rows
     for key in DATASETS:
@@ -345,49 +332,27 @@ def test_facility_operator_code_in_every_layout():
     assert reference_rows([ba, wrong_name])[1][0]["operator_ba"] is None
 
 
-def test_reference_tables_save_and_evidence(tmp_path, monkeypatch):
+def test_reference_tables_save(tmp_path, monkeypatch):
+    """The BA and facility rows saved with their download date; a load with no facility rows is refused and the old
+    tables are kept."""
+    from sqlalchemy import select
     from backend import db
+    from backend.pipeline import data_status
     from backend.pipeline.step1_sources import petrinex_reference as petrinex
-    from backend.report import evidence, sections
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'ref.db').as_posix()}")
     monkeypatch.setattr(petrinex, "get_engine", lambda: engine)
-    for module in (evidence, sections.common, sections.petrinex):
-        monkeypatch.setattr(module, "get_engine", lambda: engine)
+    monkeypatch.setattr(data_status, "get_engine", lambda: engine)
     petrinex.save_reference_tables([BA_CHUNK] + FACILITY_CHUNKS)
-    assert evidence.petrinex_retrieved() == "2026-09-26"
-    text, sources = evidence._ba_evidence({"A5D4"}, "CENOVUS ENERGY", "2026-09-26")
-    assert "[BA-A5D4] CENOVUS ENERGY INC. ACTIVE" in text and "A629" not in text, "by exact code"
-    assert sources["BA-A5D4"]["url"].endswith("PRABAIdentifiers.pdf#page=3")
-    assert "A629" in evidence._ba_evidence(set(), "CENOVUS", "2026-09-26")[0], "no code known: the name search"
-    text, sources = evidence._facility_evidence({"A5D4"}, 1, "2026-09-26")
-    assert "from all 2 facilities operated by BA code(s) A5D4" in text and "By type: IF 1, BT 1" in text
-    assert "By operator code" not in text, "shown only for several codes"
-    assert "[FAC-ABIF0000001] ROCK" in text and {"FACILITY-COUNT-1", "FAC-ABIF0000001", "FAC-ABBT0000002"} <= set(sources)
+    assert data_status.petrinex_retrieved() == "2026-09-26"
+
+    def operators():
+        with engine.connect() as conn:
+            f = db.petrinex_facilities.c
+            return dict(conn.execute(select(f.facility_code, f.operator_ba)).all())
+    assert operators() == {"ABIF0000001": "A5D4", "ABBT0000002": "A5D4"}
     with pytest.raises(ValueError):
         petrinex.save_reference_tables([BA_CHUNK])  # no facility rows: refused, old tables kept
-    assert evidence.petrinex_retrieved() == "2026-09-26" and "[FAC-ABIF0000001]" in evidence._facility_evidence(
-        {"A5D4"}, 1, "x")[0]
-    assert "no facility is operated" in evidence._facility_evidence({"ZZZZ"}, 1, "x")[0]
-
-
-def test_ba_evidence_with_a_code_is_an_exact_lookup(tmp_path, monkeypatch):
-    """With a BA code on the target list, only that code's row: not other rows that contain the code somewhere
-    (e.g. in a phone number), and a row repeated at a page break only once. Made-up companies."""
-    from sqlalchemy import insert
-    from backend import db
-    from backend.report import evidence, sections
-    engine = db.get_engine(f"sqlite:///{(tmp_path / 'ba.db').as_posix()}")
-    for module in (evidence, sections.common, sections.petrinex):
-        monkeypatch.setattr(module, "get_engine", lambda: engine)
-    with engine.begin() as conn:
-        conn.execute(insert(db.petrinex_ba), [
-            {"position": 0, "ba_code": "0026", "row_text": "0026 NORTHWIND CANADA ULC ACTIVE 1984-12-01 (403) 555-1234", "page": 1},
-            {"position": 1, "ba_code": "0026", "row_text": "0026 NORTHWIND CANADA ULC ACTIVE 1984-12-01 (403) 555-1234", "page": 2},
-            {"position": 2, "ba_code": "A9Z9", "row_text": "A9Z9 OTHER CO. LTD. ACTIVE 2001-01-01 (403) 555-0026", "page": 3}])
-    text, sources = evidence._ba_evidence({"0026"}, "NORTHWIND", "2026-09-30")
-    assert list(sources) == ["BA-0026"] and text.count("[BA-0026]") == 1 and "OTHER CO." not in text
-    text, sources = evidence._ba_evidence(set(), "OTHER CO", "2026-09-30")
-    assert list(sources) == ["BA-A9Z9"], "without a code, the name search as before"
+    assert data_status.petrinex_retrieved() == "2026-09-26" and len(operators()) == 2
 
 
 def test_real_reference_tables_loaded():
@@ -399,149 +364,6 @@ def test_real_reference_tables_loaded():
 
 
 # ---------- AER in-situ presentations and the vector DB (made-up decks, fake downloads and embeddings) ----------
-
-INSITU_PAGE = ('<a href="/prd/documents/oilsands/insitu-presentations/2025-northwind-tarsands-9001.pdf">a</a>'
-               '<a href="/documents/oilsands/insitu-presentations/2024-northwind-tarsands-9001.pdf">b</a>'
-               '<a href="/documents/oilsands/insitu-presentations/2021%2520Athabasca%2520Bluefield%2520Lake%25209002.pdf">c</a>'
-               '<a href="/documents/other/not-a-presentation.pdf">d</a>')
-
-
-def _approvals_xlsx():
-    import io
-    import pandas as pd
-    rows = [["Approval No.", "Well_Licence_Number", "Current Approval Holder Name", "Scheme Name",
-             "Current Approval Holder ID"],
-            ["9001B", "0000001", "Northwind Resources Ltd.", "Tarsands", "T001"],
-            ["9001C", "0000002", "Northwind Resources Ltd.", "Tarsands", "T001"]]
-    buffer = io.BytesIO()
-    pd.DataFrame([["Active In Situ Scheme Approval Well List"], ["Date: 2026-07-31"]] + rows).to_excel(
-        buffer, header=False, index=False)
-    return buffer.getvalue()
-
-
-def test_insitu_names_links_and_approvals():
-    from backend.pipeline.step1_sources import aer_insitu as A
-    urls = A.list_presentations(INSITU_PAGE)
-    assert len(urls) == 3 and all(u.startswith("https://www.aer.ca/") for u in urls), "only presentation PDFs"
-    assert A.parse_name(urls[0]) == ("2025", "9001", "northwind")
-    assert A.parse_name(urls[2]) == ("2021", "9002", "bluefield"), "encoded spaces, region word skipped"
-    assert A.approval_holders(_approvals_xlsx()) == {"9001": ("T001", "Northwind Resources Ltd.", "Tarsands")}, \
-        "amendment letters dropped"
-    assert A._boilerplate.sub("", "Overview\n© 2025 Northwind Resources Ltd.\nmore").split() == ["Overview", "more"]
-
-
-def test_insitu_source_downloads_each_deck_once(temp_pipeline, tmp_path, monkeypatch):
-    from sqlalchemy import select
-    from backend import db
-    from backend.pipeline.step1_sources import aer_insitu as A
-    downloads = []
-
-    def fake_fetch(url, since=None, timeout=600):
-        downloads.append(url)
-        if url == A.PAGE_URL:
-            return INSITU_PAGE.encode()
-        if url == A.APPROVALS_URL:
-            return _approvals_xlsx()
-        return b"%PDF fake"
-    monkeypatch.setattr(A, "fetch", fake_fetch)
-    monkeypatch.setattr(A, "extract_pages", lambda data: ["Title", "Pad 7 will start steam injection in 2026. " * 3])
-    monkeypatch.setattr(A, "CACHE_DIR", str(tmp_path / "insitu"))
-    monkeypatch.setattr(A, "FILE_NAME_HOLDERS", {"bluefield": "T002"})
-    monkeypatch.setattr(A, "get_engine", lambda: temp_pipeline)
-    source = A.AerInsituSource()
-    docs = source.fetch_documents()
-    assert len([u for u in downloads if u.endswith(".pdf")]) == 3
-    assert len(docs) == 3, "the title slide (too little text) is left out"
-    assert docs[0].metadata["holder_ba"] == "T001" and docs[0].metadata["page"] == 2
-    source.save_tables([])
-    with temp_pipeline.connect() as conn:
-        rows = {r.file_name: r for r in conn.execute(select(db.insitu_presentations))}
-    assert rows["2021-athabasca-bluefield-lake-9002.pdf"].linked_by == "file name"
-    assert rows["2025-northwind-tarsands-9001.pdf"].linked_by == "AER approval list"
-    downloads.clear()
-    source.fetch_documents()
-    assert not [u for u in downloads if u.endswith(".pdf")], "cached decks aren't downloaded again"
-
-
-def test_structured_sources_are_not_embedded(tmp_path, monkeypatch):
-    from langchain_core.documents import Document
-    from backend.documents import vector_store
-    from backend.documents.base import Source
-    from backend.documents.registry import EMBEDDED, SOURCES
-    from backend.pipeline import run_update as update
-    assert "petrinex" in SOURCES and "petrinex" not in EMBEDDED and "aer_insitu" in EMBEDDED
-    monkeypatch.setattr(vector_store, "VECTOR_DB_DIR", str(tmp_path))
-    for path in vector_store.db_paths("rows"):
-        open(path, "w").write("old")
-    saved = []
-
-    class Rows(Source):
-        key, embed = "rows", False
-
-        def fetch_documents(self):
-            return [Document(page_content="T001 NORTHWIND", metadata={"title": "List", "url": "u", "page": 1})]
-
-        def save_tables(self, chunks):
-            saved.append(len(chunks))
-    monkeypatch.setattr(update, "get_model", lambda: pytest.fail("tried to load the embedding model"))
-    update.update_source(Rows())
-    assert saved == [1] and not any(os.path.exists(p) for p in vector_store.db_paths("rows")), "old vectors removed"
-
-
-def _fake_vector_db(monkeypatch, chunks):
-    """retrieval sees `chunks`; a chunk's vector, and a query's, is a one-hot on its topic word."""
-    import numpy as np
-    from backend.documents import retrieval
-    words = ["technology", "plans", "water", "emissions", "compliance"]
-    topic = lambda text: next((i for i, w in enumerate(words) if w in text.lower()), 0)
-    one_hot = lambda i: np.eye(len(words), dtype="float32")[i]
-    monkeypatch.setattr(retrieval, "get_databases", lambda: {"aer_insitu": {
-        "chunks": chunks, "vectors": np.array([one_hot(topic(c["text"])) for c in chunks])}})
-    query_word = {"technology": 0, "development plans": 1, "water": 2, "emissions": 3, "compliance": 4}
-    from backend.report.evidence import INSITU_TOPICS
-    queries = {q: one_hot(query_word[t]) for t, q in INSITU_TOPICS}
-    monkeypatch.setattr(retrieval, "_encode", lambda texts: np.array([queries.get(t, one_hot(0)) for t in texts]))
-
-
-def test_insitu_evidence_takes_one_passage_per_topic_from_the_latest_decks(temp_pipeline, monkeypatch):
-    from sqlalchemy import insert
-    from backend import db
-    from backend.report import evidence
-    with temp_pipeline.begin() as conn:
-        conn.execute(insert(db.insitu_presentations), [
-            {"file_name": f"{y}-northwind-tarsands-9001.pdf", "url": f"https://x/{y}.pdf", "year": y, "approval": "9001",
-             "scheme": "Tarsands", "holder_ba": "T001", "linked_by": "AER approval list", "chars": 5000}
-            for y in ("2024", "2025")] + [
-            {"file_name": "2026-northwind-tarsands-9001.pdf", "url": "https://x/2026.pdf", "year": "2026", "approval": "9001",
-             "scheme": "Tarsands", "holder_ba": "T001", "linked_by": "AER approval list", "chars": 0}])  # scanned: no text
-
-    def chunk(year, page, text):
-        return {"text": text, "title": f"AER in-situ performance presentation: Tarsands (approval 9001), {year}",
-                "url": f"https://x/{year}.pdf", "page": page, "retrieved_at": "2026-10-02", "approval": "9001",
-                "year": year, "scheme": "Tarsands", "holder_ba": "T001"}
-    body = " The scheme continued steady operations across every pad this year." * 6  # enough words to be a passage
-    _fake_vector_db(monkeypatch, [
-        chunk("2024", 3, "Old technology slide from 2024" + body),
-        chunk("2025", 4, "Technology pilot results (chart)"),  # a chart's title only: too few words
-        chunk("2025", 5, "Technology: NCG co-injection pilot on pad 12" + body),
-        chunk("2025", 9, "Development plans: pad 14 drilling in 2026" + body),
-        chunk("2025", 11, "Water: 92% produced water recycle " + body + " " + "x" * 900),
-        chunk("2025", 14, "Compliance history: two contraventions" + body),
-    ])
-    text, sources = evidence._insitu_evidence({"T001"}, 3)
-    assert text.startswith("AER in-situ performance presentations (the operator's own statements")
-    assert "latest deck per scheme: Tarsands (9001) 2025" in text and "Old technology" not in text
-    assert "- technology [INSITU-9001-2025-p5] (Tarsands 2025, p. 5): Technology: NCG co-injection" in text
-    assert "[INSITU-9001-2025-p9]" in text and "[INSITU-9001-2025-p14]" in text
-    water = next(line for line in text.split("\n") if line.startswith("- water"))
-    assert water.endswith("…") and len(water.split("): ", 1)[1]) == evidence.INSITU_CHARS + 1, "a long passage is cut"
-    assert "INSITU-9001-2025-p4" not in sources, "a chart title alone isn't a passage"
-    assert sources["INSITU-9001-2025-p5"]["url"] == "https://x/2025.pdf#page=5"
-    assert len(sources) == 4, "no topic repeats a passage another topic took (emissions had no slide of its own)"
-    assert evidence._insitu_evidence({"T002"}, 1) == ("", {}), "no thermal scheme: no section"
-
-
-# ---------- Saskatchewan: volumes by province, SK codes in Alberta company groups (temp DB, made-up companies) ----------
 
 def test_volumes_are_kept_per_province(temp_volumetric):
     import pandas as pd
@@ -721,9 +543,3 @@ def test_ipv6_can_be_switched_back_on():
     assert network.prefer_ipv4({}) is True
 
 
-def test_llm_client_connects_over_ipv4():
-    """The report's LLM client (httpx, not requests) binds to an IPv4 address too."""
-    from backend.core import network
-    client = network.http_client(timeout=5)
-    assert client._transport._pool._local_address == "0.0.0.0"
-    assert network.http_client(timeout=5, env={"ATLAS_IPV6": "1"})._transport._pool._local_address is None

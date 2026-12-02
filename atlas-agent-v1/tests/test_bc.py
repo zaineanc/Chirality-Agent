@@ -588,7 +588,7 @@ def test_bcer_runs_before_the_sources_that_link_names():
 
 def test_data_line_names_bc_months_and_warns_when_they_lag(monkeypatch):
     from datetime import date
-    from backend.report import run
+    from backend.pipeline import data_status as run
     monkeypatch.setattr(run, "bc_volume_months", lambda: ["2022-01", "2026-07"])
     monkeypatch.setattr(run, "load_manifest", lambda province="AB": {"2022-01": {}, "2026-08": {}})
     monkeypatch.setattr(run, "silver_loaded", lambda key: True)

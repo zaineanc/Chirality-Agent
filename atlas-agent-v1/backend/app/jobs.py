@@ -35,7 +35,7 @@ class _Tee:
         self.original.flush()
 
     def isatty(self):
-        # Libraries ask before drawing colours or bars (transformers does when the embedding model loads); the job
+        # Libraries ask before drawing colours or bars (some libraries do when they load); the job
         # log is not a terminal
         return False
 

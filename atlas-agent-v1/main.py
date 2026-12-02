@@ -6,18 +6,17 @@ sys.path.insert(0, PROJECT_ROOT)
 os.chdir(PROJECT_ROOT)
 
 # Each option: (its line in the menu, a short note shown before asking to confirm). Option 3's name is the one other
-# messages point to ("run 'Update data sources' (menu 3)")
+# messages point to ("run 'Update data sources' (menu 3)"). Options 1 and 4 (the LLM report) were removed on 2026-11-30;
+# the others keep their numbers, which the docs and the app refer to.
 OPTIONS = {
-    "1": ("Update data, then email the report", "~5 min (~30 the first time), then 1 LLM request and an email."),
     "2": ("Open Atlas (localhost:8000)", "Builds the app if its code changed (~1 min). Ctrl+C stops it."),
-    "3": ("Update data sources", "~5 min (~30 the first time). No LLM request, no email."),
-    "4": ("Email the report", "1 LLM request, then an email. No download."),
+    "3": ("Update data sources", "~5 min (~30 the first time)."),
     "5": ("Export CSVs (data/exports/)", "Summaries, target list and monthly series. The database isn't changed."),
     "6": ("Check the database connection", "Read only."),
     "7": ("List the tables", "Read only."),
     "8": ("Monthly series to the export database", "Replaces target_monthly there (EXPORT_DB_* in .env)."),
     "9": ("Update data, then monthly series to the export database", "~5 min, then replaces target_monthly there."),
-    "10": ("Update failed / unchecked sources", "No LLM request, no email."),
+    "10": ("Update failed / unchecked sources", "Only the sources that failed or were never checked."),
     "11": ("Developer mode (:8000 + :3000)", "Backend with reload and React's dev server. Ctrl+C stops them."),
     "12": ("Move volumes to Parquet (data/lake)",
            "Stop Atlas first. Checks every month; asks before removing old tables."),
@@ -28,12 +27,12 @@ OPTIONS = {
 MENU = "\nAtlas by Chirality\n" + "".join(f"  {k:>2}  {label}\n" for k, (label, _) in OPTIONS.items())
 
 
-# Options that change the data or use an LLM request: they hold the shared run lock (backend/core/run_lock.py), so only
-# one runs at a time across this terminal and the web panel
-LOCKED = {"1", "3", "4", "8", "9", "10", "12", "13"}
+# Options that change the data: they hold the shared run lock (backend/core/run_lock.py), so only one runs at a time
+# across this terminal and the web panel
+LOCKED = {"3", "8", "9", "10", "12", "13"}
 
 # Menu actions whose failures are summarized at the end, with the option to email the error report
-RUN_LABELS = {"1": "update + report (menu 1)", "3": "update (menu 3)", "4": "report (menu 4)", "5": "export (menu 5)",
+RUN_LABELS = {"3": "update (menu 3)", "5": "export (menu 5)",
               "8": "monthly to export database (menu 8)", "9": "update + monthly to export database (menu 9)",
               "10": "update of failed and unchecked sources (menu 10)",
               "12": "move the volumes to Parquet files (menu 12)",
@@ -92,11 +91,8 @@ def main():
 
 
 def run(choice):
-    # Imports are inside each branch so the web UI doesn't load the embedding model twice
+    # Imports are inside each branch, so each option loads only what it needs
     match choice:
-        case "1":
-            from backend.report import run_email_report
-            run_email_report()
         case "2":
             from backend.app.launcher import start_app
             start_app()
@@ -106,9 +102,6 @@ def run(choice):
         case "3":
             from backend.pipeline.run_update import update_all_sources
             update_all_sources()
-        case "4":
-            from backend.report import run_email_report
-            run_email_report(update_data=False)
         case "5":
             from backend.pipeline.step4_summaries.operator_summary import export_csv, export_target_csv
             from backend.pipeline.step5_monthly.monthly import export_monthly, export_operator_monthly

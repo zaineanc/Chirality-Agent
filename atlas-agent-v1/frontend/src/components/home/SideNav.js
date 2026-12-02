@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import Icon from "../common/Icon";
 import { C, R } from "../../styles/theme";
 
-// Home's side navbar: a slim rail of icons on the left (each a panel: Filters, Layers, Report and status...) and the one
+// Home's side navbar: a slim rail of icons on the left (each a panel: Filters, Layers, Data...) and the one
 // panel open beside it; clicking the open panel's icon again, its ×, or Esc closes it, leaving only the rail and the
 // map. On a phone (`compact`) the rail is a tab bar along the bottom and the panel slides up above it as a sheet.
 // items: [{ key, label, icon, badge, lit, bottom }] (bottom: drawn after the footer, at the rail's very end: About) (badge: a number or true for a dot; lit: the icon in ink with a subject-blue count, e.g. while a
@@ -33,7 +33,7 @@ export default function SideNav({ items, active, onActive, panels, footer, compa
   };
   return (
     <>
-      <nav className={navClass} aria-label="Map panels">
+      <nav className={`${navClass} dark-chrome`} aria-label="Map panels">
         {items.filter(i => !i.bottom).map(item => (
           <PanelButton key={item.key} item={item} active={active} compact={compact} iconSize={iconSize} onClick={toggle} />
         ))}

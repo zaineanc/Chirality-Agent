@@ -3,8 +3,8 @@ import sys
 import threading
 import time
 
-# A reusable terminal progress display for everything that makes the user wait (updates, downloads, embedding, the
-# report's LLM request, exports). One line at the bottom of the terminal, redrawn in place:
+# A reusable terminal progress display for everything that makes the user wait (updates, downloads, exports). One line
+# at the bottom of the terminal, redrawn in place:
 #
 #   ⠹ Updating data 3/9 › Petrinex volumes (Alberta) [██████░░░░░░░░░] 24/56 43% · 2025-07 · 1:12 · ~1:30 left
 #
@@ -13,7 +13,7 @@ import time
 #           bar.item(month)          # what it's working on now
 #           ...
 #           bar.advance()
-#   with progress("Waiting for the LLM"):      # no total: a spinner with the elapsed time
+#   with progress("Building the map"):        # no total: a spinner with the elapsed time
 #       call()
 #
 # Nested displays share the line (outer steps › inner bar). Anything printed meanwhile appears above the bar, so code

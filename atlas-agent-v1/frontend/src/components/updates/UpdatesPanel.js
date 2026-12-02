@@ -24,7 +24,7 @@ function Counts({ run }) {
   );
 }
 
-const UPDATING = ["update", "update_report"];
+const UPDATING = ["update"];
 // an action button: ink (the main one) or quiet, faded when it can't be used
 const button = (main, disabled) => {
   let look = { ...st.button, ...st.buttonQuiet };
@@ -164,18 +164,17 @@ export function UpdateSources({ sources, retry = [], jobState: given }) {
     // no keys = every source (the same as Home's Update data and menu 3)
     let text = "All sources";
     if (keys) text = keys.map(label).join(", ");
-    startJob({ kind: "update", email: false, sources: keys || null })
+    startJob({ kind: "update", sources: keys || null })
       .then(j => { jobState.setJob(j); setScope({ started_at: j.started_at, text }); })
       .catch(e => setError(e.message));
   };
   // the log shows for an update job (started here or on Home); its sources: as picked here, else every source
   let logJob = null;
   if (job && UPDATING.includes(job.kind)) logJob = job;
-  // as picked here, else as the job reports them, else every source (and the report for Update + Report)
+  // as picked here, else as the job reports them, else every source
   const scopeOf = j => {
     if (scope && scope.started_at === j.started_at) return scope.text;
     if (j.result?.sources) return j.result.sources.map(label).join(", ");
-    if (j.kind === "update_report") return "All sources + report";
     return "All sources";
   };
   let logScope = null;
@@ -183,7 +182,7 @@ export function UpdateSources({ sources, retry = [], jobState: given }) {
   const tick = key => setTicked(t => { const n = new Set(t); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   let retryTitle;  // the sources it would update
   if (retry.length) retryTitle = retry.map(label).join(", ");
-  let busyText = "Busy";  // another action (a report) is running
+  let busyText = "Busy";  // another action is running
   if (updating) busyText = "Updating…";
   return (
     <div style={{ ...st.column, gap: 12 }}>

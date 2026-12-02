@@ -1,13 +1,11 @@
 # The app's status: the warm-up (the loading screen; the pages' data read at start and after each update),
-# /status (data age, free requests, the target list, the latest job) and /updates (the update log).
+# /status (data age, the target list, the latest job) and /updates (the update log).
 import threading
 import time
 from fastapi import APIRouter
 from .. import jobs
 from ...core import alerts
 from ...core.run_lock import holder as lock_holder
-from ...core.config import EMAIL_RECIPIENTS, SENDER_EMAIL, GMAIL_APP_PASSWORD, EMAIL_ALLOWED_DOMAINS
-from ...report.quota import free_requests_left
 
 router = APIRouter()
 
@@ -108,12 +106,28 @@ def warmup():
 _provinces_cache = {}
 
 
+def group_provinces(codes):
+    """The provinces a company group (its BA codes) has data in: where its codes report volumes, plus Alberta whenever
+    it has an Alberta code (AER data). The map's operator picker and Benchmarks (BC) use them."""
+    from sqlalchemy import select
+    from ...db import get_engine, volumes
+    from ...core.provinces import PROVINCES, code_province
+    if not codes:
+        return []
+    with get_engine().connect() as conn:
+        reporting = {p for (p,) in conn.execute(select(volumes.c.province).distinct()
+                                                .where(volumes.c.operator_ba_id.in_(sorted(codes))))}
+    if any(code_province(c) == "AB" for c in codes):
+        reporting.add("AB")
+    return [p for p in PROVINCES if p in reporting]
+
+
 def _target_provinces(targets):
-    """The target list for the panel, each with the provinces its group has data in (a province report can be written
-    for those only); kept until the company groups or the volumes load again."""
+    """The target list, each with the provinces its company group has data in; kept until the company groups or the
+    volumes load again."""
     from sqlalchemy import select
     from ...db import get_engine, loads
-    from ...report.evidence import operator_provinces
+    from ...pipeline.step5_monthly.monthly import target_groups
     with get_engine().connect() as conn:
         key = tuple(conn.execute(select(loads.c.source, loads.c.loaded_at).where(
             loads.c.source.in_(["companies", "petrinex_volumetric", "petrinex_volumetric_sk", "bcer"]))
@@ -121,11 +135,11 @@ def _target_provinces(targets):
     names = tuple(t["name"] for t in targets)
     if _provinces_cache.get("key") != (key, names):
         found = {}
-        for t in targets:
-            try:
-                found[t["name"]] = operator_provinces(t)
-            except Exception:  # no data yet (a fresh clone): no province choice, every report covers all
-                found[t["name"]] = []
+        try:
+            for name, _, codes in target_groups(targets):
+                found[name] = group_provinces(codes)
+        except Exception:  # no data yet (a fresh clone): no provinces known, every list shows every operator
+            found = {}
         _provinces_cache.clear()
         _provinces_cache.update(key=(key, names), found=found)
     return [{"name": t["name"], "provinces": _provinces_cache["found"].get(t["name"], [])} for t in targets]
@@ -133,25 +147,19 @@ def _target_provinces(targets):
 
 @router.get("/status")
 def status():
-    from ...report import run
-    from ...report.evidence import load_report_operators, load_target_operators
+    from ...pipeline import data_status
+    from ...core.targets import load_target_operators
     from ...pipeline.step4_summaries.operator_summary import summary_record
-    data_note, found = run.data_status()
-    warnings = [w for w in found if not run.is_lag(w)]   # what an update can fix: "Needs an update"
-    notes = [w for w in found if run.is_lag(w)]          # a regulator publishing later: no update changes it
+    data_note, found = data_status.data_status()
+    warnings = [w for w in found if not data_status.is_lag(w)]   # what an update can fix: "Needs an update"
+    notes = [w for w in found if data_status.is_lag(w)]          # a regulator publishing later: no update changes it
     return {
         "summary": summary_record(),  # {"built_at", "rows"} of the operator summary; None until an update builds it
         "company_summary": summary_record("company"),  # the same for the one-row-per-company-group table
         "data_note": data_note,
         "warnings": warnings,
         "notes": notes,
-        "requests": free_requests_left(),
         "target_operators": _target_provinces(load_target_operators()),
-        "report_operators": [op["name"] for op in load_report_operators(run.REPORT_OPERATORS)],  # the default choice
-        "max_operators": run.REPORT_OPERATORS,
-        "email_configured": bool(SENDER_EMAIL and GMAIL_APP_PASSWORD),
-        "recipients": EMAIL_RECIPIENTS,
-        "allowed_domains": EMAIL_ALLOWED_DOMAINS,
         "alert_configured": alerts.alert_configured(),  # an error report can be emailed (ALERT_EMAIL in .env)
         "job": jobs.current(),
     }

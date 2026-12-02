@@ -10,31 +10,31 @@
      marks what is picked, hovered or a header; inputs white inside their border (2026-11-27) */
   --surface-ground: #ffffff;   /* page background */
   --surface-panel: #ffffff;    /* panels, cards, charts, tables, dialogs, menus */
-  --surface-raised: #eef1f4;   /* picked rows, hovered rows, table headers */
+  --surface-raised: #e3e7eb;   /* picked rows, hovered rows, table headers */
   --surface-input: #ffffff;    /* text fields and selects */
   --float: rgba(255, 255, 255, 0.92);  /* panels floating over the map */
   --rail: rgba(255, 255, 255, 0.9);    /* Home's side rail and phone tab bar */
   --scrim: rgba(21, 25, 30, 0.45);     /* behind a dialog */
-  --hover: rgba(21, 25, 30, 0.045);    /* a hovered chart row or slot */
-  --stripe: rgba(21, 25, 30, 0.025);   /* every other table row */
+  --hover: rgba(21, 25, 30, 0.06);    /* a hovered chart row or slot */
+  --stripe: rgba(21, 25, 30, 0.035);   /* every other table row */
   /* lines */
-  --line: #d3d8de;             /* dividers, panel edges */
-  --line-control: #868f99;     /* borders that carry meaning: inputs, chips, secondary buttons */
-  --grid: #eceff2;             /* chart gridlines */
-  --col-rule: #e2e6ea;         /* the hairline between a table's columns (quieter than its row lines) */
-  --axis: #9aa3ac;             /* chart axis lines */
-  --zero: #b5bdc6;             /* a chart's zero line */
+  --line: #b9c0c8;             /* dividers, panel edges */
+  --line-control: #6e7781;     /* borders that carry meaning: inputs, chips, secondary buttons */
+  --grid: #dde1e6;             /* chart gridlines */
+  --col-rule: #ccd2d8;         /* the hairline between a table's columns (quieter than its row lines) */
+  --axis: #7d8690;             /* chart axis lines */
+  --zero: #9aa3ac;             /* a chart's zero line */
   /* text */
   --ink: #15191e;              /* primary text, figures, the main button's fill, a picked chip */
-  --ink-soft: #3b434c;         /* secondary text */
-  --muted: #5e6873;            /* labels, units, ticks */
+  --ink-soft: #2f363e;         /* secondary text */
+  --muted: #4e5761;            /* labels, units, ticks */
   --on-ink: #ffffff;           /* text on an ink fill */
   --link: #1f5fb8;
   --focus: #1f6fd1;
   --brand-gold: #b8860b;       /* the lateral in the Atlas mark, nothing else */
   /* data */
   --subject: #1f6fd1;          /* your well or operator in charts */
-  --peer: #8a939c;             /* other operators' marks */
+  --peer: #737c86;             /* other operators' marks */
   --series-blue: #1f6fd1;
   --series-orange: #c2410c;
   --series-green: #0f7a57;
@@ -80,7 +80,8 @@
   --horizon-detail: rgba(21, 25, 30, 0.42);
 }
 
-:root[data-theme="dark"] {
+/* .dark-chrome: the top bar and Home's side rail take the dark colours in both themes (user, 2026-12-02) */
+:root[data-theme="dark"], .dark-chrome {
   color-scheme: dark;
   --surface-ground: #1b1e22;
   --surface-panel: #23272c;

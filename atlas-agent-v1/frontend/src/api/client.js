@@ -112,6 +112,12 @@ export const getMapDetail = (kind, id) => request(`/map/detail?kind=${kind}&id=$
 // PROTOTYPE: wells with client data (data/well_data/): which have a 3D view, and one well's view data
 export const getWells3d = () => call("/wells/3d");
 
+// The signed-in account's Benchmarks dashboard (backend/app/pages/dashboards.py): tiles, or null = the built-in default
+export const getBenchDashboard = () => call("/data/bench-dashboard");
+export const saveBenchDashboard = tiles => call("/data/bench-dashboard", {
+  method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tiles }) });
+export const resetBenchDashboard = () => call("/data/bench-dashboard", { method: "DELETE" });
+
 // MOCK data sharing (backend/app/routes/sharing.py): the showcase, an organization's uploads, Chirality's review queue
 export const getSharedFiles = scope => call(`/sharing/files?scope=${encodeURIComponent(scope)}`);
 export const getSharedOperators = () => call("/sharing/operators");
@@ -219,12 +225,12 @@ export const getCurrentJob = () => request("/jobs/current");
 
 // Starts a menu action; the backend refuses a second one while one runs (409)
 // `sources` (an update only): the update log's names of the sources to update; none = every source
-export const startJob = ({ kind, email, operators, recipients, province, sources }) => {
+export const startJob = ({ kind, sources }) => {
   if (demoOn()) return Promise.reject(new Error(NOT_IN_DEMO));
   return request("/jobs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ kind, email, operators, recipients, province: province || null, sources: sources || null })
+    body: JSON.stringify({ kind, sources: sources || null })
   });
 };
 

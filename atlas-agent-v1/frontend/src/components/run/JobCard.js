@@ -10,7 +10,7 @@ import Icon from "../common/Icon";
 
 // The running or last action: status, elapsed time, failures with their error codes (and the option to email
 // the error report), and its log, which fills the card's height. With no action yet, an empty card of the same size.
-export default function JobCard({ id, job, alertConfigured, reportReady, style, compact = false }) {
+export default function JobCard({ id, job, alertConfigured, style, compact = false }) {
   const [logOpen, setLogOpen] = useState(false);
   const [now, setNow] = useState(new Date());
   const [sending, setSending] = useState(false);
@@ -100,7 +100,6 @@ export default function JobCard({ id, job, alertConfigured, reportReady, style, 
           {job.log.join("\n") || "Starting…"}
         </pre>
       )}
-      {reportReady && <a href="#/report" style={s.openReport}>Open report</a>}
     </Card>
   );
 }
@@ -114,11 +113,10 @@ const s = {
   pill: { fontSize: 12, color: C.onInk, background: C.text, borderRadius: 2, padding: "2px 10px", fontWeight: 600 },
   pillDone: { background: C.good },
   pillFailed: { background: C.bad },
-  openReport: { ...ui.button, alignSelf: "flex-start", marginTop: 14, textDecoration: "none" },
   failures: { background: C.cautionTint, border: `1px solid ${tint(C.caution, 45)}`, borderRadius: R.control,
               padding: "10px 12px", marginBottom: 10 },
   failList: { margin: "0 0 10px", paddingLeft: 18, fontSize: 13, color: C.textSoft, lineHeight: 1.5 },
-  // The log takes the card's remaining height (the card is as tall as the report card beside it)
+  // The log takes the card's remaining height (the card's height is set by where it sits)
   log: {
     flex: "1 1 160px", minHeight: 160, background: C.bg, borderRadius: 2, color: C.textSoft,
     fontFamily: "Consolas, Menlo, monospace", fontSize: 12, lineHeight: 1.5, padding: 12, margin: 0,

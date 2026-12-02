@@ -150,40 +150,6 @@ def test_company_groups_in_the_summaries(temp_companies):
     assert after["T007"] == 5 and {k: after[k] for k in ("T001", "T002", "T004", "T006")} == {"T001": 3, "T002": 1, "T004": 2, "T006": 4}
 
 
-def test_report_evidence_covers_the_company_group(temp_companies):
-    """A target's evidence covers every BA code of its confirmed company group; aliases count; a merger into the
-    group stays an acquisition while an internal move doesn't. Made-up companies."""
-    from datetime import date
-    from sqlalchemy import insert
-    from backend import db
-    from backend.pipeline.step2_companies import company_ids
-    from backend.report import evidence
-    company_ids.build_companies(_review(temp_companies / "report.csv", [
-        {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"},
-        {"kind": "successor", "child_ba_code": "T006", "parent_ba_code": "T002", "since": "2026-02-01", "status": "confirmed"},
-        {"kind": "alias", "child_name": "Northwind Oil Sands LP", "parent_ba_code": "T001", "status": "confirmed"}]))
-    codes, line = evidence._company_group({"T001"})
-    assert codes == {"T001", "T004"} and "T001 " in line and "(parent)" in line and "(subsidiary of T001)" in line
-    assert evidence._company_group({"T004"})[0] == {"T001", "T004"}, "a subsidiary brings its whole group"
-    assert evidence._company_group({"T003"}) == ({"T003"}, ""), "no confirmed links: unchanged, no line"
-    assert "(successor of T002 since 2026-02-01)" in evidence._company_group({"T002"})[1]
-    assert "Northwind Oil Sands LP" in evidence._published_names("ghgrp", codes), "a confirmed alias counts"
-    assert "Northwind Oil Sands LP" not in evidence._published_names("ghgrp", {"T002"})
-
-    with company_ids.get_engine().begin() as conn:
-        conn.execute(insert(db.facility_transfers), [
-            {"month": "2026-02", "from_ba": "T006", "from_name": "SUEDECO ENERGY LTD.", "to_ba": "T002",
-             "to_name": "BLUEFIELD ENERGY INC.", "facilities": 12, "facility_types": "BT 12", "kind": "merger"},
-            {"month": "2026-03", "from_ba": "T002", "from_name": "BLUEFIELD ENERGY INC.", "to_ba": "T006",
-             "to_name": "SUEDECO ENERGY LTD.", "facilities": 3, "facility_types": "BT 3", "kind": "asset transfer"},
-            {"month": "2026-04", "from_ba": "T002", "from_name": "BLUEFIELD ENERGY INC.", "to_ba": "T003",
-             "to_name": "GREYSTONE MIDSTREAM LTD.", "facilities": 4, "facility_types": "GS 4", "kind": "asset transfer"}])
-    text, _ = evidence._transfer_evidence({"loaded_at": "2026-09-30T00:00:00"}, {"T002", "T006"}, 1, date(2026, 9, 30))
-    assert "acquired 12 facilities in 1 moves" in text and "divested 4 in 1 moves" in text, \
-        "the merger into the group counts once, as acquired; a move between its own codes doesn't count"
-    assert "acquired 12 facilities from SUEDECO ENERGY LTD. (T006); BT 12; merger" in text
-
-
 def test_real_companies_built():
     from sqlalchemy import select, func
     from backend.db import get_engine, companies, company_identifiers, volumes

@@ -27,12 +27,12 @@ replaces the password.
 ```bash
 git clone <the repo> /srv/atlas
 cd /srv/atlas/atlas-agent-v1
-cp .env.example .env            # then fill it in: OPENROUTER_KEY, LLM_MODEL, EMAIL_*, and the web block at its end
+cp .env.example .env            # then fill it in: the email lines (error reports) and the web block at its end
 ```
 
 - `.env`: set `ATLAS_DOMAIN`, `ATLAS_USER` and `ATLAS_PASSWORD_HASH` (make the hash with
   `docker run --rm caddy:2-alpine caddy hash-password --plaintext 'the-password'`, keep it in single quotes).
-- `business_context/`: copy `company_profile.md`, `target_operators.csv` and `demo_accounts.json` from the project lead
+- `business_context/`: copy `target_operators.csv` and `demo_accounts.json` from the project lead
   by a secure channel (never into the repo).
 - `data/`: either copy the current folder from the machine Atlas runs on now (~3.5 GB; stop Atlas there first), or
   build it on the server in step 4.
@@ -43,7 +43,7 @@ cp .env.example .env            # then fill it in: OPENROUTER_KEY, LLM_MODEL, EM
 ## 3. Start
 
 ```bash
-docker compose up -d --build     # first build ~10-15 min (PyTorch, the React build)
+docker compose up -d --build     # first build a few minutes (Python packages, the React build)
 docker compose logs -f atlas     # the first start warms the map cache: a few minutes
 ```
 
@@ -51,8 +51,7 @@ Open `https://<ATLAS_DOMAIN>`: the browser asks for the site password, then Atla
 
 ## 4. Data
 
-- No data yet: `docker compose exec atlas sh -c "printf '3\ny\n' | python main.py"` (roughly 30+ min the first time, no
-  LLM requests). It is finished at the `==== Update finished ... ====` line.
+- No data yet: `docker compose exec atlas sh -c "printf '3\ny\n' | python main.py"` (roughly 30+ min the first time). It is finished at the `==== Update finished ... ====` line.
 - Every week: schedule `deploy/update.sh` with cron (the line is in the script). Its log goes to `data/logs/`.
 
 ## 5. Backups
@@ -76,5 +75,4 @@ After a change to how a source is cleaned (`rules_version`), run the update (ste
 - Tests stay on development machines (`python -m pytest tests`); the image leaves them out.
 - A front end on another address (e.g. Vercel) needs its address in `ATLAS_CORS_ORIGINS`; this setup serves the pages
   itself and needs nothing.
-- The embedding model downloads on first use into `data/cache/huggingface` (kept across image rebuilds).
 - Logs: `docker compose logs atlas`; restart: `docker compose restart atlas`.

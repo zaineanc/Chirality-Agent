@@ -55,17 +55,16 @@ def test_benchmark_needs_an_account_and_keeps_members_to_their_own_operator_anon
 
 
 def test_members_cannot_update_the_database(accounts_dir, monkeypatch):
-    """Updates (update, update + report) are the admin's: a member's start is refused before any job runs."""
+    """Updates are the admin's: a member's start is refused before any job runs."""
     from fastapi.testclient import TestClient
     from backend.app import server, jobs
     _write_real(accounts_dir)
     started = []
     monkeypatch.setattr(jobs, "start", lambda kind, fn: started.append(kind) or {"kind": kind, "status": "running"})
     client = TestClient(server.app)
-    for kind in ("update", "update_report"):
-        r = client.post("/jobs", json={"kind": kind, "email": False}, headers={"X-Atlas-Account": "member"})
-        assert r.status_code == 403, kind
-    assert client.post("/jobs", json={"kind": "update", "email": False}).status_code == 401, "no account"
+    r = client.post("/jobs", json={"kind": "update"}, headers={"X-Atlas-Account": "member"})
+    assert r.status_code == 403
+    assert client.post("/jobs", json={"kind": "update"}).status_code == 401, "no account"
     assert started == []
-    assert client.post("/jobs", json={"kind": "update", "email": False}, headers={"X-Atlas-Account": "admin"}).status_code == 202
+    assert client.post("/jobs", json={"kind": "update"}, headers={"X-Atlas-Account": "admin"}).status_code == 202
     assert started == ["update"]

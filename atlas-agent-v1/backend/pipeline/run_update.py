@@ -1,10 +1,5 @@
-"""Update data (menu 3, the panel's Update data): runs the steps in backend/pipeline/__init__.py's order, 1 to 9.
+"""Update data (menu 3, the panel's Update data): runs the steps in backend/pipeline/__init__.py's order.
 update_all_sources() is the entry point."""
-import time
-import hashlib
-import faiss
-import numpy as np
-from ..core.config import EMBEDDING_MODEL
 from .common.runner import run_pipeline_sources
 from .step4_summaries import build_gold
 from .step5_monthly.monthly import build_target_monthly
@@ -15,102 +10,24 @@ from .step2_companies.company_candidates import write_candidates
 from ..app.pages.map_data import prepare as prepare_map
 from ..db import optimize as optimize_database
 from ..db.health import check_database as check_health, summary_lines as health_lines
-from ..documents.embeddings import get_model
-from ..documents.registry import SOURCES
-from ..documents.vector_store import save_db, load_db, remove_db
+from .step1_sources import petrinex_reference
 from .step1_sources.petrinex_volumes import update_volumetric
 from .step1_sources.aer import update_aer
 from ..core import alerts
 from ..core.progress import progress
 from .step_log import StepLog
 
-
-def _embedding_text(chunk):
-    # The title is embedded with each chunk so searches like "gas plant facilities" land on the right report
-    return f"{chunk['title']}\n{chunk['text']}"
+PETRINEX = "petrinex"  # the reference lists' key in an update (the update log calls them petrinex_reference)
 
 
-def _text_key(text):
-    return hashlib.sha1(text.encode("utf-8")).hexdigest()
-
-
-def _previous_embeddings(key):
-    """{text hash: vector} from the source's current DB, if it was built with the same embedding model."""
-    db = load_db(key)
-    if db is None:
-        return {}
-    index, chunks, embedding_model = db
-    if embedding_model != EMBEDDING_MODEL:
-        return {}
-    vectors = index.reconstruct_n(0, index.ntotal)
-    return {_text_key(_embedding_text(c)): v for c, v in zip(chunks, vectors)}
-
-
-def update_source(source):
-    """Download a source and rebuild its vector DB. Chunks whose text is unchanged since the
-    last update reuse their embeddings; only new or changed chunks are embedded.
-    The old DB is only replaced once the new one is complete."""
-    started = time.time()
-    print(f"[{source.key}] Fetching documents...")
-    documents = source.fetch_documents()
-    if not documents:
-        raise ValueError(f"{source.key}: no documents fetched")
-
-    chunks = []
-    for piece in source.split_documents(documents):
-        meta = piece.metadata
-        chunks.append({
-            "text": piece.page_content,
-            "title": meta["title"],
-            "url": meta["url"],
-            "page": meta.get("page"),
-            "columns": meta.get("columns"),
-            "retrieved_at": meta.get("retrieved_at"),
-            **{k: v for k, v in meta.items() if k not in ("title", "url", "page", "columns", "retrieved_at")},
-        })
-
-    if hasattr(source, "save_tables"):  # e.g. Petrinex: the report reads its rows from the database
-        source.save_tables(chunks)
-    if not source.embed:  # structured rows only: nothing to search by meaning
-        if remove_db(source.key):
-            print(f"[{source.key}] Removed its old vector DB (its rows are in the database)")
-        print(f"[{source.key}] Saved to the database in {(time.time() - started) / 60:.1f} min (not embedded)")
-        return
-
-    texts = [_embedding_text(c) for c in chunks]
-    keys = [_text_key(t) for t in texts]
-    cache = _previous_embeddings(source.key)
-    missing = [i for i, k in enumerate(keys) if k not in cache]
-    print(f"[{source.key}] {len(chunks)} chunks: {len(chunks) - len(missing)} unchanged, {len(missing)} to embed")
-
-    # The model loads only when something is new: with every chunk cached, its size comes from the cache
-    if cache and not missing:
-        size = len(next(iter(cache.values())))
-    else:
-        size = get_model().get_sentence_embedding_dimension()
-    embeddings = np.zeros((len(chunks), size), dtype="float32")
-    for i, k in enumerate(keys):
-        if k in cache:
-            embeddings[i] = cache[k]
-    if missing:
-        chunk = 512
-        with progress(f"Embedding {source.key}", total=len(missing)) as bar:
-            for start in range(0, len(missing), chunk):
-                part = missing[start:start + chunk]
-                embeddings[part] = get_model().encode(
-                    [texts[i] for i in part], batch_size=64, convert_to_numpy=True, show_progress_bar=False,
-                ).astype("float32")
-                bar.advance(len(part))
-
-    index = faiss.IndexFlatL2(embeddings.shape[1])
-    index.add(embeddings)
-    save_db(source.key, index, chunks, EMBEDDING_MODEL)
-    print(f"[{source.key}] Saved {index.ntotal} vectors in {(time.time() - started) / 60:.1f} min")
+def update_petrinex_reference():
+    """Petrinex's Business Associate and Facility ID lists into petrinex_ba and petrinex_facilities."""
+    petrinex_reference.update()
 
 
 def update_all_sources(keys=None):
-    """Rebuild every registered source, then the volumetric and AER data, then the pipeline sources (GHGRP,
-    federal grants), then the gold tables. `keys` limits it to some: a group ("volumetric", "aer", "pipeline") or a
+    """The Petrinex reference lists, then the volumetric and AER data, then the pipeline sources (BCER, frac, land
+    sales, GHGRP, grants...), then the gold tables. `keys` limits it to some: a group ("volumetric", "aer", "pipeline") or a
     source by the update log's name (e.g. "aer_incidents", "sk_energy", "petrinex_volumetric_sk"). The steps after
     the sources (company groups, summaries...) always run. One failing source doesn't stop the others."""
     from . import update_log
@@ -129,12 +46,12 @@ def update_all_sources(keys=None):
 
 
 def _picked(keys):
-    """What an update of `keys` runs: (document sources, volume provinces, AER datasets, pipeline sources); a None
-    list = every one of that kind, an empty one = none."""
+    """What an update of `keys` runs: (the Petrinex reference lists: True / False, volume provinces, AER datasets,
+    pipeline sources); a None list = every one of that kind, an empty one = none."""
     from .step1_sources import SOURCES as PIPELINE
     from .step1_sources.aer import DATASETS
     if not keys:
-        return list(SOURCES), ["AB", "SK"], None, None
+        return True, ["AB", "SK"], None, None
     keys = set(keys)
     provinces = [p for p, k in (("AB", "volumetric_ab"), ("SK", "volumetric_sk")) if "volumetric" in keys or k in keys]
     aer = None  # "aer" picks every AER dataset
@@ -143,13 +60,15 @@ def _picked(keys):
     pipeline = None  # "pipeline" picks every pipeline source
     if "pipeline" not in keys:
         pipeline = [s.key for s in PIPELINE if s.key in keys]
-    return [k for k in SOURCES if k in keys], provinces, aer, pipeline
+    return PETRINEX in keys, provinces, aer, pipeline
 
 
 def _plan(keys):
     """Every step an update of `keys` runs, in order: their labels (the outline, the step lines, the progress bar)."""
-    documents, provinces, aer, pipeline = _picked(keys)
-    plan = [SOURCES[key].name for key in documents]
+    petrinex, provinces, aer, pipeline = _picked(keys)
+    plan = []
+    if petrinex:
+        plan.append(petrinex_reference.NAME)
     plan += [f"Petrinex volumes ({PROVINCE_NAMES[p]})" for p in provinces]
     if aer is None or aer:
         plan.append("AER datasets")
@@ -171,17 +90,16 @@ def _step_count(keys):
 
 def _update_all(keys, steps):
     failed = []
-    documents, provinces, aer, pipeline = _picked(keys)
+    petrinex, provinces, aer, pipeline = _picked(keys)
     log = StepLog(_plan(keys), steps)
     log.outline()
-    for key in documents:
-        source = SOURCES[key]
-        with log.step(source.name, failed):
+    if petrinex:
+        with log.step(petrinex_reference.NAME, failed):
             try:
-                update_source(source)
+                update_petrinex_reference()
             except Exception as e:
-                print(f"[{key}] Update failed [{alerts.record(key, e).code}], keeping the previous DB: {e}")
-                failed.append(key)
+                print(f"[{PETRINEX}] Update failed [{alerts.record(PETRINEX, e).code}], keeping the previous tables: {e}")
+                failed.append(PETRINEX)
 
     for province in provinces:  # Petrinex volumes, one province after the other
         key = "volumetric"

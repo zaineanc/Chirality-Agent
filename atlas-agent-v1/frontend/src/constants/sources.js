@@ -1,5 +1,4 @@
-// The data sources Atlas downloads (menu 3), as described on the Source info page. The links must include every
-// URL the backend cites (a backend test checks this), so update both when a source changes.
+// The data sources Atlas downloads (menu 3), as described on the Source info page.
 // Documents cited on the Data page and the Source info page
 const LEARNING_AID = { label: "Petrinex learning aid", url: "https://www.petrinex.ca/media/4gfhoah5/pd_conventional_volumetrics_report.pdf" };
 const AER_OIL = { label: "AER ST98 crude oil", url: "https://www.aer.ca/data-and-performance-reports/statistical-reports/alberta-energy-outlook-st98/crude-oil" };
@@ -17,17 +16,13 @@ export const SOURCES = [
     summary: "AB registry lists: every registered company and reporting facility.",
     contains: [
       "BA Identifiers: every company's BA code, legal name, status (ACTIVE, AMALGAMATED, STRUCK...)",
-      "Facility IDs: code, name, location, Lic., status, operator",
-      "Field and pool codes and names"
+      "Facility IDs: code, name, location, Lic., status, operator"
     ],
     usedFor: "Operator identity/status, operated fac. (type, location, status), water handling fac.",
     updates: "PDFs (~10,000 pages), regenerated daily",
-    citedAs: ["BA-<BA code>", "FAC-<facility code>", "FACILITY-COUNT-n"],
     files: [
       { label: "BA Identifiers (PDF)", url: "https://www.petrinex.gov.ab.ca/bbreports/PRABAIdentifiers.pdf" },
-      { label: "Facility IDs (PDF)", url: "https://www.petrinex.gov.ab.ca/bbreports/PRAFacilityIds.pdf" },
-      { label: "Field Codes (PDF)", url: "https://www.petrinex.gov.ab.ca/bbreports/PRAFieldCodes.pdf" },
-      { label: "Field and Pool Codes (PDF)", url: "https://www.petrinex.gov.ab.ca/bbreports/PRAFieldandPoolCodes.pdf" }
+      { label: "Facility IDs (PDF)", url: "https://www.petrinex.gov.ab.ca/bbreports/PRAFacilityIds.pdf" }
     ]
   },
   {
@@ -46,7 +41,6 @@ export const SOURCES = [
     ],
     usedFor: "Prod. (oil, gas, cond.), oil/gas weighting, produced and source water, water and steam Inj., flared, vented and fuel gas; monthly exports by fac. type and area",
     updates: "~1 month after the production month; each update re-downloads the last 12 months (operators amend)",
-    citedAs: ["VOLUMES-n", "EMISSIONS-n"],
     notes: "Excludes oil sands mining and waste plants; withholds confidential and experimental volumes and some fac. types (see Production). Gross operated; raw facility gas. Flared/vented = emission indicators, not measurements.",
     files: [{ label: "Learning aid: conventional volumetrics (PDF)", url: LEARNING_AID.url }]
   },
@@ -62,7 +56,6 @@ export const SOURCES = [
     contains: ["Lic. number, licensee (BA), Lic. status (Issued, Amended, Suspension, Abandoned, RecCertified...) and date"],
     usedFor: "Wells by Lic. status; new licences, last 12-mo",
     updates: "CSV (~60 MB), daily",
-    citedAs: ["WELLS-n"],
     notes: "Licences, not producing wells: some were never drilled or no longer produce.",
     files: []
   },
@@ -78,7 +71,6 @@ export const SOURCES = [
     contains: ["Date, source (pipeline, well, facility), cause, failure type, substance, volume, licensee at the time"],
     usedFor: "Integrity: releases by year, source, cause, failure type; largest recent release",
     updates: "CSV (~42 MB), monthly",
-    citedAs: ["INCIDENTS-n"],
     notes: "Releases stay with the licensee at the time (bought assets bring no history). ~7,000 old releases without a licensee code left out.",
     files: []
   },
@@ -94,7 +86,6 @@ export const SOURCES = [
     contains: ["Lic., licensee (BA), UWI, inactive date, compliance status, AER risk class"],
     usedFor: "Inactive wells per operator; non-compliant count",
     updates: "Excel (~12 MB), daily",
-    citedAs: ["INACTIVE-n"],
     files: [{ label: "Inactive Well Licence List (XLSX)", url: "https://static.aer.ca/prd/data/codes/Inactive_Well_Licence_List.xlsx" }]
   },
   {
@@ -108,7 +99,6 @@ export const SOURCES = [
     contains: ["Lic., UWI, stages, start / end dates, total water (m³), each component with its amount (proppant in t), ingredients"],
     usedFor: "Each well's frac water and proppant: well Details, the map table",
     updates: "Pipe-delimited CSV (~220 MB), monthly",
-    citedAs: [],
     notes: "As operators disclose them. Internal use with attribution; outside Chirality needs the AER's OK.",
     files: [{ label: "Summary chemical and water use (CSV)", url: "https://static.aer.ca/prd/documents/by-topic/hydraulic-fracturing/SummaryChemical-WaterUse.csv" }]
   },
@@ -125,7 +115,6 @@ export const SOURCES = [
                "The next sales' parcels as offered"],
     usedFor: "Home's Land sales layer: parcels by $/ha, a parcel's Details, the wells inside it",
     updates: "XML per sale, every two weeks",
-    citedAs: [],
     notes: "Outlines from the Alberta Township System (Open Government Licence – Alberta). Non-commercial use with credit.",
     files: []
   },
@@ -140,7 +129,6 @@ export const SOURCES = [
     contains: ["Each disposition: type, issue date, holder(s), hectares, bonus bid ($/ha), rights, outline"],
     usedFor: "Home's Land sales layer (Saskatchewan)",
     updates: "Map service, after each sale (about every two months)",
-    citedAs: [],
     notes: "Only dispositions still in force; holders today, not always the sale's bidder. Standard Unrestricted Use Data Licence v2.0.",
     files: []
   },
@@ -156,27 +144,7 @@ export const SOURCES = [
                "This year's notices (Offered shapefile): every parcel offered, so unsold ones show as No bid"],
     usedFor: "Home's Land sales layer (BC)",
     updates: "Shapefiles and reports per sale, about every two months",
-    citedAs: [],
     notes: "Internal use, credited; outside Chirality needs the Province's permission. Earlier years' unsold parcels aren't drawn.",
-    files: []
-  },
-  {
-    name: "AER in-situ performance presentations",
-    short: "In-situ decks",
-    feeds: ["technology", "emissions", "water", "priorities"],
-    fresh: null,
-    regions: ["Alberta"],
-    provider: "Alberta Energy Regulator",
-    site: "https://www.aer.ca/data-and-performance-reports/activity-and-data/in-situ-performance-presentations",
-    summary: "Thermal operators' yearly AER performance decks, searched by meaning.",
-    contains: [
-      "One deck per scheme per year since 2021 (~130), e.g. Firebag, Christina Lake, Foster Creek",
-      "Deck text (not charts) in the vector database, linked to the approval holder"
-    ],
-    usedFor: "Thermal operators' tech pilots, plans, water, emissions, compliance: report passages",
-    updates: "~25 new decks/yr; only new ones downloaded",
-    citedAs: ["INSITU-<approval>-<year>-p<page>"],
-    notes: "Operator statements, not Atlas figures. Thermal (SAGD, CSS) operators only.",
     files: []
   },
   {
@@ -194,7 +162,6 @@ export const SOURCES = [
     ],
     usedFor: "Company groups: SK amalgamations put the merged company in its buyer's group (its fac. moves = mergers); AB's stored, not applied",
     updates: "Rebuilt nightly; both provinces (~0.8 MB each) each update, kept if changed",
-    citedAs: [],
     notes: "Hand-confirmed links (reference/company_review.csv) win over amalgamation records.",
     files: []
   },
@@ -213,7 +180,6 @@ export const SOURCES = [
     ],
     usedFor: "Transfers: fac. bought/sold, mergers (seller amalgamated into buyer), asset transfers, dates, counterparties",
     updates: "Rebuilt nightly; both provinces (~7 MB, ~1.4 MB) each update, kept if changed",
-    citedAs: ["TRANSFERS-n"],
     notes: "Fac. counts include inactive fac.: deal size, not prod. Moves within a confirmed group left out. SK amalgamation records not used yet: an SK merger shows as an asset transfer unless confirmed in our company links.",
     files: []
   },
@@ -232,7 +198,6 @@ export const SOURCES = [
     ],
     usedFor: "Wells by status, producing areas (fields), formations (single-zone wells), drilling",
     updates: "Rebuilt nightly; both provinces (~67 MB, ~13 MB) each update, kept if changed",
-    citedAs: ["WELLINFRA-n"],
     notes: "Most producing wells are commingled: no formation. Confidential wells hide their pool. SK has no field names: areas are pools.",
     files: []
   },
@@ -251,7 +216,6 @@ export const SOURCES = [
     ],
     usedFor: "Reported emissions (totals, methane, main sources, largest fac.) for AB, SK, BC fac. reported by our operators",
     updates: "Two CSVs (~21 MB), yearly, ~19 months after the year; re-downloaded only when changed",
-    citedAs: ["GHGRP-n"],
     notes: "Threshold only: totals understate the footprint. Linked to Petrinex operators by exact name: subsidiaries and partnerships under own names may be missing.",
     files: []
   },
@@ -270,7 +234,6 @@ export const SOURCES = [
     ],
     usedFor: "Federally funded tech and emissions projects (e.g. Emissions Reduction Fund, Energy Innovation Program, Clean Fuels, Strategic Innovation Fund)",
     updates: "Quarterly; one query per update",
-    citedAs: ["GRANTS-n"],
     notes: "Employment programs (e.g. Canada Summer Jobs) left out. Committed totals, not amounts paid.",
     files: [{ label: "Search grants and contributions", url: "https://search.open.canada.ca/grants/" }]
   },
@@ -297,7 +260,6 @@ export const SOURCES = [
     ],
     usedFor: "BC prod., oil/gas weighting, water Inj./disposal, flaring/venting, wells by status, areas, formations, drilling, fracs, fac., pipeline incidents, dormant wells, fac. moves, the map",
     updates: "Prod. monthly, well and fac. files ~weekly; changed files downloaded",
-    citedAs: ["BCER-n"],
     notes: "Internal use only: no reproduction or redistribution without the Province of BC's permission. Well/fac. spills not published by operator (pipeline incidents only). Fuel gas not loaded (some fac. report all throughput as fuel). Horizontals recognised by name (HZ). Fac. prod. from receipts (~99% of well gas).",
     files: [
       { label: "Production (prod_csv.zip)", url: "https://iris.bcogc.ca/download/prod_csv.zip" },
@@ -320,7 +282,6 @@ export const SOURCES = [
     contains: ["WA number, frac date, total water (m³), each ingredient's share of the fluid's mass"],
     usedFor: "Each well's frac water, and proppant estimated from its mass share: well Details, the map table",
     updates: "CSV (~40 MB, the whole history); new disclosures within 30 days of a completion",
-    citedAs: [],
     notes: "Proppant is published as a share of mass only: tonnes = water m³ × proppant % ÷ (total % − proppant %), an estimate. Internal use only, credited.",
     files: [{ label: "Complete FracFocus data (CSV)", url: "https://reports.bc-er.ca/ogc/f?p=200:2::CSV" }]
   },
@@ -338,7 +299,6 @@ export const SOURCES = [
     ],
     usedFor: "Map Grid layer, AB",
     updates: "Rarely changes; fetched when the layer is first turned on",
-    citedAs: [],
     notes: "Open Government Licence – Alberta. Wins over the DLS grid where both exist.",
     files: [
       { label: "Open Government Licence – Alberta", url: "https://open.alberta.ca/licence" }
@@ -357,7 +317,6 @@ export const SOURCES = [
     ],
     usedFor: "Map Grid layer outside AB",
     updates: "Rarely changes; fetched when the layer is first turned on",
-    citedAs: [],
     notes: "ISC ATRIS map service; no licence stated. Townships only.",
     files: []
   },
@@ -377,7 +336,6 @@ export const SOURCES = [
     ],
     usedFor: "AB map: wells, fac., releases, inactive wells, op. changes, pipelines, details, area totals",
     updates: "ST37, ST102, pipelines monthly; changed files downloaded",
-    citedAs: [],
     notes: "AER data, internal use, AER credited. Reselling or redistributing whole files needs AER's written permission.",
     files: [
       { label: "ST37 wells (Excel)", url: "https://static.aer.ca/prd/documents/sts/st37/ST_37_Excel.zip" },
@@ -403,7 +361,6 @@ export const SOURCES = [
     ],
     usedFor: "SK map: wells, fac., incidents, op. changes, pipelines, details, area totals",
     updates: "~Daily; re-downloaded each update, kept if changed",
-    citedAs: [],
     notes: "Contains information licensed under the Government of Saskatchewan Standard Unrestricted Use Data Licence (Version 2.0). Pipeline service states no licence: assumed the same, not yet confirmed.",
     files: [
       { label: "Petroleum map service", url: "https://gis.saskatchewan.ca/arcgis/rest/services/Economy/Petroleum/MapServer" },
@@ -415,7 +372,7 @@ export const SOURCES = [
 
 // The brief's variables (CLAUDE.md "The brief it is working toward") and how far the data covers each, for the
 // Data sources page's coverage matrix. A source's `feeds` lists the variables it supplies. status: covered | partial |
-// limited. Keep in step with CLAUDE.md's status line and NOT_IN_DATA in backend/report/prompt.py.
+// limited. Keep in step with CLAUDE.md's "Not in the data" line.
 export const BRIEF = [
   { key: "production", label: "Production", status: "covered", note: "Monthly oil, cond., gas, water; AB, SK, BC from 2022 (no oil sands mining)" },
   { key: "wells", label: "Well count", status: "covered", note: "Wells by status, licences, inactive wells" },

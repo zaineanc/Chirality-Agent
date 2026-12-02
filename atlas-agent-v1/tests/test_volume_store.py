@@ -237,7 +237,7 @@ def test_add_missing_keys_skips_absent_tables(tmp_path, monkeypatch):
 
 
 def test_data_status_warns_while_not_moved(monkeypatch):
-    from backend.report import run
+    from backend.pipeline import data_status as run
     monkeypatch.setattr(run, "not_moved", lambda engine: True)
     _, warnings = run.data_status()
     assert V.NOT_MIGRATED_NOTE in warnings

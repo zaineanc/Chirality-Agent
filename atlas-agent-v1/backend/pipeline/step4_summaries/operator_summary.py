@@ -19,8 +19,7 @@ from ...db import (get_engine, loads, operator_summary, volumes, petrinex_ba, pe
 # Each table is totalled per BA code first, then those one-row-per-operator results are joined on the code.
 # Operators = every BA code in the Petrinex volumetric data. Keyed by BA code only: a company that bought
 # another is two rows until the `operators` name table (roadmap step 2) links them.
-# This module doesn't import backend.documents or pipeline.run_update, which load the embedding model the export
-# doesn't need.
+# This module doesn't import pipeline.run_update (the whole update): the export doesn't need it.
 
 SOURCE = "operator_summary"  # this table's key in the `loads` table
 EXPORT_DIR = os.path.join(DATA_DIR, "exports")

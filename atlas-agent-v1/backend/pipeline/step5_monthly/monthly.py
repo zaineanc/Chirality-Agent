@@ -25,7 +25,6 @@ from ..step4_summaries.operator_summary import (EXPORT_DIR, VOLUME_METRICS, EMIS
 # Breakdowns (2026-10-05): the same volumes from facility_volumes, per month × province × facility type, and per
 # month × province × area (Alberta: the Petrinex field of the wells linked to the facility; Saskatchewan: their pool,
 # as its data has no fields; a facility with no linked well: its township and range). Exported next to the totals.
-# Like operator_summary.py, this module must not import backend.documents (it would load the embedding model).
 
 METRICS = VOLUME_METRICS + EMISSION_METRICS
 EVENT_COLUMNS = ["wells_spudded", "facilities_acquired", "facilities_divested", "releases"]

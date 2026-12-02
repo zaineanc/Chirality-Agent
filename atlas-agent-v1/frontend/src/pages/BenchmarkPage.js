@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import OperatorSelect from "../components/common/OperatorSelect";
 import ViewList from "../components/data/ViewList";
 import DataTable, { fileName } from "../components/data/DataTable";
-import { OperatorRanges, YearLines, WellBars, Histogram, CrossPlot, CountBars } from "../components/benchmark/BenchmarkCharts";
+import { CHARTS, BenchChart, fmt, ownOf, metricsOf, ownWellsOf, chartsOf, crossPoints } from "../components/benchmark/benchChart";
+import Dashboard, { DashboardButtons, DEFAULT_TILES } from "../components/benchmark/Dashboard";
 import MetricsTable, { LeagueTable } from "../components/benchmark/Scorecard";
 import { QUARTILES } from "../components/benchmark/quartiles";
 import SearchSelect from "../components/benchmark/SearchSelect";
@@ -15,7 +16,8 @@ import { Chips, MapButton, LegendKey, Help, barButton } from "../components/benc
 import { BookOpen } from "lucide-react";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
-import { getBcBenchmark, getMapSearch } from "../api/client";
+import { getBcBenchmark, getMapSearch, getBenchDashboard, saveBenchDashboard, resetBenchDashboard } from "../api/client";
+import { toast } from "sonner";
 import { C, FONT_DISPLAY, ui } from "../styles/theme";
 
 // Benchmarks (Rushmore-style, docs/research/2026-11-13-bc-drilling-completions-benchmark.md; every number from
@@ -27,9 +29,7 @@ import { C, FONT_DISPLAY, ui } from "../styles/theme";
 //   stage — the view's name, one row of key figures, the chart (or table) filling the rest.
 // With a well picked, every figure, table and chart is that well against the OTHER operators' wells (anonymous unless
 // Named); otherwise the operator's P50. Quartiles worded as Rushmore (components/benchmark/quartiles.js).
-const OVERVIEW = "overview", LEAGUE = "league";
-const CHARTS = [["box", "Box"], ["histogram", "Histogram"], ["cross", "Cross-plot"], ["years", "History"], ["wells", "Wells"],
-                ["count", "Count"]];
+const OVERVIEW = "overview", LEAGUE = "league", DASHBOARD = "dashboard";
 const PERF = ["p10", "p25", "p50", "p75", "p90"];
 const PHONE = "(max-width: 860px)";
 const BLUE = C.subject, GREY = C.peer, OWN = C.textSoft;  // the subject, other operators, the operator's own marks behind a picked well
@@ -57,7 +57,8 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const all = useMemo(() => status?.target_operators || [], [status]);
   const targets = useMemo(() => all.filter(t => (t.provinces || []).includes("BC")), [all]);
   const [target, setTarget] = useRemembered("atlas.data.operator", "");
-  const [metric, setMetric] = useRemembered("atlas.bench.view", OVERVIEW);
+  const [metric, setMetric] = useRemembered("atlas.bench.view", DASHBOARD);
+  const [tiles, setTiles] = useState(null);         // the account's dashboard (null while it loads)
   const [chart, setChart] = useRemembered("atlas.bench.chart", "box");
   const [xKey, setXKey] = useRemembered("atlas.bench.x", "treated_m");
   const [asTable, setAsTable] = useState(false);
@@ -98,26 +99,41 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
     return () => { current = false; };
   }, [shown, formation, field, years[0], years[1], names, well, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the account's dashboard: its saved tiles, else the built-in default; every change is saved at once
+  useEffect(() => {
+    let current = true;
+    getBenchDashboard()
+      .then(d => { if (current) setTiles(d.tiles ?? DEFAULT_TILES); })
+      .catch(() => { if (current) setTiles(DEFAULT_TILES); });
+    return () => { current = false; };
+  }, [account?.id]);
+  const saveTiles = next => {
+    setTiles(next);
+    saveBenchDashboard(next).catch(e => toast.error(`Dashboard not saved: ${e.message}`));
+  };
+  const resetTiles = () => {
+    setTiles(DEFAULT_TILES);
+    resetBenchDashboard().catch(e => toast.error(`Dashboard not reset: ${e.message}`));
+  };
+  // a tile's name opens its full view, on the tile's chart
+  const openTile = tile => {
+    if (tile.chart === "league") {
+      setMetric(LEAGUE);
+      return;
+    }
+    setMetric(tile.metric);
+    setChart(tile.chart);
+    if (tile.x) setXKey(tile.x);
+    setAsTable(false);
+  };
+
   if (!status) return <div style={ui.page}><div style={ui.muted}>Loading…</div></div>;
   if (!targets.length) return <div style={ui.page}><div style={ui.statusLine}>No operator with BC wells.</div></div>;
 
   const g = data?.group;
   const W = data?.well;   // the picked well against the other operators, or null
   // the metrics with data: the well's own when one is picked, else the operator's
-  let metrics = [];
-  if (data) {
-    metrics = data.metrics.filter(m => {
-      if (W) return W.metrics[m.key];
-      return data.stats[m.key].target.n > 0;
-    });
-  }
-  // a number with at most `d` decimals (all `d` of them shown when more than 2); a dash when missing
-  const fmt = (v, d) => {
-    if (v == null) return "—";
-    let minDigits = 0;
-    if (d > 2) minDigits = d;
-    return Number(v).toLocaleString(undefined, { minimumFractionDigits: minDigits, maximumFractionDigits: d });
-  };
+  const metrics = metricsOf(data);
   // table cells: 100,000 and over in thousands ("123k")
   const short = (v, d) => {
     if (v != null && Math.abs(v) >= 1e5) return `${Math.round(v / 1e3).toLocaleString()}k`;
@@ -129,15 +145,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
     return raw;
   };
   // one shape for "own" (the well, or the operator's P50) per metric
-  const own = m => {
-    if (W) {
-      const x = W.metrics[m.key];
-      return { value: x.value, percentile: x.percentile, quartile: x.quartile, rank: x.rank, of: x.of, peerP50: x.peer_p50 };
-    }
-    const x = data.stats[m.key];
-    return { value: x.target.median, percentile: x.target.percentile, quartile: x.target.quartile, rank: x.target.rank,
-             of: x.target.ranked, peerP50: x.peer.p50 };
-  };
+  const own = m => ownOf(data, W, m);
   const meta = metrics.find(m => m.key === metric);
   const league = data?.league;
   const hasLeague = league?.rows.length > 1;
@@ -145,6 +153,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   let mode = OVERVIEW;
   if (meta) mode = "metric";
   else if (metric === LEAGUE && hasLeague) mode = LEAGUE;
+  else if (metric === DASHBOARD) mode = DASHBOARD;
   const me = league?.rows.find(r => r.mine);
   const stat = meta && data.stats[meta.key];
   const digits = meta?.digits ?? 0;
@@ -155,6 +164,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   // percentile (scored = a ranked metric, so its track shows the quartile zones)
   const rail = [];
   if (data) {
+    rail.push({ key: DASHBOARD, label: "Dashboard", group: null });
     rail.push({ key: OVERVIEW, label: "Overview", group: null });
     if (hasLeague) {
       let place = null;
@@ -179,28 +189,12 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
 
   // the operator's wells in the group (the Well menu, the Wells chart); value = the open metric's
   let ownWells = [];
-  if (data) {
-    ownWells = data.wells.rows.map(r => {
-      const row = Object.fromEntries(data.wells.fields.map((f, i) => [f, r[i]]));
-      let value = null;
-      if (meta) value = row[meta.key];
-      return { key: row.wa_num, label: row.well_name || `WA ${row.wa_num}`,
-               sub: `WA ${row.wa_num} · spud ${row.spud_date || "—"}`, value, row };
-    });
-  }
+  if (data) ownWells = ownWellsOf(data, meta);
   const trend = meta && data.trend[meta.key];
   const hist = meta && data.histograms[meta.key];
   // the charts the open metric has data for (no data, no option)
-  const hasChart = key => {
-    if (key === "box") return stat.operators.length >= 2;
-    if (key === "histogram") return hist.edges.length > 0 && peer.n >= 5;
-    if (key === "cross") return metrics.length >= 2;
-    if (key === "years") return trend.years.length >= 2;
-    if (key === "count") return data.counts.length >= 2;
-    return ownWells.some(w => w.value != null);   // wells
-  };
   let charts = [];
-  if (meta) charts = CHARTS.filter(([key]) => hasChart(key));
+  if (meta) charts = chartsOf(data, metrics, meta);
   // the remembered chart when this metric has it, else its first
   let view = charts[0]?.[0];
   if (charts.some(([key]) => key === chart)) view = chart;
@@ -208,17 +202,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const xMeta = xMetas.find(m => m.key === xKey) || xMetas[0];
   // the cross-plot's wells; a row is [operator index, mine, the metrics in `fields` order…, WA number]
   let points = [];
-  if (view === "cross" && xMeta) {
-    points = data.points.rows.map((r, i) => {
-      const at = k => r[2 + data.points.fields.indexOf(k)];
-      const wa = r[r.length - 1];
-      let label = data.points.operators[r[0]];
-      if (r[1]) label = `${shown} · WA ${wa}`;
-      return { key: i, x: at(xMeta.key), y: at(meta.key), mine: r[1], wa, label };
-    });
-  }
-  let spudYear = null;
-  if (W?.spud_date) spudYear = Number(String(W.spud_date).slice(0, 4));
+  if (view === "cross" && xMeta) points = crossPoints(data, meta, xMeta, shown);
 
   // the key figures under a metric's name
   const figures = [];
@@ -349,52 +333,11 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const fieldTotal = (data?.fields || []).reduce((n, f) => n + f[1], 0);
   let h = Math.max(220, canvas.height);   // the chart fills the stage
   if (phone) h = 360;
-  const axis = meta && `${meta.label} (${meta.unit})`;     // the value axis's title
-  let tag = null;   // the picked well's label on every chart
-  if (W && o) tag = `Well ${format(o.value)}`;
-
-  // The open chart. With a well picked it is marked on every chart and the operator's own series are left out.
-  const renderChart = () => {
-    if (!meta || !view) return null;
-    let mark = null;
-    if (W) mark = o.value;
-    if (view === "box") {
-      return <OperatorRanges rows={stat.operators} peer={peer} format={format} unit={meta.unit} name={shown}
-        better={meta.better} height={h} mark={mark} markLabel={tag} xTitle={axis} />;
-    }
-    if (view === "histogram") {
-      let ownCounts = hist.own;
-      if (W) ownCounts = hist.own.map(() => 0);
-      return <Histogram edges={hist.edges} peerCounts={hist.peer} ownCounts={ownCounts} peer={peer}
-        better={meta.better} format={format} unit={meta.unit} name={shown} height={h} mark={mark} markLabel={tag}
-        xTitle={axis} />;
-    }
-    if (view === "cross") {
-      let ownX = null, ownY = null;
-      if (!W) {
-        ownX = data.stats[xMeta.key].target.median;
-        ownY = o.value;
-      }
-      return <CrossPlot points={points} height={h} focus={W?.wa_num}
-        xMeta={{ label: xMeta.label, unit: xMeta.unit, format: v => fmt(v, xMeta.digits) }} yMeta={{ label: meta.label, unit: meta.unit, format }}
-        medians={{ peerX: data.stats[xMeta.key].peer.p50, peerY: peer.p50, ownX, ownY }} />;
-    }
-    if (view === "years") {
-      let target = trend.target, label = shown, point = null;
-      if (W) {
-        target = [];
-        label = "Well";
-        point = { i: trend.years.indexOf(spudYear), v: o.value };
-      }
-      return <YearLines years={trend.years} target={target} peer={trend.peer} peerLow={trend.peer_p25}
-        peerHigh={trend.peer_p75} format={format} unit={meta.unit} label={label} height={h} yTitle={axis}
-        point={point} markLabel={tag} />;
-    }
-    if (view === "count") return <CountBars rows={data.counts} name={shown} height={h} />;
-    return <WellBars wells={ownWells} peer={peer} format={format} unit={meta.unit} better={meta.better} height={h}
-      focus={W?.wa_num} markLabel={tag} xTitle="Own wells, sorted" yTitle={axis} />;
-  };
-  const chartEl = renderChart();
+  // the open chart (components/benchmark/benchChart.js, the same as a Dashboard tile's)
+  let chartEl = null;
+  if (meta && view) {
+    chartEl = <BenchChart data={data} metrics={metrics} meta={meta} view={view} xMeta={xMeta} shown={shown} height={h} />;
+  }
 
   // the open chart's legend: only the marks it draws
   const legend = [];
@@ -435,6 +378,8 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
     viewName = meta.label;
   } else if (mode === LEAGUE) {
     viewName = "Ranking";
+  } else if (mode === DASHBOARD) {
+    viewName = "Dashboard";
   }
   let peerHelp = PEER_HELP;
   if (W) peerHelp = WELL_HELP;
@@ -465,6 +410,12 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
     if (phone) tableHeight = 420;
     stageContent = <DataTable key={`${mode}${view}${meta?.key}`} collapsible={false} columns={tableFor.columns}
       rows={tableFor.rows} file={fileName(shown, tableFor.file, meta?.key)} height={tableHeight} />;
+  } else if (mode === DASHBOARD) {
+    stageContent = null;
+    if (tiles) {
+      stageContent = <Dashboard tiles={tiles} onChange={saveTiles} data={data} metrics={metrics} shown={shown}
+        league={league} hasLeague={hasLeague} phone={phone} height={Math.max(360, canvas.height)} onOpen={openTile} />;
+    }
   } else if (mode === LEAGUE) {
     stageContent = <LeagueTable league={league} phone={phone} name={shown} />;
   } else if (mode === OVERVIEW) {
@@ -567,7 +518,11 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
                     </select>
                   </label>
                 )}
-                {(!meta || charts.length > 0) && (
+                {mode === DASHBOARD && tiles && (
+                  <DashboardButtons tiles={tiles} onChange={saveTiles} onClear={() => saveTiles([])} onReset={resetTiles}
+                    data={data} metrics={metrics} hasLeague={hasLeague} />
+                )}
+                {mode !== DASHBOARD && (!meta || charts.length > 0) && (
                   <Chips options={[[false, "Chart"], [true, "Table"]]} value={asTable} onChange={setAsTable} label="Show as" />
                 )}
               </div>

@@ -152,10 +152,9 @@ def test_runner_skips_unchanged_and_keeps_silver_when_checks_fail(temp_pipeline)
     assert silver.loaded("fake")["rows"] == 1
 
 
-def test_ghgrp_and_grants_reach_gold_and_evidence(temp_pipeline, monkeypatch):
+def test_ghgrp_and_grants_reach_gold(temp_pipeline, monkeypatch):
     import json
     from backend.pipeline.step4_summaries import operator_summary as S
-    from backend.report import evidence
     from backend.pipeline.common import runner
     from backend.pipeline.step1_sources.ghgrp import GHGRPSource
     from backend.pipeline.step1_sources.grants import FederalGrantsSource, RESULTS
@@ -183,20 +182,6 @@ def test_ghgrp_and_grants_reach_gold_and_evidence(temp_pipeline, monkeypatch):
     assert (t1.grants, t1.grants_value, t1.grants_latest_start) == (1, 7000000.0, "2023-03-30")
     assert t2.ghgrp_facilities == 0 and pd_isna(t2.ghgrp_co2e_t) and t2.grants == 0, "not reported: blank, not zero"
 
-    text, sources = evidence._ghgrp_evidence(evidence._silver_loaded("ghgrp"), {"T001"}, 2)
-    assert "[GHGRP-2] (reported as: Northwind Resources Incorporated)" in text and "2024 110k (1 facilities)" in text
-    assert "2024 vs. 2023: +9%" in text and "flaring 30k" in text and "Northwind Gas Plant (Grande Prairie) 110k" in text
-    assert list(sources) == ["GHGRP-2"] and sources["GHGRP-2"]["url"] == evidence.GHGRP_SITE
-    text, sources = evidence._grant_evidence(evidence._silver_loaded("federal_grants"), {"T001"}, 2)
-    assert "[GRANTS-2]: 1 agreements, $7M" in text and "Energy Innovation Program (Natural Resources Canada): CCUS pathways" in text
-    assert "no reporting company is linked" in evidence._ghgrp_evidence(evidence._silver_loaded("ghgrp"), {"T002"}, 1)[0]
-    assert evidence._ghgrp_evidence({}, {"T001"}, 1) == ("", {}), "not loaded: no section"
-    # An oil sands mine or upgrader among the facilities: its production isn't in Petrinex, so no intensity per boe
-    # (here the made-up gas plant's industry code stands in for GHGRP's 211142)
-    from backend.report.sections import federal
-    monkeypatch.setattr(federal, "MINED_OIL_SANDS_NAICS", "211110")
-    text = evidence._ghgrp_evidence(evidence._silver_loaded("ghgrp"), {"T001"}, 2)[0]
-    assert "Indicative intensity" not in text and "No intensity per boe: 1 of these facilities is an oil sands mine" in text
 
 
 def test_silver_table_gains_a_column(temp_pipeline):
@@ -276,7 +261,6 @@ def test_operator_history_silver_and_transfers(temp_companies):
     from backend.pipeline.common import runner
     from backend.pipeline.step4_summaries import transfers, operator_summary as S
     from backend.pipeline.step1_sources.petrinex_operator_history import FacilityOperatorHistorySource, FILES
-    from backend.report import evidence
     raw = {FILES["AB"]: _petrinex_zip(OPERATOR_HISTORY_CSV), FILES["SK"]: _petrinex_zip(OPERATOR_HISTORY_SK_CSV)}
     company_ids.build_companies(_review(temp_companies / "history.csv", [
         {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"},
@@ -314,17 +298,6 @@ def test_operator_history_silver_and_transfers(temp_companies):
     assert (rows.loc["T002", "facilities_acquired_12m"], rows.loc["T006", "facilities_divested_12m"]) == (1, 1), "a merger counts"
     assert pd_isna(rows.loc["T001", "last_deal_month"]), "a 1-facility move is not a deal (10+)"
 
-    loaded = evidence._loads_record("facility_transfers")
-    text, sources = evidence._transfer_evidence(loaded, {"T002"}, 4, date(2026, 9, 30))
-    assert text.startswith("Acquisitions and divestitures [TRANSFERS-4]") and "acquired 1 facilities in 1 moves" in text
-    assert "2026-02: acquired 1 facilities from SUEDECO ENERGY LTD. (T006); BT 1; merger" in text
-    assert sources["TRANSFERS-4"]["url"] == evidence.TRANSFERS_SITE
-    assert "Of these in Saskatchewan" not in text, "an Alberta-only operator reads as before"
-    sk_text, _ = evidence._transfer_evidence(loaded, {"T001", "10001"}, 2, date(2026, 9, 30))
-    assert "acquired 2 facilities in 2 moves" in sk_text and "Of these in Saskatchewan: acquired 1, divested 0." in sk_text
-    assert "2026-04: acquired 1 facilities from PRAIRIE OIL LTD. (10009) (Saskatchewan); BT 1; asset transfer" in sk_text
-    assert "no facility changed hands" in evidence._transfer_evidence(loaded, {"T999"}, 1, date(2026, 9, 30))[0]
-    assert evidence._transfer_evidence({}, {"T002"}, 1, date(2026, 9, 30)) == ("", {}), "not built: no section"
 
 
 def test_amalgamated_seller_merges_only_into_its_main_buyer(temp_companies):
@@ -399,14 +372,13 @@ WELL_ROWS_SK = [
 
 # ---------- Well Infrastructure ----------
 
-def test_well_infrastructure_silver_evidence_and_summary(temp_companies):
+def test_well_infrastructure_silver_and_summary(temp_companies):
     from datetime import date
     from backend.db import well_infrastructure
     from backend.pipeline.step2_companies import company_ids
     from backend.pipeline.common import runner
     from backend.pipeline.step4_summaries import operator_summary as S
     from backend.pipeline.step1_sources.petrinex_well_infrastructure import WellInfrastructureSource, FILES
-    from backend.report import evidence
     raw = {FILES["AB"]: _petrinex_zip(_well_csv(WELL_ROWS)), FILES["SK"]: _petrinex_zip(_well_csv(WELL_ROWS_SK))}
     tables, _ = WellInfrastructureSource().to_silver(raw)
     wells = tables[well_infrastructure].set_index("well_id")
@@ -424,25 +396,6 @@ def test_well_infrastructure_silver_evidence_and_summary(temp_companies):
     company_ids.build_companies(_review(temp_companies / "wells.csv", [
         {"kind": "subsidiary", "child_ba_code": "T004", "parent_ba_code": "T001", "status": "confirmed"}]))
 
-    loaded = evidence._silver_loaded("petrinex_well_infrastructure")
-    text, sources = evidence._well_evidence(loaded, {"T001", "T004"}, 2, date(2026, 9, 30))
-    assert text.startswith("Wells [WELLINFRA-2]") and sources["WELLINFRA-2"]["url"] == evidence.WELLS_SITE
-    assert "5 in all; producing 3 (flowing 2, pumping 1), by fluid: gas 2, crude oil 1; thermal wells active" in text
-    assert "not told apart in the data) 1; active injection, disposal and water source wells 0; suspended 1; abandoned (wells or zones) 0" in text
-    assert "not by volume): Pembina 2 (50%), Kaybob 1 (25%), Leismer 1 (25%). Oil sands areas: ATHABASCA 1." in text
-    assert "Producing zones (pool named for its formation, single-zone wells): Cardium 1; commingled" in text
-    assert "commingled (several zones reported together) 50% of these wells; zone not given (confidential or unassigned) 25%" in text,         "a masked pool (***) is not a zone"
-    assert "Drilling (wellbores spudded): 2023 0, 2024 0, 2025 0, 2026 1 (2026 to date); horizontal 100%" in text, \
-        "the recompleted wellbore counts once"
-    assert "Orphan Well Association: 1" in text
-    assert "Saskatchewan" not in text, "an Alberta-only group reads as before"
-    sk_text, _ = evidence._well_evidence(loaded, {"10001"}, 3, date(2026, 9, 30))
-    assert "3 in all; producing 1 (active in Saskatchewan 1), by fluid: crude oil 1" in sk_text
-    assert "active injection, disposal and water source wells 1; suspended 1" in sk_text
-    assert "Saskatchewan producing wells: 1 (its data names pools, not fields); top Saskatchewan pools: Torquay Main Torquay Pool 1" in sk_text
-    assert "2026 1 (2026 to date); of these in Saskatchewan: 2023 0, 2024 0, 2025 0, 2026 1" in sk_text
-    assert "no well is licensed" in evidence._well_evidence(loaded, {"T006"}, 1, date(2026, 9, 30))[0]
-    assert evidence._well_evidence({}, {"T001"}, 1, date(2026, 9, 30)) == ("", {}), "not loaded: no section"
 
     from sqlalchemy import insert
     from backend import db

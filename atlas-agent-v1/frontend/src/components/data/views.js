@@ -67,8 +67,6 @@ const pct2 = v => `${v.toFixed(2)}%`;
 const MONTH = { key: "month", label: "Month", value: ({ r }) => r.month, format: monthLabel };
 const monthRows = shown => shown.map((r, i) => ({ r, i }));
 const lastMonth = ctx => monthLabel(ctx.rows[ctx.end].month);
-// The latest two months are preliminary (operators still revise them)
-const isPreliminary = ctx => ctx.end >= ctx.rows.length - 2;
 const anyIn = (rows, ...keys) => rows.some(r => keys.some(k => r[k] > 0));  // any month (of all) with one of these
 // the measures the operator has (total production always)
 const measuresOf = rows => MEASURES.filter(([key]) => key === "production" || anyIn(rows, MEASURE_COLUMN[key]));
@@ -97,10 +95,8 @@ function quantityTiles(ctx, { label, total, unit, upIsGood = true }) {
     if (latest != null && against != null) sub = `${signed(latest - against)} ${short}`;
     return { key, label: tileLabel, change: { pct, upIsGood }, sub };
   };
-  let badge = null;
-  if (isPreliminary(ctx)) badge = "prelim.";
   return [
-    { key: "latest", label: `${label} · ${lastMonth(ctx)}`, value: formatOrNull(latest, whole), unit: u, badge },
+    { key: "latest", label: `${label} · ${lastMonth(ctx)}`, value: formatOrNull(latest, whole), unit: u },
     changeTile("month", prev, rows[end - 1]),
     changeTile("year", year, rows[end - 12]),
     { key: "avg", label: "Avg", value: whole(rangeRate(shown.reduce((t, r) => t + total(r), 0), shown, rate)),
@@ -189,7 +185,7 @@ function summary(ctx) {
       if (height) style = { ...s.summary, height, overflowY: "auto" };
       return (
         <div style={style}>
-          <KeyFigures rows={figures} columns={{ latest: lastMonth(ctx), preliminary: isPreliminary(ctx) }} />
+          <KeyFigures rows={figures} columns={{ latest: lastMonth(ctx) }} />
           <MixBars title={`Mix (boe) · liquids ${(liquids * 100).toFixed(0)}% · ${lastMonth(ctx)}`} bars={mix} />
         </div>
       );

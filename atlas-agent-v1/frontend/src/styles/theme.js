@@ -26,7 +26,7 @@ export const C = {
   peer: "var(--peer)",               // other operators' marks
   good: "var(--good)",               // a change in the operator's favour
   bad: "var(--bad)",                 // a change against it; errors
-  caution: "var(--caution)",         // warnings: overdue sources, preliminary months
+  caution: "var(--caution)",         // warnings: overdue sources
   cautionTint: "var(--caution-tint)",
   shadowFloat: "var(--shadow-float)",
   shadowDialog: "var(--shadow-dialog)"

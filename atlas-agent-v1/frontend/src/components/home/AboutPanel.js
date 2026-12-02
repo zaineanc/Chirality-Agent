@@ -7,8 +7,8 @@ import { C, ui } from "../../styles/theme";
 const PARTS = [
   ["Benchmarks", "benchmarks", "Your wells against anonymous peers, by quartile."],
   ["Shared", "shared", "Operators share files tied to their wells; private files feed anonymous benchmarks only."],
-  ["Operators", "data", "Production, wells, facilities and emissions by operator."],
-  ["Report", "report", "Source-cited operator reports."]
+  ["Operators", "data", "Production, wells, facilities, fracs and emissions by operator."],
+  ["Exports", "exports", "Ready-made CSV files with every column described."]
 ];
 
 export default function AboutPanel() {

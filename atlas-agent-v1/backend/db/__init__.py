@@ -6,7 +6,7 @@ from .connection import make_engine
 # Azure SQL (connection.py). get_engine() creates missing tables and brings old ones up to date (migrate.py).
 from .metadata import metadata
 from .tables_downloaded import (volumes, petrinex_ba, petrinex_facilities, well_licences, incidents, inactive_wells,
-                                insitu_presentations, well_production, facility_volumes, volume_facilities)
+                                well_production, facility_volumes, volume_facilities)
 from .tables_sources import (ghgrp_emissions, ghgrp_sources, well_infrastructure, bc_well_production, bc_well_injection,
                              bc_completions, bc_frac_stages, bc_well_metrics, bc_casings, bc_codes, bc_well_locations, bc_facilities, bc_incidents, bc_pipelines,
                              bc_dormant_wells, ab_well_locations, ab_facility_locations,

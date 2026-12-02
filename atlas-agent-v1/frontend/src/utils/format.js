@@ -1,13 +1,6 @@
 // "produced_water_indicators" → "Produced Water Indicators"
 export const toHeader = key => key.split("_").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
-// Free requests reset at 00:00 UTC; shown in the viewer's local time
-export const resetTime = () => {
-  const now = new Date();
-  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
-  return reset.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-};
-
 // A job's running time as m:ss
 export const elapsed = (job, now) => {
   let end = now;  // still running

@@ -8,9 +8,8 @@ from fastapi.staticfiles import StaticFiles
 from ..core.config import PROJECT_ROOT
 from .routes import actions, auth, data_pages, exports, map, sharing, status, wells
 
-# The web app's control panel: the same actions as the menu in main.py (update data, email the report, or
-# both), run one at a time in the background, plus the data's status and the operator summary's CSV (menu 5). There is no chat endpoint, so the
-# web app only uses LLM requests when someone generates a report.
+# The web app: its pages' data, plus the menu's data update (main.py menu 3) run in the background, the data's status
+# and the exports.
 # This file makes the app (startup, error answers, CORS) and serves the built pages; the endpoints are in routes/:
 # status.py (warm-up, /status, /updates), actions.py (/jobs), exports.py (downloads), data_pages.py (/data/...) and
 # map.py (/map/...). The computations behind the pages are in pages/.

@@ -8,8 +8,8 @@ from .config import SENDER_EMAIL, GMAIL_APP_PASSWORD, ALERT_EMAIL
 
 # Error codes for everything that can fail in a run, and the error report emailed to ALERT_EMAIL (.env) when
 # something did. A run keeps going after a failed source (it keeps its previous data); every failure is recorded
-# here with its code, printed at the end, and can be emailed. The email holds only error details: no report text,
-# no target-list names. Kept free of heavy imports (no embedding model), so any part of Atlas can use it.
+# here with its code, printed at the end, and can be emailed. The email holds only error details: no data, no
+# target-list names. Kept free of heavy imports, so any part of Atlas can use it.
 
 # code: (what happened, what to do)
 CODES = {
@@ -27,15 +27,8 @@ CODES = {
     "E302": ("Database error", "Check the database file and the free disk space (menu 6 checks the connection)."),
     "E303": ("File or disk error", "Check the free disk space and that no other program has the data files open."),
     "E401": ("A setting is missing", "Add the setting named in the message to .env (see .env.example)."),
-    "E501": ("LLM daily limit reached", "The free requests are used up; they reset at 00:00 UTC."),
-    "E502": ("The LLM returned empty answers", "Try again later, or set LLM_MODEL in .env to another model."),
-    "E503": ("The LLM's answer had no operator table",
-             "Nothing was emailed. The raw answer is saved in data/logs/; try the report again."),
-    "E504": ("The LLM request failed or timed out", "Try again later; check OPENROUTER_KEY and the model name."),
-    "E505": ("The report's prompt is too big for the token budget", "Report on fewer operators."),
     "E601": ("The email could not be sent", "Check SENDER_EMAIL and GMAIL_APP_PASSWORD in .env."),
     "E701": ("No data yet", "Run 'Update data sources' (menu 3) first."),
-    "E702": ("No operators to report on", "Mark rows 'high' in the target list, or pick operators in the web panel."),
     "E900": ("Unexpected error", "See the message and the log; the error report has the details."),
 }
 
@@ -62,10 +55,6 @@ def classify(error):
         if "HTTPError" in name:
             return "E103"
         return "E102"
-    if module.startswith("openai"):
-        if name == "RateLimitError":
-            return "E501"
-        return "E504"
     if module.startswith("sqlalchemy") or module.startswith("sqlite3"):
         # a locked or busy database is a different fix (another writer) from any other database error
         if "locked" in text or "busy" in text:
@@ -86,7 +75,7 @@ def classify(error):
 
 @dataclass
 class Failure:
-    source: str     # what failed, e.g. "aer_incidents", "petrinex_volumetric 2026-08", "report"
+    source: str     # what failed, e.g. "aer_incidents", "petrinex_volumetric 2026-08", "exports"
     code: str
     title: str
     message: str
@@ -150,8 +139,7 @@ def build_alert(items, run_label):
 
 
 def send_alert(items, run_label):
-    """Email the error report to ALERT_EMAIL from the reporting address. Separate from report emails: it carries
-    error details only, so EMAIL_ALLOWED_DOMAINS (which keeps reports inside the company) doesn't apply to it."""
+    """Email the error report (error details only) to ALERT_EMAIL from the sender account."""
     if not alert_configured():
         raise AtlasError("E401", "Set ALERT_EMAIL, SENDER_EMAIL and GMAIL_APP_PASSWORD in .env to email error reports")
     subject, body = build_alert(items, run_label)

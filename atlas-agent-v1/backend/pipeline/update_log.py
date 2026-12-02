@@ -16,7 +16,6 @@ from ..db import get_engine, loads, bronze_files, update_runs, update_log  # noq
 # is "overdue" past 1.5 × its rhythm.
 SOURCES = [
     ("petrinex_reference", "Petrinex reference lists", 7),
-    ("aer_insitu", "AER in-situ presentations", 180),
     ("petrinex_volumetric", "Petrinex volumes, Alberta", 35),
     ("petrinex_volumetric_sk", "Petrinex volumes, Saskatchewan", 35),
     ("aer_well_licences", "AER well licences", 14),

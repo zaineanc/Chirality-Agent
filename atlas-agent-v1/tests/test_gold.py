@@ -57,16 +57,14 @@ def test_operator_summary_export_builds_it_when_missing(temp_summary, tmp_path):
     assert open(path, encoding="utf-8-sig").read().count("\n") == 3  # header + 2 operators
 
 
-def test_operator_summary_uses_the_report_definitions():
-    """Both read backend/core/metrics.py: same activities and products, named by summary column or report label."""
+def test_operator_summary_uses_the_metric_definitions():
+    """The summary reads backend/core/metrics.py: the same activities and products, named by summary column."""
     from backend.core import metrics
     from backend.pipeline.step4_summaries import operator_summary as S
-    from backend.report.sections import common as E
-    for defined, summary, report in ((metrics.VOLUMES, S.VOLUME_METRICS, E.VOLUME_METRICS),
-                                     (metrics.EMISSIONS, S.EMISSION_METRICS, E.EMISSION_METRICS)):
-        assert summary == [(c, a, p) for c, _, a, p in defined] and report == [(l, a, p) for _, l, a, p in defined]
+    for defined, summary in ((metrics.VOLUMES, S.VOLUME_METRICS), (metrics.EMISSIONS, S.EMISSION_METRICS)):
+        assert summary == [(c, a, p) for c, _, a, p in defined]
     for name in ("MIN_VOLUME_FOR_CHANGE", "BBL_PER_M3", "BOE_PER_10E3M3_GAS", "WATER_TYPES"):
-        assert getattr(S, name) == getattr(E, name) == getattr(metrics, name)
+        assert getattr(S, name) == getattr(metrics, name)
     assert metrics.BOE_PER_10E3M3_GAS == metrics.MCF_PER_10E3M3 / 6, "6 Mcf of gas = 1 boe"
 
 
@@ -186,7 +184,6 @@ def test_company_summary_splits_production_by_province(temp_companies):
     from backend import db
     from backend.pipeline.step2_companies import company_ids
     from backend.pipeline.step4_summaries import operator_summary as S
-    from backend.report import evidence
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.volumes), [
             {"production_month": "2026-08", "operator_ba_id": "10001", "operator_name": "Northwind Resources Ltd",
@@ -202,8 +199,6 @@ def test_company_summary_splits_production_by_province(temp_companies):
     assert t001.provinces == "AB; SK" and t001.boe_per_day_sk > 0 and t001.boe_per_day_ab > 0
     assert abs(t001.boe_per_day - t001.boe_per_day_ab - t001.boe_per_day_sk) < 0.2, "the split adds up"
     assert groups.loc["10009", "provinces"] == "", "water handling isn't production"
-    codes, line = evidence._company_group({"T001"})
-    assert "10001" in codes and "(its Saskatchewan code, for T001)" in line
 
 
 # ---------- Monthly series per target (temp DB, made-up companies) ----------
@@ -594,15 +589,14 @@ def test_acquisitions_compare_moved_facilities_with_typical(tmp_path, monkeypatc
 
 
 def test_readers_use_conformed_incidents(temp_companies, monkeypatch):
-    """A release only in incident_events (not in AER's own table) reaches the summary, the report's evidence and the
-    Incidents page's log: they all read the conformed table."""
+    """A release only in incident_events (not in AER's own table) reaches the summary and the Incidents page's log:
+    both read the conformed table."""
     from datetime import date
     from sqlalchemy import insert
     from backend import db
     from backend.app.pages import incident_log
     from backend.pipeline.step2_companies import company_ids
     from backend.pipeline.step4_summaries import operator_summary as S
-    from backend.report import evidence
     with company_ids.get_engine().begin() as conn:
         conn.execute(insert(db.incident_events), [{
             "source": "aer", "incident_id": "Z1", "province": "AB", "date": "2026-08-01", "operator_ba": "T001",
@@ -613,8 +607,6 @@ def test_readers_use_conformed_incidents(temp_companies, monkeypatch):
     S.build_operator_summary(today=date(2026, 10, 19))
     row = S.stored_summary("operator").set_index("ba_code").loc["T001"]
     assert (row.incidents, row.incidents_5y, row.top_failure_type_5y) == (1, 1, "Corrosion Internal")
-    text, _ = evidence._aer_evidence({"aer_incidents": {"loaded_at": "2026-10-19T13:00:00"}}, {"T001"}, 1, date(2026, 10, 19))
-    assert "Integrity events [INCIDENTS-1]: 1 AER-recorded releases since 2026" in text
     monkeypatch.setattr(incident_log, "get_engine", company_ids.get_engine)
     incident_log._cache.clear()
     log = incident_log.incident_log()

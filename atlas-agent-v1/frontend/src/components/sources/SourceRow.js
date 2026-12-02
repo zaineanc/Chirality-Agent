@@ -3,7 +3,7 @@ import { C, ui } from "../../styles/theme";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import Icon from "../common/Icon";
 
-// One data source as a row: name, provinces, how fresh it is, what it is and how reports cite it, with its links.
+// One data source as a row: name, provinces, how fresh it is, what it is, with its links.
 // (Which brief variables it feeds is in the coverage matrix above.)
 // "Details" opens what it contains, what Atlas uses it for, how it updates and its caveats, in place.
 export default function SourceRow({ source, freshness }) {
@@ -22,9 +22,6 @@ export default function SourceRow({ source, freshness }) {
           {freshness && <span style={s.fresh}><span style={s.freshDot} aria-hidden="true" />{freshness}</span>}
         </div>
         <p style={s.summary}>{source.summary}</p>
-        {source.citedAs.length > 0 && (
-          <span style={s.ids}>{source.citedAs.map(id => <code key={id} style={s.id}>{id}</code>)}</span>
-        )}
         {open && (
           <div style={s.details}>
             <ul style={s.list}>{source.contains.map(item => <li key={item}>{item}</li>)}</ul>
@@ -56,9 +53,6 @@ const s = {
   fresh: { display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: C.muted },
   freshDot: { width: 7, height: 7, borderRadius: "50%", background: C.good },
   summary: { margin: 0, fontSize: 14, color: C.textSoft, lineHeight: 1.5 },
-  ids: { display: "inline-flex", flexWrap: "wrap", gap: 6 },
-  id: { background: C.surface, border: `1px solid ${C.line}`, borderRadius: 4, color: C.textSoft, fontSize: 12, padding: "1px 6px",
-        whiteSpace: "nowrap" },
   details: { marginTop: 6, padding: "10px 12px", background: C.surface, border: `1px solid ${C.line}`, borderRadius: 4,
              fontSize: 13, color: C.textSoft, lineHeight: 1.5, display: "flex", flexDirection: "column", gap: 4 },
   list: { margin: "0 0 4px", paddingLeft: 18 },

@@ -13,7 +13,7 @@ from ...core.progress import progress
 # Petrinex volumetric data, Alberta and Saskatchewan (Petrinex runs both registries; same API and file layout):
 # one zipped CSV per province and production month (Alberta ~8 MB zipped, Saskatchewan ~3 MB). Rows carry their
 # province; the provinces' operator codes never collide (Alberta: 4 characters, Saskatchewan: 5 digits).
-# It is not text for the vector DB: each month is totalled per operator × activity × product and stored in
+# Each month is totalled per operator × activity × product and stored in
 # the `volumes` table, and per reporting facility (for the activities the metrics use) in `facility_volumes`, with
 # each facility's type and location in `volume_facilities`. A month's rows are only ever replaced whole, in one
 # transaction together with its `loads` records, so no month can be stored twice or half-written. The `loads`

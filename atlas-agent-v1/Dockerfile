@@ -18,14 +18,9 @@ FROM python:3.13-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     # no terminal progress bars in a container's log
-    ATLAS_PROGRESS=0 \
-    # the embedding model's download kept on the data volume, not re-downloaded with each new image
-    HF_HOME=/app/data/cache/huggingface
+    ATLAS_PROGRESS=0
 WORKDIR /app
 
-# PyTorch's CPU build first (the default build pulls ~2 GB of GPU libraries a server without a GPU never uses); the same
-# version as development (2.10.0)
-RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 

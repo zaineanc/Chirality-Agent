@@ -29,7 +29,7 @@ export default function TopNav({ active, badges = {}, overMap = false, bell = nu
   let barStyle = s.bar;
   if (overMap) barStyle = { ...s.bar, ...s.overMap };
   return (
-    <header ref={bar} className="topnav" style={barStyle}>
+    <header ref={bar} className="topnav dark-chrome" style={barStyle}>
       <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo size={20} fontSize={20} byline="logo" /></a>
 
       <nav className="topnav-links" style={s.nav}>

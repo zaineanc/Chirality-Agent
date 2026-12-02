@@ -45,7 +45,7 @@ const FEATURES = [
 const MORE = [
   ["Shared", "Your own well files, kept private or shared, beside the public regulator data."],
   ["Incidents", "Every release the AER has recorded, searchable by licensee, cause and substance."],
-  ["Reports", "A source-cited profile of any operator, built from the data and sent by email."]
+  ["Exports", "Ready-made data files, every column described: production, wells, frac jobs and chemicals, land sales."]
 ];
 // Chirality Research's own site: its home, its papers, its services (each opens in a new tab)
 const DISCOVER = [

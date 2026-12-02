@@ -1,6 +1,6 @@
 """Step 1 of Update data: download and clean every source, one module per source. The pipeline sources below follow
-the bronze → silver contract (common/base.py); Petrinex volumes and reference lists, the AER snapshots and the AER
-in-situ decks load their own way (run_update.py runs them first)."""
+the bronze → silver contract (common/base.py); Petrinex volumes and reference lists and the AER snapshots load their
+own way (run_update.py runs them first)."""
 from .bcer import BCERSource
 from .bcer_registers import BCERRegistersSource
 from .aer_spatial import AERSpatialSource

@@ -24,8 +24,6 @@ TABLES = {
     "well_licences": ("Downloaded data", ["aer_well_licences"], "AER Well Licence List (licensee, status)"),
     "incidents": ("Downloaded data", ["aer_incidents"], "AER FIS incident (release) reports: the Incidents page's log"),
     "inactive_wells": ("Downloaded data", ["aer_inactive_wells"], "AER Inactive Well Licence List (Directive 013)"),
-    "insitu_presentations": ("Downloaded data", ["aer_insitu"],
-                             "AER in-situ scheme presentations: one row per deck (its text is in the vector DB)"),
     "ghgrp_emissions": ("Silver (cleaned sources)", ["ghgrp"], "ECCC GHGRP reported emissions per facility-year, Alberta and Saskatchewan"),
     "ghgrp_sources": ("Silver (cleaned sources)", ["ghgrp"], "ECCC GHGRP emissions by source (flaring, venting...)"),
     "federal_grants": ("Silver (cleaned sources)", ["federal_grants"], "Federal grants and contributions to operators"),
@@ -187,7 +185,4 @@ def list_tables(settings=None):
     print(summary)
     if path:
         print(f"Database file: {_size(path) / 1e6:,.0f} MB ({path})")
-    vector_db = os.path.join(DATA_DIR, "vector_db")
-    if os.path.isdir(vector_db):
-        print(f"The vector DB (document passages) is separate, as FAISS files: {_size(vector_db) / 1e6:,.1f} MB ({vector_db})")
     return rows

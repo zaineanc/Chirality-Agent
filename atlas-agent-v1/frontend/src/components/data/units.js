@@ -1,7 +1,7 @@
 import { BOE_D } from "../../utils/rate";
 
 // Conversions, colours and number formats shared by the Data overview and its panels (the same factors as the
-// backend's summaries and reports: one place, so the page can't drift from them)
+// backend's summaries: one place, so the page can't drift from them)
 export const BBL_PER_M3 = 6.2898;            // 1 m³ = 6.2898 barrels
 export const MCF_PER_E3M3 = 35.3147;         // 1 10³m³ of gas = 35.3147 thousand cubic feet
 export const BOE_PER_E3M3 = MCF_PER_E3M3 / 6; // gas: 6 Mcf = 1 boe (energy, not value)

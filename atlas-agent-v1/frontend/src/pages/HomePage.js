@@ -11,7 +11,6 @@ import RateFilter from "../components/map/RateFilter";
 import StatusPanel from "../components/home/StatusPanel";
 import ComparePanel, { compareScopes } from "../components/home/ComparePanel";
 import AboutPanel from "../components/home/AboutPanel";
-import ReportComposer from "../components/run/ReportComposer";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { namedRows } from "../utils/rows";
@@ -19,7 +18,7 @@ import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getM
 import { STATUS, OPERATOR_COLOURS, OPERATOR_SHAPES, FACILITY_STATUS, PIPELINE_STATUS, LAND_SALE_PERIODS } from "../constants/map";
 import { C, ui, styleIf } from "../styles/theme";
 import { useTheme } from "../hooks/useTheme";
-import { BookOpen, FileText, GitCompareArrows, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
+import { BookOpen, Database, GitCompareArrows, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
 import { DEMO_LICENCE } from "../demo/steps";
 import SideNav from "../components/home/SideNav";
 import lazyWithReload from "../utils/lazyWithReload";
@@ -28,11 +27,12 @@ import InfoTip from "../components/common/InfoTip";
 
 // Home: the map of British Columbia, Alberta and Saskatchewan filling the window. Left: the side navbar, an icon rail with
 // one panel open at a time (Filters: operators, province, type, formation, field, search, selection tools, the stepper;
-// Layers; Details: a picked point's; Selection: a selection's combined numbers; Report and status: the next report, the
-// running or last action, exports). Picking a point or drawing an area lights its icon; panels open only when clicked.
+// Layers; Details: a picked point's; Selection: a selection's combined numbers; Data: the data's age, the admin's update,
+// exports and the running or last update). Picking a point or drawing an area lights its icon; panels open only when
+// clicked.
 // Bottom: the table drawer. On a phone the rail is a tab bar along the bottom and each panel (plus the table) a sheet
-// above it. Kept mounted by App while another page shows, so the job, the report choices, the map view and the
-// selection survive a page switch.
+// above it. Kept mounted by App while another page shows, so the job, the map view and the selection survive a page
+// switch.
 // PROTOTYPE: the 3D well view (three.js) loads only when opened, so the map page doesn't carry it
 // loaded on demand; reloads the page once if this tab predates a rebuild (the file was renamed)
 const Well3DView = lazyWithReload(() => import("../components/map/Well3DView"));
@@ -136,29 +136,20 @@ const FIRST_SHOW = { wells: true, facilities: FIRST_TYPE !== "wells", incidents:
 // it follows ({ run, step, operator, well }), null outside it; onDemo starts it
 // mapRequest: { targets, province, area, pick: { kind, id, lat, lon, group }, at } from another page's "Show on map"
 // (applied once per `at`; a pick is made visible: Rate and Top cleared, its layer on, its status group ticked)
-export default function HomePage({ statusState, jobState, reportReady, visible, dataVersion, demo, onDemo, mapRequest }) {
+export default function HomePage({ statusState, jobState, visible, dataVersion, demo, onDemo, mapRequest }) {
   const { status, error: statusError } = statusState;
   const { job, setJob, running } = jobState;
   const phone = useMediaQuery("(max-width: 760px)");  // a phone: the side navbar becomes a bottom tab bar
 
-  // ---- the next report (the former control panel)
-  const [email, setEmail] = useState(true);
-  const [chosen, setChosen] = useState(null);                 // report operators; null until the status loads
-  const [province, setProvince] = useState(null);             // the report's province; null = every province
-  const [recipientsText, setRecipientsText] = useState(null);
+  // ---- the data update (menu 3), started from the Data panel by the admin
   const [startError, setStartError] = useState(null);
   useEffect(() => {
-    if (!status) return;
-    setChosen(prev => prev ?? status.report_operators);
-    setRecipientsText(prev => prev ?? status.recipients.join(", "));
-    if (status.job) setJob(status.job);
+    if (status?.job) setJob(status.job);
   }, [status, setJob]);
-  const emailOn = email && !!status?.email_configured;
-  const recipients = (recipientsText || "").split(/[\s,;]+/).filter(Boolean);
-  const start = async kind => {
+  const startUpdate = async () => {
     setStartError(null);
     try {
-      setJob(await startJob({ kind, email: emailOn, operators: chosen, recipients, province }));
+      setJob(await startJob({ kind: "update" }));
     } catch (err) {
       setStartError(err.message);
     }
@@ -667,16 +658,6 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     setDrawing(false);
     if (compareTool === "area") setCompareTool("click");
   };
-  // The report follows the map: its operators (those with data in the map's province, up to the report's limit) and
-  // province, whenever they change on the map; still changeable in the report's own panel
-  useEffect(() => {
-    if (!targets.length) return;
-    setProvince(mapProvince);
-    const max = status?.max_operators ?? 2;
-    const ok = pickedTargets.filter(n => !mapProvince || (targets.find(t => t.name === n)?.provinces || []).includes(mapProvince));
-    if (ok.length) setChosen(ok.slice(0, max));
-  }, [targetKey, mapProvince, targets.length]);  // eslint-disable-line react-hooks/exhaustive-deps
-
   // where a well, facility or incident is (from the layers), for the camera and the picked point's highlight
   const places = useMemo(() => {
     const at = (table, kind) => namedRows(table).map(r => [`${kind}:${r.get("id")}`, { lat: r.get("lat"), lon: r.get("lon") }]);
@@ -793,7 +774,6 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     let demoProvince = "AB";
     if (demo.well) demoProvince = "BC";
     resetHome(demoProvince);
-    setChosen(status?.report_operators ?? null);  // the report's operators, under their made-up names
     let current = true;
     const well = list => list.filter(f => f.kind === "well");
     if (demo.well) {
@@ -811,7 +791,6 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
     else if (wasDemo.current) {
       wasDemo.current = false;
       resetHome(FIRST_PROVINCE);
-      setChosen(null);  // the real names again, once the status reloads
       setDemoSearch(null);
       setDemoMeasure(null);
       setPanel("filters");
@@ -854,28 +833,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   }, [step, demoWell, exampleWell]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- the pieces, placed below for a wide screen or a phone
-  // the next report's choices, once the target list and the report's operators are in
-  let composer;
-  if (targets.length > 0 && chosen) {
-    composer = (
-      <ReportComposer operators={targets} defaults={status.report_operators} selected={chosen} onChange={setChosen}
-        province={province} onProvinceChange={p => {
-          // a picked operator with no data in the new province drops out of the report
-          setProvince(p);
-          if (p) setChosen(c => (c || []).filter(n => (targets.find(t => t.name === n)?.provinces || []).includes(p)));
-        }}
-        max={status?.max_operators ?? 2} running={running} job={job} status={status} emailOn={emailOn}
-        onEmailChange={setEmail} recipientsText={recipientsText} onRecipientsChange={setRecipientsText} onStart={start}
-        error={startError} compact />
-    );
-  } else {
-    let waiting = "…";
-    if (status) waiting = "No target list";
-    composer = <div style={ui.muted}>{waiting}</div>;
-  }
   const statusPanel = (
-    <StatusPanel status={status} statusError={statusError} running={running} job={job} onUpdate={() => start("update")}
-      composer={composer} reportReady={reportReady} />
+    <StatusPanel status={status} statusError={statusError} running={running} job={job} onUpdate={startUpdate}
+      error={startError} />
   );
   // A status picker in Filters: only the groups the map has (count above 0; all while the counts load), none when it
   // has none. The ticks of the groups left out stay as they are, and every group shown ticked = every group ticked.
@@ -1070,8 +1030,8 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   }
 
   // The side navbar's panels (one open at a time), in the order they're used: what the map shows (Layers, Filters), an
-  // area then one point in it (Selection, Details), then Report and status; on a phone the table sits before Report,
-  // as sheets over the bottom tab bar
+  // area then one point in it (Selection, Details), then Data; on a phone the table sits before Data, as sheets over
+  // the bottom tab bar
   const selectedPoints = selection.wells.length + selection.facilities.length;
   let selectionBadge = shapes.length;
   if (!selectionBadge && selectedPoints) selectionBadge = true;
@@ -1087,11 +1047,12 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
       badge: selectionBadge },
     // a picked point's details: lit, with a dot, while a point is picked
     { key: "details", label: "Details", icon: Info, lit: !!picked, badge: !!picked },
-    { key: "report", label: "Report", icon: FileText, badge: running },
+    // the data's age, the admin's update, exports and the running or last update (badge while it runs)
+    { key: "status", label: "Data", icon: Database, badge: running },
     // what Atlas is: the rail's very last button, under the demo
     { key: "about", label: "About", icon: BookOpen, bottom: true }
   ];
-  const panels = { filters: filtersPanel, layers, details: side, selection: selectionPanel, report: statusPanel,
+  const panels = { filters: filtersPanel, layers, details: side, selection: selectionPanel, status: statusPanel,
                    about: <AboutPanel />,
                    compare: <ComparePanel operators={compareOperators} picked={pickedTargets} query={compareQuery}
                                           picks={comparePicks} onPicks={setComparePicks} tool={compareTool}
@@ -1103,9 +1064,9 @@ export default function HomePage({ statusState, jobState, reportReady, visible, 
   const demoButton = { key: "demo", label: "Demo", icon: PlayCircle, lit: !!demo, onClick: onDemo };
 
   if (phone) {
-    // the table goes just before Report (About stays last, after the demo)
-    const report = items.findIndex(i => i.key === "report");
-    const phoneItems = [...items.slice(0, report), { key: "table", label: "Table", icon: Table2 }, ...items.slice(report)];
+    // the table goes just before Data (About stays last, after the demo)
+    const data = items.findIndex(i => i.key === "status");
+    const phoneItems = [...items.slice(0, data), { key: "table", label: "Table", icon: Table2 }, ...items.slice(data)];
     return (
       <div className="home-page home-phone">
         <div className="home-map">{map}</div>

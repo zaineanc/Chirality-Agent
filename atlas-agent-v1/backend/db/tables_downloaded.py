@@ -18,8 +18,8 @@ volumes = Table(
     Index("ix_volumes_month", "production_month"),
 )
 
-# Petrinex reference lists (backend/pipeline/step1_sources/petrinex_reference.py), parsed from the same PDF rows as the
-# vector DB. `row_text` is the whole table row with wrapped lines joined, as the report quotes it.
+# Petrinex reference lists (backend/pipeline/step1_sources/petrinex_reference.py), parsed from the PDFs' table rows.
+# `row_text` is the whole table row with wrapped lines joined.
 petrinex_ba = Table(
     "petrinex_ba", metadata,
     Column("position", Integer, nullable=False),        # row order in the Petrinex list
@@ -103,24 +103,6 @@ inactive_wells = Table(
     Column("compliance_status", String(30)),     # Compliant, Non Compliant
     PrimaryKeyConstraint("licence_number"),
     Index("ix_inactive_wells_ba", "ba_code"),
-)
-
-# AER in-situ performance presentations (pipeline/step1_sources/aer_insitu.py): one row per deck, linked to the BA code
-# that holds its scheme approval. Their text is in the vector DB (data/vector_db/aer_insitu_*), not here.
-insitu_presentations = Table(
-    "insitu_presentations", metadata,
-    Column("file_name", String(200), primary_key=True),          # normalized file name, e.g. 2025-suncor-firebag-8870.pdf
-    Column("url", String(500), nullable=False),
-    Column("year", String(4)),
-    Column("approval", String(10)),                         # AER scheme approval number (without the amendment letter)
-    Column("scheme", String(100)),
-    Column("holder_ba", String(10)),                        # the approval's current holder (or the presenter in the name)
-    Column("holder_name", String(300)),
-    Column("linked_by", String(30)),                        # "AER approval list" or "file name"
-    Column("pages", Integer),
-    Column("chars", Integer),
-    Column("retrieved_at", String(10)),
-    Index("ix_insitu_presentations_holder", "holder_ba"),
 )
 
 # Silver: monthly volumes per well from Petrinex's volumetric files (pipeline/step1_sources/petrinex_volumes.py), Alberta and

@@ -15,8 +15,8 @@ the terminal's progress bar share one list (`run_update._plan`).
 
 | # | Step | Code | Writes |
 |---|---|---|---|
-| 1 | Petrinex reference lists (BA and facility PDFs, split into rows; not embedded) | `step1_sources/petrinex_reference.py` | `petrinex_ba`, `petrinex_facilities` |
-| 2 | AER in-situ decks (new decks only; text cached, chunks embedded) | `step1_sources/aer_insitu.py` | `insitu_presentations`, `data/vector_db/aer_insitu_*` |
+| 1 | Petrinex reference lists (the BA and Facility ID PDFs, read into rows) | `step1_sources/petrinex_reference.py` | `petrinex_ba`, `petrinex_facilities` |
+| 2 | (removed 2026-11-30: the AER in-situ decks, which only fed the LLM report) | | |
 | 3 | Petrinex monthly volumes, AB then SK (missing months + the last 12, since Petrinex revises them) | `step1_sources/petrinex_volumes.py` | `volumes`, `facility_volumes`, `volume_facilities`, `well_production` |
 | 4 | AER snapshots (licences, releases, inactive wells; skipped when unchanged) | `step1_sources/aer.py` | `well_licences`, `incidents`, `inactive_wells` |
 | 5 | Pipeline sources, in `SOURCES` order (below) | `step1_sources/*`, `common/runner.py` | their silver tables |
@@ -74,7 +74,7 @@ name two codes share is left out; nothing is guessed.
   reporter's. A child confirmed under two parents gets neither; a parent cycle fails the step.
 - **Transfers** (step 8): an operator change between consecutive months is a move, grouped by month × seller × buyer:
   `merger` (successor in the buyer's group, or AMALGAMATED within 6 months with at least half its moves to that buyer),
-  `internal` (same group; left out of reports) or `asset transfer`. 10+ facilities at once = a deal.
+  `internal` (same group; left out of the counts) or `asset transfer`. 10+ facilities at once = a deal.
 - **Summaries** (step 8): each source totalled **per BA code first, then joined on the code** (never row to row, which
   would multiply totals); group sums recompute ratios. `operator_numbers` are assigned once, never reused.
 

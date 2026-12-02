@@ -3,8 +3,8 @@ import re
 import pandas as pd
 from .config import BUSINESS_CONTEXT_DIR
 
-# The target list (business_context/target_operators.csv or .xlsx) and how its names are searched. Kept out of
-# backend/report so the gold tables and exports can read it without loading the embedding model.
+# The target list (business_context/target_operators.csv or .xlsx) and how its names are searched: the gold tables,
+# exports and the app read it.
 
 TARGET_LIST_FILES = ("target_operators.csv", "target_operators.xlsx")
 _legal_suffix = re.compile(r"\s+(INC|LTD|CORP|CORPORATION|LIMITED|ULC|LP)\.?$")

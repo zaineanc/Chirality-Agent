@@ -3,7 +3,6 @@ import TopNav from "./components/layout/TopNav";
 import Footer from "./components/layout/Footer";
 import ErrorBoundary from "./components/common/ErrorBoundary";
 import HomePage from "./pages/HomePage";
-import ReportPage from "./pages/ReportPage";
 import DataPage from "./pages/DataPage";
 import BenchmarkPage from "./pages/BenchmarkPage";
 import SharedPage from "./pages/SharedPage";
@@ -47,11 +46,10 @@ async function demoWellOf(operator) {
   return String(rows[0].wa_num);
 }
 
-const REPORT_KINDS = ["report", "update_report"];
-const UPDATE_KINDS = ["update", "update_report"];
+const UPDATE_KINDS = ["update"];
 
-// Page layout: the top navigation bar, the current page and the footer. The backend status and the running or last job live
-// here, so Home (which starts jobs) and the report page (which shows their result) share them.
+// Page layout: the top navigation bar, the current page and the footer. The backend status and the running or last job
+// (a data update) live here, so every page shares them.
 // The public front page first (pages/LandingPage.js), its Sign in opens the mock sign-in (pages/LoginPage.js), and a
 // signed-in account lands on Home (the map). Nothing else loads until an account is picked; not kept across page loads
 // The guided demo runs as a member account (`demoAs`): the whole app acts as it until the demo ends.
@@ -153,22 +151,6 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   // The Data overview and Sources fill the window and never scroll on a wide screen (their panels scroll inside); on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
   const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents", "shared"].includes(page) && !phone;
-  const [lastReport, setLastReport] = useState(null);  // {job's started_at, finished_at, result}: kept across later jobs
-  const [seen, setSeen] = useState(null);              // the report the user last opened (its started_at)
-
-  useEffect(() => {
-    if (job?.status === "done" && REPORT_KINDS.includes(job.kind) && job.result?.report !== undefined) {
-      setLastReport(prev => {
-        if (prev?.started_at === job.started_at) return prev;  // the same report: no re-render
-        return { started_at: job.started_at, finished_at: job.finished_at, result: job.result };
-      });
-    }
-  }, [job]);
-
-  useEffect(() => {
-    if (page === "report" && lastReport) setSeen(lastReport.started_at);
-  }, [page, lastReport]);
-
   // The update log: reloaded when an update job finishes here (and every two minutes, for updates run in the terminal);
   // a newer update than the one the app opened with shows a toast; the bell's dot until the user looks
   const updates = useUpdates();
@@ -202,7 +184,6 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   const bell = <UpdatesBell latest={latestRun} unseen={!!latestRun && latestRun.run_id !== seenRun}
                             onOpen={() => latestRun && setSeenRun(latestRun.run_id)} />;
 
-  const reportRunning = job?.status === "running" && REPORT_KINDS.includes(job.kind);
   // the progress pill: the pages' data prepared again after an update, else the calls loading once the app is ready
   let progress = null;
   if (warmup.phase === "refreshing") {
@@ -211,11 +192,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
     const labels = [...new Set(loading.map(t => t.label))].join(", ");
     progress = <LoadProgress key="loading" variant="floating" label={`Loading ${labels}`} />;
   }
-  // the Report tab's badge: a report being written, or one the user hasn't opened yet
-  let reportBadge = null;
-  if (reportRunning) reportBadge = "Writing";
-  else if (lastReport && seen !== lastReport.started_at) reportBadge = "New";
-  const badges = { report: reportBadge };
+  const badges = {};
 
   let shellStyle = s.shell, mainStyle = s.main;
   if (fixed) {
@@ -223,13 +200,9 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
     mainStyle = { ...s.main, ...s.mainFixed };
   }
   // what the demo hands each page: Home its step, Benchmarks the view to open (and the demo's well when the step picks
-  // one); the Report page shows no report or job during the demo
-  let homeDemo = null, shownReport = lastReport, shownJob = job, benchTour = null;
-  if (demo) {
-    homeDemo = { run: demo.run, step: demoStep, operator: demo.operator, well: demo.well };
-    shownReport = null;
-    shownJob = null;
-  }
+  // one)
+  let homeDemo = null, benchTour = null;
+  if (demo) homeDemo = { run: demo.run, step: demoStep, operator: demo.operator, well: demo.well };
   if (demoStep?.bench) {
     let well = "";
     if (demoStep.bench.well) well = demo.well || "";
@@ -245,15 +218,14 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
       <Toaster theme="dark" position="bottom-right" toastOptions={{ style: TOAST }} />
       <TopNav active={page} badges={badges} overMap={page === "home"} bell={bell} account={account} onSignOut={onSignOut} />
       <main style={mainStyle}>
-        {/* Kept mounted while hidden, so a running job's log and the chosen operators survive a visit to another page */}
+        {/* Kept mounted while hidden, so the map and a running update's log survive a visit to another page */}
         <div hidden={page !== "home"}>
-          <ErrorBoundary><HomePage statusState={statusState} jobState={jobState} reportReady={!!lastReport} visible={page === "home"} dataVersion={dataVersion}
+          <ErrorBoundary><HomePage statusState={statusState} jobState={jobState} visible={page === "home"} dataVersion={dataVersion}
             demo={homeDemo} onDemo={startDemo}
             mapRequest={mapRequest} /></ErrorBoundary>
         </div>
         {page !== "home" && (
           <ErrorBoundary key={page}>
-            {page === "report" && <ReportPage report={shownReport} job={shownJob} reportRunning={!demo && reportRunning} />}
             {page === "data" && <DataPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} demoTarget={demo?.operator} />}
             {page === "shared" && <SharedPage account={account} operators={status?.target_operators} onShowOnMap={showOnMap} />}
             {page === "benchmarks" && <BenchmarkPage status={benchStatus} dataVersion={dataVersion} account={account} onShowOnMap={showOnMap}

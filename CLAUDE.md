@@ -815,6 +815,17 @@ need a `RUN_LABELS` entry.
   upkeep), this file's first-build tasks (same facts), `atlas-agent-v1/README.md` (menu 3 / 5 / 10, pages incl. the
   Fracs view and Exports groups, frac chemicals in the data table), `backend/pipeline/README.md` (the log, completions.py).
 
+- 2026-12-02: **Light mode darker** (user): stronger light tokens (lines, column rules, header bands, grid, axes, muted
+  and secondary text, control borders, peer marks); the top bar and Home's side rail take the dark colours in both themes
+  (`.dark-chrome` in tokens.css, on TopNav's header and SideNav's nav). Operators' "prelim." badge removed.
+- 2026-12-02: **Benchmarks Dashboard** (user; spec `docs/superpowers/specs/2026-12-02-benchmark-dashboard-design.md`,
+  on disk only): the rail's first view; up to 6 tiles (`components/benchmark/Dashboard.js`, 3 x 2 on one screen,
+  stacked on a phone), each a metric + chart (or Ranking) following the bar; a tile's name opens its full view; Add
+  (metric, then chart), Clear, Reset (= the built-in `DEFAULT_TILES`; no organization defaults, user's decision). Saved
+  per account at every change: `/data/bench-dashboard` GET / PUT / DELETE (`app/pages/dashboards.py`,
+  `dashboards.json` beside the SQLite file). Charts drawn by `components/benchmark/benchChart.js` (shared with the
+  full view). Tests `tests/test_bench_dashboard.py`.
+
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use
   `sys.stdout.reconfigure(encoding="utf-8")` for non-ASCII output.

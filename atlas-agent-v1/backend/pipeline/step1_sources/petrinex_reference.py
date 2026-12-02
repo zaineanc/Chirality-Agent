@@ -1,47 +1,32 @@
+import io
 import re
 from datetime import date
 from sqlalchemy import delete, insert
 from ...db import get_engine, loads, petrinex_ba, petrinex_facilities
-from ...documents.base import Source
-from ...documents.loaders import load_pdf
-from ...documents.chunking import split_records, chunk_records_to_documents
+from ..common.bronze import fetch
 
 BASE_URL = "https://www.petrinex.gov.ab.ca/bbreports/"
+NAME = "Petrinex public reference data (Alberta)"
 
-# Petrinex public reference reports (Alberta). Petrinex regenerates these daily.
-# The .htm reports are not ingested yet. The monthly volumetric CSVs are handled separately (petrinex_volumes.py).
+# Petrinex public reference reports (Alberta), regenerated daily: the Business Associate list (every company: BA code,
+# legal name, status) and the Facility ID list (every reporting facility with its operator's BA code). Both are PDFs
+# whose table rows are read into petrinex_ba and petrinex_facilities (update()). The monthly volumetric CSVs are
+# handled separately (petrinex_volumes.py).
 #   header        column-header text repeated at the top of every page (stripped)
 #   record_start  matches the first line of each table row; wrapped lines follow it
 REPORTS = [
     {
         "file": "PRABAIdentifiers.pdf",
         "title": "Petrinex — Business Associate (BA) Identifiers",
-        "columns": "BA Code, BA Name, Status, Effective Date, Corporate Telephone Number, WIO Start Date, WIO End Date",
         "header": "BA Code BA Name Status Effective Date\nCorporate\nTelephone Number WIO Start Date WIO End Date",
         "record_start": r"^(?=[A-Z]*\d)[A-Z0-9]{4}\s",  # 4-character BA code containing a digit, e.g. A5BE
     },
     {
         "file": "PRAFacilityIds.pdf",
         "title": "Petrinex — Facility IDs",
-        "columns": "Facility Code, Facility Name, Location, Licence #, Operational Status, "
-                   "Operational Status Date, NGL Field Facility, Operator ID, Operator Name",
         "header": "Facility Code Facility Name Location Licence # Operational\nStatus\nOperational\nStatus Date\n"
                   "NGL Field\nFacility\nOperator\nID\nOperator Name",
         "record_start": r"^AB[A-Z]{2}\d{7}\b",  # facility code, e.g. ABBT0040015
-    },
-    {
-        "file": "PRAFieldCodes.pdf",
-        "title": "Petrinex — Field Codes",
-        "columns": "Field Code, Field Name",
-        "header": "Field Code Field Name",
-        "record_start": r"^\d{4} ",  # field code, e.g. 0003
-    },
-    {
-        "file": "PRAFieldandPoolCodes.pdf",
-        "title": "Petrinex — Field and Pool Codes",
-        "columns": "Field Name, Pool Name, Field Code, Pool Code",
-        "header": "Pool NameField Name Field Code Pool Code",
-        "record_start": r" \d{4} \d{7}$",  # every row ends with its field code + pool code
     },
 ]
 REPORTS_BY_TITLE = {report["title"]: report for report in REPORTS}
@@ -57,72 +42,50 @@ def _table_lines(page_text, header):
     return lines
 
 
-class PetrinexSource(Source):
-    key = "petrinex"
-    embed = False  # structured rows: stored in SQLite (save_tables) and looked up by exact code, never searched
-    name = "Petrinex public reference data (Alberta)"
-    description = """Daily snapshot of Petrinex public reference reports for Alberta:
-  - Business Associate (BA) Identifiers: every company registered with Petrinex — BA code, legal name,
-    status (e.g. ACTIVE, AMALGAMATED, STRUCK, DISSOLUTION/DISSOLVED), effective date, phone number.
-  - Facility IDs: every reporting facility — facility code, name, DLS location, licence, operational
-    status and date, and the operator's BA code (Operator ID) and name.
-  - Field Codes and Field & Pool Codes: field and pool names/codes. Pool names usually start with
-    the formation (e.g. "MANNVILLE B").
-  Facility codes are AB + a 2-letter type + a number. Types: BT battery, GP gas plant,
-  GS gas gathering system, CS compressor station, CT custom treating facility, IF injection/disposal
-  facility, WS water source, MS metering station, OS oil sands processing plant, PL pipeline,
-  RF refinery, TM tank terminal, WP waste plant, GT geothermal facility.
-  Useful for: operator identity/status, operated infrastructure, facility types and locations,
-  produced-water indicators (IF/WS facilities), fields and formations.
-  NOT in these reports: production volumes, well counts, financials, emissions, company announcements.
-  Monthly production and water volumes come from Petrinex volumetric data, which is not searchable:
-  operator reports get them as yearly totals computed from it (citation IDs VOLUMES-n)."""
+def split_records(lines, is_record_start):
+    """[(line, page)] for a whole document → [(record_text, page)].
+    A record is a record-start line plus the wrapped lines after it, including lines carried over
+    onto the next page. Nothing is dropped: lines before the very first record start join that record."""
+    records, leading = [], []
+    for line, page in lines:
+        if not line.strip():
+            continue
+        if is_record_start(line):
+            records.append(["\n".join(leading + [line]), page])
+            leading = []
+        elif records:
+            records[-1][0] += "\n" + line
+        else:
+            leading.append(line)
+    if leading:
+        records.append(["\n".join(leading), lines[0][1]])
+    return [tuple(r) for r in records]
 
-    def fetch_documents(self):
-        today = date.today().isoformat()
-        documents = []
 
-        for report in REPORTS:
-            url = BASE_URL + report["file"]
-            print(f"  Downloading {report['file']}...")
-            pages = load_pdf(url)
+def _pdf_pages(url):
+    """The text of each page of the PDF at `url` (pypdf's plain text extraction)."""
+    from pypdf import PdfReader  # imported here: only an update reads the PDFs
+    return [page.extract_text() or "" for page in PdfReader(io.BytesIO(fetch(url))).pages]
 
-            for page in pages:
-                page.metadata = {
-                    "title": report["title"],
-                    "url": url,
-                    "page": page.metadata.get("page", 0) + 1,
-                    "columns": report["columns"],
-                    "retrieved_at": today,
-                }
-            documents.extend(pages)
-            print(f"  {report['file']}: {len(pages)} pages")
 
-        return documents
-
-    def split_documents(self, documents):
-        """Chunks of whole table rows, with boundaries that stay put when rows are added or removed
-        (see chunking.py). Max 500 characters keeps every chunk inside the embedding model's window."""
-        chunks = []
-        for title, report in REPORTS_BY_TITLE.items():
-            pages = [d for d in documents if d.metadata["title"] == title]
-            if not pages:
-                continue
-            record_start = re.compile(report["record_start"])
-            lines = [(line, p.metadata["page"]) for p in pages for line in _table_lines(p.page_content, report["header"])]
-            records = split_records(lines, lambda line: bool(record_start.search(line)))
-            metadata = {k: v for k, v in pages[0].metadata.items() if k != "page"}
-            chunks += chunk_records_to_documents(records, metadata, min_chars=250, max_chars=500)
-        return chunks
-
-    def save_tables(self, chunks):
-        """Store the BA and Facility ID rows in the database (see save_reference_tables)."""
-        save_reference_tables(chunks)
+def update():
+    """Download both reports and store their rows (save_reference_tables): menu 3's first step."""
+    today = date.today().isoformat()
+    chunks = []
+    for report in REPORTS:
+        url = BASE_URL + report["file"]
+        print(f"  Downloading {report['file']}...")
+        pages = _pdf_pages(url)
+        print(f"  {report['file']}: {len(pages)} pages")
+        record_start = re.compile(report["record_start"])
+        lines = [(line, n + 1) for n, text in enumerate(pages) for line in _table_lines(text, report["header"])]
+        for text, page in split_records(lines, lambda line: bool(record_start.search(line))):
+            chunks.append({"title": report["title"], "text": text, "page": page, "url": url, "retrieved_at": today})
+    save_reference_tables(chunks)
 
 
 # ── Reference tables ─────────────────────────────────────────────────────────────────────────────────────────
-# The report reads BA and facility rows from these tables. They are parsed from the same chunks as the vector
-# DB, so both always hold the same rows.
+# BA and facility rows, parsed from the reports' table rows ("chunks": {title, text, page, retrieved_at}).
 
 BA_TITLE = "Petrinex — Business Associate (BA) Identifiers"
 FACILITY_TITLE = "Petrinex — Facility IDs"

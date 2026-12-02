@@ -3,10 +3,10 @@ import Sparkline from "./Sparkline";
 import { C, ui } from "../../styles/theme";
 import { whole, signed, signedPct, changeColor, changeGlyph } from "./units";
 
-// The key figures as one compact table: a row per product with the last month shown (badged preliminary: operators
-// amend recent months), its change vs the month before and vs the same month a year earlier, the range's average and
-// the range as a trend line. A change shows its percentage; the absolute change is in its tooltip.
-//   columns: { latest, preliminary }; rows: [{ key, label, unit, latest, latestSub, vsMonth: { pct, abs },
+// The key figures as one compact table: a row per product with the last month shown, its change vs the month before
+// and vs the same month a year earlier, the range's average and the range as a trend line. A change shows its
+// percentage; the absolute change is in its tooltip.
+//   columns: { latest }; rows: [{ key, label, unit, latest, latestSub, vsMonth: { pct, abs },
 //   vsYear: { pct, abs }, range, trend, trendMonths, upIsGood }]
 // A figure as a whole number, or a dash when there is none
 function wholeOrDash(v) {
@@ -21,7 +21,7 @@ export default function KeyFigures({ columns, rows }) {
         <thead>
           <tr>
             <th style={{ ...s.th, textAlign: "left" }} />
-            <th style={s.th}>{columns.latest}{columns.preliminary && <span style={s.badge}>prelim.</span>}</th>
+            <th style={s.th}>{columns.latest}</th>
             <th style={s.th}>MoM</th>
             <th style={s.th}>YoY</th>
             <th style={s.th}>Avg</th>
@@ -104,7 +104,6 @@ const s = {
   table: { width: "100%", borderCollapse: "collapse", minWidth: 760 },
   th: { ...ui.label, textAlign: "right", padding: "0 12px 8px", borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap",
         verticalAlign: "bottom" },
-  badge: { marginLeft: 6, fontSize: 9, color: C.onInk, background: C.text, borderRadius: 4, padding: "1px 5px" },
   name: { padding: "8px 12px", borderBottom: `1px solid ${C.raised}`, fontSize: 14, fontWeight: 700, color: C.text,
           whiteSpace: "nowrap" },
   unit: { display: "block", fontSize: 12, fontWeight: 400, color: C.muted },
