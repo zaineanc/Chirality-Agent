@@ -16,7 +16,7 @@ from .tables_sources import (ghgrp_emissions, ghgrp_sources, well_infrastructure
 from .tables_companies import (company_links, companies, company_identifiers)
 from .tables_conformed import (incident_events, well_locations, facility_locations, pipeline_segments,
                                inactive_well_events)
-from .tables_summaries import (facility_transfers, operator_summary, operator_numbers, company_summary, target_monthly)
+from .tables_summaries import (facility_transfers, well_transfers, transfer_pipelines, operator_summary, operator_numbers, company_summary, target_monthly)
 from .tables_housekeeping import (bronze_files, loads, quality_checks, update_runs, update_log)
 from .rows import data_columns, unique_rows
 from .migrate import ADDED_COLUMNS, _add_missing_columns, _add_missing_keys, _recreate_stale_empty_tables

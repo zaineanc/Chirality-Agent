@@ -14,7 +14,7 @@ import { FrameBand, SlateRail, ViewFrame } from "../components/layout/Frame";
 import BenchmarkGuide from "../components/benchmark/BenchmarkGuide";
 import BenchmarkRail from "../components/benchmark/BenchmarkRail";
 import { Chips, MapButton, LegendKey, Help, barButton } from "../components/benchmark/BenchmarkControls";
-import { BookOpen, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { getBcBenchmark, getMapSearch, getBenchDashboard, saveBenchDashboard, resetBenchDashboard } from "../api/client";
@@ -392,6 +392,11 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   } else if (mode === DASHBOARD) {
     viewName = "Dashboard";
   }
+  // ‹ › beside the title: the view before or after the open one in the rail's order, wrapping round at either end
+  const stepView = by => {
+    const at = Math.max(0, rail.findIndex(v => v.key === viewKey));
+    setMetric(rail[(at + by + rail.length) % rail.length].key);
+  };
   let peerHelp = PEER_HELP;
   if (W) peerHelp = WELL_HELP;
   // the demo opens the Guide on a named tab (`guide` is then that tab's key); the bar's button opens the first
@@ -524,6 +529,14 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
                   title={foldTitle} aria-expanded={listOpen} aria-pressed={listOpen}>
                   <Icon as={foldIcon} size={16} />Views</button>
               )}
+              {rail.length > 1 && (
+                <span style={s.steps}>
+                  <button type="button" style={s.step} onClick={() => stepView(-1)} title="Previous view"
+                    aria-label="Previous view"><Icon as={ChevronLeft} size={16} /></button>
+                  <button type="button" style={s.step} onClick={() => stepView(1)} title="Next view"
+                    aria-label="Next view"><Icon as={ChevronRight} size={16} /></button>
+                </span>
+              )}
               <h1 style={s.title}>{viewName}
                 {meta && (
                   <InfoTip label={`About ${meta.label}`}>
@@ -623,6 +636,9 @@ const s = {
                padding: "8px 12px", overflowY: "auto", background: C.surface, border: `1px solid ${C.line}`,
                borderRadius: R.float, boxShadow: C.shadowFloat },
   head: { display: "flex", alignItems: "center", gap: "8px 20px", flexWrap: "wrap" },
+  steps: { display: "inline-flex", gap: 4, flex: "none" },
+  step: { ...ui.chip, display: "inline-flex", alignItems: "center", justifyContent: "center", width: 30, height: 30,
+          padding: 0 },
   fold: { ...ui.chip, display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 12px", fontSize: 13.5, fontWeight: 600,
           flex: "none" },
   title: { margin: 0, display: "inline-flex", alignItems: "center", gap: 6, fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 700,

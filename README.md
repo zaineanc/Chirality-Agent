@@ -3,7 +3,8 @@
 Chirality Research's internal tool for Western Canadian oil and gas operators. It loads public regulator data
 (Petrinex, AER, BC Energy Regulator, Saskatchewan, federal) into a local database and shows it as a map, operator
 pages, benchmarks, frac jobs and chemicals, transfers, incidents, land sales, shared operator files and ready-made
-exports.
+exports. Its data-sharing platform is planned to move to a non-profit organization of Montney operators (see
+[7. Handover](#7-handover)).
 
 This file sets Atlas up from a fresh clone and hands it over. More detail:
 
@@ -120,6 +121,22 @@ project README. A failed source keeps its previous data and is retried on the ne
   - real sign-in and hosting;
   - the Montney JIP's data dictionary and file types.
 - Every change and decision is in `CLAUDE.md` ("Recent changes", "Open items") and `docs/history.md`.
+
+**Planned transfer to a non-profit (decided 2026-12-02).** Atlas's data-sharing platform is planned to move to a
+non-profit organization that unites Montney operators. The non-profit, not Chirality, will hold operators' data and act
+as its neutral administrator, so operators can trust that no company gains an advantage from what they share. Not
+started; what it means for the code:
+- **Chirality's own parts stay with Chirality:** the target-operator list, `business_context/`, operator reports and
+  their emails, and the guided demo built around a target operator. The non-profit gets the platform: the map, operator
+  data, Benchmarks, Transfers, Incidents, Exports and data sharing.
+- **Organizations become members:** the non-profit's member operators (name, operator codes, users and roles) replace
+  Chirality's target list wherever Atlas asks which operator an account belongs to.
+- **Licences don't transfer:** the non-profit needs its own permission from the AER and the Province of BC, and its own
+  agreement with each operator on how their data is used, kept and removed.
+- **A clean handover:** a decision on code ownership and licence; a fresh repository or scrubbed history (it holds the
+  shared sender's app password); hosting, accounts and secrets in the non-profit's own name.
+- **Chirality's role afterwards:** if it keeps contributing, it does not see operators' raw submissions; reviewing them
+  is the non-profit's administrator's job.
 
 **Rules.**
 - **Python computes every number** from exact database queries. (The LLM report was removed on 2026-11-30.)

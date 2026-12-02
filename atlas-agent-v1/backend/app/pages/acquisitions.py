@@ -7,6 +7,8 @@ from ...db import volume_store as VS
 from ...db import (get_engine, facility_operator_history, facility_volumes, facility_transfers, loads,
                  volume_facilities, well_infrastructure, well_locations, facility_locations, ab_pipelines,
                  business_associates, bc_well_production, well_production)
+# the stored Transfers tables, renamed: this module has functions called well_transfers / asset_transfers
+from ...db import well_transfers as stored_wells, transfer_pipelines as stored_pipelines
 from ...core.metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS
 from ...core.provinces import code_province
 from .incident_log import _group_names
@@ -543,42 +545,33 @@ def move_assets_zip(month, from_ba, to_ba):
 
 # ---- every move's wells (the Transfers page's Assets filter): licence, surface location, the pipelines at its site ----
 WELL_ROWS = 20_000      # well rows sent to the page for every operator (newest first); one operator's are all sent
-PIPES_PER_SITE = 10     # pipelines listed per well site (the count says how many there are)
 WELL_TRANSFER_FIELDS = ["month", "from_ba", "from_name", "to_ba", "to_name", "province", "licence_number", "uwi",
-                        "surface_location", "bh_location", "boe_d_before", "boe_d_after", "boe_d_latest", "pipe_from", "pipe_to", "pipe_lines", "pipe_count", "licensee_ba",
+                        "surface_location", "bh_location", "boe_d_before", "boe_d_after", "boe_d_latest", "pipe_count", "licensee_ba",
                         "licensee", "side", "facility_id"]
 WELL_TRANSFER_HEADERS = {"month": "Month", "from_ba": "Seller BA", "from_name": "Seller", "to_ba": "Buyer BA",
                          "to_name": "Buyer", "province": "Province", "licence_number": "Well licence", "uwi": "UWI",
                          "bh_location": "Bottom-hole location (UWI)", "boe_d_before": "Before, 12-mo (avg boe/d)",
                          "boe_d_after": "After, 12-mo (avg boe/d)", "boe_d_latest": "Latest month (avg boe/d)",
-                         "surface_location": "Surface location", "pipe_from": "Pipeline from", "pipe_to": "Pipeline to",
-                         "pipe_lines": "Pipeline licence-lines", "pipe_count": "Pipelines at the site",
+                         "surface_location": "Surface location", "pipe_count": "Pipelines at the site",
                          "licensee_ba": "Licensee BA now", "licensee": "Licensee now",
                          "side": "Now (buyer, seller or other)", "facility_id": "Facility"}
+# the stored table also keeps each row's production key (a move's window reads it, _move_windows)
+STORED_WELL_FIELDS = WELL_TRANSFER_FIELDS + ["prod_id"]
 
 
 def _site_pipelines(conn):
-    """Alberta's pipelines by the well site at either end (from or to location): per site its licence-lines, their from
-    and to locations ("; " between lines, the first PIPES_PER_SITE) and how many there are; and the (site, line) pairs."""
+    """Alberta's pipelines by the well site at either end (from or to location): how many lines each site has, and the
+    (site, licence-line) pairs. A well row carries only the count (one value per cell, first normal form); the lines
+    themselves are the Pipelines table's rows, which join to a well by its surface location = the site."""
     a = ab_pipelines.c
     p = pd.read_sql(select(a.licence_line, a.from_location, a.to_location), conn)
-    ends = pd.concat([p.rename(columns={"from_location": "site"}).assign(from_location=p.from_location),
-                      p.rename(columns={"to_location": "site"}).assign(to_location=p.to_location)], ignore_index=True)
-    ends = ends.dropna(subset=["site"]).drop_duplicates(["site", "licence_line"]).sort_values(["site", "licence_line"])
-    ends = ends.reset_index(drop=True)
-    count = ends.groupby("site", sort=True).size()
-    # the first PIPES_PER_SITE lines of each site, joined in one pass over the sorted rows (a groupby with a Python
-    # function per group took ~90 s for ~700,000 sites)
-    kept = ends[ends.groupby("site").cumcount() < PIPES_PER_SITE]
-    sites = kept.site.to_numpy()
-    starts = np.r_[0, np.flatnonzero(sites[1:] != sites[:-1]) + 1]
-    stops = np.r_[starts[1:], len(sites)]
-    joined = lambda column: [
-        "; ".join(values[a:b]) for values in [kept[column].fillna("").astype(str).tolist()] for a, b in zip(starts, stops)]
-    per_site = pd.DataFrame({"pipe_lines": joined("licence_line"), "pipe_from": joined("from_location"),
-                             "pipe_to": joined("to_location")}, index=sites[starts])
-    per_site["pipe_count"] = count.reindex(per_site.index).values
-    return per_site, ends[["site", "licence_line"]]
+    from_ends = p[["from_location", "licence_line"]].rename(columns={"from_location": "site"})
+    to_ends = p[["to_location", "licence_line"]].rename(columns={"to_location": "site"})
+    pairs = pd.concat([from_ends, to_ends], ignore_index=True)
+    pairs = pairs.dropna(subset=["site"]).drop_duplicates(["site", "licence_line"])
+    pairs = pairs.sort_values(["site", "licence_line"]).reset_index(drop=True)
+    per_site = pairs.groupby("site").size().rename("pipe_count").to_frame()
+    return per_site, pairs
 
 
 def _compute_well_transfers(conn):
@@ -619,22 +612,62 @@ def _compute_well_transfers(conn):
     rows["from_name"] = rows.from_ba.map(names)
     rows["to_name"] = rows.to_ba.map(names)
     rows = _add_uwi_and_production(conn, rows)
-    rows = rows.sort_values(["month", "from_ba", "to_ba", "licence_number", "uwi"], ascending=[False, True, True, True, True])
+    rows = _sort_wells(rows)
     key = ["month", "from_ba", "to_ba"]
     sites = rows.loc[rows.province == "AB", key + ["surface_location"]].drop_duplicates().rename(
         columns={"surface_location": "site"})
-    lines = sites.merge(pairs, on="site").drop_duplicates(key + ["licence_line"]).groupby(key).size().rename("pipelines")
-    counts = rows.groupby(key).licence_number.nunique().rename("wells").to_frame().join(lines).fillna(0).astype(int)
-    counts = counts.reset_index()  # wells = licences (a licence's legs and re-entries are its UWI rows)
-    return rows.reset_index(drop=True), counts
+    return rows, _move_counts(rows, sites.merge(pairs, on="site"))
+
+
+def _stored_is_current(conn):
+    """True when the update stored the wells and pipelines tables after the latest facility_transfers build (step 4
+    builds both one after the other; if storing failed, the tables are older and the rows are worked out instead)."""
+    times = dict(conn.execute(select(loads.c.source, loads.c.loaded_at).where(
+        loads.c.source.in_(["facility_transfers", "transfer_assets"]))).all())
+    stored = times.get("transfer_assets")
+    if not stored:
+        return False
+    built = times.get("facility_transfers")
+    if not built:
+        return True
+    return stored >= built
+
+
+def _sort_wells(rows):
+    rows = rows.sort_values(["month", "from_ba", "to_ba", "licence_number", "uwi"], ascending=[False, True, True, True, True])
+    return rows.reset_index(drop=True)
+
+
+def _sort_pipes(pipes):
+    pipes = pipes.sort_values(["month", "from_ba", "to_ba", "licence_line", "site"], ascending=[False, True, True, True, True])
+    return pipes.reset_index(drop=True)
+
+
+def _move_counts(rows, pipes):
+    """Per move (month x seller x buyer): its wells (licences: a licence's legs and re-entries are its UWI rows) and the
+    distinct pipelines at their sites."""
+    key = ["month", "from_ba", "to_ba"]
+    wells = rows.groupby(key).licence_number.nunique().rename("wells").to_frame()
+    lines = pipes.drop_duplicates(key + ["licence_line"]).groupby(key).size().rename("pipelines")
+    return wells.join(lines).fillna(0).astype(int).reset_index()
 
 
 def _well_transfers():
-    """The well rows and per-move counts, worked out once per data build (like _data)."""
+    """The well rows and per-move counts: read from the tables the update stores (well_transfers, transfer_pipelines)
+    when they are current, else worked out; either way once per data build (like _data)."""
     with _lock, get_engine().connect() as conn:
-        key = conn.execute(select(loads.c.loaded_at).where(loads.c.source == "facility_transfers")).scalar()
+        times = conn.execute(select(loads.c.source, loads.c.loaded_at).where(
+            loads.c.source.in_(["facility_transfers", "transfer_assets"]))).all()
+        key = tuple(sorted(tuple(t) for t in times))
         if _cache.get("wells_key") != key or "wells" not in _cache:
-            _cache["wells"] = _compute_well_transfers(conn)
+            _cache.pop("stored_pipes", None)
+            if _stored_is_current(conn):
+                rows = _sort_wells(pd.read_sql(select(stored_wells), conn))
+                pipes = _sort_pipes(pd.read_sql(select(stored_pipelines), conn))
+                _cache["wells"] = (rows, _move_counts(rows, pipes))
+                _cache["stored_pipes"] = pipes
+            else:
+                _cache["wells"] = _compute_well_transfers(conn)
             _cache["wells_key"] = key
     return _cache["wells"]
 
@@ -697,10 +730,9 @@ def _sides(conn, rows, ba_column):
     return np.where(rows[ba_column].notna(), side, None)
 
 
-def _compute_asset_tables(conn, wells):
-    """{"facilities": every move's facilities (name, type, location, how many of the move's wells report to it, today's
-    operator and whether that's the buyer's), "pipelines": every Alberta pipeline at a moved well's site, one row per
-    move and line (from, to, the site it matched, substance, status, length, OD, today's licensee)}."""
+def _compute_transfer_facilities(conn, wells):
+    """Every move's facilities: name, type, location, how many of the move's wells report to it, today's operator and
+    whether that's the buyer's."""
     names = dict(conn.execute(select(business_associates.c.ba_code, business_associates.c.legal_name)).all())
     f = facility_locations.c
     moves = _facility_moves(conn)
@@ -718,13 +750,19 @@ def _compute_asset_tables(conn, wells):
     fac["side"] = _sides(conn, fac, "operator_ba_now")
     fac["from_name"] = fac.from_ba.map(names)
     fac["to_name"] = fac.to_ba.map(names)
-    fac = fac.sort_values(key + ["facility_id"], ascending=[False, True, True, True]).reset_index(drop=True)
+    return fac.sort_values(key + ["facility_id"], ascending=[False, True, True, True]).reset_index(drop=True)
 
+
+def _compute_transfer_pipelines(conn, wells):
+    """Every Alberta pipeline at a moved well's site: one row per move, well site and line (from, to, the site it
+    matched, substance, status, length, OD, today's licensee). A line between two moved wells' sites is listed under
+    each site, so every well (by its surface location) finds all of its lines here."""
+    names = dict(conn.execute(select(business_associates.c.ba_code, business_associates.c.legal_name)).all())
     a = ab_pipelines.c
+    key = ["month", "from_ba", "to_ba"]
     _, pairs = _site_pipelines(conn)
     sites = wells.loc[wells.province == "AB", key + ["surface_location"]].dropna().drop_duplicates()
     pipes = sites.rename(columns={"surface_location": "site"}).merge(pairs, on="site")
-    pipes = pipes.drop_duplicates(key + ["licence_line"])
     lines = pd.read_sql(select(a.licence_line, a.from_location, a.to_location, a.substance, a.status, a.length_m,
                                a.diameter_mm, a.operator_ba), conn).drop_duplicates("licence_line")
     pipes = pipes.merge(lines, on="licence_line", how="left")
@@ -732,17 +770,20 @@ def _compute_asset_tables(conn, wells):
     pipes["side"] = _sides(conn, pipes, "operator_ba")
     pipes["from_name"] = pipes.from_ba.map(names)
     pipes["to_name"] = pipes.to_ba.map(names)
-    pipes = pipes.sort_values(key + ["licence_line"], ascending=[False, True, True, True]).reset_index(drop=True)
-    return {"facilities": fac, "pipelines": pipes}
+    return _sort_pipes(pipes)
 
 
 def _asset_tables():
-    """The facilities and pipelines tables, worked out once per data build from the wells view."""
+    """The facilities and pipelines tables, once per data build: the facilities worked out from the wells view, the
+    pipelines read from the stored table when _well_transfers read the stored tables, else worked out."""
     wells, _ = _well_transfers()
     with _lock, get_engine().connect() as conn:
-        key = conn.execute(select(loads.c.loaded_at).where(loads.c.source == "facility_transfers")).scalar()
+        key = _cache.get("wells_key")
         if _cache.get("assets_key") != key or "assets" not in _cache:
-            _cache["assets"] = _compute_asset_tables(conn, wells)
+            pipes = _cache.get("stored_pipes")
+            if pipes is None:
+                pipes = _compute_transfer_pipelines(conn, wells)
+            _cache["assets"] = {"facilities": _compute_transfer_facilities(conn, wells), "pipelines": pipes}
             _cache["assets_key"] = key
     return _cache["assets"]
 

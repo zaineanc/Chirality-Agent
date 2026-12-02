@@ -14,7 +14,7 @@ import { VIEWS, ITEM_VIEWS, PROVINCES, areaTotals, itemTiles } from "../componen
 import SearchBox from "../components/map/SearchBox";
 import { itemRows } from "../utils/itemRows";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../components/data/units";
-import { getProduction, getAreas, getFracs, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
+import { getProduction, getAreas, getFracs, getDrilling, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
 import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../styles/theme";
 import { ChartLine, ChevronLeft, ChevronRight, MapPin, PanelLeftClose, PanelLeftOpen, Table2, X } from "lucide-react";
@@ -92,6 +92,8 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   const [areasLoading, setAreasLoading] = useState(false);
   const [fracs, setFracs] = useState(null);  // the frac jobs on the group's wells (/data/fracs), loaded on their own
   const [fracsLoading, setFracsLoading] = useState(false);
+  const [drilling, setDrilling] = useState(null);  // the group's wells spudded since 2022 (/data/drilling), on their own
+  const [drillingLoading, setDrillingLoading] = useState(false);
   const [moves, setMoves] = useState([]);  // the group's facility moves (/data/acquisitions), for the deal marks
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -145,6 +147,12 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
       .then(f => { if (current) setFracs(f); })
       .catch(() => { if (current) setFracs(null); })
       .finally(() => { if (current) setFracsLoading(false); });
+    setDrilling(null);
+    setDrillingLoading(true);
+    getDrilling(target)
+      .then(w => { if (current) setDrilling(w); })
+      .catch(() => { if (current) setDrilling(null); })
+      .finally(() => { if (current) setDrillingLoading(false); });
     setMoves([]);
     getAcquisitions(target)
       .then(a => { if (current) setMoves(namedRows(a.moves)); })
@@ -227,7 +235,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   let viewProvince = province;
   if (item) viewProvince = "All";
   const ctx = { rows, shown, startAt, end, rate, province: viewProvince, opts, item: itemDetail, areaList, areaRank, areaRows: areas, areasLoading, deals, fileFor, exportAll, exporting, showArea,
-                wells, fracs, fracsLoading, openWell };
+                wells, fracs, fracsLoading, drilling, drillingLoading, openWell };
   // one well: no flaring (facilities report it); one facility: every item view
   let builders = VIEWS;
   if (item) builders = ITEM_VIEWS.filter((_, k) => item.kind === "facility" || k < 3);
@@ -237,7 +245,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
     return builders.map(build => build(ctx)).filter(v => v.has !== false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, shown, rate, province, opts, areaList, areaRank, areas, areasLoading, deals, exporting, target, wells, itemDetail,
-      fracs, fracsLoading]);
+      fracs, fracsLoading, drilling, drillingLoading]);
   const current = views.find(v => v.key === view) || views[0];
   // ‹ › beside the title: the view before or after the open one, wrapping round at either end
   const stepView = by => {

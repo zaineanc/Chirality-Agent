@@ -22,7 +22,7 @@ the terminal's progress bar share one list (`run_update._plan`).
 | 5 | Pipeline sources, in `SOURCES` order (below) | `step1_sources/*`, `common/runner.py` | their silver tables |
 | 6 | Company groups | `step2_companies/company_ids.py` | `companies`, `company_identifiers` |
 | 7 | Conformed tables: every province in one shape | `step3_conformed/conformed.py`, `conformed_map.py` | `incident_events`, `well_locations`, `facility_locations`, `pipeline_segments`, `inactive_well_events` |
-| 8 | Facility transfers, then operator and company summaries | `step4_summaries/` | `facility_transfers`, `operator_summary`, `company_summary`, `operator_numbers` |
+| 8 | Facility transfers, then operator and company summaries | `step4_summaries/` | `facility_transfers`, `well_transfers`, `transfer_pipelines` (the Transfers page's wells and pipelines), `operator_summary`, `company_summary`, `operator_numbers` |
 | 9 | Each target's monthly series | `step5_monthly/monthly.py` | `target_monthly` |
 | 10 | The Exports page's files (gzipped CSVs + `manifest.json`; completions, land and transfer wells in `completions.py`) | `step6_exports/exports.py` | `data/exports/latest/` |
 | 11 | Map cache | `app/pages/map_data.py prepare()` | `data/cache/map.pkl` + `.npy` |

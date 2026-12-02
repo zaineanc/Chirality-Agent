@@ -30,6 +30,13 @@ profile and target list: `business_context/README.md`. Full history of every cha
   then the architecture and a phased plan for approval, before any scaffolding.** Not started. Atlas's public BC
   benchmark (`bc_well_metrics`, the Benchmarks page) is the public-data side it can build on.
 - Environmental layer research (sources, licences): `docs/research/2026-11-06-environmental-layers.md`.
+- **Transfer to a non-profit (user, 2026-12-02):** "the plan is to transfer this over to a non profit organization that
+  unites montney operators to ensure trust". The non-profit becomes the neutral administrator of operators' data.
+  Chirality's commercial parts (target list, `business_context/`, reports and their emails, the target-based demo) stay
+  behind; organizations become the non-profit's members (not the target list); its own AER / BCER permissions and
+  operator agreements; fresh repo or scrubbed history; hosting in its name. Disclosed in the root README's "7. Handover".
+  Not started. Keep new sharing code (`backend/sharing/`, planned) free of imports from report / business-context /
+  target-list code.
 
 ## First build: setup tasks to do for a new team member (added 2026-10-05, user asked)
 When someone works in a fresh clone, do these for them, in order, without waiting to be asked. A fresh clone has no
@@ -598,7 +605,7 @@ need a `RUN_LABELS` entry.
   function for the file name, not a string.
   Then **an Assets filter** (All / Wells / Pipelines chips above Moves; options only with data): `/data/acquisitions/wells`
   (`acquisitions.well_transfers`) = one row per well and move: licence, surface location, the AB pipelines at that site
-  (Pipeline from / to / licence-lines, first `PIPES_PER_SITE` 10 joined "; ", plus the count), today's licensee and Now;
+  (since 2026-12-02 only their count, see below), today's licensee and Now;
   plus each move's well and pipeline counts (Moves gains Wells / Pipelines columns; a filter keeps moves with them). Worked
   out once per facility_transfers load (`_well_transfers`, ~9 s, warmed at start); every operator = the newest
   `WELL_ROWS` 20,000 rows on the page, `/data/acquisitions/wells.csv` = every row. Test in test_gold.
@@ -900,6 +907,35 @@ need a `RUN_LABELS` entry.
       without an account, and only when Files is ticked).
     - Reset with the other filters and by `revealPick`. Test `test_data_filter_keeps_wells_with_every_kind_asked`.
     - DB copy: BC 39,817 wells, of which drilling 29,186, frac 13,703, casing 28,808, files 9; AB frac 28,889.
+- 2026-12-02: **Benchmarks ‹ › view steppers** (user): beside the Views button, as on Operators (`stepView` in
+  `BenchmarkPage.js`): the previous / next view in the rail's order (Dashboard, Overview, Ranking, then each metric),
+  wrapping round; desktop and phone.
+- 2026-12-02: **Operators Activity: spud and rig release** (user). `/data/drilling?target=` (`app/pages/operator_drilling.py`):
+  the wells the group holds today spudded since 2022-01 (`FIRST_SPUD`), spud from `map_data._well_extra`, BC's rig
+  release, drill days and MD from `_bc_facts` (only BCER publishes rig release). Activity's Spuds: an orange "Rig rel."
+  series per month beside the spuds, figures Rig rel. and Drill days (P50), labelled "(BC)" unless BC is picked (spuds
+  from every province beside BC-only releases would mislead); the table lists the wells (Open = that well on the page)
+  instead of the months. Loaded on its own like Fracs (`DataPage` `drilling`). Test `test_operator_drilling_is_its_wells_spudded_since_2022`.
+  DB copy, Canadian Natural: 2,824 wells, 120 BC, all with RR, P50 17 drill days.
+- 2026-12-02: **Transfers' wells in first normal form** (user: "apply 1nf to transfers and wells data for the pipeline
+  from column"). The wells rows (page, CSV, `well_transfers` export) no longer carry Pipeline from / to / licence-lines
+  joined with "; " (`PIPES_PER_SITE` removed); they keep the count (`pipe_count`). The lines are the Pipelines table's
+  rows, now one per move × well site × licence-line (was one per move × line, which dropped a line's second site), so a
+  well joins to its lines by move + site = surface location. `_site_pipelines` returns (count per site, site-line
+  pairs). DB copy, Canadian Natural: 70,969 well rows, 73,548 pipeline rows, no list cells; every AB well's count equals
+  its joined pipeline rows (48,935 checked). Tests in test_gold.
+  Then **stored by the update** (user: "both"): step 4 (`build_gold`) runs `step4_summaries/transfer_assets.py`
+  `build_transfer_assets()` after `build_transfers()`, writing gold tables `well_transfers` (move × well event; the
+  page's fields + `prod_id`, `STORED_WELL_FIELDS`) and `transfer_pipelines` (move × site × licence-line; PK) in one
+  transaction, `loads` source `transfer_assets`. The rows come from the page's own code (`_compute_well_transfers`,
+  `_compute_transfer_pipelines`; facilities stay worked out, `_compute_transfer_facilities`). `acquisitions._well_transfers()`
+  reads the tables when `transfer_assets` is at least as new as `facility_transfers` (`_stored_is_current`), else works
+  them out as before. New export **Pipelines in transfers** (`transfer_pipelines`, Registers, beside Wells in transfers;
+  joins by month, from_ba, to_ba, site = surface_location); both exports read the stored tables (else the page's
+  worked-out rows, for a database not updated since). DB copy: 611,088 well
+  rows, 904,587 pipeline rows, stored in 53 s; the app reads them in 18 s (was 36 s worked out); identical to the
+  computed rows cell for cell. **The real database gets them on the next menu 3 update** (until then the app and the
+  exports work them out). Test `test_the_update_stores_transfer_wells_and_pipelines`.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

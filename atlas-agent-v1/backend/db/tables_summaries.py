@@ -20,6 +20,59 @@ facility_transfers = Table(
     Index("ix_facility_transfers_to", "to_ba"),
 )
 
+# Gold: the Transfers page's wells and pipelines, stored by the update right after facility_transfers
+# (pipeline/step4_summaries/transfer_assets.py) so the app reads them instead of working them out at start.
+# One row per facility move x well event: the wells reporting to (BC: sited with) a facility that changed operator.
+well_transfers = Table(
+    "well_transfers", metadata,
+    Column("month", String(7), nullable=False),
+    Column("from_ba", String(10), nullable=False),
+    Column("from_name", String(150)),
+    Column("to_ba", String(10), nullable=False),
+    Column("to_name", String(150)),
+    Column("province", String(2)),
+    Column("licence_number", String(20)),
+    Column("prod_id", String(40)),                 # the production key: AB / SK Petrinex well id, BC "<WA>-<event>"
+    Column("uwi", String(30)),
+    Column("surface_location", String(40)),
+    Column("bh_location", String(40)),
+    Column("boe_d_before", Float),                 # avg boe/d, 12 months before the move month
+    Column("boe_d_after", Float),                  # avg boe/d, 12 months after
+    Column("boe_d_latest", Float),
+    Column("pipe_count", Integer),                 # Alberta lines at the site: their rows are in transfer_pipelines
+    Column("licensee_ba", String(10)),
+    Column("licensee", String(150)),
+    Column("side", String(10)),                    # today's licensee is the Buyer, the Seller or Other
+    Column("facility_id", String(20)),
+    Index("ix_well_transfers_move", "month", "from_ba", "to_ba"),
+    Index("ix_well_transfers_from", "from_ba"),
+    Index("ix_well_transfers_to", "to_ba"),
+)
+
+# One row per facility move x moved well's site x Alberta licence-line starting or ending there (first normal form: a
+# well joins to its lines by the move and its surface_location = site).
+transfer_pipelines = Table(
+    "transfer_pipelines", metadata,
+    Column("month", String(7), nullable=False),
+    Column("from_ba", String(10), nullable=False),
+    Column("from_name", String(150)),
+    Column("to_ba", String(10), nullable=False),
+    Column("to_name", String(150)),
+    Column("licence_line", String(30), nullable=False),
+    Column("from_location", String(40)),
+    Column("to_location", String(40)),
+    Column("site", String(40), nullable=False),
+    Column("substance", String(60)),
+    Column("status", String(40)),
+    Column("length_m", Float),
+    Column("diameter_mm", Float),
+    Column("licensee", String(150)),
+    Column("side", String(10)),
+    PrimaryKeyConstraint("month", "from_ba", "to_ba", "site", "licence_line"),
+    Index("ix_transfer_pipelines_from", "from_ba"),
+    Index("ix_transfer_pipelines_to", "to_ba"),
+)
+
 # The operator dataset (backend/operator_summary.py): one row per operator, with totals computed from the tables
 # above. Rebuilt whole at the end of every update; menu option 5 exports it to CSV.
 operator_summary = Table(

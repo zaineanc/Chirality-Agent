@@ -1,6 +1,7 @@
 import pandas as pd
 from sqlalchemy import select
 from ..step4_summaries import operator_summary as S  # its get_engine, as every export uses (tests patch it there)
+from ...db import well_transfers as stored_wells, transfer_pipelines as stored_pipelines
 from ...db import (well_infrastructure, aer_frac_disclosures, bcer_frac_disclosures, frac_chemicals,
                    bc_well_metrics, bc_frac_stages, bc_casings, land_sale_parcels, operator_summary)
 
@@ -187,10 +188,37 @@ def land_sales():
     return df.sort_values(["sale_date", "province", "parcel_id"], ascending=[False, True, True])
 
 
-def well_transfers():
-    """Every well in a facility transfer (the Transfers page's Wells table, every row)."""
-    from ...app.pages import acquisitions as A  # its wells view, computed once per data build
-    rows, _ = A._well_transfers()
-    if rows.empty:
+def _stored(table, fields):
+    """A table step 4 stored for the Transfers page, in the page's column order (None when it is empty)."""
+    with S.get_engine().connect() as conn:
+        df = pd.read_sql(select(table), conn)
+    if df.empty:
         return None
-    return rows[A.WELL_TRANSFER_FIELDS]
+    return df[fields]
+
+
+def well_transfers():
+    """Every well in a facility transfer (the Transfers page's Wells table, every row): the table step 4 stored, else
+    (a database not updated since the table was added) the page's own rows, worked out."""
+    from ...app.pages import acquisitions as A  # the page's column order and order of rows
+    rows = _stored(stored_wells, A.WELL_TRANSFER_FIELDS)
+    if rows is None:
+        rows, _ = A._well_transfers()
+        if rows.empty:
+            return None
+        return rows[A.WELL_TRANSFER_FIELDS]
+    return A._sort_wells(rows)
+
+
+def transfer_pipelines():
+    """Every Alberta pipeline at a transferred well's site, one row per move x site x line (the Transfers page's
+    Pipelines table, every row): the table step 4 stored, else the page's own rows. Joins to well_transfers by month,
+    from_ba, to_ba and site = surface_location."""
+    from ...app.pages import acquisitions as A
+    pipes = _stored(stored_pipelines, A.PIPE_TRANSFER_FIELDS)
+    if pipes is None:
+        pipes = A._asset_tables()["pipelines"]
+        if pipes.empty:
+            return None
+        return pipes[A.PIPE_TRANSFER_FIELDS]
+    return A._sort_pipes(pipes)

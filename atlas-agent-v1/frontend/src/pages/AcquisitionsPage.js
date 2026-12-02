@@ -44,14 +44,14 @@ const TABS = [["timeline", "Timeline"], ["moves", "Moves"], ["wells", "Wells"], 
 const ASSET_TABS = ["wells", "facilities", "pipelines"];
 const moveKey = (month, from, to) => `${month}|${from}|${to}`;
 // one row per well event (UWI) and move: licence, UWI, surface and bottom-hole location, its production in the 12
-// months before and after the move month and the latest month, and the Alberta pipelines starting or ending at its site
+// months before and after the move month and the latest month, and how many Alberta pipelines start or end at its site
+// (one value per cell: the lines themselves are the Pipelines tab's rows, matched by site = the surface location)
 const WELL_COLUMNS = [
   col("month", "Month", monthLabel), col("from_name", "Seller"), col("to_name", "Buyer"), col("province", "Prov."),
   col("licence_number", "Licence"), col("uwi", "UWI"), col("surface_location", "Surface location"),
   col("bh_location", "BH location"),
   col("boe_d_before", `Before (${BOE_D})`, wellRate, 1), col("boe_d_after", `After (${BOE_D})`, wellRate, 1),
   col("boe_d_latest", `Latest (${BOE_D})`, wellRate, 1),
-  col("pipe_from", "Pipeline from"), col("pipe_to", "Pipeline to"), col("pipe_lines", "Licence-line"),
   col("pipe_count", "Pipelines", whole, 0), col("licensee", "Licensee now"), col("side", "Now")];
 // one row per facility and move: what it is, where, how many of the move's wells report to it, who operates it today
 const FACILITY_COLUMNS = [

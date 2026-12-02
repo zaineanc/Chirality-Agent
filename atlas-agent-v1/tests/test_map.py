@@ -928,6 +928,22 @@ def test_well_detail_lists_its_frac_chemicals(map_db):
     assert map_db.detail("well", "00003")["chemicals"] is None
 
 
+def test_operator_drilling_is_its_wells_spudded_since_2022(map_db):
+    """The Operators page's Activity, Spuds: the wells the operator holds spudded since 2022, with BC's rig release, drill
+    days and depth; older spuds, wells with no spud and another operator's wells aren't in it."""
+    from backend.app.pages.operator_drilling import operator_drilling
+    d = map_db._data()
+    d["_well_extra"] = {("BC", "00001"): ("2024-05-02", "Horizontal"), ("BC", "00002"): ("2019-01-10", None),
+                        ("BC", "00003"): ("2025-01-01", None)}
+    d["_bc_facts"] = {"00001": {"rig_release_date": "2024-05-20", "drill_days": 18, "td_m": 5200.0}}
+    out = operator_drilling(["BC00010"])["wells"]
+    rows = [dict(zip(out["fields"], r)) for r in out["rows"]]
+    assert [r["licence"] for r in rows] == ["00001"], "00002 spudded before 2022, 00004 has none, 00003 isn't theirs"
+    one = rows[0]
+    assert one["id"] == "00001" and one["name"] == "WELL ONE" and one["month"] == "2024-05"
+    assert (one["spud"], one["rig_release"], one["drill_days"], one["td_m"]) == ("2024-05-02", "2024-05-20", 18, 5200.0)
+
+
 def test_operator_fracs_are_its_wells_jobs(map_db):
     """The Operators page's Fracs: the frac jobs on the wells the operator holds (the map's licensee), each with its map
     well id and name, water, proppant, additives and biocides; and the products pumped per month (base fluid left out).

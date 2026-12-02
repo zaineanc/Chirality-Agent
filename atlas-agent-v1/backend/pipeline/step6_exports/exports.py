@@ -330,17 +330,27 @@ EXPORTS = [
            "AER releases (Alberta) and BC pipeline incidents, as on the Incidents page.", incidents,
            {"source": "aer or bcer", "volume_unit": "m3 or 103m3: never add the two together"}),
     Export("well_transfers", "Wells in transfers", "Registers", "Well × facility move",
-           "Every well reporting to (or, in BC, sited with) a facility that changed operator: UWI, locations, the "
-           "Alberta pipelines at its site, production before and after, and who holds it now.", C.well_transfers,
+           "Every well reporting to (or, in BC, sited with) a facility that changed operator: UWI, locations, how "
+           "many Alberta pipelines are at its site, production before and after, and who holds it now.", C.well_transfers,
            {"from_ba": "Seller's code", "to_ba": "Buyer's code", "licence_number": "Well licence (BC: WA number)",
             "uwi": "Unique well identifier (DLS or BC NTS form)", "surface_location": "Surface location",
             "bh_location": "Bottom-hole location (from the UWI)",
             "boe_d_before": "Avg boe/d in the 12 months before the move", "boe_d_after": "Avg boe/d in the 12 months after",
-            "boe_d_latest": "Avg boe/d in the latest month", "pipe_from": "Alberta pipelines at the site: from",
-            "pipe_to": "…to", "pipe_lines": "Their licence-lines (first 10)", "pipe_count": "Pipelines at the site",
+            "boe_d_latest": "Avg boe/d in the latest month",
+            "pipe_count": "Alberta pipelines starting or ending at the site (the lines: the Transfers page's Pipelines)",
             "licensee_ba": "Licensee's code today", "licensee": "Licensee today",
             "side": "Licensee today is the Buyer, the Seller or Other (by company group)",
             "facility_id": "The facility that moved"}),
+    Export("transfer_pipelines", "Pipelines in transfers", "Registers", "Facility move × well site × pipeline",
+           "Every Alberta pipeline starting or ending at a transferred well's site: from, to, substance, status, "
+           "length and who holds it now. Joins to Wells in transfers by month, from_ba, to_ba and site = "
+           "surface_location.", C.transfer_pipelines,
+           {"from_ba": "Seller's code", "to_ba": "Buyer's code", "licence_line": "AER pipeline licence and line",
+            "from_location": "Where the line starts", "to_location": "Where the line ends",
+            "site": "The transferred well's surface location it matched (the line's from or to)",
+            "substance": "Substance carried", "status": "Licence status", "length_m": "Length, m",
+            "diameter_mm": "Outside diameter, mm", "licensee": "Licensee today",
+            "side": "Licensee today is the Buyer, the Seller or Other (by company group)"}),
     Export("frac_jobs", "Frac jobs", "Completions", "One row per frac job (AB and BC disclosures)",
            "Each disclosed frac job: water, proppant, stages and its additives (share of the fluid, estimated mass, "
            "biocide), with today's licensee.", C.frac_jobs, FRAC_DOCS),

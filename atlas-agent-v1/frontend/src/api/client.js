@@ -195,6 +195,7 @@ export const getAreas = target => request(`/data/areas?target=${encodeURICompone
 // The same target's frac jobs (on the wells it holds, each with its map well) and the products pumped per month:
 // { jobs: { fields, rows }, products: { fields, rows } }
 export const getFracs = target => request(`/data/fracs?target=${encodeURIComponent(real(target))}`);
+export const getDrilling = target => request(`/data/drilling?target=${encodeURIComponent(real(target))}`);
 
 // AER releases for the Incidents page: every operator, or one target's company group (target = its name).
 // { fields, rows (arrays in the order of fields, oldest first), retrieved_at, detailed, group_name }

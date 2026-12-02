@@ -176,6 +176,15 @@ def operator_frac_jobs(request: Request, target: str):
     return _json(request, {"target": target, "group_name": group_name, **operator_fracs(codes)})
 
 
+@router.get("/data/drilling")
+def operator_drilling_wells(request: Request, target: str):
+    """The Operators page's Activity view, Spuds: the wells the target's company group holds that were spudded since
+    2022, with spud date and (BC) rig release, drill days and depth (pages/operator_drilling.py)."""
+    from ..pages.operator_drilling import operator_drilling
+    group_name, codes = _target_codes(target)
+    return _json(request, {"target": target, "group_name": group_name, **operator_drilling(codes)})
+
+
 _area_cache = {}
 
 

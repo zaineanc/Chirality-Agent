@@ -674,7 +674,8 @@ def test_a_moves_assets_corroborate_it_from_the_licences(tmp_path, monkeypatch):
         assert wells_csv.startswith("Licence,UWI,Province,Surface location,Bottom-hole location (UWI)")
         assert "01-01-001-01W4" in wells_csv
         assert "100-1,09-09-009-09W4,01-01-001-01W4" in z.read("pipelines.csv").decode()
-    # the page's Assets filter: every move's wells with surface location and pipeline from / to, and per-move counts
+    # the page's Wells tab: every move's wells with surface location and how many pipelines are at it (one value per
+    # cell, 1NF: the pipelines themselves are the Pipelines tab's rows, joined by site), and per-move counts
     monkeypatch.setattr(A, "_cache", {})
     v = A.well_transfers()
     counts = dict(zip(v["counts"]["fields"], v["counts"]["rows"][0]))
@@ -683,13 +684,13 @@ def test_a_moves_assets_corroborate_it_from_the_licences(tmp_path, monkeypatch):
     rows = {r[f.index("licence_number")]: r for r in v["wells"]["rows"]}
     first = rows["0000001"]
     assert first[f.index("surface_location")] == "01-01-001-01W4"
-    assert (first[f.index("pipe_from")], first[f.index("pipe_to")]) == ("09-09-009-09W4", "01-01-001-01W4")
-    assert first[f.index("pipe_lines")] == "100-1" and first[f.index("pipe_count")] == 1
+    assert not {"pipe_from", "pipe_to", "pipe_lines"} & set(f), "no list columns"
+    assert first[f.index("pipe_count")] == 1
     assert rows["0000002"][f.index("pipe_count")] == 0 and v["total"] == 2 and not v["truncated"]
     assert A.well_transfers(["T999"])["total"] == 0, "a target with no moves gets none"
     csv = A.well_transfers_csv(["T002"])
     header = csv.splitlines()[0].split(",")
-    assert {"UWI", "Surface location", "Pipeline from", "Pipeline to"} <= set(header) and "09-09-009-09W4" in csv
+    assert {"UWI", "Surface location", "Pipelines at the site"} <= set(header) and "Pipeline from" not in header
 
 
 def test_uwis_are_written_and_located_from_their_16_characters():
@@ -744,22 +745,95 @@ def test_transfers_by_asset_type_tables(tmp_path, monkeypatch):
     with engine.begin() as conn:
         conn.execute(insert(db.facility_operator_history), [history("T001", "2010-01", "2024-04"),
                                                             history("T002", "2024-05", None)])
-        conn.execute(insert(db.well_infrastructure), [{"well_id": "ABWI100010100101W400", "province": "AB",
-                                                       "licence_number": "0000001", "licensee_ba": "T002",
-                                                       "linked_facility_id": "ABBT0000001"}])
-        conn.execute(insert(db.well_locations), [{"province": "AB", "licence_number": "0000001",
-                                                  "surface_location": "01-01-001-01W4"}])
+        # two moved wells, one at each end of the same pipeline
+        conn.execute(insert(db.well_infrastructure), [
+            {"well_id": "ABWI100010100101W400", "province": "AB", "licence_number": "0000001", "licensee_ba": "T002",
+             "linked_facility_id": "ABBT0000001"},
+            {"well_id": "ABWI100090900909W400", "province": "AB", "licence_number": "0000009", "licensee_ba": "T002",
+             "linked_facility_id": "ABBT0000001"}])
+        conn.execute(insert(db.well_locations), [
+            {"province": "AB", "licence_number": "0000001", "surface_location": "01-01-001-01W4"},
+            {"province": "AB", "licence_number": "0000009", "surface_location": "09-09-009-09W4"}])
         conn.execute(insert(db.ab_pipelines), [
             {"segment_id": "1", "licence_line": "100-1", "from_location": "09-09-009-09W4", "to_location": "01-01-001-01W4",
              "status": "Operating", "operator_ba": "T002"}])
         conn.execute(insert(db.business_associates), [{"ba_code": "T002", "province": "AB", "legal_name": "BUYER LTD."}])
     fac = A.asset_transfers("facilities")
     row = dict(zip(fac["rows"]["fields"], fac["rows"]["rows"][0]))
-    assert (row["facility_id"], row["wells"], row["operator_now"], row["side"]) == ("ABBT0000001", 1, "BUYER LTD.", "Buyer")
+    assert (row["facility_id"], row["wells"], row["operator_now"], row["side"]) == ("ABBT0000001", 2, "BUYER LTD.", "Buyer")
     pipes = A.asset_transfers("pipelines", ["T002"])
-    line = dict(zip(pipes["rows"]["fields"], pipes["rows"]["rows"][0]))
-    assert (line["licence_line"], line["from_location"], line["site"], line["side"]) == (
-        "100-1", "09-09-009-09W4", "01-01-001-01W4", "Buyer")
+    lines = [dict(zip(pipes["rows"]["fields"], r)) for r in pipes["rows"]["rows"]]
+    # one row per move, well site and line (1NF): the line touches both moved wells' sites, so each well joins to it
+    assert sorted(x["site"] for x in lines) == ["01-01-001-01W4", "09-09-009-09W4"]
+    assert {(x["licence_line"], x["from_location"], x["side"]) for x in lines} == {("100-1", "09-09-009-09W4", "Buyer")}
     assert A.asset_transfers("pipelines", ["T999"])["total"] == 0
     assert A.asset_transfers_csv("facilities").startswith("Month,Seller BA,Seller,Buyer BA,Buyer,Province,Facility")
     assert "Pipeline from,Pipeline to,Well site matched" in A.asset_transfers_csv("pipelines")
+
+
+def test_the_update_stores_transfer_wells_and_pipelines(tmp_path, monkeypatch):
+    """Step 4 stores the Transfers page's wells and pipelines as tables (well_transfers, transfer_pipelines); the app
+    then reads them instead of working them out, with the same rows and counts; an export holds the pipelines."""
+    from sqlalchemy import insert, select, func
+    from backend import db
+    from backend.app.pages import acquisitions as A
+    from backend.pipeline.step4_summaries import transfer_assets
+    from backend.pipeline.step6_exports import completions as C
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'stored.db').as_posix()}")
+    monkeypatch.setattr(A, "get_engine", lambda: engine)
+    monkeypatch.setattr(transfer_assets, "get_engine", lambda: engine)
+    monkeypatch.setattr(A, "_cache", {})
+    history = lambda ba, start, end: {"facility_id": "ABBT0000001", "province": "AB", "facility_subtype_desc": "BATTERY",
+                                      "facility_name": "Battery 1", "operator_ba": ba, "start_month": start, "end_month": end}
+    with engine.begin() as conn:
+        conn.execute(insert(db.facility_operator_history), [history("T001", "2010-01", "2024-04"),
+                                                            history("T002", "2024-05", None)])
+        conn.execute(insert(db.well_infrastructure), [
+            {"well_id": "ABWI100010100101W400", "province": "AB", "licence_number": "0000001", "licensee_ba": "T002",
+             "linked_facility_id": "ABBT0000001"},
+            {"well_id": "ABWI100090900909W400", "province": "AB", "licence_number": "0000009", "licensee_ba": "T002",
+             "linked_facility_id": "ABBT0000001"}])
+        conn.execute(insert(db.well_locations), [
+            {"province": "AB", "licence_number": "0000001", "surface_location": "01-01-001-01W4"},
+            {"province": "AB", "licence_number": "0000009", "surface_location": "09-09-009-09W4"}])
+        conn.execute(insert(db.ab_pipelines), [
+            {"segment_id": "1", "licence_line": "100-1", "from_location": "09-09-009-09W4", "to_location": "01-01-001-01W4",
+             "status": "Operating", "operator_ba": "T002"}])
+        conn.execute(insert(db.business_associates), [{"ba_code": "T002", "province": "AB", "legal_name": "BUYER LTD."}])
+        conn.execute(insert(db.loads).values(source="facility_transfers", unit="table", rows=1,
+                                             loaded_at="2026-12-01T10:00:00"))
+    computed = A.well_transfers()
+    computed_pipes = A.asset_transfers("pipelines")
+
+    assert transfer_assets.build_transfer_assets() == (2, 2)
+    with engine.connect() as conn:
+        assert conn.execute(select(func.count()).select_from(db.well_transfers)).scalar() == 2
+        assert conn.execute(select(func.count()).select_from(db.transfer_pipelines)).scalar() == 2
+
+    # from now on the app reads the stored tables: working them out again would fail
+    def no_compute(*args):
+        raise AssertionError("worked out again instead of read")
+    monkeypatch.setattr(A, "_compute_well_transfers", no_compute)
+    monkeypatch.setattr(A, "_compute_transfer_pipelines", no_compute)
+    A._cache.clear()
+    stored = A.well_transfers()
+    assert stored["wells"] == computed["wells"] and stored["counts"] == computed["counts"]
+    assert A.asset_transfers("pipelines") == computed_pipes
+    assert A.asset_transfers("facilities")["total"] == 1
+
+    # a newer facility_transfers build than the stored tables: they're stale, so the app works the rows out again
+    with engine.begin() as conn:
+        conn.execute(db.loads.update().where(db.loads.c.source == "facility_transfers")
+                     .values(loaded_at="2099-01-01T00:00:00"))
+    A._cache.clear()
+    try:
+        A.well_transfers()
+        raise RuntimeError("expected the stale tables to be ignored")
+    except AssertionError:
+        pass
+
+    monkeypatch.setattr(C.S, "get_engine", lambda: engine)
+    pipes = C.transfer_pipelines()
+    assert list(pipes.columns) == A.PIPE_TRANSFER_FIELDS and len(pipes) == 2
+    wells = C.well_transfers()
+    assert list(wells.columns) == A.WELL_TRANSFER_FIELDS and len(wells) == 2
