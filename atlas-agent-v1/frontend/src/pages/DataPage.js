@@ -16,8 +16,8 @@ import { itemRows } from "../utils/itemRows";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../components/data/units";
 import { getProduction, getAreas, getFracs, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
 import { namedRows } from "../utils/rows";
-import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
-import { ChartLine, MapPin, Table2, X } from "lucide-react";
+import { C, FONT_DISPLAY, R, ui, styleIf } from "../styles/theme";
+import { ChartLine, MapPin, PanelLeftClose, PanelLeftOpen, Table2, X } from "lucide-react";
 import Icon from "../components/common/Icon";
 import InfoTip from "../components/common/InfoTip";
 
@@ -79,6 +79,8 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   const phone = useMediaQuery(PHONE);
   const [target, setTarget] = useRemembered("atlas.data.operator", "");
   const [view, setView] = useRemembered("atlas.data.view", "summary");
+  // the views list (desktop): it floats over the stage, whose contents keep the whole width
+  const [railOpen, setRailOpen] = useRemembered("atlas.data.rail", false);
   const [province, setProvince] = useState("All");
   const [rate, setRate] = useState("day");
   const [range, setRange] = useState({ preset: "all" });  // a preset, or {first, last} months picked with the brush
@@ -301,7 +303,12 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   let bodyLayout = s.body;
   if (phone) bodyLayout = s.bodyPhone;
   let bodyOpacity = 1;
-  if (loading) bodyOpacity = 0.5;  // dimmed while another operator loads
+  if (loading) bodyOpacity = 0.5;
+  let foldIcon = PanelLeftOpen, foldTitle = "Show the views list";
+  if (railOpen) {
+    foldIcon = PanelLeftClose;
+    foldTitle = "Hide the views list";
+  }  // dimmed while another operator loads
   let inProvince = "";
   if (province !== "All") inProvince = ` in ${PROVINCES[province]}`;
   let itemKind = "Facility";
@@ -408,28 +415,13 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
           {phone && (
             <ViewList views={views.map(v => ({ key: v.key, label: v.label }))} value={current.key} onChange={setView} horizontal />
           )}
-          {!phone && (
-            <aside style={s.rail}>
-              {item && (
-                <div style={s.item}>
-                  <div style={s.itemName}>{itemName}</div>
-                  <div style={s.itemSub}>{itemKind} · {itemDetail?.label || item.id}</div>
-                  <button type="button" style={{ ...ui.linkBtn, alignSelf: "flex-start" }} onClick={closeItem}>Back to {target}</button>
-                </div>
-              )}
-              {!item && (  // the company group (when it isn't the operator's own name) over its BA codes
-                <div style={s.whoText}>
-                  {group && <div style={s.whoGroup}>{group}</div>}
-                  <div>{codes} {codesLabel}</div>
-                </div>
-              )}
-              <ViewList views={views.map(v => ({ key: v.key, label: v.label, ...v.rail }))} value={current.key}
-                onChange={setView} />
-            </aside>
-          )}
-
           <section id="data-stage" className="rail-stage" role="tabpanel" aria-label={current.label} style={s.stage}>
             <div className="stage-head" style={s.stageHead}>
+              {!phone && (
+                <button type="button" style={styleIf(s.fold, railOpen, ui.chipOn)} onClick={() => setRailOpen(!railOpen)}
+                  title={foldTitle} aria-expanded={railOpen} aria-pressed={railOpen}>
+                  <Icon as={foldIcon} size={16} />Views</button>
+              )}
               <h1 style={s.title}>{current.label}</h1>
               <div className="stage-controls" style={s.headControls}>
                 {(current.controls || []).map(c => (
@@ -452,27 +444,48 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
               )}
             </div>
 
-            <StatTiles tiles={current.kpis} />
+            <div style={s.stageBody}>
+              <StatTiles tiles={current.kpis} />
 
-            {!asTable && current.legend?.length > 0 && (
-              <div style={s.legend}>
-                {current.legend.map(x => (
-                  <span key={x.label} style={s.legendItem}><span style={lineKeyStyle(x)} />{x.label}</span>
-                ))}
+              {!asTable && current.legend?.length > 0 && (
+                <div style={s.legend}>
+                  {current.legend.map(x => (
+                    <span key={x.label} style={s.legendItem}><span style={lineKeyStyle(x)} />{x.label}</span>
+                  ))}
+                </div>
+              )}
+
+              <div ref={canvasRef} style={canvasStyle}>
+                {canvas}
               </div>
-            )}
 
-            <div ref={canvasRef} style={canvasStyle}>
-              {canvas}
-            </div>
-
-            <div style={s.rangeRow}>
-              <Chips options={RANGES.map(([key, label]) => [key, label])} value={rangeKey}
-                onChange={preset => setRange({ preset })} />
-              <RangeBrush months={rows.map(r => r.month)} values={brushValues} from={startAt} to={end}
-                onChange={pickMonths} />
-              <span style={s.rangeText}>{monthLabel(months[0])} – {monthLabel(months[months.length - 1])}
-                <span style={s.rangeCount}> · {months.length} mo</span></span>
+              <div style={s.rangeRow}>
+                <Chips options={RANGES.map(([key, label]) => [key, label])} value={rangeKey}
+                  onChange={preset => setRange({ preset })} />
+                <RangeBrush months={rows.map(r => r.month)} values={brushValues} from={startAt} to={end}
+                  onChange={pickMonths} />
+                <span style={s.rangeText}>{monthLabel(months[0])} – {monthLabel(months[months.length - 1])}
+                  <span style={s.rangeCount}> · {months.length} mo</span></span>
+              </div>
+              {!phone && railOpen && (
+                <aside style={s.rail} onKeyDown={e => { if (e.key === "Escape") setRailOpen(false); }}>
+                  {item && (
+                    <div style={s.item}>
+                      <div style={s.itemName}>{itemName}</div>
+                      <div style={s.itemSub}>{itemKind} · {itemDetail?.label || item.id}</div>
+                      <button type="button" style={{ ...ui.linkBtn, alignSelf: "flex-start" }} onClick={closeItem}>Back to {target}</button>
+                    </div>
+                  )}
+                  {!item && (  // the company group (when it isn't the operator's own name) over its BA codes
+                    <div style={s.whoText}>
+                      {group && <div style={s.whoGroup}>{group}</div>}
+                      <div>{codes} {codesLabel}</div>
+                    </div>
+                  )}
+                  <ViewList views={views.map(v => ({ key: v.key, label: v.label, ...v.rail }))} value={current.key}
+                    onChange={setView} />
+                </aside>
+              )}
             </div>
           </section>
         </div>
@@ -508,13 +521,13 @@ const s = {
   page: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
   pagePhone: { display: "flex", flexDirection: "column" },
   bar: { background: C.bg, borderBottom: `1px solid ${C.line}` },
-  barInner: { maxWidth: 1480, margin: "0 auto", padding: "8px 24px 10px", display: "flex", flexWrap: "wrap",
+  barInner: { padding: "8px 24px 10px", display: "flex", flexWrap: "wrap",
               gap: "8px 24px", alignItems: "flex-end" },
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   who: { marginLeft: "auto", display: "flex", alignItems: "center", gap: 14, minWidth: 0 },
   whoText: { fontSize: 12, lineHeight: 1.5, color: C.muted, padding: "2px 12px 0" },
   whoGroup: { color: C.textSoft, fontWeight: 600, overflowWrap: "anywhere" },
-  noProduction: { width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px", display: "flex",
+  noProduction: { width: "100%", padding: "16px 24px", display: "flex",
                   flexDirection: "column", gap: 12, boxSizing: "border-box" },
   item: { display: "flex", flexDirection: "column", gap: 2, padding: "2px 12px 0", minWidth: 0 },
   itemName: { fontSize: 14, fontWeight: 600, color: C.text, overflowWrap: "anywhere" },
@@ -524,13 +537,18 @@ const s = {
   clearItem: { display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, flex: "none",
                border: `1px solid ${C.line}`, borderRadius: R.chip, background: C.raised, color: C.textSoft, cursor: "pointer" },
   exportButton: { padding: "6px 12px" },
-  body: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px 18px",
-          display: "grid", gridTemplateColumns: "264px minmax(0, 1fr)", gap: 16, transition: "opacity 120ms" },
+  body: { flex: 1, minHeight: 0, width: "100%", padding: "0 24px 18px", boxSizing: "border-box", display: "flex",
+          flexDirection: "column", transition: "opacity 120ms" },
   bodyPhone: { padding: "12px 12px 20px", display: "flex", flexDirection: "column", gap: 12 },
-  // the side list: level with the stage's first line (both start 16 px down)
-  rail: { display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflowY: "auto", paddingTop: 16 },
-  stage: { borderLeft: `1px solid ${C.line}`, padding: "16px 0 14px 24px", minHeight: 0, minWidth: 0,
-           display: "flex", flexDirection: "column", gap: 12 },
+  // the views list over the stage's contents: a floating panel along its left edge
+  rail: { position: "absolute", top: 0, left: 0, bottom: 0, zIndex: 6, width: 288, boxSizing: "border-box",
+          display: "flex", flexDirection: "column", gap: 12, overflowY: "auto", padding: "12px 10px",
+          background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.float, boxShadow: C.shadowFloat },
+  stage: { flex: 1, padding: "16px 0 14px", minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 },
+  // everything under the stage's head (the list floats over it)
+  stageBody: { position: "relative", flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 },
+  fold: { ...ui.chip, display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 12px", fontSize: 13.5, fontWeight: 600,
+          flex: "none" },
   // The title, the view's own picks (wrapping in their own box) and Chart / Table at the far right
   stageHead: { display: "flex", alignItems: "flex-start", gap: "8px 16px" },
   title: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 22, fontWeight: 700, color: C.text },

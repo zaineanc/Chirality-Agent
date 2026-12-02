@@ -308,6 +308,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .asset-row:hover { background: var(--hover); }
 .asset-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .bench-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* the Benchmarks dashboard's empty place for the next chart (components/benchmark/Dashboard.js) */
+.dash-slot:hover, .dash-slot[aria-expanded="true"] { border-color: var(--ink) !important; color: var(--ink) !important;
+  background: var(--hover) !important; }
+/* it stays put: none of the buttons' lift, shadow or press (the highlight above is its only answer) */
+.dash-slot, .dash-slot:not(:disabled):is(:hover, :focus-visible, :active) { transform: none !important;
+  box-shadow: none !important; filter: none !important; }
+.dash-slot:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* Phone: the top bar keeps only the sign-out button of the account badge (components/layout/TopNav.js) */
 @media (max-width: 860px) { .topnav-org { display: none; } }

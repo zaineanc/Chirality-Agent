@@ -1,11 +1,12 @@
-import React from "react";
+import React, { useCallback, useRef, useState } from "react";
 import TimeSeriesChart, { monthLabel, tickLabel } from "./TimeSeriesChart";
 import ColumnChart from "./ColumnChart";
 import BarList from "./BarList";
 import PieChart from "./PieChart";
-import KeyFigures, { MixBars } from "./KeyFigures";
+import { KpiCards, MixBars } from "./KeyFigures";
+import StatTiles from "./StatTiles";
 import { dealMarks } from "../../utils/deals";
-import { C, ui } from "../../styles/theme";
+import { C, R, ui } from "../../styles/theme";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, BLUE, AQUA, ORANGE, TOTAL, whole, signed, signedPct, compact, pctChange,
          boeOf, perRate, rangeRate, unitFor } from "./units";
 import { FileArchive } from "lucide-react";
@@ -171,22 +172,46 @@ function summary(ctx) {
     value: wellsValue,
     sub: wellsSub
   }];
-  // one well or facility: its own tiles instead of the operator's wells
-  let kpis = wellTiles;
+  // one well or facility: its own tiles over the cards; the operator's active wells are a segment under them
+  let kpis = [];
   if (ctx.item) kpis = itemTiles(ctx.item);
+  // the production lines over the range shown, under the cards
+  const lines = productionLines("production", rows, rate);
+  const trendSeries = lines.series.map(x => ({ ...x, values: x.values.slice(startAt, end + 1) }));
+  const trend = boxHeight => (
+    <TimeSeriesChart months={months} series={trendSeries} unit={lines.unit} formatValue={whole} formatEnd={compact}
+      yTitle={`Prod. (${lines.unit})`} height={boxHeight} />
+  );
   const liquids = mix[0].parts.slice(0, 2).reduce((t, p) => t + p.value, 0) / (mix[0].parts.reduce((t, p) => t + p.value, 0) || 1);
   return {
     key: "summary", label: "Summary",
     rail: { value: formatOrNull(total.latest, whole), sub: `${total.unit} · ${lastMonth(ctx)}` },
     kpis, flow: true,
     render: height => {
-      // in the stage it scrolls inside the height given; on a phone (no height) it takes its own
+      // the product cards fill the height given, the active wells and the mix in their own segments under them; on a
+      // phone (no height) it takes its own
       let style = s.summary;
-      if (height) style = { ...s.summary, height, overflowY: "auto" };
+      if (height) style = { ...s.summary, height };
       return (
         <div style={style}>
-          <KeyFigures rows={figures} columns={{ latest: lastMonth(ctx) }} />
-          <MixBars title={`Mix (boe) · liquids ${(liquids * 100).toFixed(0)}% · ${lastMonth(ctx)}`} bars={mix} />
+          <KpiCards rows={figures} month={lastMonth(ctx)} phone={!height} />
+          <div style={s.summaryFoot}>
+            {!ctx.item && <section style={s.segment} aria-label="Active wells"><StatTiles tiles={wellTiles} /></section>}
+            <section style={{ ...s.segment, ...s.segmentWide }} aria-label="Mix">
+              <MixBars plain title={`Mix (boe) · liquids ${(liquids * 100).toFixed(0)}% · ${lastMonth(ctx)}`} bars={mix} />
+            </section>
+          </div>
+          <section style={{ ...s.segment, ...s.trendSegment }} aria-label="Production">
+            <div style={s.trendHead}>
+              <span style={ui.label}>Production</span>
+              <span style={s.trendLegend}>
+                {trendSeries.map(x => (
+                  <span key={x.key} style={s.trendKey}><span style={{ ...s.trendSwatch, background: x.color }} />{x.label}</span>
+                ))}
+              </span>
+            </div>
+            <FillHeight fixed={!height} draw={trend} />
+          </section>
         </div>
       );
     },
@@ -201,6 +226,24 @@ function summary(ctx) {
       ]
     }
   };
+}
+
+// A chart as tall as the room its box leaves (`draw(height)`); a fixed 260 px when the page takes its own height (phone)
+function FillHeight({ fixed, draw }) {
+  const [boxHeight, setBoxHeight] = useState(0);
+  const observer = useRef(null);
+  const ref = useCallback(node => {
+    observer.current?.disconnect();
+    if (!node) return;
+    observer.current = new ResizeObserver(([e]) => setBoxHeight(Math.floor(e.contentRect.height)));
+    observer.current.observe(node);
+  }, []);
+  if (fixed) return draw(260);
+  return (
+    <div ref={ref} style={s.fill}>
+      {boxHeight > 120 && draw(boxHeight)}
+    </div>
+  );
 }
 
 // A well's or facility's own tiles on the Summary: its status, its operator, and where it produces from (a well) or what
@@ -722,7 +765,17 @@ export const VIEWS = [summary, production, areas, water, flaring, activity, frac
 export const ITEM_VIEWS = [summary, production, water, flaring];
 
 const s = {
-  summary: { color: C.textSoft },
+  summary: { display: "flex", flexDirection: "column", gap: 12, minHeight: 0, color: C.textSoft },
+  summaryFoot: { display: "flex", flexWrap: "wrap", gap: 12, flex: "none" },
+  segment: { padding: "12px 14px", border: `1px solid ${C.line}`, borderRadius: R.panel, background: C.surface, minWidth: 200 },
+  segmentWide: { flex: "1 1 420px", minWidth: 0 },
+  // the production chart takes whatever height the cards and segments leave
+  trendSegment: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 6 },
+  trendHead: { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "4px 16px" },
+  trendLegend: { display: "flex", flexWrap: "wrap", gap: "2px 14px" },
+  trendKey: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
+  trendSwatch: { width: 14, height: 2, flex: "none" },
+  fill: { flex: 1, minHeight: 0, minWidth: 0, overflow: "hidden" },
   areas: { display: "flex", flexWrap: "wrap", gap: 28, alignItems: "flex-start", minWidth: 0 },  // narrow: the bars go under
   pie: { flex: "0 0 280px", maxWidth: "100%", minWidth: 0 },
   bars: { flex: "1 1 320px", minWidth: 0, overflow: "hidden" }  // a block: the key figures keep their height and the summary scrolls as one

@@ -4,12 +4,12 @@
 //   analyze   — operator transfers (Transfers), incidents;
 //   produce   — something to take away (exports);
 //   reference — where the data comes from (Sources).
-// `path` is the part after "#/" in the address ("" = Home, the page the app opens on); `icon` the small glyph before
-// the label in the top bar (lucide-react; left out on narrow screens, global.css .topnav-icon).
+// `path` is the part after "#/" in the address ("" = Home, labelled Map, the page the app opens on); `icon` the small
+// glyph before the label in the top bar (lucide-react; left out on narrow screens, global.css .topnav-icon).
 import { ArrowLeftRight, Building2, ChartColumn, Database, Download, Map, Share2, TriangleAlert } from "lucide-react";
 
 export const PAGES = [
-  { key: "home", label: "Home", path: "", group: "explore", icon: Map },
+  { key: "home", label: "Map", path: "", group: "explore", icon: Map },
   { key: "data", label: "Operators", path: "data", group: "explore", icon: Building2 },
   { key: "benchmarks", label: "Benchmarks", path: "benchmarks", group: "peers", icon: ChartColumn },
   { key: "shared", label: "Shared", path: "shared", group: "peers", icon: Share2 },

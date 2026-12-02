@@ -816,8 +816,9 @@ need a `RUN_LABELS` entry.
   Fracs view and Exports groups, frac chemicals in the data table), `backend/pipeline/README.md` (the log, completions.py).
 
 - 2026-12-02: **Light mode darker** (user): stronger light tokens (lines, column rules, header bands, grid, axes, muted
-  and secondary text, control borders, peer marks); the top bar and Home's side rail take the dark colours in both themes
-  (`.dark-chrome` in tokens.css, on TopNav's header and SideNav's nav). Operators' "prelim." badge removed.
+  and secondary text, control borders, peer marks); the top bar takes the dark colours in both themes (`.dark-chrome` in
+  tokens.css, on TopNav's header; Home's side rail had it too, then went back to light at the user's request).
+  Operators' "prelim." badge removed. The top bar's Home link is labelled **Map** (page key and `#/` unchanged).
 - 2026-12-02: **Benchmarks Dashboard** (user; spec `docs/superpowers/specs/2026-12-02-benchmark-dashboard-design.md`,
   on disk only): the rail's first view; up to 6 tiles (`components/benchmark/Dashboard.js`, 3 x 2 on one screen,
   stacked on a phone), each a metric + chart (or Ranking) following the bar; a tile's name opens its full view; Add
@@ -825,6 +826,22 @@ need a `RUN_LABELS` entry.
   per account at every change: `/data/bench-dashboard` GET / PUT / DELETE (`app/pages/dashboards.py`,
   `dashboards.json` beside the SQLite file). Charts drawn by `components/benchmark/benchChart.js` (shared with the
   full view). Tests `tests/test_bench_dashboard.py`.
+  Then (user): tiles move by their grip (drag on a desktop, arrow keys; ↑ ↓ buttons on a phone; hidden tiles keep their
+  place); the Benchmarks views list is a **"Views" button** (ink when open) beside the title opening the list as a
+  floating panel over the charts (they keep their size; Esc closes; remembered `atlas.bench.rail`, closed by default);
+  the stage takes the page's whole width on a desktop (an exception to the 264 px side-list layout).
+  Then **the next chart's place** (user): while under 6 tiles the grid ends in a dashed box with "+ Add" (`.dash-slot`;
+  the whole stage when empty) opening the same picker as the Add button (`AddPicker`, centred on the box, kept inside
+  the window).
+- 2026-12-02: **Operators: Views overlay and Summary cards** (user). The views list is a "Views" button before the title
+  (remembered `atlas.data.rail`, closed by default) opening it as a floating panel over the stage (Esc closes; the
+  contents keep their size); the page takes the window's whole width (no 1,480 px cap). Summary = `KpiCards`
+  (`KeyFigures.js`): one bordered card per product (value, MoM / YoY / Avg strip; the trend line was removed at the
+  user's request), then Active wells and Mix as their own bordered segments, then a Production segment (Total / Oil /
+  Condensate / Gas over the range, `FillHeight` in views.js) filling the rest of the screen (260 px on a phone);
+  Benchmarks' Overview and Ranking take the stage's height (`height` prop: rows share it, a Ranking row up to 64 px)
+  and the Box chart's rows grow to 72 px (box, whiskers and median scale with the row, `BH`); one card per row on a phone. The old KeyFigures
+  table is gone.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

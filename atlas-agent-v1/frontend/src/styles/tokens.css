@@ -80,7 +80,7 @@
   --horizon-detail: rgba(21, 25, 30, 0.42);
 }
 
-/* .dark-chrome: the top bar and Home's side rail take the dark colours in both themes (user, 2026-12-02) */
+/* .dark-chrome: the top bar takes the dark colours in both themes (user, 2026-12-02; the map's side rail went back to light) */
 :root[data-theme="dark"], .dark-chrome {
   color-scheme: dark;
   --surface-ground: #1b1e22;

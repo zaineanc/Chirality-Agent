@@ -128,9 +128,10 @@ export function OperatorRanges({ rows, peer, format, unit, better, name, height:
   if (wellMode) MARK = 18;
   const TOP = ZONES + MARK + 4, RIGHT = 76;
   const LABEL = YT + NUM + Math.min(190, Math.max(70, width * 0.28));   // the plot's left edge
-  // the rows share the room given, 18-36 px each
+  // the rows share the room given, 18-72 px each; the box, whiskers and median grow with the row (BH: half the box)
   let ROW = 30;
-  if (room) ROW = clamp(Math.floor((room - TOP - XT) / Math.max(1, rows.length)), 18, 36);
+  if (room) ROW = clamp(Math.floor((room - TOP - XT) / Math.max(1, rows.length)), 18, 72);
+  const BH = clamp(Math.round(ROW * 0.3), 6, 14);
   const values = rows.flatMap(r => [r[8] ?? r[2], r[9] ?? r[4]]).concat([peer.p25, peer.p75, mark]).filter(v => v != null);
   const plotW = Math.max(40, width - LABEL - RIGHT);
   const low = Math.min(0, ...values), high = Math.max(...values);
@@ -201,10 +202,10 @@ export function OperatorRanges({ rows, peer, format, unit, better, name, height:
                 <text x={LABEL - 8} y={y + 4} fill={look.label} fontSize="12.5" fontWeight={look.weight}
                   textAnchor="end">{fit(label, LABEL - 12 - NUM - YT, look.perChar)}</text>
                 {p10 != null && <line x1={x(p10)} x2={x(p90)} y1={y} y2={y} stroke={colour} strokeWidth="1.5" />}
-                {p10 != null && [p10, p90].map((v, k) => <line key={k} x1={x(v)} x2={x(v)} y1={y - 5} y2={y + 5} stroke={colour} strokeWidth="1.5" />)}
-                <rect x={x(p25)} y={y - Math.min(8, ROW / 2 - 3)} width={Math.max(2, x(p75) - x(p25))} height={Math.min(16, ROW - 6)} rx="2" fill={colour}
+                {p10 != null && [p10, p90].map((v, k) => <line key={k} x1={x(v)} x2={x(v)} y1={y - BH + 2} y2={y + BH - 2} stroke={colour} strokeWidth="1.5" />)}
+                <rect x={x(p25)} y={y - BH} width={Math.max(2, x(p75) - x(p25))} height={BH * 2} rx="2" fill={colour}
                   fillOpacity={boxOpacity} stroke={colour} strokeWidth="1" />
-                <line x1={x(med)} x2={x(med)} y1={y - 9} y2={y + 9} stroke={look.label} strokeWidth="2.5" />
+                <line x1={x(med)} x2={x(med)} y1={y - BH - 1} y2={y + BH + 1} stroke={look.label} strokeWidth="2.5" />
                 <text x={x(Math.max(p90 ?? p75, med)) + 10} y={y + 4} fill={look.figure} fontSize="12"
                   fontWeight={look.weight}>
                   {format(med)}

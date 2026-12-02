@@ -60,12 +60,22 @@ function MetricCells({ r, rank, phone }) {
   );
 }
 
-export default function MetricsTable({ rows, operator, onOpen, phone, ownLabel = "Own" }) {
+export default function MetricsTable({ rows, operator, onOpen, phone, ownLabel = "Own", height }) {
   const groups = [...new Set(rows.map(r => r.group))];
   let rowStyle = { ...s.mrow, ...s.body };
   if (phone) rowStyle = s.card;
+  // given a height (desktop), the rows share it: each group grows by its row count, each row fills its share
+  let wrapStyle = s.tableWrap;
+  if (height) {
+    wrapStyle = { ...s.tableWrap, height };
+    rowStyle = { ...rowStyle, ...s.grow };
+  }
+  const groupStyle = group => {
+    if (!height) return s.group;
+    return { ...s.group, flex: `${rows.filter(r => r.group === group).length} 1 0`, minHeight: 0 };
+  };
   return (
-    <div style={s.tableWrap} className="atlas-table" role="table" aria-label={`${operator}: metrics`}>
+    <div style={wrapStyle} className="atlas-table" role="table" aria-label={`${operator}: metrics`}>
       {!phone && (
         <div role="row" style={{ ...s.mrow, ...s.head }}>
           <span role="columnheader">Metric</span>
@@ -76,7 +86,7 @@ export default function MetricsTable({ rows, operator, onOpen, phone, ownLabel =
         </div>
       )}
       {groups.map(group => (
-        <div key={group} role="rowgroup" style={s.group}>
+        <div key={group} role="rowgroup" style={groupStyle(group)}>
           <div role="row" style={s.groupHead}><span role="rowheader">{group}</span></div>
           {rows.filter(r => r.group === group).map(r => {
             let rank = "—";
@@ -111,8 +121,9 @@ function OverallCell({ r, phone }) {
 }
 
 // One operator's row; the chosen operator (mine) is highlighted, bold and shown under its own name when one is given
-function LeagueRow({ r, groups, columns, phone, name }) {
+function LeagueRow({ r, groups, columns, phone, name, grow }) {
   let rowStyle = { ...s.row, ...s.leagueRow, gridTemplateColumns: columns };
+  if (grow) rowStyle = { ...rowStyle, ...s.grow };
   let fontWeight = 500;
   let shownName = r.operator;
   if (r.mine) {
@@ -138,7 +149,7 @@ function LeagueRow({ r, groups, columns, phone, name }) {
   );
 }
 
-export function LeagueTable({ league, phone, name }) {
+export function LeagueTable({ league, phone, name, height }) {
   let columns = `44px minmax(160px, 1.6fr) 70px ${league.groups.map(() => "92px").join(" ")} minmax(140px, 1.2fr) 60px`;
   let overallHeadStyle;
   if (phone) {
@@ -146,7 +157,7 @@ export function LeagueTable({ league, phone, name }) {
     overallHeadStyle = s.num;
   }
   return (
-    <div style={s.wrap} role="table" aria-label="Operators ranked on every ranked metric">
+    <div style={wrapOf(height)} role="table" aria-label="Operators ranked on every ranked metric">
       <div role="row" style={{ ...s.row, ...s.head, gridTemplateColumns: columns }}>
         <span role="columnheader" style={s.num}>Rank</span>
         <span role="columnheader">Operator</span>
@@ -156,10 +167,16 @@ export function LeagueTable({ league, phone, name }) {
         <span role="columnheader">Q</span>
       </div>
       {league.rows.map(r => (
-        <LeagueRow key={r.operator} r={r} groups={league.groups} columns={columns} phone={phone} name={name} />
+        <LeagueRow key={r.operator} r={r} groups={league.groups} columns={columns} phone={phone} name={name} grow={!!height} />
       ))}
     </div>
   );
+}
+
+// The table as tall as the room given (desktop: its rows share it), else its own height
+function wrapOf(height) {
+  if (height) return { ...s.wrap, height };
+  return s.wrap;
 }
 
 const COLUMNS = "minmax(180px, 1.6fr) 100px 100px minmax(170px, 1.4fr) 70px 70px";
@@ -194,6 +211,8 @@ const s = {
           border: "none", borderRadius: R.control + 2, padding: "10px 12px", fontFamily: "inherit", color: C.text, cursor: "pointer" },
   cardTop: { display: "flex", justifyContent: "space-between", gap: 10, fontSize: 13.5 },
   cardFigures: { display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline", fontSize: 13.5 },
+  // a row sharing the table's height (up to 64 px, so a short list stays readable)
+  grow: { flex: "1 1 0", maxHeight: 64 },
   leagueRow: { minHeight: 32, fontSize: 13.5, color: C.text, borderRadius: R.control },
   mine: { background: tint(C.subject, 14) },
   scoreCell: { display: "flex", alignItems: "center", gap: 10 },

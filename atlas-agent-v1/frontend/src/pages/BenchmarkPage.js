@@ -13,12 +13,12 @@ import Icon from "../components/common/Icon";
 import BenchmarkGuide from "../components/benchmark/BenchmarkGuide";
 import BenchmarkRail from "../components/benchmark/BenchmarkRail";
 import { Chips, MapButton, LegendKey, Help, barButton } from "../components/benchmark/BenchmarkControls";
-import { BookOpen } from "lucide-react";
+import { BookOpen, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { getBcBenchmark, getMapSearch, getBenchDashboard, saveBenchDashboard, resetBenchDashboard } from "../api/client";
 import { toast } from "sonner";
-import { C, FONT_DISPLAY, ui } from "../styles/theme";
+import { C, FONT_DISPLAY, R, ui, styleIf } from "../styles/theme";
 
 // Benchmarks (Rushmore-style, docs/research/2026-11-13-bc-drilling-completions-benchmark.md; every number from
 // /data/bc-benchmark). One screen on a desktop, nothing to scroll:
@@ -61,6 +61,8 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const [tiles, setTiles] = useState(null);         // the account's dashboard (null while it loads)
   const [chart, setChart] = useRemembered("atlas.bench.chart", "box");
   const [xKey, setXKey] = useRemembered("atlas.bench.x", "treated_m");
+  // the views list (desktop): it floats over the stage's charts, which keep their size
+  const [railOpen, setRailOpen] = useRemembered("atlas.bench.rail", false);
   const [asTable, setAsTable] = useState(false);
   const [formation, setFormation] = useState(null);   // null = the operator's most common
   const [field, setField] = useState("");
@@ -363,11 +365,19 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
     }
   }
 
-  let pageStyle = s.page, bodyStyle = s.body, headRightStyle = s.headRight;
+  // a desktop's stage takes the whole width; the views list floats over its charts when open (a phone keeps its row)
+  let pageStyle = s.page, bodyStyle = s.body, headRightStyle = s.headRight, stageStyle = s.stage;
   if (phone) {
     pageStyle = s.pagePhone;
     bodyStyle = s.bodyPhone;
     headRightStyle = s.headRightPhone;
+    stageStyle = s.stagePhone;
+  }
+  const listOpen = railOpen && !phone;
+  let foldIcon = PanelLeftOpen, foldTitle = "Show the views list";
+  if (listOpen) {
+    foldIcon = PanelLeftClose;
+    foldTitle = "Hide the views list";
   }
   let bodyOpacity = 1;
   if (loading) bodyOpacity = 0.55;   // the last result stays, dimmed, while the next one loads
@@ -400,8 +410,12 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   if (phone) {
     viewPicker = <ViewList horizontal views={rail.map(v => ({ key: v.key, label: v.label }))} value={viewKey}
       onChange={setMetric} controls="bench-stage" label="Views" />;
-  } else {
-    viewPicker = <BenchmarkRail rows={rail} value={viewKey} onChange={setMetric} />;
+  } else if (listOpen) {
+    viewPicker = (
+      <div style={s.railFloat} onKeyDown={e => { if (e.key === "Escape") setRailOpen(false); }}>
+        <BenchmarkRail rows={rail} value={viewKey} onChange={setMetric} />
+      </div>
+    );
   }
   // the stage: the open view as a table when asked (and it has one), else the Ranking, the Overview or the chart
   let stageContent = chartEl;
@@ -417,11 +431,16 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
         league={league} hasLeague={hasLeague} phone={phone} height={Math.max(360, canvas.height)} onOpen={openTile} />;
     }
   } else if (mode === LEAGUE) {
-    stageContent = <LeagueTable league={league} phone={phone} name={shown} />;
+    let fill;   // desktop: the table fills the stage's height
+    if (!phone && canvas.height > 200) fill = canvas.height - 8;
+    stageContent = <LeagueTable league={league} phone={phone} name={shown} height={fill} />;
   } else if (mode === OVERVIEW) {
     let ownLabel = "Own";
     if (W) ownLabel = "Well";
-    stageContent = <MetricsTable rows={cards} operator={shown} onOpen={setMetric} phone={phone} ownLabel={ownLabel} />;
+    let fill;
+    if (!phone && canvas.height > 200) fill = canvas.height - 8;
+    stageContent = <MetricsTable rows={cards} operator={shown} onOpen={setMetric} phone={phone} ownLabel={ownLabel}
+      height={fill} />;
   }
 
   return (
@@ -483,10 +502,15 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
 
       {data && metrics.length > 0 && (
         <div style={{ ...bodyStyle, opacity: bodyOpacity }}>
-          {viewPicker}
+          {phone && viewPicker}
 
-          <section id="bench-stage" className="rail-stage" role="tabpanel" aria-label={viewName} style={s.stage}>
+          <section id="bench-stage" className="rail-stage" role="tabpanel" aria-label={viewName} style={stageStyle}>
             <div style={s.head}>
+              {!phone && (
+                <button type="button" style={styleIf(s.fold, listOpen, ui.chipOn)} onClick={() => setRailOpen(!railOpen)}
+                  title={foldTitle} aria-expanded={listOpen} aria-pressed={listOpen}>
+                  <Icon as={foldIcon} size={16} />Views</button>
+              )}
               <h1 style={s.title}>{viewName}
                 {meta && (
                   <InfoTip label={`About ${meta.label}`}>
@@ -534,8 +558,11 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
                 ))}
               </div>
             )}
-            <div ref={canvasRef} style={s.canvas}>
-              {stageContent}
+            <div style={s.canvasWrap}>
+              <div ref={canvasRef} style={s.canvas}>
+                {stageContent}
+              </div>
+              {!phone && viewPicker}
             </div>
           </section>
         </div>
@@ -568,12 +595,18 @@ const s = {
   row: { display: "inline-flex", alignItems: "center", gap: 6 },
   anon: { ...ui.chip, ...ui.chipOn, padding: "3px 10px", fontSize: 12.5, fontWeight: 600, cursor: "default" },
   select: { ...ui.input, minWidth: 0, padding: "6px 10px", cursor: "pointer", maxWidth: "100%" },
-  body: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "12px 20px 14px", display: "grid",
-          gridTemplateColumns: "264px minmax(0, 1fr)", gap: 16, boxSizing: "border-box", transition: "opacity 120ms" },
+  body: { flex: 1, minHeight: 0, width: "100%", padding: "4px 20px 14px", display: "flex", flexDirection: "column",
+          boxSizing: "border-box", transition: "opacity 120ms" },
   bodyPhone: { padding: "10px 12px 18px", display: "flex", flexDirection: "column", gap: 10 },
-  stage: { borderLeft: `1px solid ${C.line}`, padding: "12px 0 12px 24px", minWidth: 0, minHeight: 0, display: "flex",
-           flexDirection: "column", gap: 8 },
+  stage: { flex: 1, padding: "12px 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 8 },
+  stagePhone: { padding: "12px 0", minWidth: 0, display: "flex", flexDirection: "column", gap: 8 },
+  // the views list over the charts: a floating panel along the stage's left edge
+  railFloat: { position: "absolute", top: 0, left: 0, bottom: 0, zIndex: 6, width: 288, boxSizing: "border-box",
+               padding: "8px 12px", overflowY: "auto", background: C.surface, border: `1px solid ${C.line}`,
+               borderRadius: R.float, boxShadow: C.shadowFloat },
   head: { display: "flex", alignItems: "center", gap: "8px 20px", flexWrap: "wrap" },
+  fold: { ...ui.chip, display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 12px", fontSize: 13.5, fontWeight: 600,
+          flex: "none" },
   title: { margin: 0, display: "inline-flex", alignItems: "center", gap: 6, fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 700,
            color: C.text },
   figures: { display: "flex", flexWrap: "wrap", gap: "4px 18px" },
@@ -584,5 +617,6 @@ const s = {
   headRightPhone: { width: "100%", minWidth: 0, display: "flex", flexWrap: "wrap", gap: "6px 12px", alignItems: "center" },
   legend: { display: "flex", flexWrap: "wrap", gap: "2px 16px" },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
+  canvasWrap: { position: "relative", flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column" },
   canvas: { flex: 1, minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden" }
 };

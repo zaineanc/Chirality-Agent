@@ -33,7 +33,7 @@ export default function SideNav({ items, active, onActive, panels, footer, compa
   };
   return (
     <>
-      <nav className={`${navClass} dark-chrome`} aria-label="Map panels">
+      <nav className={navClass} aria-label="Map panels">
         {items.filter(i => !i.bottom).map(item => (
           <PanelButton key={item.key} item={item} active={active} compact={compact} iconSize={iconSize} onClick={toggle} />
         ))}

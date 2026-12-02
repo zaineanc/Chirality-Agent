@@ -1,51 +1,40 @@
 import React from "react";
-import Sparkline from "./Sparkline";
-import { C, ui } from "../../styles/theme";
+import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
 import { whole, signed, signedPct, changeColor, changeGlyph } from "./units";
 
-// The key figures as one compact table: a row per product with the last month shown, its change vs the month before
-// and vs the same month a year earlier, the range's average and the range as a trend line. A change shows its
-// percentage; the absolute change is in its tooltip.
-//   columns: { latest }; rows: [{ key, label, unit, latest, latestSub, vsMonth: { pct, abs },
-//   vsYear: { pct, abs }, range, trend, trendMonths, upIsGood }]
 // A figure as a whole number, or a dash when there is none
 function wholeOrDash(v) {
   if (v == null) return "—";
   return whole(v);
 }
 
-export default function KeyFigures({ columns, rows }) {
+// The key figures as cards, one per product, side by side (one per row on a phone): the last month shown (and its
+// line under it), then MoM, YoY and the range's average as three segments. `month` names the last month shown.
+export function KpiCards({ rows, month, phone }) {
+  let gridStyle = { ...s.cards, gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))` };
+  if (phone) gridStyle = s.cardsPhone;
   return (
-    <div style={s.wrap}>
-      <table className="atlas-table" style={s.table}>
-        <thead>
-          <tr>
-            <th style={{ ...s.th, textAlign: "left" }} />
-            <th style={s.th}>{columns.latest}</th>
-            <th style={s.th}>MoM</th>
-            <th style={s.th}>YoY</th>
-            <th style={s.th}>Avg</th>
-            <th style={{ ...s.th, textAlign: "left" }}>Trend</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(r => (
-            <tr key={r.key}>
-              <td style={s.name}>{r.label}<span style={s.unit}>{r.unit}</span></td>
-              <td style={s.num}>
-                <span style={s.value}>{wholeOrDash(r.latest)}</span>
-                {r.latestSub && <span style={s.sub}>{r.latestSub}</span>}
-              </td>
-              <td style={s.num}><Change change={r.vsMonth} unit={r.unit} upIsGood={r.upIsGood} /></td>
-              <td style={s.num}><Change change={r.vsYear} unit={r.unit} upIsGood={r.upIsGood} /></td>
-              <td style={s.num}><span style={s.value}>{wholeOrDash(r.range)}</span></td>
-              <td style={s.spark}>
-                <Sparkline values={r.trend} months={r.trendMonths} average={r.range} format={v => `${whole(v)} ${r.unit}`} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div style={gridStyle}>
+      {rows.map(r => (
+        <section key={r.key} style={s.card} aria-label={r.label}>
+          <div style={s.cardHead}>
+            <span style={s.cardName}>{r.label}</span>
+            <span style={s.cardUnit}>{r.unit}</span>
+          </div>
+          <div>
+            <span style={s.cardValue}>{wholeOrDash(r.latest)}</span>
+            <span style={s.cardSub}>{r.latestSub || month}</span>
+          </div>
+          <div style={s.cardStats}>
+            <span style={s.cardStat}><span style={s.cardStatLabel}>MoM</span>
+              <Change change={r.vsMonth} unit={r.unit} upIsGood={r.upIsGood} /></span>
+            <span style={{ ...s.cardStat, ...s.cardStatRule }}><span style={s.cardStatLabel}>YoY</span>
+              <Change change={r.vsYear} unit={r.unit} upIsGood={r.upIsGood} /></span>
+            <span style={{ ...s.cardStat, ...s.cardStatRule }}><span style={s.cardStatLabel}>Avg</span>
+              <span style={s.pct}>{wholeOrDash(r.range)}</span></span>
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
@@ -65,9 +54,11 @@ function Change({ change, unit, upIsGood = true }) {
 // Shares of production as one bar per period, a segment per product (2px surface gap between segments); shares under
 // 1% get no segment
 //   bars: [{ label, parts: [{ key, label, value, color }] }]
-export function MixBars({ title, bars }) {
+export function MixBars({ title, bars, plain = false }) {
+  let mixStyle = s.mix;
+  if (plain) mixStyle = s.mixPlain;   // inside its own segment: no rule or gap above
   return (
-    <div style={s.mix}>
+    <div style={mixStyle}>
       {title && <div style={ui.label}>{title}</div>}
       {bars.map(bar => {
         const total = bar.parts.reduce((sum, p) => sum + Math.max(0, p.value), 0);
@@ -100,22 +91,28 @@ export function MixBars({ title, bars }) {
 }
 
 const s = {
-  wrap: { overflowX: "auto" },
-  table: { width: "100%", borderCollapse: "collapse", minWidth: 760 },
-  th: { ...ui.label, textAlign: "right", padding: "0 12px 8px", borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap",
-        verticalAlign: "bottom" },
-  name: { padding: "8px 12px", borderBottom: `1px solid ${C.raised}`, fontSize: 14, fontWeight: 700, color: C.text,
-          whiteSpace: "nowrap" },
-  unit: { display: "block", fontSize: 12, fontWeight: 400, color: C.muted },
-  num: { padding: "8px 12px", textAlign: "right", borderBottom: `1px solid ${C.raised}`, verticalAlign: "middle",
-         fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
-  value: { display: "block", fontSize: 17, fontWeight: 700, color: C.text },
-  sub: { display: "block", fontSize: 12, color: C.muted },
   pct: { fontSize: 15, fontWeight: 700, color: C.text, cursor: "default" },
   arrow: { fontSize: 11, marginRight: 4 },
   muted: { color: C.muted },
-  spark: { padding: "8px 12px 4px", borderBottom: `1px solid ${C.raised}`, verticalAlign: "middle" },
   mix: { display: "flex", flexDirection: "column", gap: 10, marginTop: 16, paddingTop: 14, borderTop: `1px solid ${C.line}` },
+  mixPlain: { display: "flex", flexDirection: "column", gap: 10 },
+  // KpiCards: each product its own bordered card (the user asked for clearly separate KPIs)
+  cards: { display: "grid", gap: 12 },
+  cardsPhone: { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 },
+  card: { display: "flex", flexDirection: "column", gap: 10, minWidth: 0, minHeight: 0, padding: "12px 14px",
+          border: `1px solid ${C.line}`, borderRadius: R.panel, background: C.surface },
+  cardHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, minWidth: 0 },
+  cardName: { fontSize: 14, fontWeight: 700, color: C.text },
+  cardUnit: { fontSize: 12, color: C.muted, whiteSpace: "nowrap" },
+  cardValue: { display: "block", fontFamily: FONT_DISPLAY, fontSize: 32, fontWeight: 700, color: C.text, lineHeight: 1.1,
+               fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+  cardSub: { display: "block", fontSize: 12, color: C.muted, marginTop: 2 },
+  cardStats: { display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", borderTop: `1px solid ${C.line}`,
+               padding: "8px 0 0" },
+  cardStat: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0, paddingLeft: 8, whiteSpace: "nowrap",
+              overflow: "hidden", fontVariantNumeric: "tabular-nums" },
+  cardStatRule: { borderLeft: `1px solid ${C.line}` },
+  cardStatLabel: { fontSize: 11, color: C.muted },
   mixRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 14px" },
   mixLabel: { fontSize: 13, color: C.textSoft, flex: "0 0 90px" },
   // Segments touch through a 2px gap in the panel colour, never a stroke
