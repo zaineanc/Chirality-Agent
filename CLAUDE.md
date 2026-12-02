@@ -842,8 +842,64 @@ need a `RUN_LABELS` entry.
   Benchmarks' Overview and Ranking take the stage's height (`height` prop: rows share it, a Ranking row up to 64 px)
   and the Box chart's rows grow to 72 px (box, whiskers and median scale with the row, `BH`); Shared, Transfers and
   Incidents lost their 1,480 px cap (the window's whole width), and Transfers' Timeline charts share the section's
-  height (`DealTimeline fill`: a target's production about 3 : 2 over its bought / sold columns); one card per row on a phone. The old KeyFigures
+  height (`DealTimeline fill`: a target's production about 3 : 2 over its bought / sold columns);
+- 2026-12-02: **Light mode "Slate frames"** (user picked option B of https://claude.ai/artifact/M7jHHrKhao6tVgQFRmoZyk):
+  light only, in `tokens.css` (`--band` #38414b, `--on-band`, `--plot` #f5f7fa under `:root:not([data-theme="dark"])`).
+  Side lists in the top bar's slate (`dark-chrome` on Operators' and Benchmarks' Views panels; `slate-rail dark-chrome`
+  on Sources' list); each view a `.frame` (slate edge, `--plot` inside) whose title row is a `.frame-band dark-chrome`
+  (Operators' and Benchmarks' stage, Dashboard tiles: `.frame frame-tile`); every `.atlas-table` header a slate band
+  with white text. The Map's side rail stays white (the user's earlier ask).
+  Then **reusable frames, nothing moves on a theme switch** (user): `components/layout/Frame.js` = `ViewFrame` (`full` a
+  page's stage, `tile` a dashboard tile; forwards its ref), `FrameBand` (the title row), `SlateRail` (`floating` for a
+  panel over the page). Geometry (edge, insets, band padding) is theme-independent CSS in global.css (`.frame*`,
+  `.slate-rail`); only colours change per theme: tokens.css `--band` / `--on-band` / `--plot` / `--frame-edge` on `:root`
+  and `:root[data-theme="dark"]` (kept outside the `.dark-chrome` block). Dark now shows a quiet band and edge. Use these
+  components for new views (no inline padding / border on a frame); checked: 0 elements move on Operators, Benchmarks, Sources.
+  Then **Shared, Transfers and Incidents take the same band** (user): each page is a `<ViewFrame full>` and its header
+  `<PageHeader band>` (title, its muted line beside it, controls at the right, in a `FrameBand`); their operator picker is
+  `OperatorSelect inline` (no label above, shorter select) so every band is 48 px tall on a desktop.
+  Then **Exports and Sources too** (user): both a `<ViewFrame full>` + `<PageHeader band>` (Sources' "Last update" in the
+  band), then a 264 px `SlateRail` (ViewList) beside the stage, 24 px apart, no width cap. Exports joined App's `fixed`
+  pages and became a side list: its groups in the rail (files, total size; remembered `atlas.exports.group`), the picked
+  group's exports in the stage, scrolling inside (`ExportRow`); a phone shows the groups as a row of tabs.
+- 2026-12-02: **Operators' Areas view cleaned up** (user: "visuals and numbers drifting in space"): every part in a
+  bordered segment like the Summary's: the figures strip (the view's `kpis` are now drawn inside it, `kpis: []`), then
+  **Share** (the pie with its legend beside it, `PieChart beside`) and **Ranking** (`BarList labelWidth={220}` on a wide
+  screen, so the bars start near the names); sizes from `AREA_FIGURES_H` / `AREA_SEGMENT_CHROME` / `AREA_ROW_H`.
+  **Pie slice labels have no halo** (every pie): plain text in the new `--on-series` token (white on light mode's
+  slices, #15191e on dark mode's lighter ones; `C.onSeries`).
+  Then **Top 5 over time** (user picked it from four offered: movers, concentration, by province not built): under
+  Share, a segment with one line per top-5 area (the pie's areas and colours) month by month over the range shown
+  (`areaMonthly` in views.js from the raw areas, passed as `ctx.areaRows`; avg boe/d = the month's boe ÷ its days), in a
+  `FillHeight` so it takes what the pie leaves (pie ~40 % of the column). PieChart's slice names now also stop short of
+  the circle's edge (a large slice's name used to run out of the pie).
+  Then **no jitter on hover** (user): the pie's readout line (hovered slice's name, value, share) had the pie column's
+  width follow its text, pushing the legend; now the pie column is exactly `size` wide and the readout is a fixed-width
+  line (cut with "…"), under the pie and legend together when `beside`. Checked: 12 hovers, 0 layout changes.
+  Then **the filters inside the window** (user): on a wide screen Operators' and Benchmarks' filter bar (`filterBar`,
+  `inStage`) sits inside the view's frame under its title band; above the page on a phone, while loading, or with no
+  view to show (so the operator can always be changed). Then **edge to edge** (user: "do not leave gaps"): the body has
+  no padding and the stage is `.frame frame-full` (light: no outer border, 24 px insets; dark: 24 px side padding). one card per row on a phone. The old KeyFigures
   table is gone.
+- 2026-12-02: **Well files as a tab; every well page always there; a Data filter** (user).
+  - The map's well Details panel puts its shared files on a **Files (n)** tab beside Details (`SubNav`, only when the well
+    has files). `WellFiles.js` exports `useWellFiles(id)` and draws one compact row per file: icon, a 2-line title, tags +
+    "type · org · date", and Table / Download icon buttons; type chips appear when the files are of 2+ types.
+  - **The well More details window always shows every page** (user: consistency; an exception to "no data, no option"):
+    sections take an `empty` text, which `withData` keeps and `Sections` shows when `size` is 0 (Drilling, Casing,
+    Completion & results, Site facilities, Incidents ≤1 km). Charts are always there (`chartsEmpty`), and there is a new
+    **Files** page (`FilesSection`). The well view's Stages tab is always there too ("No frac stages for this well.").
+  - **Data filter** in Home's Filters (`components/map/DataFilter.js`, under Rate, shown with the wells layer): the chips
+    Files / Drilling / Frac / Casing keep wells that have **every** kind ticked. Drilling and Casing are BC only and are
+    hidden for an AB / SK map.
+    - Backend: `map_data.HAS_KINDS`, `Has(kinds, files)`, `has_filter`, `_has_mask` (cached per kind) in `_wells_mask`,
+      passed as `has` beside `top` through every map function and route (GET `has=frac,files`; POST `has: [...]`).
+    - Drilling = a bc_well_metrics row with a spud, rig release, drill days or TD (`DRILLING_FACTS`; the table has a row
+      for every BC well). Casing = bc_casings. Frac = a disclosure (AB / BC) or BC frac stages.
+    - Files = the wells with shared files the account may see (`routes/map._has` reads `sharing.file_counts`; 401
+      without an account, and only when Files is ticked).
+    - Reset with the other filters and by `revealPick`. Test `test_data_filter_keeps_wells_with_every_kind_asked`.
+    - DB copy: BC 39,817 wells, of which drilling 29,186, frac 13,703, casing 28,808, files 9; AB frac 28,889.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

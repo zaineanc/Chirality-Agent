@@ -7,7 +7,7 @@ import { C } from "../../styles/theme";
 // is drawn: a small one gets at least MIN_PART of the circle (taken from the others in proportion), so it can be seen
 // and hovered; its label, legend row and readout keep its true share.
 //   slices: [{ key, label, value, share (0–100), color, muted, onClick }], format(value), unit, size (px); a slice or
-//   legend row with onClick opens it (click or Enter)
+//   legend row with onClick opens it (click or Enter); beside: the legend to the right of the pie, centred on it
 const polar = (r, a) => [r * Math.sin(a), -r * Math.cos(a)];
 function arc(r, from, to) {
   if (to - from >= 0.9999) return `M0,${-r}A${r},${r} 0 1 1 0,${r}A${r},${r} 0 1 1 0,${-r}Z`;  // one slice: the whole disc
@@ -38,6 +38,11 @@ function sliceLabel(x, r) {
   // the room across the slice there: its chord at that radius, never more than the pie is wide
   let room = r * 1.4;
   if (!whole) room = Math.min(2 * r * 0.6 * Math.sin(Math.min(part * Math.PI, Math.PI / 2)), r * 1.4);
+  // and never past the circle's edge: the line centred on the point stays inside the disc at its height (a little
+  // margin), so a large slice's name can't run out of the pie
+  const [lx, ly] = at;
+  const inside = 2 * (Math.sqrt(Math.max(0, r * r - ly * ly)) - Math.abs(lx)) - 8;
+  room = Math.min(room, inside);
   const fits = Math.floor(room / CHAR_PX);
   let name = null;
   if (part >= NAME_MIN && fits >= 5) {
@@ -64,7 +69,7 @@ function drawnParts(shares) {
   });
 }
 
-export default function PieChart({ slices, format, unit, size = 240, label = "Share of production" }) {
+export default function PieChart({ slices, format, unit, size = 240, label = "Share of production", beside = false }) {
   const [at, setAt] = useState(null);
   const r = size / 2 - 4;
   const parts = drawnParts(slices.map(x => x.share));
@@ -79,83 +84,104 @@ export default function PieChart({ slices, format, unit, size = 240, label = "Sh
   if (focus) {
     readout = <><b style={s.readName}>{focus.label}</b> {format(focus.value)} {unit} · {focus.share.toFixed(1)}%</>;
   }
+  // The readout line under the pie, or (beside) under the pie and its legend, at a fixed width either way: a long
+  // name is cut with "…" and never widens anything, so hovering never moves the pie or the legend
+  const readoutLine = (
+    <div style={s.readout} aria-live="polite">
+      {readout}
+    </div>
+  );
+  let wrapStyle = s.wrap, rowStyle = s.column, legendStyle = s.legend;
+  if (beside) {
+    wrapStyle = s.wrapBeside;
+    rowStyle = s.row;
+    legendStyle = { ...s.legend, ...s.legendBeside };
+  }
   return (
-    <div style={s.wrap}>
-      <svg width={size} height={size} viewBox={`${-size / 2} ${-size / 2} ${size} ${size}`} role="img"
-        aria-label={`${label}: ${slices.map(x => `${x.label} ${x.share.toFixed(0)}%`).join(", ")}`} style={s.svg}>
-        {drawn.filter(x => x.to > x.from).map(x => {
-          // The hovered slice stands out a little and the others fade
-          let radius = r, opacity = 1, cursor = "default";
-          if (x.key === at) radius = r + 3;
-          if (at && x.key !== at) opacity = 0.55;
-          if (x.onClick) cursor = "pointer";
-          return (
-            <path key={x.key} d={arc(radius, x.from, x.to)} fill={x.color}
-              stroke={C.surface} strokeWidth={2} strokeLinejoin="round"
-              opacity={opacity}
-              onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)} onClick={x.onClick || undefined}
-              style={{ cursor }} />
-          );
-        })}
-        {drawn.map(x => {
-          const label = sliceLabel(x, r);
-          if (!label) return null;
-          const [lx, ly] = label.at;
-          // two lines (name, share) centred on the point, or the share alone
-          if (label.name) {
+    <div style={wrapStyle}>
+      <div style={rowStyle}>
+        <div style={{ ...s.disc, width: size }}>
+          <svg width={size} height={size} viewBox={`${-size / 2} ${-size / 2} ${size} ${size}`} role="img"
+            aria-label={`${label}: ${slices.map(x => `${x.label} ${x.share.toFixed(0)}%`).join(", ")}`} style={s.svg}>
+            {drawn.filter(x => x.to > x.from).map(x => {
+              // The hovered slice stands out a little and the others fade
+              let radius = r, opacity = 1, cursor = "default";
+              if (x.key === at) radius = r + 3;
+              if (at && x.key !== at) opacity = 0.55;
+              if (x.onClick) cursor = "pointer";
+              return (
+                <path key={x.key} d={arc(radius, x.from, x.to)} fill={x.color}
+                  stroke={C.surface} strokeWidth={2} strokeLinejoin="round"
+                  opacity={opacity}
+                  onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)} onClick={x.onClick || undefined}
+                  style={{ cursor }} />
+              );
+            })}
+            {drawn.map(x => {
+              const label = sliceLabel(x, r);
+              if (!label) return null;
+              const [lx, ly] = label.at;
+              // two lines (name, share) centred on the point, or the share alone
+              if (label.name) {
+                return (
+                  <text key={`label-${x.key}`} x={lx} y={ly} style={s.label} aria-hidden="true">
+                    <tspan x={lx} dy="-0.25em">{label.name}</tspan>
+                    <tspan x={lx} dy="1.2em" style={s.labelShare}>{label.share}</tspan>
+                  </text>
+                );
+              }
+              return (
+                <text key={`label-${x.key}`} x={lx} y={ly} dy="0.35em" style={{ ...s.label, ...s.labelShare }}
+                  aria-hidden="true">{label.share}</text>
+              );
+            })}
+          </svg>
+        </div>
+        {!beside && readoutLine}
+        <ul style={legendStyle}>
+          {slices.map(x => {
+            // A row that opens its slice does so on Enter too
+            let onKeyDown, title;
+            if (x.onClick) {
+              onKeyDown = e => { if (e.key === "Enter") x.onClick(); };
+              title = "Show on the map";
+            }
             return (
-              <text key={`label-${x.key}`} x={lx} y={ly} style={s.label} aria-hidden="true">
-                <tspan x={lx} dy="-0.25em">{label.name}</tspan>
-                <tspan x={lx} dy="1.2em" style={s.labelShare}>{label.share}</tspan>
-              </text>
+              <li key={x.key} tabIndex={0}
+                style={{ ...s.item, ...(at === x.key && s.itemOn), ...(x.onClick && { cursor: "pointer" }) }}
+                onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)}
+                onFocus={() => setAt(x.key)} onBlur={() => setAt(null)}
+                onClick={x.onClick || undefined} onKeyDown={onKeyDown} title={title}>
+                <span style={{ ...s.swatch, background: x.color }} aria-hidden="true" />
+                <span style={{ ...s.name, ...(x.muted && s.muted) }} title={x.label}>{x.label}</span>
+                <span style={s.share}>{shareText(x.share)}%</span>
+              </li>
             );
-          }
-          return (
-            <text key={`label-${x.key}`} x={lx} y={ly} dy="0.35em" style={{ ...s.label, ...s.labelShare }}
-              aria-hidden="true">{label.share}</text>
-          );
-        })}
-      </svg>
-      <div style={s.readout} aria-live="polite">
-        {readout}
+          })}
+        </ul>
       </div>
-      <ul style={s.legend}>
-        {slices.map(x => {
-          // A row that opens its slice does so on Enter too
-          let onKeyDown, title;
-          if (x.onClick) {
-            onKeyDown = e => { if (e.key === "Enter") x.onClick(); };
-            title = "Show on the map";
-          }
-          return (
-            <li key={x.key} tabIndex={0}
-              style={{ ...s.item, ...(at === x.key && s.itemOn), ...(x.onClick && { cursor: "pointer" }) }}
-              onMouseEnter={() => setAt(x.key)} onMouseLeave={() => setAt(null)}
-              onFocus={() => setAt(x.key)} onBlur={() => setAt(null)}
-              onClick={x.onClick || undefined} onKeyDown={onKeyDown} title={title}>
-              <span style={{ ...s.swatch, background: x.color }} aria-hidden="true" />
-              <span style={{ ...s.name, ...(x.muted && s.muted) }} title={x.label}>{x.label}</span>
-              <span style={s.share}>{shareText(x.share)}%</span>
-            </li>
-          );
-        })}
-      </ul>
+      {beside && readoutLine}
     </div>
   );
 }
 
 const s = {
   wrap: { display: "flex", flexDirection: "column", alignItems: "center", gap: 6, minWidth: 0 },
+  wrapBeside: { display: "flex", flexDirection: "column", gap: 6, minWidth: 0 },
+  column: { display: "flex", flexDirection: "column", alignItems: "center", gap: 6, minWidth: 0, width: "100%" },
+  row: { display: "flex", alignItems: "center", gap: 24, minWidth: 0 },
+  disc: { display: "flex", flexDirection: "column", alignItems: "center", gap: 6, flex: "none", maxWidth: "100%" },
   svg: { display: "block", overflow: "visible" },
-  // slice labels: the text colour inside a halo of the surface, so they read on any slice colour in either theme;
-  // they never take the pointer (the slice under them keeps its hover and click)
-  label: { fontSize: 11, fontWeight: 500, fill: C.text, stroke: C.surface, strokeWidth: 3, strokeLinejoin: "round",
-           paintOrder: "stroke", textAnchor: "middle", pointerEvents: "none", fontVariantNumeric: "tabular-nums" },
+  // slice labels: plain text in the colour set against the series colours (white on light mode's darker slices, ink on
+  // dark mode's lighter ones), no halo; they never take the pointer (the slice under them keeps its hover and click)
+  label: { fontSize: 11, fontWeight: 500, fill: C.onSeries, textAnchor: "middle", pointerEvents: "none",
+           fontVariantNumeric: "tabular-nums" },
   labelShare: { fontWeight: 700 },
-  readout: { fontSize: 12, color: C.textSoft, minHeight: 18, textAlign: "center", fontVariantNumeric: "tabular-nums",
+  readout: { fontSize: 12, color: C.textSoft, minHeight: 18, lineHeight: "18px", width: "100%", textAlign: "center", fontVariantNumeric: "tabular-nums",
              maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   readName: { color: C.text, fontWeight: 600 },
   legend: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 2, width: "100%" },
+  legendBeside: { flex: "1 1 0", minWidth: 160, width: "auto" },
   item: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.textSoft, padding: "2px 6px", borderRadius: 2,
           outline: "none" },
   itemOn: { background: C.raised },

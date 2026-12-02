@@ -8,7 +8,8 @@ import { C, R } from "../../styles/theme";
 const CARD_W = 260;  // px: the card's width, for flipping it left of the pointer near the right edge
 
 //   shareOf: what a share is of, in the hover card ("of production"; "of wells", "of km" for counts and lengths)
-export default function BarList({ items, color, formatValue, unit, shareOf = "of production" }) {
+//   labelWidth: the names column in px (else up to 32% of the row)
+export default function BarList({ items, color, formatValue, unit, shareOf = "of production", labelWidth }) {
   const [hover, setHover] = useState(null);   // { key, x, y } (x, y in the window, for the card)
   // Scaled to the named items: a catch-all "Other" (muted) can be larger than any of them, so it gets no bar
   const max = Math.max(1, ...items.filter(i => !i.muted).map(i => i.value));
@@ -21,6 +22,8 @@ export default function BarList({ items, color, formatValue, unit, shareOf = "of
     if (hover.x + 16 + CARD_W > window.innerWidth) cardX = hover.x - 16 - CARD_W;
     left = Math.max(8, Math.min(window.innerWidth - CARD_W - 8, cardX));
   }
+  let rowStyle = s.row;
+  if (labelWidth) rowStyle = { ...s.row, gridTemplateColumns: `minmax(90px, ${labelWidth}px) 1fr` };
   return (
     <div style={s.wrap} role="list" onPointerLeave={() => setHover(null)}>
       {items.map(item => {
@@ -34,7 +37,7 @@ export default function BarList({ items, color, formatValue, unit, shareOf = "of
         if (item.share < 0.01) shareDigits = 1;
         return (
           <div key={item.key} role="listitem"
-            style={{ ...s.row, ...(hover?.key === item.key && s.rowOn), ...(item.onClick && s.clickable) }}
+            style={{ ...rowStyle, ...(hover?.key === item.key && s.rowOn), ...(item.onClick && s.clickable) }}
             onPointerMove={e => setHover({ key: item.key, x: e.clientX, y: e.clientY })} tabIndex={0}
             onFocus={e => {
               const r = e.currentTarget.getBoundingClientRect();

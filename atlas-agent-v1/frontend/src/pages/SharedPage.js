@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from "react";
 import InfoTip from "../components/common/InfoTip";
+import PageHeader from "../components/common/PageHeader";
 import SubNav from "../components/layout/SubNav";
+import { ViewFrame } from "../components/layout/Frame";
 import AssetsView from "../components/shared/AssetsView";
 import FilesView from "../components/shared/FilesView";
 import useRemembered from "../hooks/useRemembered";
 import { isAdmin } from "../hooks/useAccount";
 import { getSharedFiles } from "../api/client";
-import { C, FONT_DISPLAY } from "../styles/theme";
 
 // MOCK data sharing (backend/app/pages/sharing.py, sharing_assets.py). Four views, one tab each:
 //   Assets  — the operator's wells, facilities and pipelines (the public data's licensee today): filter, search by
@@ -44,25 +45,20 @@ export default function SharedPage({ account, operators, onShowOnMap }) {
                        onShowOnMap={onShowOnMap} />;
   }
   return (
-    <div style={s.page}>
-      <div style={s.head}>
-        <h1 style={s.title}>Shared
+    <ViewFrame full style={s.page}>
+      <PageHeader band title={<>Shared
           <InfoTip label="About shared data">
             Operators share files tied to their wells, facilities and pipelines. Chirality reviews each one. Public files
             appear in the Library; private ones are only used for anonymous benchmarks.
           </InfoTip>
-        </h1>
-      </div>
+        </>} />
       <SubNav items={tabs} value={shown} onChange={setTab} label="View" />
       {body}
-    </div>
+    </ViewFrame>
   );
 }
 
 const s = {
-  page: { flex: 1, minHeight: 0, width: "100%", padding: "16px 24px 14px",   // the whole window's width
-          display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
-  head: { display: "flex", alignItems: "center", gap: 12 },
-  title: { margin: 0, display: "inline-flex", alignItems: "center", gap: 6, fontFamily: FONT_DISPLAY, fontSize: 24,
-           color: C.text }
+  page: { flex: 1, minHeight: 0, width: "100%",   // the whole window, edge to edge (a ViewFrame full)
+          display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" }
 };

@@ -9,6 +9,8 @@ import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
 import useMediaQuery from "../hooks/useMediaQuery";
 import useRemembered from "../hooks/useRemembered";
 import { ago, sourceState } from "../utils/updates";
+import PageHeader from "../components/common/PageHeader";
+import { SlateRail, ViewFrame } from "../components/layout/Frame";
 
 const PROVIDERS = [...new Set(SOURCES.map(source => source.provider))];
 const REGIONS = [...new Set(SOURCES.flatMap(source => source.regions))];
@@ -100,30 +102,27 @@ export default function SourceInfo({ status, updates = { runs: [], sources: [], 
   // wide screen: a rail of sections beside a stage that scrolls inside; phone: a row of tabs over a page that scrolls
   let pageStyle = st.page, stageStyle = st.stage, scrollStyle = st.scroll;
   let sectionList = (
-    <aside style={st.rail}>
-      <div style={st.railHead}>
-        <h1 style={st.h1}>Sources</h1>
-        {latest && <div style={st.lastUpdate}>Last update {ago(latest.finished_at)}</div>}
-      </div>
+    <SlateRail style={st.rail}>
       <ViewList views={sections.map(x => ({ key: x.key, label: x.label, value: x.value, sub: x.sub }))}
         value={section} onChange={setSection} controls="sources-stage" label="Sections" />
-    </aside>
+    </SlateRail>
   );
   if (phone) {
     pageStyle = st.pagePhone;
     stageStyle = st.stagePhone;
     scrollStyle = undefined;
     sectionList = (
-      <div style={st.phoneHead}>
-        <h1 style={st.h1}>Sources</h1>
-        <ViewList views={sections.map(x => ({ key: x.key, label: x.label }))} value={section} onChange={setSection}
-          horizontal controls="sources-stage" label="Sections" />
-      </div>
+      <ViewList views={sections.map(x => ({ key: x.key, label: x.label }))} value={section} onChange={setSection}
+        horizontal controls="sources-stage" label="Sections" />
     );
   }
+  let sub = null;
+  if (latest) sub = `Last update ${ago(latest.finished_at)}`;
 
   return (
-    <div style={pageStyle}>
+    <ViewFrame full style={st.frame}>
+      <PageHeader band title="Sources" sub={sub} />
+      <div style={pageStyle}>
       {sectionList}
 
       {sections.map(x => {
@@ -144,7 +143,8 @@ export default function SourceInfo({ status, updates = { runs: [], sources: [], 
           </section>
         );
       })}
-    </div>
+      </div>
+    </ViewFrame>
   );
 }
 
@@ -182,18 +182,14 @@ function Select({ label, value, onChange, options }) {
 
 const st = {
   // Wide screens: the page fills the window under the top bar (App fixes the shell's height) and never scrolls
-  page: { flex: 1, minHeight: 0, width: "100%", maxWidth: 1480, margin: "0 auto", padding: "16px 24px 18px",
-          display: "grid", gridTemplateColumns: "264px minmax(0, 1fr)", gap: 16 },
-  pagePhone: { padding: "12px 12px 20px", display: "flex", flexDirection: "column", gap: 12 },
-  phoneHead: { display: "flex", flexDirection: "column", gap: 10 },
-  // the side list: level with the stage's first line (both start 16 px down)
-  rail: { display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflowY: "auto", paddingTop: 16 },
-  railHead: { padding: "2px 12px 0" },
-  h1: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 24, fontWeight: 700, color: C.text, lineHeight: 1.15 },
-  lastUpdate: { fontSize: 12, color: C.textSoft, marginTop: 4 },
-  stage: { borderLeft: `1px solid ${C.line}`, padding: "16px 0 14px 24px", minHeight: 0, minWidth: 0,
-           display: "flex", flexDirection: "column", gap: 12 },
-  stagePhone: { borderTop: `1px solid ${C.line}`, padding: "14px 0 16px", minWidth: 0,
+  // the whole window, edge to edge (a ViewFrame full): the title band, then the rail beside the stage
+  frame: { flex: 1, minHeight: 0, width: "100%", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 12 },
+  page: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "264px minmax(0, 1fr)", gap: 24 },
+  pagePhone: { display: "flex", flexDirection: "column", gap: 12 },
+  // the side list in the top bar's slate (SlateRail), level with the stage's top
+  rail: { display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflowY: "auto" },
+  stage: { minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 },
+  stagePhone: { borderTop: `1px solid ${C.line}`, padding: "14px 0 4px", minWidth: 0,
                 display: "flex", flexDirection: "column", gap: 12 },
   stageHead: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 20px" },
   title: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 22, fontWeight: 700, color: C.text },

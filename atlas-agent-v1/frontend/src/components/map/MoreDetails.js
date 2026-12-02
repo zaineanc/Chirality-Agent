@@ -13,6 +13,7 @@ import { BOE_D } from "../../utils/rate";
 import { drillingRows, completionRows, fluidRows, casingRows } from "../../utils/wellFacts";
 import AlignedChart from "../home/AlignedChart";
 import WellChemicals from "./WellChemicals";
+import WellFiles, { useWellFiles } from "./WellFiles";
 import { FigureTable, PlaceLine, Legend as SideLegend, figureRows, alignedMeasures, alignedSides, alignedUnit, sideTitle,
          MEASURES } from "../home/compareFigures";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";
@@ -184,13 +185,14 @@ function viewFor(kind, detail, result, extra, operators) {
 }
 
 // Only what has data: a chart with no volume in any month, a tile marked `hide` (a total of nothing) and a list section
-// with no rows (`size` 0) are left out, so a page whose lists are all empty has no tab
+// with no rows (`size` 0) are left out, so a page whose lists are all empty has no tab. A section with an `empty` text
+// stays and says it (the well window: every page always there, the user's choice 2026-12-02, for consistency)
 const anyValue = values => (values || []).some(v => v != null && Number(v) !== 0);
 const hasData = chart => chart.series.some(x => anyValue(x.values));
 function withData(view) {
   if (!view) return null;
   return { ...view, charts: view.charts.filter(hasData), kpis: view.kpis.filter(k => !k.hide),
-           sections: view.sections.filter(sec => sec && sec.size !== 0) };
+           sections: view.sections.filter(sec => sec && (sec.size !== 0 || sec.empty)) };
 }
 
 // The view's pages: Overview, Charts, then one page per `page` named by its sections (two side by side, stacked when
@@ -207,6 +209,7 @@ function buildPages(view, narrow, rate, onRate) {
   // pages a view puts before its charts (Compare's Aligned)
   (view.pages || []).forEach(page => pages.push(page));
   if (view.charts.length) pages.push({ key: "charts", label: view.chartsLabel || "Charts", render: () => <ChartCard charts={view.charts} marks={view.marks || []} rate={rate} onRate={onRate} /> });
+  else if (view.chartsEmpty) pages.push({ key: "charts", label: view.chartsLabel || "Charts", render: () => <NoData text={view.chartsEmpty} /> });
   const groups = [];
   sections.filter(sec => sec.page).forEach(sec => {
     const g = groups.find(x => x.label === sec.page);
@@ -269,11 +272,28 @@ function Sections({ list, narrow, onOpen }) {
       {list.map(sec => (
         <section key={sec.title} style={s.section}>
           <h3 style={s.sectionTitle}>{sec.title}</h3>
-          <div style={s.sectionBody}>{sec.render(onOpen)}</div>
+          <div style={s.sectionBody}><SectionBody sec={sec} onOpen={onOpen} /></div>
         </section>
       ))}
     </div>
   );
+}
+
+// a section's contents, or its `empty` text when it has no rows
+function SectionBody({ sec, onOpen }) {
+  if (sec.size === 0 && sec.empty) return <NoData text={sec.empty} />;
+  return sec.render(onOpen);
+}
+
+function NoData({ text }) {
+  return <div style={{ ...ui.muted, padding: "8px 0" }}>{text}</div>;
+}
+
+// the files shared on a well (WellFiles' rows), or a line saying there are none
+function FilesSection({ wellId }) {
+  const files = useWellFiles(wellId);
+  if (!files.length) return <NoData text="No shared files for this well." />;
+  return <WellFiles files={files} />;
 }
 
 // a series' key in the legend: its map mark (Compare's operators) or a short line in its colour
@@ -526,6 +546,7 @@ function wellView(d) {
       { key: "water", label: "Water since 2022", value: num(sum(p.water_m3)), unit: "m³", hide: !sum(p.water_m3) }
     ],
     charts,
+    chartsEmpty: "No production reported for this well since 2022.",
     sections: [
       { title: "Well", render: () => <Rows rows={[
         ["Status", status], ["Field", d.field],
@@ -533,22 +554,27 @@ function wellView(d) {
         ["Spud", d.spud_dates?.join(", ")], [dormantLabel, d.dormant?.dormancy_date],
         ["Fractured", fractured],
         ...Object.entries(d.injection || {}).map(([k, v]) => [k.replace("_", " "), num(v)])]} /> },
-      // BC's drilling and completion facts (a page left out for a well without them)
+      // BC's drilling and completion facts; every page of a well's window is always there, saying when it has nothing
+      // (the user's choice, 2026-12-02, an exception to "no data, no option")
       { title: "Drilling", page: "Drilling", size: drillingRows(d.drilling).length,
-        render: () => <Rows rows={drillingRows(d.drilling)} /> },
+        empty: "No drilling data for this well.", render: () => <Rows rows={drillingRows(d.drilling)} /> },
       { title: "Casing", page: "Drilling", size: casingRows(d.casings).length,
-        render: () => <Rows rows={casingRows(d.casings)} /> },
+        empty: "No casing data for this well.", render: () => <Rows rows={casingRows(d.casings)} /> },
       { title: "Completion & results", page: "Drilling", size: completionRows(d.drilling).length + fluidRows(d.frac_fluids).length,
+        empty: "No completion data for this well.",
         render: () => <Rows rows={[...completionRows(d.drilling), ...fluidRows(d.frac_fluids)]} /> },
       // every ingredient of its frac disclosures (AB and BC); always there for a well, saying so when it has none (the
       // user's choice, 2026-11-30, an exception to "no data, no option")
       { title: "Frac chemicals", page: "Chemicals", size: 1,
         render: () => <WellChemicals rows={d.chemicals} licence={d.licence} jobs={d.frac_jobs} /> },
-      { title: "Site facilities", page: "Nearby", size: d.facilities.length, render: onOpen => <List items={d.facilities.map(f => (
+      { title: "Site facilities", page: "Nearby", size: d.facilities.length, empty: "No facilities at this well's site.",
+        render: onOpen => <List items={d.facilities.map(f => (
         <button type="button" style={s.link} onClick={() => onOpen("facility", f.id)}>{f.name || f.id} ({f.id})</button>))} /> },
-      { title: "Incidents ≤1 km", page: "Nearby", size: d.incidents_nearby.length, render: onOpen => <List items={d.incidents_nearby.map(i => (
+      { title: "Incidents ≤1 km", page: "Nearby", size: d.incidents_nearby.length, empty: "No incidents within 1 km.",
+        render: onOpen => <List items={d.incidents_nearby.map(i => (
         <button type="button" style={s.link} onClick={() => onOpen("incident", i.id)}>
-          {i.date} · {i.product || "Incident"} · {i.km} km</button>))} /> }
+          {i.date} · {i.product || "Incident"} · {i.km} km</button>))} /> },
+      { title: "Shared files", page: "Files", size: 1, render: () => <FilesSection wellId={d.id} /> }
     ]
   };
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo } from "react";
 import Figures from "../components/common/Figures";
 import OperatorSelect from "../components/common/OperatorSelect";
 import PageHeader from "../components/common/PageHeader";
+import { ViewFrame } from "../components/layout/Frame";
 import useTargetPage from "../hooks/useTargetPage";
 import { fileName } from "../components/data/DataTable";
 import FillTable from "../components/data/FillTable";
@@ -118,13 +119,13 @@ export default function IncidentsPage({ status, dataVersion }) {
   }
 
   let pageStyle = s.page;  // one screen on a wide window (App's fixed layout); a phone scrolls
-  if (phone) pageStyle = ui.page;
+  if (phone) pageStyle = s.pagePhone;
   let sub = `AER releases${retrieved}`;
   if (data?.group_name) sub = `${sub} · ${data.group_name}`;
   return (
-    <div style={pageStyle}>
-      <PageHeader title="Incidents" sub={sub} compact={fill}>
-        <OperatorSelect targets={albertan} value={target} onChange={setTarget} all />
+    <ViewFrame full style={pageStyle}>
+      <PageHeader band title="Incidents" sub={sub}>
+        <OperatorSelect targets={albertan} value={target} onChange={setTarget} all inline />
       </PageHeader>
 
       {error && <div style={ui.alert}>{error}</div>}
@@ -140,12 +141,13 @@ export default function IncidentsPage({ status, dataVersion }) {
       )}
 
       {releases}
-    </div>
+    </ViewFrame>
   );
 }
 
 const s = {
-  page: { flex: 1, minHeight: 0, width: "100%", padding: "16px 24px 14px",   // the whole window's width
+  page: { flex: 1, minHeight: 0, width: "100%",   // the whole window, edge to edge (a ViewFrame full)
           display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
+  pagePhone: { display: "flex", flexDirection: "column", gap: 12 },
   section: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }
 };

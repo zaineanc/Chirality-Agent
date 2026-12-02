@@ -150,7 +150,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   const benchStatus = React.useMemo(() => scopeStatus(statusState.status, account), [statusState.status, account]);
   // The Data overview and Sources fill the window and never scroll on a wide screen (their panels scroll inside); on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
-  const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents", "shared"].includes(page) && !phone;
+  const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents", "shared", "exports"].includes(page) && !phone;
   // The update log: reloaded when an update job finishes here (and every two minutes, for updates run in the terminal);
   // a newer update than the one the app opened with shows a toast; the bell's dot until the user looks
   const updates = useUpdates();

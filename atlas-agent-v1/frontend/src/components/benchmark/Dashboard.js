@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Plus, X, Eraser, RotateCcw, GripVertical, ChevronUp, ChevronDown } from "lucide-react";
 import Icon from "../common/Icon";
+import { FrameBand, ViewFrame } from "../layout/Frame";
 import { LeagueTable } from "./Scorecard";
 import { BenchChart, chartsOf, xMetaOf } from "./benchChart";
 import { barButton } from "./BenchmarkControls";
@@ -160,9 +161,9 @@ function Tile({ title, tile, meta, charts, metrics, phone, onOpen, onRemove, onE
     );
   }
   return (
-    <section ref={section} style={tileStyle} aria-label={title}
+    <ViewFrame tile ref={section} style={tileStyle} aria-label={title}
       onDragOver={e => { e.preventDefault(); onDragOver(); }} onDrop={e => { e.preventDefault(); onDrop(); }}>
-      <div style={s.tileHead}>
+      <FrameBand style={s.tileHead}>
         {mover}
         <button type="button" style={s.tileTitle} onClick={onOpen} title={`Open ${title}`}>{title}</button>
         {charts && (
@@ -180,11 +181,11 @@ function Tile({ title, tile, meta, charts, metrics, phone, onOpen, onRemove, onE
         <button type="button" style={s.remove} onClick={onRemove} aria-label={`Remove ${title}`} title="Remove">
           <Icon as={X} size={14} />
         </button>
-      </div>
+      </FrameBand>
       <div ref={ref} style={s.tileBody}>
         {(box > 0 || phone) && children(bodyHeight)}
       </div>
-    </section>
+    </ViewFrame>
   );
 }
 
@@ -308,7 +309,7 @@ const s = {
   empty: { ...ui.statusLine, padding: "14px 0" },
   grid: { display: "grid", gap: "14px 20px", minHeight: 0 },
   gridPhone: { display: "flex", flexDirection: "column", gap: 16 },
-  tile: { display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, borderTop: `1px solid ${C.line}`, paddingTop: 6 },
+  tile: { display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 },   // its edge and band: ViewFrame tile
   tileTarget: { outline: `2px dashed ${C.focus}`, outlineOffset: 4 },
   grip: { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 20, height: 24, flex: "none",
           marginLeft: -4, color: C.muted, cursor: "grab", borderRadius: R.control },

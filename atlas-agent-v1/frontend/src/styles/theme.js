@@ -23,7 +23,8 @@ export const C = {
   focus: "var(--focus)",
   brand: "var(--brand-gold)",        // the Atlas mark only
   subject: "var(--subject)",         // your well or operator in charts
-  peer: "var(--peer)",               // other operators' marks
+  peer: "var(--peer)",
+  onSeries: "var(--on-series)",    // text on a series colour (pie slice labels)               // other operators' marks
   good: "var(--good)",               // a change in the operator's favour
   bad: "var(--bad)",                 // a change against it; errors
   caution: "var(--caution)",         // warnings: overdue sources

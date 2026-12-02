@@ -1,9 +1,23 @@
 import React from "react";
-import { C } from "../../styles/theme";
+import { C, FONT_DISPLAY } from "../../styles/theme";
+import { FrameBand } from "../layout/Frame";
 
 // A page's title and one muted line under it, with controls (e.g. the operator picker) on the right
 // compact: a smaller title and no space under it (a one-screen page)
-export default function PageHeader({ title, sub, children, compact = false }) {
+// band: the title row of the page's ViewFrame (the slate band Operators and Benchmarks use): title and its line side by
+//   side, controls at the right end; the page itself is a <ViewFrame full>
+export default function PageHeader({ title, sub, children, compact = false, band = false }) {
+  if (band) {
+    return (
+      <FrameBand style={s.band}>
+        <div style={s.bandTitle}>
+          <h1 style={s.titleBand}>{title}</h1>
+          {sub && <span style={s.sub}>{sub}</span>}
+        </div>
+        {children && <div style={s.bandControls}>{children}</div>}
+      </FrameBand>
+    );
+  }
   let head = s.head, titleStyle = s.title;
   if (compact) {
     head = { ...s.head, ...s.headCompact };
@@ -26,5 +40,10 @@ const s = {
   title: { margin: 0, fontSize: 28, color: C.text, fontWeight: 700 },
   headCompact: { marginBottom: 0, flex: "none" },
   titleCompact: { fontSize: 22 },
-  sub: { fontSize: 13, color: C.muted }
+  sub: { fontSize: 13, color: C.muted },
+  band: { display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "8px 16px", flex: "none" },
+  bandTitle: { display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: "2px 12px", minWidth: 0 },
+  titleBand: { margin: 0, display: "inline-flex", alignItems: "center", gap: 6, fontFamily: FONT_DISPLAY, fontSize: 22,
+               fontWeight: 700, color: C.text },
+  bandControls: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }
 };

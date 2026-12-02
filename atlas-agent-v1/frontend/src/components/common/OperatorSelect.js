@@ -6,7 +6,8 @@ import Icon from "./Icon";
 
 // The operator dropdown of the Data overview, Incidents and Acquisitions pages: the target list A–Z ("All operators"
 // first when `all`), with ‹ › to step to the previous / next operator. value = a target's name ("" = All operators).
-export default function OperatorSelect({ targets, value, onChange, all = false, labelClassName, style }) {
+// inline: no label above and a shorter select, so it sits in a page's title band without making it taller
+export default function OperatorSelect({ targets, value, onChange, all = false, labelClassName, style, inline = false }) {
   let names = sortedTargets(targets).map(t => t.name);
   if (all) names = ["", ...names];
   const at = names.indexOf(value);
@@ -29,12 +30,14 @@ export default function OperatorSelect({ targets, value, onChange, all = false, 
         aria-label={label} title={title}><Icon as={icon} /></button>
     );
   };
+  let selectStyle = s.select;
+  if (inline) selectStyle = { ...s.select, ...s.selectInline };
   return (
     <div style={{ ...s.control, ...style }} role="group" aria-label="Choose an operator">
-      <span className={labelClassName} style={ui.label}>Operator</span>
+      {!inline && <span className={labelClassName} style={ui.label}>Operator</span>}
       <span style={s.row}>
         {arrow(-1, "Previous operator")}
-        <select style={s.select} value={value} onChange={e => onChange(e.target.value)} aria-label="Operator">
+        <select style={selectStyle} value={value} onChange={e => onChange(e.target.value)} aria-label="Operator">
           {all && <option value="">All</option>}
           {names.filter(Boolean).map(n => <option key={n} value={n}>{n}</option>)}
         </select>
@@ -48,6 +51,7 @@ const s = {
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   row: { display: "flex", alignItems: "stretch", gap: 4, minWidth: 0 },
   select: { ...ui.input, minWidth: 240, maxWidth: "100%", flex: "1 1 auto", padding: "6px 10px" },
+  selectInline: { padding: "3px 10px", fontSize: 13 },
   step: {
     background: C.raised, color: C.textSoft, border: `1px solid ${C.line}`, borderRadius: 2, padding: "0 10px", fontFamily: "inherit",
     fontSize: 16, fontWeight: 600, cursor: "pointer", flex: "none"

@@ -8,6 +8,7 @@ import SearchBox from "../components/map/SearchBox";
 import MapTable from "../components/map/MapTable";
 import { OperatorPicker, FormationPicker, FieldPicker, StepThrough, TickPicker } from "../components/map/MapPicker";
 import RateFilter from "../components/map/RateFilter";
+import DataFilter from "../components/map/DataFilter";
 import StatusPanel from "../components/home/StatusPanel";
 import ComparePanel, { compareScopes } from "../components/home/ComparePanel";
 import AboutPanel from "../components/home/AboutPanel";
@@ -170,6 +171,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
   const [field, setField] = useState(null);          // wells in this field only (null = every well)
   const [rateRange, setRateRange] = useState(null);          // wells with a 12-mo avg boe/d in "lo-hi" (null = every well)
   const [top, setTop] = useState(null);              // only the N best wells by that rate among those kept (null = all)
+  const [dataKinds, setDataKinds] = useState(null);  // wells with every kind of data ticked (Files, Drilling...; null = all)
   const [mapProvince, setMapProvince] = useState(FIRST_PROVINCE);  // the map's province (null = all three)
   const [summary, setSummary] = useState(null);       // counts, where the data is, operator names (/map/layers)
   const [view, setView] = useState(null);             // {bbox, zoom}: what the map shows (MapView reports it)
@@ -233,7 +235,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
   useEffect(() => {
     let current = true;
     setError(null);
-    getMapLayers(target, mapProvince, formation, field, rateRange, top).then(d => {
+    getMapLayers(target, mapProvince, formation, field, rateRange, top, dataKinds).then(d => {
       if (!current) return;
       setSummary(d);
       // a formation or field the province or operators don't have is let go
@@ -241,7 +243,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
       if (field && !(d.fields || []).some(([name]) => name === field)) setField(null);
     }).catch(e => { if (current) setError(e.message); });
     return () => { current = false; };
-  }, [targetKey, mapProvince, formation, field, rateRange, top, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [targetKey, mapProvince, formation, field, rateRange, top, dataKinds, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // (a new data version, after an update: the old map stays until the new one arrives)
   // the points in the view, for the layers switched on and the statuses shown (asked again after each move)
@@ -252,12 +254,12 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
     const control = new AbortController();  // a newer view cancels this one's request
     const timer = setTimeout(() => {
       getMapView({ bbox: view.bbox, target, statuses: shownStatuses, layers: shownPoints || "none",
-                   province: mapProvince, formation, field, rate: rateRange, top, facility_statuses: shownFacilityStatuses, signal: control.signal })
+                   province: mapProvince, formation, field, rate: rateRange, top, has: dataKinds, facility_statuses: shownFacilityStatuses, signal: control.signal })
         .then(d => { setPoints(d); setError(null); })
         .catch(e => { if (!aborted(e)) setError(e.message); });
     }, VIEW_WAIT);
     return () => { control.abort(); clearTimeout(timer); };
-  }, [view, targetKey, mapProvince, formation, field, rateRange, top, shownPoints, shownStatuses, shownFacilityStatuses, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, targetKey, mapProvince, formation, field, rateRange, top, dataKinds, shownPoints, shownStatuses, shownFacilityStatuses, dataVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
   const data = useMemo(() => {
     if (!points || !summary) return null;
     return { ...points, operators: summary.operators };
@@ -355,10 +357,10 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
   else if (show.wells) pointType = "wells";
   else if (show.facilities) pointType = "facilities";
   const layersChanged = SHOWN_LAYERS.some(k => !!show[k] !== !!FIRST_SHOW[k]);
-  const filtered = pickedTargets.length > 0 || !!formation || !!field || !!rateRange || !!top || !!shownFacilityStatuses || !!shownPipelineStatuses
+  const filtered = pickedTargets.length > 0 || !!formation || !!field || !!rateRange || !!top || !!dataKinds || !!shownFacilityStatuses || !!shownPipelineStatuses
     || mapProvince !== FIRST_PROVINCE;
   // the Filters icon's badge: how many filters differ from the defaults (each operator picked counts as one)
-  const otherFilters = [formation, field, rateRange, top, shownFacilityStatuses, shownPipelineStatuses, mapProvince !== FIRST_PROVINCE];
+  const otherFilters = [formation, field, rateRange, top, dataKinds, shownFacilityStatuses, shownPipelineStatuses, mapProvince !== FIRST_PROVINCE];
   const activeFilters = pickedTargets.length + otherFilters.filter(Boolean).length;
   // the Layers panel's own settings at their defaults: switches, statuses, colouring, base map
   const layersAtDefault = !layersChanged && sameStatuses(statuses, FIRST_STATUSES) && !shownFacilityStatuses
@@ -391,6 +393,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
     if (!layer) return;
     setRateRange(null);
     setTop(null);
+    setDataKinds(null);
     setShow(prev => ({ ...prev, [layer]: true }));
     const tick = prev => {
       const next = new Set(prev);
@@ -466,6 +469,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
     setField(null);
     setRateRange(null);
     setTop(null);
+    setDataKinds(null);
     setFacilityStatuses(ALL_FACILITY_STATUSES);
     setPipelineStatuses(ALL_PIPELINE_STATUSES);
   };
@@ -480,9 +484,9 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
     setNames(FIRST_NAMES);
   };
   const stepLayers = ["wells", "facilities"].filter(k => show[k]).join(",") || "none";
-  const stepQuery = { target, statuses: shownStatuses, layers: stepLayers, province: mapProvince, formation, field, rate: rateRange, top,
+  const stepQuery = { target, statuses: shownStatuses, layers: stepLayers, province: mapProvince, formation, field, rate: rateRange, top, has: dataKinds,
                       facility_statuses: shownFacilityStatuses };
-  const stepKey = `${targetKey}|${mapProvince}|${formation || ""}|${field || ""}|${rateRange || ""}|${top || ""}|${shownStatuses || ""}|${shownFacilityStatuses || ""}|${stepLayers}|${dataVersion}`;
+  const stepKey = `${targetKey}|${mapProvince}|${formation || ""}|${field || ""}|${rateRange || ""}|${top || ""}|${dataKinds || ""}|${shownStatuses || ""}|${shownFacilityStatuses || ""}|${stepLayers}|${dataVersion}`;
   const [stepping, setStepping] = useState({ key: null, total: 0, at: null, busy: false });
   useEffect(() => {
     const control = new AbortController();
@@ -527,7 +531,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
     if (has.length) return has;
     return on;
   }, [show.wells, show.facilities, summary]);  // eslint-disable-line react-hooks/exhaustive-deps
-  const tableQuery = { target, statuses: shownStatuses, province: mapProvince, formation, field, rate: rateRange, top,
+  const tableQuery = { target, statuses: shownStatuses, province: mapProvince, formation, field, rate: rateRange, top, has: dataKinds,
                        facility_statuses: shownFacilityStatuses };
   const goTo = (kind, id, lat, lon) => {
     if (lat != null && lon != null) setFlyTo({ lat, lon, zoomIn: true });
@@ -546,7 +550,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
   if (shownFacilityStatuses) facilityStatusList = [...facilityStatuses];
   let pipelineStatusList = null;
   if (shownPipelineStatuses) pipelineStatusList = [...pipelineStatuses];
-  const body = { ...selection, shapes, target, statuses: [...statuses], province: mapProvince, formation, field, rate: rateRange, top,
+  const body = { ...selection, shapes, target, statuses: [...statuses], province: mapProvince, formation, field, rate: rateRange, top, has: dataKinds,
                  layers: Object.keys(show).filter(k => show[k]),
                  facility_statuses: facilityStatusList,
                  pipeline_statuses: pipelineStatusList };
@@ -561,7 +565,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
         .catch(e => { if (n === asked.current) setCombined({ data: null, loading: false, error: e.message }); });
     }, 150);
     return () => clearTimeout(timer);
-  }, [selection, shapes, targetKey, mapProvince, formation, field, rateRange, top, statuses, show, facilityStatuses, pipelineStatuses]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selection, shapes, targetKey, mapProvince, formation, field, rateRange, top, dataKinds, statuses, show, facilityStatuses, pipelineStatuses]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // The layers' counts (the whole map, for the operators picked) and "colour by operator": each operator picked in its
   // colour (its whole company group), else the three operators with most wells on the map; each named in the legend
@@ -616,7 +620,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
                               [shownLayers, landShown]);
   // Compare: while two operators are picked, each one's wells as the map shows them (the same filters and layers)
   const comparing = pickedTargets.length === 2 && operators.length === 2;
-  const compareQuery = { target: pickedTargets, statuses: [...statuses], province: mapProvince, formation, field, rate: rateRange, top,
+  const compareQuery = { target: pickedTargets, statuses: [...statuses], province: mapProvince, formation, field, rate: rateRange, top, has: dataKinds,
                          layers: Object.keys(show).filter(k => show[k]) };
   // Compare's picked wells (either operator's: each joins its own operator's side) and its pick tool: "click" (a well
   // clicked is picked or dropped), "area" (a shape drawn adds the two operators' wells inside it) or null (clicks open
@@ -889,6 +893,8 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
       {show.wells && <div style={s.field}><span style={ui.label}>Rate · 12-mo</span>
         <RateFilter rate={rateRange} onRate={setRateRange} top={top} onTop={setTop} perMonth={rate === "month"}
           onUnit={setRate} /></div>}
+      {show.wells && <div style={s.field}><span style={ui.label}>Data</span>
+        <DataFilter value={dataKinds} onChange={setDataKinds} province={mapProvince} /></div>}
       <div style={s.field}><span style={ui.label}>Search</span>
         <SearchBox target={target} province={mapProvince} preset={demoSearch} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} /></div>
       <div style={s.field}><span style={ui.label}>Select</span>

@@ -14,6 +14,7 @@ import { downloadTransferAssets, downloadTransferWells, getAcquisitions, getProd
 import MoveAssets from "../components/data/MoveAssets";
 import FillTable from "../components/data/FillTable";
 import SubNav from "../components/layout/SubNav";
+import { ViewFrame } from "../components/layout/Frame";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { Download, Layers3 } from "lucide-react";
 import { toast } from "sonner";
@@ -262,12 +263,12 @@ export default function AcquisitionsPage({ status, dataVersion }) {
   }
   const fill = !phone;  // one screen on a wide window: the section fills the page below the sub navigation
   let pageStyle = s.page;
-  if (phone) pageStyle = ui.page;
+  if (phone) pageStyle = s.pagePhone;
 
   return (
-    <div style={pageStyle}>
-      <PageHeader title="Transfers" sub={`Petrinex${compared}`} compact={fill}>
-        <OperatorSelect targets={targets} value={target} onChange={setTarget} all />
+    <ViewFrame full style={pageStyle}>
+      <PageHeader band title="Transfers" sub={`Petrinex${compared}`}>
+        <OperatorSelect targets={targets} value={target} onChange={setTarget} all inline />
       </PageHeader>
 
       {error && <div style={ui.alert}>{error}</div>}
@@ -301,14 +302,15 @@ export default function AcquisitionsPage({ status, dataVersion }) {
         </>
       )}
       {assetsOf && <MoveAssets move={assetsOf} onClose={() => setAssetsOf(null)} />}
-    </div>
+    </ViewFrame>
   );
 }
 
 const s = {
   // a wide window: the page fills the window under the top bar and never scrolls (App's fixed layout)
-  page: { flex: 1, minHeight: 0, width: "100%", padding: "16px 24px 14px",   // the whole window's width
+  page: { flex: 1, minHeight: 0, width: "100%",   // the whole window, edge to edge (a ViewFrame full)
           display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
+  pagePhone: { display: "flex", flexDirection: "column", gap: 12 },
   section: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
   scroll: { flex: 1, minHeight: 0, overflowY: "auto", paddingTop: 8 },
   assets: { ...ui.linkBtn, fontSize: 12, whiteSpace: "nowrap" },

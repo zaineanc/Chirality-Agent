@@ -10,6 +10,7 @@ import SearchSelect from "../components/benchmark/SearchSelect";
 import { PEER_HELP, WELL_HELP, TABLE_HELP, LEAGUE_HELP, METRIC_HELP, scoreHelp, CHART_HELP } from "../components/benchmark/help";
 import InfoTip from "../components/common/InfoTip";
 import Icon from "../components/common/Icon";
+import { FrameBand, SlateRail, ViewFrame } from "../components/layout/Frame";
 import BenchmarkGuide from "../components/benchmark/BenchmarkGuide";
 import BenchmarkRail from "../components/benchmark/BenchmarkRail";
 import { Chips, MapButton, LegendKey, Help, barButton } from "../components/benchmark/BenchmarkControls";
@@ -412,9 +413,9 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
       onChange={setMetric} controls="bench-stage" label="Views" />;
   } else if (listOpen) {
     viewPicker = (
-      <div style={s.railFloat} onKeyDown={e => { if (e.key === "Escape") setRailOpen(false); }}>
+      <SlateRail as="div" floating style={s.railFloat} onKeyDown={e => { if (e.key === "Escape") setRailOpen(false); }}>
         <BenchmarkRail rows={rail} value={viewKey} onChange={setMetric} />
-      </div>
+      </SlateRail>
     );
   }
   // the stage: the open view as a table when asked (and it has one), else the Ranking, the Overview or the chart
@@ -443,55 +444,67 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
       height={fill} />;
   }
 
-  return (
-    <div style={pageStyle}>
-      <div className="data-filters bench-filters" style={s.bar} role="region" aria-label="Peer group">
-        <div style={s.barInner}>
-          <OperatorSelect targets={targets} value={shown} onChange={setTarget} labelClassName="filter-label" />
-          <SearchSelect label="Formation" value={g?.formation ?? formation} width={140}
-            options={(data?.formations || []).map(([c, n, w]) => [c, n, w])}
-            onChange={v => { setFormation(v); setField(""); setYears([null, null]); setWell(""); }} />
-          {(data?.fields || []).length > 1 && (
-            <SearchSelect label="Field" value={g?.field ?? ""} width={140}
-              options={[["", "All", fieldTotal], ...data.fields.map(([f, w]) => [f, titleCase(f), w])]}
-              onChange={v => { setField(v); setWell(""); }} />
-          )}
-          {yearOptions.length > 1 && (
-            <div style={s.control}>
-              <span className="filter-label" style={ui.label}>Years</span>
-              <span style={s.row}>
-                <select style={s.select} aria-label="First spud year" value={g?.first_year ?? ""}
-                  onChange={e => { setYears([Number(e.target.value), years[1] ?? g?.last_year]); setWell(""); }}>
-                  {yearOptions.filter(y => y <= (g?.last_year ?? y)).map(y => <option key={y} value={y}>{y}</option>)}
-                </select>
-                <span style={ui.muted}>–</span>
-                <select style={s.select} aria-label="Last spud year" value={g?.last_year ?? ""}
-                  onChange={e => { setYears([years[0] ?? g?.first_year, Number(e.target.value)]); setWell(""); }}>
-                  {yearOptions.filter(y => y >= (g?.first_year ?? y)).map(y => <option key={y} value={y}>{y}</option>)}
-                </select>
-              </span>
-            </div>
-          )}
-          {ownWells.length > 0 && (
-            <SearchSelect label="Well" value={well} width={160}
-              options={[["", "All", ownWells.length], ...ownWells.map(w => [w.key, `${w.key} · ${w.label}`, null])]} onChange={setWell} />
-          )}
-          <div className="bench-wide" style={s.control}>
-            <span className="filter-label" style={ui.label}>Peers</span>
+  // the filters: inside the view's window, under its title band, on a wide screen; above the page on a phone or
+  // while there is no view to show (so the operator can always be changed)
+  const inStage = !phone && !!data && metrics.length > 0;
+  let barStyle = s.bar, barInnerStyle = s.barInner;
+  if (inStage) {
+    barStyle = s.barIn;
+    barInnerStyle = s.barInnerIn;
+  }
+  const filterBar = (
+    <div className="data-filters bench-filters" style={barStyle} role="region" aria-label="Peer group">
+      <div style={barInnerStyle}>
+        <OperatorSelect targets={targets} value={shown} onChange={setTarget} labelClassName="filter-label" />
+        <SearchSelect label="Formation" value={g?.formation ?? formation} width={140}
+          options={(data?.formations || []).map(([c, n, w]) => [c, n, w])}
+          onChange={v => { setFormation(v); setField(""); setYears([null, null]); setWell(""); }} />
+        {(data?.fields || []).length > 1 && (
+          <SearchSelect label="Field" value={g?.field ?? ""} width={140}
+            options={[["", "All", fieldTotal], ...data.fields.map(([f, w]) => [f, titleCase(f), w])]}
+            onChange={v => { setField(v); setWell(""); }} />
+        )}
+        {yearOptions.length > 1 && (
+          <div style={s.control}>
+            <span className="filter-label" style={ui.label}>Years</span>
             <span style={s.row}>
-              {member && <span style={s.anon}>Anonymous</span>}
-              {!member && (
-                <Chips options={[[false, "Anonymous"], [true, "Named"]]} value={names} onChange={setNames}
-                  label="Peers" />
-              )}
-              {g?.operators < 5 && <span style={{ color: C.caution, fontSize: 12.5 }}>&lt;5 ops</span>}
-              <InfoTip label="About the peer group">{peerHelp}</InfoTip>
-              {data && <button type="button" style={barButton} onClick={() => setGuide(true)}><Icon as={BookOpen} />Guide</button>}
-              {data && g && onShowOnMap && <MapButton peers={!member} name={shown} onPick={showOnMap} />}
+              <select style={s.select} aria-label="First spud year" value={g?.first_year ?? ""}
+                onChange={e => { setYears([Number(e.target.value), years[1] ?? g?.last_year]); setWell(""); }}>
+                {yearOptions.filter(y => y <= (g?.last_year ?? y)).map(y => <option key={y} value={y}>{y}</option>)}
+              </select>
+              <span style={ui.muted}>–</span>
+              <select style={s.select} aria-label="Last spud year" value={g?.last_year ?? ""}
+                onChange={e => { setYears([years[0] ?? g?.first_year, Number(e.target.value)]); setWell(""); }}>
+                {yearOptions.filter(y => y >= (g?.first_year ?? y)).map(y => <option key={y} value={y}>{y}</option>)}
+              </select>
             </span>
           </div>
+        )}
+        {ownWells.length > 0 && (
+          <SearchSelect label="Well" value={well} width={160}
+            options={[["", "All", ownWells.length], ...ownWells.map(w => [w.key, `${w.key} · ${w.label}`, null])]} onChange={setWell} />
+        )}
+        <div className="bench-wide" style={s.control}>
+          <span className="filter-label" style={ui.label}>Peers</span>
+          <span style={s.row}>
+            {member && <span style={s.anon}>Anonymous</span>}
+            {!member && (
+              <Chips options={[[false, "Anonymous"], [true, "Named"]]} value={names} onChange={setNames}
+                label="Peers" />
+            )}
+            {g?.operators < 5 && <span style={{ color: C.caution, fontSize: 12.5 }}>&lt;5 ops</span>}
+            <InfoTip label="About the peer group">{peerHelp}</InfoTip>
+            {data && <button type="button" style={barButton} onClick={() => setGuide(true)}><Icon as={BookOpen} />Guide</button>}
+            {data && g && onShowOnMap && <MapButton peers={!member} name={shown} onPick={showOnMap} />}
+          </span>
         </div>
       </div>
+    </div>
+  );
+
+  return (
+    <div style={pageStyle}>
+      {!inStage && filterBar}
 
       {guide && data && (
         <BenchmarkGuide key={String(guide)} metrics={data.metrics} onClose={closeGuide} start={guideStart} />
@@ -504,8 +517,8 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
         <div style={{ ...bodyStyle, opacity: bodyOpacity }}>
           {phone && viewPicker}
 
-          <section id="bench-stage" className="rail-stage" role="tabpanel" aria-label={viewName} style={stageStyle}>
-            <div style={s.head}>
+          <ViewFrame full id="bench-stage" className="rail-stage" role="tabpanel" aria-label={viewName} style={stageStyle}>
+            <FrameBand style={s.head}>
               {!phone && (
                 <button type="button" style={styleIf(s.fold, listOpen, ui.chipOn)} onClick={() => setRailOpen(!railOpen)}
                   title={foldTitle} aria-expanded={listOpen} aria-pressed={listOpen}>
@@ -550,7 +563,8 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
                   <Chips options={[[false, "Chart"], [true, "Table"]]} value={asTable} onChange={setAsTable} label="Show as" />
                 )}
               </div>
-            </div>
+            </FrameBand>
+            {inStage && filterBar}
             {legend.length > 0 && (
               <div style={s.legend}>
                 {legend.map(l => (
@@ -564,7 +578,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
               </div>
               {!phone && viewPicker}
             </div>
-          </section>
+          </ViewFrame>
         </div>
       )}
     </div>
@@ -591,15 +605,19 @@ const s = {
   bar: { background: C.bg, borderBottom: `1px solid ${C.line}`, flex: "none" },
   barInner: { maxWidth: 1480, margin: "0 auto", padding: "6px 20px 8px", display: "flex", flexWrap: "wrap", gap: "6px 12px",
               alignItems: "flex-end", boxSizing: "border-box" },
+  // the filters inside the view's window
+  barIn: { borderBottom: `1px solid ${C.line}`, flex: "none" },
+  barInnerIn: { padding: "4px 0 10px", display: "flex", flexWrap: "wrap", gap: "6px 12px", alignItems: "flex-end" },
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   row: { display: "inline-flex", alignItems: "center", gap: 6 },
   anon: { ...ui.chip, ...ui.chipOn, padding: "3px 10px", fontSize: 12.5, fontWeight: 600, cursor: "default" },
   select: { ...ui.input, minWidth: 0, padding: "6px 10px", cursor: "pointer", maxWidth: "100%" },
-  body: { flex: 1, minHeight: 0, width: "100%", padding: "4px 20px 14px", display: "flex", flexDirection: "column",
+  body: { flex: 1, minHeight: 0, width: "100%", padding: 0,   // the view's window reaches the page's edges
+          display: "flex", flexDirection: "column",
           boxSizing: "border-box", transition: "opacity 120ms" },
   bodyPhone: { padding: "10px 12px 18px", display: "flex", flexDirection: "column", gap: 10 },
-  stage: { flex: 1, padding: "12px 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 8 },
-  stagePhone: { padding: "12px 0", minWidth: 0, display: "flex", flexDirection: "column", gap: 8 },
+  stage: { flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 8 },
+  stagePhone: { minWidth: 0, display: "flex", flexDirection: "column", gap: 8 },
   // the views list over the charts: a floating panel along the stage's left edge
   railFloat: { position: "absolute", top: 0, left: 0, bottom: 0, zIndex: 6, width: 288, boxSizing: "border-box",
                padding: "8px 12px", overflowY: "auto", background: C.surface, border: `1px solid ${C.line}`,

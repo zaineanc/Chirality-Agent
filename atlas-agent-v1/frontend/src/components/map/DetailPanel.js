@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Sparkline from "../data/Sparkline";
 import { STATUS } from "../../constants/map";
 import { C, ui } from "../../styles/theme";
 import { Box, Maximize2, SquareDashedMousePointer, X } from "lucide-react";
 import Icon from "../common/Icon";
-import WellFiles from "./WellFiles";
+import WellFiles, { useWellFiles } from "./WellFiles";
+import SubNav from "../layout/SubNav";
 import { briefRows } from "../../utils/wellFacts";
 import { monthAtRate, rateUnit } from "../../utils/rate";
 
@@ -107,6 +108,26 @@ const wellLink = w => {
 };
 
 function Well({ d, siblings, onOpen, onClose, onMore, on3d, rate }) {
+  // Details | Files (n): the files the account may see on this well get a tab of their own (none: no tabs)
+  const files = useWellFiles(d.id);
+  const [tab, setTab] = useState("details");
+  useEffect(() => { setTab("details"); }, [d.id]);  // another well opens on its details
+  let shownTab = "details";
+  if (tab === "files" && files.length) shownTab = "files";
+  return (
+    <Panel title={d.name || `Well ${d.licence || d.id}`} sub={`${wellLabel(d)} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore} on3d={on3d}>
+      {files.length > 0 && (
+        <SubNav items={[["details", "Details"], ["files", `Files (${files.length})`]]} value={shownTab} onChange={setTab}
+          label="Well" />
+      )}
+      {shownTab === "files" && <WellFiles files={files} />}
+      {shownTab === "details" && <WellDetails d={d} siblings={siblings} onOpen={onOpen} rate={rate} />}
+    </Panel>
+  );
+}
+
+// The Details tab: the well's facts, production, drilling and completion, and the related points
+function WellDetails({ d, siblings, onOpen, rate }) {
   const p = d.production || {};
   const boe = (p.boe_day || []).map((v, i) => monthAtRate(v, p.months[i], rate));
   let status = statusLabel[d.status] || d.status;
@@ -121,7 +142,7 @@ function Well({ d, siblings, onOpen, onClose, onMore, on3d, rate }) {
   let digits = 1;
   if (rate === "month") digits = 0;
   return (
-    <Panel title={d.name || `Well ${d.licence || d.id}`} sub={`${wellLabel(d)} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore} on3d={on3d}>
+    <>
       <Rows rows={[["Status", status], ["Field", d.field], ["Formation", d.formations?.join(", ")],
                    ["Location", d.location], ["Group", d.group], ["Spud", d.spud_dates?.join(", ")],
                    [dormantLabel, d.dormant?.dormancy_date],
@@ -132,13 +153,12 @@ function Well({ d, siblings, onOpen, onClose, onMore, on3d, rate }) {
         <div style={s.block}><div style={ui.label}>Drilling & completion</div>
           <Rows rows={briefRows(d.drilling, d.frac_fluids, d.casings)} /></div>
       )}
-      <WellFiles wellId={d.id} />
       <Links title="Same-point wells" onOpen={onOpen} items={siblings.map(wellLink)} />
       <Links title="Site facilities" onOpen={onOpen}
         items={d.facilities.map(f => ({ kind: "facility", id: f.id, label: `${f.name || f.id} (${f.id})` }))} />
       <Links title="Incidents ≤1 km" onOpen={onOpen}
         items={d.incidents_nearby.map(i => ({ kind: "incident", id: i.id, label: `${i.date} · ${i.product || "Incident"} · ${i.km} km` }))} />
-    </Panel>
+    </>
   );
 }
 

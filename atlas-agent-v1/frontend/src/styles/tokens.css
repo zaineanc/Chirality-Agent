@@ -41,6 +41,7 @@
   --series-total: #15191e;     /* totals and the peer P50 */
   --series-4: #a86d00;         /* the 4th and 5th pie slices (Areas) */
   --series-5: #b8326a;
+  --on-series: #ffffff;        /* text on a series colour (pie slice labels) */
   /* the client well's log, lateral and section (Well3DView, WellLogView, WellLogLateral, WellSectionView) */
   --log-gamma: #2e7d32;
   --log-sand: #d4a017;
@@ -80,6 +81,22 @@
   --horizon-detail: rgba(21, 25, 30, 0.42);
 }
 
+/* The frames' colours (components/layout/Frame.js, "Slate frames", user 2026-12-02), one value per theme. Kept out of
+   the .dark-chrome block below on purpose: a band or rail takes the dark chrome's text and control colours but keeps
+   these, so its own background stays the theme's slate. Layout lives in global.css and is the same in both themes. */
+:root {
+  --band: #38414b;          /* a frame's title band and a table's header row */
+  --on-band: #ffffff;
+  --plot: #f5f7fa;          /* inside a frame, under its band */
+  --frame-edge: #38414b;
+}
+:root[data-theme="dark"] {
+  --band: #2d3238;
+  --on-band: #e8ebee;
+  --plot: #1b1e22;
+  --frame-edge: #3a4047;
+}
+
 /* .dark-chrome: the top bar takes the dark colours in both themes (user, 2026-12-02; the map's side rail went back to light) */
 :root[data-theme="dark"], .dark-chrome {
   color-scheme: dark;
@@ -113,6 +130,7 @@
   --series-total: #eceef0;
   --series-4: #e0a51f;
   --series-5: #e07aa3;
+  --on-series: #15191e;
   --log-gamma: #7fd99b;
   --log-sand: #e8c547;
   --log-shale: #7f9a83;

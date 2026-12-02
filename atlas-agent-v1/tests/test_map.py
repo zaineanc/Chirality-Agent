@@ -776,6 +776,28 @@ def test_top_filter_keeps_the_best_wells_of_what_the_other_filters_keep(map_db):
     assert map_db.selection([], [], [box], ["BC00010"], top=1)["totals"]["wells"] == 1
 
 
+def test_data_filter_keeps_wells_with_every_kind_asked(map_db):
+    """The Data filter (Home's Filters): wells that have every kind of data ticked; drilling and casing are BC's, frac =
+    a disclosure or BC frac stages, files = the wells the routes found shared files on; it narrows counts and selections."""
+    d = map_db._data()
+    d["_bc_facts"] = {"00001": {"drill_days": 12, "frac_stages": None}, "00002": {"drill_days": 9, "frac_stages": 30},
+                      "00003": {"drill_days": None, "frac_stages": None}}
+    d["_bc_casings"] = {"00001": [{"type": "PROD"}]}
+    d["_frac_fluids"] = {("BC", "00003"): {"water_m3": 900.0}}
+    d.pop("has_masks", None)
+    ids = lambda has: set(d["wells"].id.values[map_db._has_mask(d, has)])
+    assert map_db.has_filter("") is None and map_db.has_filter("nonsense") is None
+    assert map_db.has_filter("casing,drilling").kinds == ("drilling", "casing"), "in HAS_KINDS order"
+    assert ids(map_db.has_filter("drilling")) == {"00001", "00002"}
+    assert ids(map_db.has_filter("frac")) == {"00002", "00003"}, "BC stages or a disclosure"
+    assert ids(map_db.has_filter("drilling,casing")) == {"00001"}, "every kind asked"
+    assert ids(map_db.has_filter(["files"], ["00003"])) == {"00003"}
+    assert ids(map_db.has_filter("files")) == set(), "no file found"
+    assert map_db.layers(has=map_db.has_filter("frac"))["counts"]["wells"] < map_db.layers()["counts"]["wells"]
+    box = [[-123.0, 55.0], [-120.0, 55.0], [-120.0, 58.0], [-123.0, 58.0], [-123.0, 55.0]]
+    assert map_db.selection([], [], [box], has=map_db.has_filter("casing"))["totals"]["wells"] == 1
+
+
 def test_compare_by_producing_month(map_db):
     """Compare lines wells up by producing month: a well producing in the data's first month (00001) may have started
     earlier, so it's left out of the aligned curves; 00002 and 00003 start in 2026-08 (month 1)."""

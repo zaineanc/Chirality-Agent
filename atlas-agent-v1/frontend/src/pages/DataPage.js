@@ -19,6 +19,7 @@ import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../styles/theme";
 import { ChartLine, ChevronLeft, ChevronRight, MapPin, PanelLeftClose, PanelLeftOpen, Table2, X } from "lucide-react";
 import Icon from "../components/common/Icon";
+import { FrameBand, SlateRail, ViewFrame } from "../components/layout/Frame";
 import InfoTip from "../components/common/InfoTip";
 
 // Data overview: a target operator's monthly production and activity for its whole company group (as in the reports
@@ -225,7 +226,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   // one well or facility has its own months, not split by province
   let viewProvince = province;
   if (item) viewProvince = "All";
-  const ctx = { rows, shown, startAt, end, rate, province: viewProvince, opts, item: itemDetail, areaList, areaRank, areasLoading, deals, fileFor, exportAll, exporting, showArea,
+  const ctx = { rows, shown, startAt, end, rate, province: viewProvince, opts, item: itemDetail, areaList, areaRank, areaRows: areas, areasLoading, deals, fileFor, exportAll, exporting, showArea,
                 wells, fracs, fracsLoading, openWell };
   // one well: no flaring (facilities report it); one facility: every item view
   let builders = VIEWS;
@@ -235,7 +236,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
     if (!shown.length) return [];
     return builders.map(build => build(ctx)).filter(v => v.has !== false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, shown, rate, province, opts, areaList, areaRank, areasLoading, deals, exporting, target, wells, itemDetail,
+  }, [rows, shown, rate, province, opts, areaList, areaRank, areas, areasLoading, deals, exporting, target, wells, itemDetail,
       fracs, fracsLoading]);
   const current = views.find(v => v.key === view) || views[0];
   // ‹ › beside the title: the view before or after the open one, wrapping round at either end
@@ -352,53 +353,65 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
     }
   }
 
-  return (
-    <div style={pageStyle}>
-      {/* The page's picks in one bar; on a phone each is a scrolling row with no label (global.css .data-filters) */}
-      <div className="data-filters" style={s.bar} role="region" aria-label="Filters">
-        <div style={s.barInner}>
-          <OperatorSelect targets={targets} value={target} onChange={setTarget} labelClassName="filter-label" />
-          <div style={s.control}>
-            <span className="filter-label" style={ui.label}>Search</span>
-            <div style={s.search}>
-              <SearchBox key={`${target}|${searchKey}`} target={searchTarget} onChoose={setItem} />
-              <InfoTip label="How to search">{SEARCH_HELP}</InfoTip>
-              {item && (
-                <button type="button" style={s.clearItem} onClick={closeItem} aria-label={`Back to ${target}`}
-                  title={`Back to ${target}`}><Icon as={X} size={15} /></button>
-              )}
-            </div>
-          </div>
-          {data && !item && (
-            // Only the provinces the operator has data in (All only when there are several)
-            data.provinces.length > 1 && (
-              <div style={s.control}>
-                <span className="filter-label" style={ui.label}>Province</span>
-                <Chips options={["All", ...["AB", "SK", "BC"].filter(p => data.provinces.includes(p))].map(p => [p, PROVINCES[p]])}
-                  value={province} onChange={setProvince} />
-              </div>
-            )
-          )}
-          <div style={s.control}>
-            <span className="filter-label" style={ui.label}>Rate</span>
-            <div style={s.rate}>
-              <Chips options={RATES} value={rate} onChange={setRate} />
-              <InfoTip label="About the rate">Petrinex reports monthly totals: daily = month total ÷ days in month.</InfoTip>
-            </div>
-          </div>
-          <div style={s.who}>
-            {onShowOnMap && (
-              <Button variant="secondary" style={s.exportButton} disabled={!target}
-                onClick={showOnMap}>
-                <Icon as={MapPin} />Show on map
-              </Button>
+  // the filters: inside the view's window, under its title band, on a wide screen; above the page on a phone or
+  // while there is no view to show (so the operator can always be changed)
+  const inStage = !phone && !!current;
+  let barStyle = s.bar, barInnerStyle = s.barInner;
+  if (inStage) {
+    barStyle = s.barIn;
+    barInnerStyle = s.barInnerIn;
+  }
+  // The page's picks in one bar; on a phone each is a scrolling row with no label (global.css .data-filters)
+  const filterBar = (
+    <div className="data-filters" style={barStyle} role="region" aria-label="Filters">
+      <div style={barInnerStyle}>
+        <OperatorSelect targets={targets} value={target} onChange={setTarget} labelClassName="filter-label" />
+        <div style={s.control}>
+          <span className="filter-label" style={ui.label}>Search</span>
+          <div style={s.search}>
+            <SearchBox key={`${target}|${searchKey}`} target={searchTarget} onChoose={setItem} />
+            <InfoTip label="How to search">{SEARCH_HELP}</InfoTip>
+            {item && (
+              <button type="button" style={s.clearItem} onClick={closeItem} aria-label={`Back to ${target}`}
+                title={`Back to ${target}`}><Icon as={X} size={15} /></button>
             )}
-            <Button variant="secondary" style={s.exportButton} onClick={exportMonthly} disabled={!data?.rows?.length}>
-              <DownloadIcon />Export CSV
-            </Button>
           </div>
         </div>
+        {data && !item && (
+          // Only the provinces the operator has data in (All only when there are several)
+          data.provinces.length > 1 && (
+            <div style={s.control}>
+              <span className="filter-label" style={ui.label}>Province</span>
+              <Chips options={["All", ...["AB", "SK", "BC"].filter(p => data.provinces.includes(p))].map(p => [p, PROVINCES[p]])}
+                value={province} onChange={setProvince} />
+            </div>
+          )
+        )}
+        <div style={s.control}>
+          <span className="filter-label" style={ui.label}>Rate</span>
+          <div style={s.rate}>
+            <Chips options={RATES} value={rate} onChange={setRate} />
+            <InfoTip label="About the rate">Petrinex reports monthly totals: daily = month total ÷ days in month.</InfoTip>
+          </div>
+        </div>
+        <div style={s.who}>
+          {onShowOnMap && (
+            <Button variant="secondary" style={s.exportButton} disabled={!target}
+              onClick={showOnMap}>
+              <Icon as={MapPin} />Show on map
+            </Button>
+          )}
+          <Button variant="secondary" style={s.exportButton} onClick={exportMonthly} disabled={!data?.rows?.length}>
+            <DownloadIcon />Export CSV
+          </Button>
+        </div>
       </div>
+    </div>
+  );
+
+  return (
+    <div style={pageStyle}>
+      {!inStage && filterBar}
 
       {(error || exportError || itemError) && (
         <div style={{ ...ui.alert, margin: "12px 24px 0" }}>{error || exportError || itemError}</div>
@@ -420,8 +433,8 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
           {phone && (
             <ViewList views={views.map(v => ({ key: v.key, label: v.label }))} value={current.key} onChange={setView} horizontal />
           )}
-          <section id="data-stage" className="rail-stage" role="tabpanel" aria-label={current.label} style={s.stage}>
-            <div className="stage-head" style={s.stageHead}>
+          <ViewFrame full id="data-stage" className="rail-stage" role="tabpanel" aria-label={current.label} style={s.stage}>
+            <FrameBand className="stage-head" style={s.stageHead}>
               {!phone && (
                 <button type="button" style={styleIf(s.fold, railOpen, ui.chipOn)} onClick={() => setRailOpen(!railOpen)}
                   title={foldTitle} aria-expanded={railOpen} aria-pressed={railOpen}>
@@ -455,8 +468,9 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
                     })}
                   </div>
               )}
-            </div>
+            </FrameBand>
 
+            {inStage && filterBar}
             <div style={s.stageBody}>
               <StatTiles tiles={current.kpis} />
 
@@ -481,7 +495,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
                   <span style={s.rangeCount}> · {months.length} mo</span></span>
               </div>
               {!phone && railOpen && (
-                <aside style={s.rail} onKeyDown={e => { if (e.key === "Escape") setRailOpen(false); }}>
+                <SlateRail floating style={s.rail} onKeyDown={e => { if (e.key === "Escape") setRailOpen(false); }}>
                   {item && (
                     <div style={s.item}>
                       <div style={s.itemName}>{itemName}</div>
@@ -497,10 +511,10 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
                   )}
                   <ViewList views={views.map(v => ({ key: v.key, label: v.label, ...v.rail }))} value={current.key}
                     onChange={setView} />
-                </aside>
+                </SlateRail>
               )}
             </div>
-          </section>
+          </ViewFrame>
         </div>
       )}
     </div>
@@ -536,6 +550,9 @@ const s = {
   bar: { background: C.bg, borderBottom: `1px solid ${C.line}` },
   barInner: { padding: "8px 24px 10px", display: "flex", flexWrap: "wrap",
               gap: "8px 24px", alignItems: "flex-end" },
+  // the filters inside the view's window
+  barIn: { borderBottom: `1px solid ${C.line}`, flex: "none" },
+  barInnerIn: { padding: "0 0 12px", display: "flex", flexWrap: "wrap", gap: "8px 24px", alignItems: "flex-end" },
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   who: { marginLeft: "auto", display: "flex", alignItems: "center", gap: 14, minWidth: 0 },
   whoText: { fontSize: 12, lineHeight: 1.5, color: C.muted, padding: "2px 12px 0" },
@@ -550,14 +567,15 @@ const s = {
   clearItem: { display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, flex: "none",
                border: `1px solid ${C.line}`, borderRadius: R.chip, background: C.raised, color: C.textSoft, cursor: "pointer" },
   exportButton: { padding: "6px 12px" },
-  body: { flex: 1, minHeight: 0, width: "100%", padding: "0 24px 18px", boxSizing: "border-box", display: "flex",
+  body: { flex: 1, minHeight: 0, width: "100%", padding: 0,   // the view's window reaches the page's edges
+          boxSizing: "border-box", display: "flex",
           flexDirection: "column", transition: "opacity 120ms" },
   bodyPhone: { padding: "12px 12px 20px", display: "flex", flexDirection: "column", gap: 12 },
   // the views list over the stage's contents: a floating panel along its left edge
   rail: { position: "absolute", top: 0, left: 0, bottom: 0, zIndex: 6, width: 288, boxSizing: "border-box",
           display: "flex", flexDirection: "column", gap: 12, overflowY: "auto", padding: "12px 10px",
           background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.float, boxShadow: C.shadowFloat },
-  stage: { flex: 1, padding: "16px 0 14px", minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 },
+  stage: { flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 },
   // everything under the stage's head (the list floats over it)
   stageBody: { position: "relative", flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 },
   steps: { display: "inline-flex", gap: 4, flex: "none" },

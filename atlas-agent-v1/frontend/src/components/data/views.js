@@ -408,6 +408,10 @@ function production(ctx) {
 // (over all its months, so each area keeps its colour whatever range is picked) and "Other", beside the bars
 export const PIE_COLOURS = [BLUE, ORANGE, AQUA, "var(--series-4)", "var(--series-5)"];  // the series order (styles/tokens.css), both themes
 export const PIE_OTHER = C.peer;  // a neutral grey that still clears 3:1 on the panel
+// Areas' layout (px): the figures strip's height, a segment's padding + title, one bar row
+const AREA_FIGURES_H = 104;
+const AREA_SEGMENT_CHROME = 24 + 2 + 18 + 8;
+const AREA_ROW_H = 27;
 const PIE_SLICES = PIE_COLOURS.length;
 export function areaTotals(areas, shown, province, rate) {
   if (!areas || !shown.length) return [];
@@ -431,6 +435,25 @@ export function areaTotals(areas, shown, province, rate) {
   const sum = [...totals.values()].reduce((t, a) => t + Math.max(0, a.boe), 0);
   return [...totals.values()].filter(t => t.boe > 0).sort((a, b) => b.boe - a.boe)
     .map(a => ({ ...a, value: scale(a.boe), share: (a.boe / sum) * 100 }));
+}
+
+// Each area's production per month over the months shown (avg boe/d: the month's boe over its days; or boe/mo), for the
+// areas keyed "<name>|<province>" in `keys`. Returns { key: [value per shown month] }; a month an area didn't report = 0.
+export function areaMonthly(areaRows, shown, province, rate, keys) {
+  const out = {};
+  keys.forEach(k => { out[k] = shown.map(() => 0); });
+  if (!areaRows) return out;
+  const at = new Map(shown.map((r, i) => [r.month, i]));
+  for (const [month, p, a, boe] of areaRows.rows) {
+    const i = at.get(month);
+    if (i === undefined || (province !== "All" && p !== province)) continue;
+    const values = out[`${areaRows.areas[a]}|${p}`];
+    if (!values) continue;
+    let value = boe;
+    if (rate === "day") value = boe / shown[i].days;
+    values[i] += value;
+  }
+  return out;
 }
 
 function areas(ctx) {
@@ -470,13 +493,16 @@ function areas(ctx) {
   return {
     key: "areas", label: "Areas", has: ctx.areasLoading || areaRank.length > 0,
     rail,
-    kpis,
+    kpis: [],  // drawn in the view: a strip of figures over the Share and Ranking segments
     empty,
     flow: true,  // on a phone the pie and the bars stack at their own height (the page scrolls)
     render: height => {
-      // as many rows of ~25px as fit, one kept for "Other"; ten on a phone
+      // the segments' room under the figures strip (its height, the gap, a segment's padding and title)
+      let room = 0;
+      if (height) room = height - AREA_FIGURES_H - 12 - AREA_SEGMENT_CHROME;
+      // as many bar rows as fit, one kept for "Other"; ten on a phone
       let fit = 10;
-      if (height) fit = Math.max(4, Math.floor((height - 8) / 25) - 1);
+      if (height) fit = Math.max(4, Math.floor(room / AREA_ROW_H) - 1);
       const items = all.slice(0, fit).map((a, k) => {
         let reporting = "No";
         if (a.facilities) reporting = whole(a.facilities);
@@ -494,7 +520,10 @@ function areas(ctx) {
                      detail: [`${whole(rest.length)} other areas`,
                               `${whole(rest.reduce((t, a) => t + (a.facilities || 0), 0))} reporting fac. · ${latest}`] });
       }
-      const bars = <BarList items={items} color={BLUE} formatValue={whole} unit={unit} />;
+      // a wide screen: a names column of its own, so the bars start close to the names; a phone: the default split
+      let labelWidth;
+      if (height) labelWidth = 220;
+      const bars = <BarList items={items} color={BLUE} formatValue={whole} unit={unit} labelWidth={labelWidth} />;
       // the pie: the five largest areas of all the operator's months in their fixed colours, then everything else
       const keyOf = a => `${a.name}|${a.province}`;
       const coloured = new Map(areaRank.slice(0, PIE_SLICES).map((a, k) => [keyOf(a), PIE_COLOURS[k]]));
@@ -507,14 +536,41 @@ function areas(ctx) {
         slices.push({ key: "other", label: `Other (${others.length} areas)`, muted: true, color: PIE_OTHER,
           value: others.reduce((t, a) => t + a.value, 0), share: others.reduce((t, a) => t + a.share, 0) });
       }
-      // the pie as large as the space leaves beside its legend (rows of ~25 px, the readout line and gaps); 220 on a
-      // phone
+      // the top 5 month by month (the pie's areas and colours) over the months shown
+      const monthly = areaMonthly(ctx.areaRows, ctx.shown, ctx.province, rate, own.map(keyOf));
+      const topSeries = own.map(a => ({ key: keyOf(a), label: label(a), color: coloured.get(keyOf(a)),
+                                        values: monthly[keyOf(a)] }));
+      // the left column's two segments share its height: the pie (with its readout line) ~40 % of the room, the top 5
+      // chart whatever is left (it measures its box); a phone: pie 220, the chart 260
       let size = 220;
-      if (height) size = Math.max(120, Math.min(260, height - 26 * slices.length - 56));
+      if (height) size = Math.max(120, Math.min(220, Math.round(room * 0.42) - 26));
+      const drawTop = boxHeight => (
+        <TimeSeriesChart months={ctx.shown.map(r => r.month)} series={topSeries} unit={unit} formatValue={whole}
+          labelEnds={false} yTitle={`Prod. (${unit})`} height={boxHeight} />
+      );
+      let areasStyle = s.areasPhone;
+      if (height) areasStyle = s.areas;
       return (
-        <div style={s.areas}>
-          <div style={s.pie}><PieChart slices={slices} format={whole} unit={unit} size={size} /></div>
-          <div style={s.bars}>{bars}</div>
+        <div style={areasStyle}>
+          <section style={{ ...s.segment, ...s.areaFigures }} aria-label="Figures"><StatTiles tiles={kpis} /></section>
+          <div style={s.areaRow}>
+            <div style={s.areaLeft}>
+              <section style={{ ...s.segment, ...s.areaSegment }} aria-label="Share">
+                <h3 style={s.segmentTitle}>Share</h3>
+                <PieChart slices={slices} format={whole} unit={unit} size={size} beside={!!height} />
+              </section>
+              {topSeries.length > 0 && ctx.shown.length > 1 && (
+                <section style={{ ...s.segment, ...s.areaSegment, ...s.areaTrend }} aria-label="Top 5">
+                  <h3 style={s.segmentTitle}>Top {topSeries.length}</h3>
+                  <FillHeight fixed={!height} draw={drawTop} />
+                </section>
+              )}
+            </div>
+            <section style={{ ...s.segment, ...s.areaRank }} aria-label="Ranking">
+              <h3 style={s.segmentTitle}>Ranking</h3>
+              {bars}
+            </section>
+          </div>
         </div>
       );
     },
@@ -776,7 +832,15 @@ const s = {
   trendKey: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
   trendSwatch: { width: 14, height: 2, flex: "none" },
   fill: { flex: 1, minHeight: 0, minWidth: 0, overflow: "hidden" },
-  areas: { display: "flex", flexWrap: "wrap", gap: 28, alignItems: "flex-start", minWidth: 0 },  // narrow: the bars go under
-  pie: { flex: "0 0 280px", maxWidth: "100%", minWidth: 0 },
-  bars: { flex: "1 1 320px", minWidth: 0, overflow: "hidden" }  // a block: the key figures keep their height and the summary scrolls as one
+  // Areas: the figures strip over two segments, Share (the pie, its legend beside it) and Ranking (the bars); every part
+  // in its own bordered segment like the Summary's, so nothing floats on the page. A phone stacks them.
+  areas: { height: "100%", display: "flex", flexDirection: "column", gap: 12, minWidth: 0 },
+  areasPhone: { display: "flex", flexDirection: "column", gap: 12, minWidth: 0 },
+  areaFigures: { flex: "none", minWidth: 0 },
+  areaRow: { flex: 1, minHeight: 0, display: "flex", flexWrap: "wrap", gap: 12, minWidth: 0 },
+  areaLeft: { flex: "0 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 },
+  areaSegment: { flex: "none", minWidth: 0, display: "flex", flexDirection: "column", gap: 8 },
+  areaTrend: { flex: 1, minHeight: 0, overflow: "hidden" },
+  areaRank: { flex: "1 1 420px", minWidth: 0, overflow: "hidden", display: "flex", flexDirection: "column", gap: 8 },
+  segmentTitle: { margin: 0, fontSize: 13, fontWeight: 600, color: C.text }
 };

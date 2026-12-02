@@ -271,7 +271,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
    lines) and figures in even widths. The rule is a 1 px background image on each cell's right edge, not a border, so it
    stays put on sticky headers and columns and adds no width; !important because cells set their own background
    inline (a shorthand that would otherwise clear the image). */
-.atlas-table thead th, .atlas-table [role=columnheader] { background-color: var(--surface-raised) !important; }
+.atlas-table thead th, .atlas-table [role=columnheader] { background-color: var(--band) !important;
+  color: var(--on-band) !important; }
+.atlas-table thead th *, .atlas-table [role=columnheader] * { color: inherit !important; }
 .atlas-table th:not(:last-child), .atlas-table td:not(:last-child),
 .atlas-table [role=columnheader]:not(:last-child), .atlas-table [role=cell]:not(:last-child) {
   background-image: linear-gradient(var(--col-rule), var(--col-rule)) !important; background-size: 1px 100% !important;
@@ -413,4 +415,24 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (prefers-reduced-motion: reduce) {
   .flow-card, .carousel-text { transition: none !important; animation: none !important; }
   .carousel-bar { display: none !important; }
+}
+
+/* Frames (components/layout/Frame.js): the same geometry in both themes, so a theme switch never moves anything; only
+   the --band / --plot / --frame-edge colours differ (tokens.css). A frame's children other than its band sit inside its
+   edge; .frame-full = a page's whole window (edge to edge under the top bar), .frame-tile = a dashboard tile. */
+.dark-chrome { color: var(--ink); }
+.frame { border: 1px solid var(--frame-edge); border-radius: 2px; background-color: var(--plot); padding: 0 0 12px; }
+.frame > :not(.frame-band) { margin-left: 12px; margin-right: 12px; }
+.frame > .frame-band { background-color: var(--band); padding: 8px 12px; margin-bottom: 4px; align-items: center !important; }
+.frame-full { border-width: 0; border-radius: 0; }
+.frame-full > :not(.frame-band) { margin-left: 24px; margin-right: 24px; }
+.frame-full > .frame-band { padding: 8px 24px; }
+.frame-tile { padding: 0 0 8px; }
+.frame-tile > :not(.frame-band) { margin-left: 8px; margin-right: 8px; }
+.frame-tile > .frame-band { padding: 4px 8px; }
+/* a side list beside a page's stage (SlateRail): the top bar's slate, padded */
+.slate-rail { background-color: var(--surface-panel); padding: 12px 8px; border-radius: 2px; }
+@media (max-width: 860px) {
+  .frame-full > :not(.frame-band) { margin-left: 12px; margin-right: 12px; }
+  .frame-full > .frame-band { padding: 8px 12px; }
 }

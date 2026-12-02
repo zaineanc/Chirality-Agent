@@ -558,7 +558,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
           <button type="button" style={s.close} onClick={onClose} aria-label="Close"><Icon as={X} size={20} /></button>
         </div>
         <div style={s.tabs} role="tablist" aria-label="Views">
-          {TABS.filter(([k]) => k !== "stages" || data?.stages.length > 0).map(([k, label]) => (
+          {TABS.map(([k, label]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
               style={styleIf(s.tab, tab === k, s.tabOn)}>{label}</button>
           ))}
@@ -570,7 +570,8 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
             {tab === "log" && <WellLogView id={id} path={data.path} formations={data.formations} colours={colours} hidden={hiddenF} />}
             {tab === "section" && <div style={sectionStyle}><WellSectionView data={data} colours={colours} hidden={hiddenF} /></div>}
             {tab === "data" && <SheetTables id={id} sheets={data.sheets} narrow={narrow} />}
-            {tab === "stages" && <WellStagesView data={data} id={id} colours={colours} picked={pickedStage}
+            {tab === "stages" && !data.stages.length && <div style={{ ...ui.muted, padding: 22 }}>No frac stages for this well.</div>}
+            {tab === "stages" && data.stages.length > 0 && <WellStagesView data={data} id={id} colours={colours} picked={pickedStage}
               onPick={setPickedStage} onShow3d={showStageIn3d} narrow={narrow} />}
             {tab === "3d" && <div style={stageStyle}>
               <div style={s.tools}>

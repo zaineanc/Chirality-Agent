@@ -6,6 +6,7 @@ import requests
 from collections import OrderedDict
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel
+from .auth import require_account
 from .common import _json, _target_codes
 
 router = APIRouter()
@@ -23,6 +24,7 @@ class MapSelection(BaseModel):
     field: str | None = None              # wells in this field only (None = every well)
     rate: str | None = None               # wells whose 12-mo avg boe/d is in "lo-hi" (None = every well)
     top: int | None = None                # only the N best wells by 12-mo rate among those kept (None = all)
+    has: list[str] | None = None          # wells with every kind of data named (map_data.HAS_KINDS; None = all)
     facility_statuses: list[str] | None = None  # the facility status groups shown (None = all)
     pipeline_statuses: list[str] | None = None  # the pipeline status groups shown (None = all)
     details: bool = False                 # /map/compare: each operator's statuses, formations and largest wells too
@@ -77,6 +79,21 @@ def _list(text):
     return [v for v in str(text).split(",") if v]
 
 
+def _has(request, kinds):
+    """The Data filter (map_data.Has) from "frac,files" (a GET) or a list (a POST); None when nothing is asked. Files =
+    the wells with shared files the signed-in account may see (401 without an account, only when Files is asked)."""
+    from ..pages.map_data import has_filter
+    if isinstance(kinds, str):
+        kinds = _list(kinds)
+    kinds = kinds or []
+    file_wells = ()
+    if "files" in kinds:
+        from ..pages.sharing import file_counts
+        counts = file_counts(require_account(request))
+        file_wells = [asset_id for (kind, asset_id), n in counts.items() if kind == "well" and n]
+    return has_filter(kinds, file_wells)
+
+
 def _province(province):
     """BC, AB or SK (None = every province); 400 for anything else."""
     if province in (None, ""):
@@ -88,26 +105,26 @@ def _province(province):
 
 @router.get("/map/layers")
 def map_layers(request: Request, target: list[str] | None = Query(None), province: str | None = None,
-               formation: str | None = None, field: str | None = None, rate: str | None = None, top: int | None = None):
+               formation: str | None = None, field: str | None = None, rate: str | None = None, top: int | None = None, has: str | None = None):
     """The Map page's summary (BC, Alberta and Saskatchewan): operator names, the latest month, where the data is and
     each layer's counts, for every operator or a target's company group; gzipped, built once until the next update.
     The points come per view (/map/view)."""
     from ..pages.map_data import layers
     names = _targets(target)
     groups = [{"name": t, "codes": sorted(_target_codes(t)[1])} for t in names]  # "colour by operator": a colour each
-    return _json(request, {**layers(_map_codes(names), _province(province), formation or None, field or None, rate or None, top or None), "target": names,
+    return _json(request, {**layers(_map_codes(names), _province(province), formation or None, field or None, rate or None, top or None, _has(request, has)), "target": names,
                            "targets": groups, "province": province})
 
 
 @router.get("/map/view")
 def map_view(request: Request, bbox: str, target: list[str] | None = Query(None), statuses: str | None = None,
              layers: str | None = None, province: str | None = None, formation: str | None = None,
-             field: str | None = None, rate: str | None = None, top: int | None = None, facility_statuses: str | None = None):
+             field: str | None = None, rate: str | None = None, top: int | None = None, has: str | None = None, facility_statuses: str | None = None):
     """The points in a view (bbox = west,south,east,north): wells, facilities, incidents, inactive / dormant wells and
     operator changes, each as compact rows, or a grid of counts when too many are in the view; gzipped."""
     from ..pages.map_data import view
     return _json(request, view(_bbox(bbox), _map_codes(target), _list(statuses), _list(layers), _province(province),
-                               formation or None, field or None, rate or None, top or None, facility_statuses=_list(facility_statuses)))
+                               formation or None, field or None, rate or None, top or None, _has(request, has), facility_statuses=_list(facility_statuses)))
 
 
 @router.get("/map/search")
@@ -117,37 +134,38 @@ def map_search(q: str, target: list[str] | None = Query(None), province: str | N
     return search(q, _map_codes(target), province=_province(province))
 
 
-def _table_args(target, statuses, province, formation, field, rate, top, bbox, facility_statuses=None):
+def _table_args(target, statuses, province, formation, field, rate, top, bbox, facility_statuses=None, has=None):
     return dict(codes=_map_codes(target), statuses=_list(statuses), province=_province(province),
-                formation=formation or None, field=field or None, rate=rate or None, top=top or None, bbox=_optional_bbox(bbox),
+                formation=formation or None, field=field or None, rate=rate or None, top=top or None, has=has, bbox=_optional_bbox(bbox),
                 facility_statuses=_list(facility_statuses))
 
 
 @router.get("/map/table")
 def map_table(request: Request, kind: str = "wells", page: int = 0, sort: str | None = None, desc: bool = False,
               target: list[str] | None = Query(None), statuses: str | None = None, province: str | None = None,
-              formation: str | None = None, field: str | None = None, rate: str | None = None, top: int | None = None, bbox: str | None = None,
+              formation: str | None = None, field: str | None = None, rate: str | None = None, top: int | None = None, has: str | None = None, bbox: str | None = None,
               facility_statuses: str | None = None):
     """Home's table: one page (100 rows) of the wells or facilities the map's filters keep, in the stepper's order or
     sorted by a column; `bbox` keeps only the view."""
     from ..pages.map_data import table
     try:
         return _json(request, table(kind, page, sort=sort, desc=desc,
-                                    **_table_args(target, statuses, province, formation, field, rate, top, bbox, facility_statuses)))
+                                    **_table_args(target, statuses, province, formation, field, rate, top, bbox, facility_statuses,
+                                                _has(request, has))))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/map/table.csv")
-def map_table_csv(kind: str = "wells", sort: str | None = None, desc: bool = False, target: list[str] | None = Query(None),
+def map_table_csv(request: Request, kind: str = "wells", sort: str | None = None, desc: bool = False, target: list[str] | None = Query(None),
                   statuses: str | None = None, province: str | None = None, formation: str | None = None,
-                  field: str | None = None, rate: str | None = None, top: int | None = None, bbox: str | None = None, facility_statuses: str | None = None):
+                  field: str | None = None, rate: str | None = None, top: int | None = None, has: str | None = None, bbox: str | None = None, facility_statuses: str | None = None):
     """Every row of Home's table (the filters' wells or facilities, in the table's order) as a CSV file."""
     from datetime import date
     from ..pages.map_data import table_csv
     try:
         text = table_csv(kind, sort=sort, desc=desc, **_table_args(target, statuses, province, formation, field, rate, top, bbox,
-                                                                   facility_statuses))
+                                                                   facility_statuses, _has(request, has)))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return Response(text, media_type="text/csv",
@@ -162,9 +180,9 @@ class TableSelection(MapSelection):
     desc: bool = False
 
 
-def _table_selection_args(body):
+def _table_selection_args(request, body):
     return dict(sort=body.sort, desc=body.desc, codes=_map_codes(body.target), statuses=body.statuses,
-                province=_province(body.province), formation=body.formation or None, field=body.field or None, rate=body.rate or None, top=body.top or None,
+                province=_province(body.province), formation=body.formation or None, field=body.field or None, rate=body.rate or None, top=body.top or None, has=_has(request, body.has),
                 selection={"wells": body.wells, "facilities": body.facilities, "shapes": body.shapes},
                 facility_statuses=body.facility_statuses)
 
@@ -174,18 +192,18 @@ def map_table_selection(request: Request, body: TableSelection):
     """Home's table of a selection (the points picked and those inside the drawn areas), one page at a time."""
     from ..pages.map_data import table
     try:
-        return _json(request, table(body.kind, body.page, **_table_selection_args(body)))
+        return _json(request, table(body.kind, body.page, **_table_selection_args(request, body)))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/map/table.csv")
-def map_table_selection_csv(body: TableSelection):
+def map_table_selection_csv(request: Request, body: TableSelection):
     """Every row of Home's table of a selection as a CSV file."""
     from datetime import date
     from ..pages.map_data import table_csv
     try:
-        text = table_csv(body.kind, **_table_selection_args(body))
+        text = table_csv(body.kind, **_table_selection_args(request, body))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return Response(text, media_type="text/csv", headers={
@@ -193,14 +211,14 @@ def map_table_selection_csv(body: TableSelection):
 
 
 @router.get("/map/step")
-def map_step(index: int | None = None, target: list[str] | None = Query(None), statuses: str | None = None,
+def map_step(request: Request, index: int | None = None, target: list[str] | None = Query(None), statuses: str | None = None,
              layers: str | None = None, province: str | None = None, formation: str | None = None,
-             field: str | None = None, rate: str | None = None, top: int | None = None, facility_statuses: str | None = None):
+             field: str | None = None, rate: str | None = None, top: int | None = None, has: str | None = None, facility_statuses: str | None = None):
     """The wells (best producers first) and facilities the map's filters keep, one at a time: the `index`-th (wrapping;
     none = the counts only), for the map's ‹ › buttons."""
     from ..pages.map_data import step
     return step(index, _map_codes(target), _list(statuses), _list(layers), _province(province), formation or None,
-                field or None, rate or None, top or None, facility_statuses=_list(facility_statuses))
+                field or None, rate or None, top or None, _has(request, has), facility_statuses=_list(facility_statuses))
 
 
 @router.get("/map/pipelines")
@@ -282,29 +300,29 @@ def map_detail(kind: str, id: str):
 
 
 @router.post("/map/selection")
-def map_selection(body: MapSelection):
+def map_selection(request: Request, body: MapSelection):
     """Combined numbers for selected points and drawn shapes (400 for a shape that isn't one)."""
     from ..pages.map_data import selection
     try:
         return selection(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses, body.layers,
-                         _province(body.province), body.formation or None, body.field or None, body.rate or None, body.top or None, body.facility_statuses,
+                         _province(body.province), body.formation or None, body.field or None, body.rate or None, body.top or None, _has(request, body.has), body.facility_statuses,
                          body.pipeline_statuses)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/map/compare")
-def map_compare(body: MapSelection):
+def map_compare(request: Request, body: MapSelection):
     """Home's Compare panel: each target's (company group's) wells as the map shows them, and their production per
     month (the selection's filters; its points and shapes aren't used)."""
     from ..pages.map_data import compare
     groups = [_target_codes(t)[1] for t in _targets(body.target)]
     return compare(groups, body.statuses, body.layers, _province(body.province), body.formation or None,
-                   body.field or None, body.rate or None, body.top or None, body.details, body.picks, body.scopes)
+                   body.field or None, body.rate or None, body.top or None, _has(request, body.has), body.details, body.picks, body.scopes)
 
 
 @router.post("/map/compare/area")
-def map_compare_area(body: MapSelection):
+def map_compare_area(request: Request, body: MapSelection):
     """Compare's Area pick: the IDs of the two operators' wells inside the shapes drawn (400 for a shape that isn't one)."""
     from ..pages.map_data import wells_in
     codes = _map_codes(body.target)
@@ -312,32 +330,32 @@ def map_compare_area(body: MapSelection):
         raise HTTPException(status_code=400, detail="pick two operators first")
     try:
         return {"wells": wells_in(body.shapes, codes, body.statuses, body.layers, _province(body.province),
-                                  body.formation or None, body.field or None, body.rate or None, body.top or None)}
+                                  body.formation or None, body.field or None, body.rate or None, body.top or None, _has(request, body.has))}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/map/selection/details")
-def map_selection_details(body: MapSelection):
+def map_selection_details(request: Request, body: MapSelection):
     """The selection's "More details": volumes per product by month, operators, formations, wells, facilities,
     incidents and operator changes (400 for a shape that isn't one)."""
     from ..pages.map_data import selection_details
     try:
         return selection_details(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses,
-                                 body.layers, _province(body.province), body.formation or None, body.field or None, body.rate or None, body.top or None,
+                                 body.layers, _province(body.province), body.formation or None, body.field or None, body.rate or None, body.top or None, _has(request, body.has),
                                  body.facility_statuses, body.pipeline_statuses)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/map/export")
-def map_export(body: MapSelection):
+def map_export(request: Request, body: MapSelection):
     """The selection as a zip of two CSVs (its wells, and its monthly totals)."""
     from datetime import date
     from ..pages.map_data import export_zip
     try:
         data = export_zip(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses, body.layers,
-                          _province(body.province), body.formation or None, body.field or None, body.rate or None, body.top or None, body.facility_statuses,
+                          _province(body.province), body.formation or None, body.field or None, body.rate or None, body.top or None, _has(request, body.has), body.facility_statuses,
                           body.pipeline_statuses)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
