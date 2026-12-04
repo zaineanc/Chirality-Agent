@@ -153,11 +153,13 @@ def new_wells(d, rows, last):
     """The new-well side of the outlook for matrix `rows` up to column `last`: {"pace": wells a month that first
     produced in the last NEW_WINDOW months, "wells_12": how many, "new_rate" / "base_rate": boe/d in the last month
     from those wells / from the rest, "curve": a new well's average boe/d in its 1st, 2nd ... HORIZON-th calendar month
-    on production (downtime included, the first month usually partial), "curve_wells"}. Wells whose first month is the
+    on production (downtime included, the first month usually partial), "curve_wells", "producing": wells with output
+    in the last month}. Wells whose first month is the
     data's first month (2022-01) may be older and are left out of the curve and the pace. The curve past the months
     enough wells have reached carries on at the decline of its last 6 months; no curve under CURVE_MIN_WELLS wells."""
     m, days = d["matrix"], d["days"]
-    out = {"pace": 0.0, "wells_12": 0, "new_rate": 0.0, "base_rate": 0.0, "curve": None, "curve_wells": 0}
+    out = {"pace": 0.0, "wells_12": 0, "new_rate": 0.0, "base_rate": 0.0, "curve": None, "curve_wells": 0,
+           "producing": 0}
     if not len(rows):
         return out
     history = m[rows, :last + 1].astype(np.float64)
@@ -171,6 +173,7 @@ def new_wells(d, rows, last):
     out["pace"] = out["wells_12"] / NEW_WINDOW
     out["new_rate"] = float(rate_now[recent].sum())
     out["base_rate"] = float(rate_now[~recent].sum())
+    out["producing"] = int((history[:, last] > 0).sum())   # wells with output in the last month (boe/d per well)
 
     vintage = np.flatnonzero(started & (first > last - CURVE_VINTAGES))
     out["curve_wells"] = int(len(vintage))

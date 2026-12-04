@@ -328,9 +328,57 @@ def _facility_areas(conn):
     return dict(zip(top.linked_facility_id, top.area.str.title()))
 
 
-def compute_breakdowns(targets):
-    """(by facility type, by area): each target's group's volumes per month × province × facility type or area, from
-    facility_volumes. Facilities = how many reported any of these volumes. Empty before facility volumes are stored."""
+BREAKDOWN_KINDS = ("facility_type", "area")
+
+# A facility's asset type for the Operators page (its Petrinex / BCER subtype in a few classes, first match wins): in-situ
+# oil sands = Thermal, bitumen batteries = Bitumen, heavy oil = Heavy, other oil = Crude, gas batteries, gathering and
+# plants = Gas; disposal, injection, water and the rest = Other
+ASSET_CLASSES = (("IN-SITU", "Thermal"), ("THERMAL", "Thermal"), ("BITUMEN", "Bitumen"), ("HEAVY", "Heavy"),
+                 ("CRUDE", "Crude"), ("OIL", "Crude"), ("GAS", "Gas"))
+
+
+def asset_class(subtype):
+    """The asset type of a facility subtype (ASSET_CLASSES), "Other" when none matches."""
+    text = str(subtype or "").upper()
+    for word, name in ASSET_CLASSES:
+        if word in text:
+            return name
+    return "Other"
+
+
+def _township_label(township, range_number, meridian):
+    """"Twp 50 Rge 1 W5" from the stored parts (leading zeros dropped), None when any is missing."""
+    parts = []
+    for part in (township, range_number, meridian):
+        text = str(part or "").strip()
+        if not text.isdigit():
+            return None
+        parts.append(int(text))
+    return f"Twp {parts[0]} Rge {parts[1]} W{parts[2]}"
+
+
+def _facility_labels(details):
+    """{facility ID: label}: its name in title case, else its ID; a name several facilities share gets the ID after it
+    (so two batteries both called "Battery 1" stay two rows)."""
+    named = details.dropna(subset=["facility_name"])
+    shared = set(named.facility_name[named.facility_name.duplicated(keep=False)])
+    labels = {}
+    for facility_id, name in zip(details.facility_id, details.facility_name):
+        if not isinstance(name, str) or not name.strip():
+            labels[facility_id] = facility_id
+        elif name in shared:
+            labels[facility_id] = f"{name.strip().title()} ({facility_id})"
+        else:
+            labels[facility_id] = name.strip().title()
+    return labels
+
+
+def compute_breakdowns(targets, kinds=BREAKDOWN_KINDS):
+    """One table per kind asked (default: by facility type, by area): each target's group's volumes per month ×
+    province × facility type, area or single facility ("facility": its name, else its ID), from facility_volumes.
+    "asset_type" = asset_class of its subtype; "location" = its township and range (Alberta, Saskatchewan, BC's DLS
+    facilities), else its area (BC's NTS facilities). Facilities = how many reported any of these volumes. Empty
+    before facility volumes are stored."""
     groups = [(t, codes) for t, _, codes in target_groups(targets) if codes]
     every_code = sorted({c for _, codes in groups for c in codes})
     pairs = {(activity, product): name for name, activity, products in METRICS if name in BREAKDOWN_METRICS
@@ -342,12 +390,12 @@ def compute_breakdowns(targets):
             rows = VS.read(conn, facility_volumes, ["production_month", "province", "facility_id", "operator_ba_id",
                                                      "activity_id", "product_id", "volume"],
                            {"operator_ba_id": every_code})
-        details = pd.read_sql(select(d.facility_id, d.subtype_desc, d.township, d.range_number, d.meridian), conn)
+        details = pd.read_sql(select(d.facility_id, d.facility_name, d.subtype_desc, d.township, d.range_number,
+                                     d.meridian), conn)
         areas = {}
-        if len(rows):
+        if len(rows) and ("area" in kinds or "location" in kinds):
             areas = _facility_areas(conn)
-    empty = tuple(pd.DataFrame(columns=[c.format(kind=k) for c in BREAKDOWN_COLUMNS])
-                  for k in ("facility_type", "area"))
+    empty = tuple(pd.DataFrame(columns=[c.format(kind=k) for c in BREAKDOWN_COLUMNS]) for k in kinds)
     if rows.empty:
         return empty
     rows["metric"] = [pairs.get(k) for k in zip(rows.activity_id, rows.product_id)]
@@ -356,8 +404,12 @@ def compute_breakdowns(targets):
                 + rows.meridian.fillna("?"))
     rows["facility_type"] = rows.subtype_desc.fillna("Unknown").str.capitalize()
     rows["area"] = rows.facility_id.map(areas).fillna(township)
+    rows["facility"] = rows.facility_id.map(_facility_labels(details)).fillna(rows.facility_id)
+    rows["asset_type"] = rows.subtype_desc.map(asset_class)
+    places = [_township_label(t, r, m) for t, r, m in zip(rows.township, rows.range_number, rows.meridian)]
+    rows["location"] = pd.Series(places, index=rows.index).fillna(rows.area)
     out = []
-    for kind in ("facility_type", "area"):
+    for kind in kinds:
         frames = []
         for target, codes in groups:
             mine = rows[rows.operator_ba_id.isin(codes)]

@@ -194,34 +194,41 @@ def operator_outlook_view(request: Request, target: str):
     group_name, codes = _target_codes(target)
     return _json(request, {"target": target, "group_name": group_name, **operator_outlook(codes)})
 
-_area_cache = {}
+_breakdown_cache = {}
 
 
-@router.get("/data/areas")
-def production_areas(target: str):
-    """One target's production by area for the Data overview (Alberta: Petrinex field; Saskatchewan: pool; else
-    township-range), per month and province, from the stored facility volumes. Compact: area names once, then rows
-    [month, province, area index, boe in the month, facilities]. ~5 s for the largest target, so kept until the next
-    data build (keyed on the operator summary's build time)."""
-    from ...pipeline.step5_monthly.monthly import compute_breakdowns
+def _breakdowns(target):
+    """One target's production splits (pages/operator_breakdowns.py: by area, facility, asset type and location). Up to
+    ~10 s for the largest target, so kept until the next data build (keyed on the operator summary's build time); one
+    target at a time."""
+    from ..pages.operator_breakdowns import breakdowns
     from ...pipeline.step4_summaries.operator_summary import summary_record
     from ...core.targets import load_target_operators
     chosen = [t for t in load_target_operators() if t["name"] == target]
     if not chosen:
         raise HTTPException(status_code=404, detail=f"{target!r} isn't on the target list.")
-    built = (summary_record() or {}).get("built_at")
-    key = (target, built)
-    if key not in _area_cache:
-        by_area = compute_breakdowns(chosen)[1]
-        areas, rows = [], []
-        if len(by_area):
-            areas = sorted(by_area.area.unique())
-            index = {a: i for i, a in enumerate(areas)}
-            days = [calendar.monthrange(int(m[:4]), int(m[5:7]))[1] for m in by_area.month]
-            # [month, province, area index, boe in the month (boe/day x its days), facilities]
-            rows = [[m, p, index[a], round(float(b) * d, 1), int(f)]
-                    for m, p, a, b, d, f in zip(by_area.month, by_area.province, by_area.area, by_area.boe_per_day,
-                                                days, by_area.facilities)]
-        _area_cache.clear()  # one target at a time is enough; a new build changes the key anyway
-        _area_cache[key] = {"target": target, "areas": areas, "rows": rows}
-    return _area_cache[key]
+    key = (target, (summary_record() or {}).get("built_at"))
+    if key not in _breakdown_cache:
+        _breakdown_cache.clear()
+        _breakdown_cache[key] = breakdowns(chosen)
+    return _breakdown_cache[key]
+
+
+@router.get("/data/breakdowns")
+def production_breakdowns(target: str):
+    """Every split at once for the Operators page's Summary: {target, area, facility, asset_type, location}, each
+    {areas: names, rows: [month, province, name index, boe in the month, facilities]}; facility adds types and wells."""
+    return {"target": target, **_breakdowns(target)}
+
+
+@router.get("/data/areas")
+def production_areas(target: str):
+    """One target's production by area (Alberta: Petrinex field; Saskatchewan: pool; BC: BCER area; else
+    township-range), per month and province, from the stored facility volumes."""
+    return {"target": target, **_breakdowns(target)["area"]}
+
+
+@router.get("/data/assets")
+def production_assets(target: str):
+    """One target's production by facility (its largest assets), same shape as /data/areas plus types and wells."""
+    return {"target": target, **_breakdowns(target)["facility"]}

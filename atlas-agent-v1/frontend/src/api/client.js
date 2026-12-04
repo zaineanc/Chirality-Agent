@@ -12,7 +12,7 @@ export const API = api;
 const LABELS = [
   ["/map/layers", "map"], ["/map/view", "map"], ["/map/pipelines", "pipelines"], ["/map/detail", "details"],
   ["/map/selection/details", "more details"], ["/map/selection", "selection"], ["/map/export", "selection export"],
-  ["/data/production", "production"], ["/data/areas", "areas"], ["/data/bc-benchmark", "benchmark"], ["/data/incidents", "incident log"],
+  ["/data/production", "production"], ["/data/areas", "areas"], ["/data/assets", "facilities"], ["/data/breakdowns", "production splits"], ["/data/bc-benchmark", "benchmark"], ["/data/incidents", "incident log"],
   ["/data/acquisitions", "transfers"], ["/exports", "exports"], ["/updates", "update history"], ["/export/", "export"]
 ];
 const labelFor = path => LABELS.find(([prefix]) => path.startsWith(prefix))?.[1];
@@ -192,6 +192,10 @@ export const getBcBenchmark = ({ target, formation, field, first_year, last_year
   return request(`/data/bc-benchmark?${params}`);
 };
 export const getAreas = target => request(`/data/areas?target=${encodeURIComponent(real(target))}`);
+// Every split at once (the Summary and Areas views): { area, facility (+ types, wells), asset_type, location }
+export const getBreakdowns = target => request(`/data/breakdowns?target=${encodeURIComponent(real(target))}`);
+// The same by facility (the operator's largest assets), same shape: { areas: facility names, rows }
+export const getAssets = target => request(`/data/assets?target=${encodeURIComponent(real(target))}`);
 // The same target's frac jobs (on the wells it holds, each with its map well) and the products pumped per month:
 // { jobs: { fields, rows }, products: { fields, rows } }
 export const getFracs = target => request(`/data/fracs?target=${encodeURIComponent(real(target))}`);

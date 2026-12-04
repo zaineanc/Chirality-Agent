@@ -438,6 +438,25 @@ def test_monthly_breakdowns_by_facility_type_and_area(temp_companies, monkeypatc
     assert areas.loc["Kaybob South", "gas_e3m3"] == 600.0
     assert areas.loc["Twp 50 Rge 1 W5", "oil_m3"] == 31.0, "no linked well: the township and range"
     assert set(by_type[by_type.target_name == "Bluefield"].facility_type) == {"Crude oil single-well battery"}
+    # one facility at a time (the Operators page's Top assets): named by its facility name, else its ID
+    (by_facility,) = M.compute_breakdowns(TARGETS, kinds=("facility",))
+    mine = by_facility[by_facility.target_name == "Northwind"].set_index("facility")
+    assert mine.loc["ABBT0000001", "oil_m3"] == 310.0 and mine.loc["ABBT0000002", "oil_m3"] == 31.0
+    assert mine.loc["ABGP0000003", "gas_e3m3"] == 600.0 and (mine.facilities == 1).all()
+    # the Operators page's Summary: every split in one read, each facility with its asset type and linked wells
+    from backend.app.pages.operator_breakdowns import breakdowns, asset_class
+    assert asset_class("CRUDE OIL MULTIWELL PRORATION BATTERY") == "Crude"
+    assert asset_class("IN-SITU OIL SANDS") == "Thermal" and asset_class("GAS PLANT SWEET") == "Gas"
+    assert asset_class("HEAVY CRUDE OIL SINGLE-WELL BATTERY") == "Heavy" and asset_class("DISPOSAL") == "Other"
+    out = breakdowns([t for t in TARGETS if t["name"] == "Northwind"])
+    assert set(out) == {"area", "facility", "asset_type", "location"}
+    fac = out["facility"]
+    names = fac["areas"]
+    assert fac["types"][names.index("ABBT0000001")] == "Crude" and fac["types"][names.index("ABGP0000003")] == "Gas"
+    assert fac["wells"][names.index("ABBT0000001")] == 3 and fac["wells"][names.index("ABBT0000002")] is None
+    by_class = {out["asset_type"]["areas"][r[2]]: r[3] for r in out["asset_type"]["rows"]}
+    assert abs(by_class["Crude"] - 341.0 * M.BBL_PER_M3) < 2 and set(by_class) == {"Crude", "Gas"}  # boe/d rounded
+    assert out["location"]["areas"] == ["Twp 50 Rge 1 W5"], "every facility's township and range"
 
     files = M.monthly_files(TARGETS)
     assert {"all_targets_monthly.csv", "all_targets_by_facility_type.csv", "all_targets_by_area.csv",
@@ -477,6 +496,9 @@ def test_data_page_production_series(temp_companies, monkeypatch):
     assert areas.status_code == 200 and set(areas.json()) == {"target", "areas", "rows"}
     assert all(0 <= r[2] < len(areas.json()["areas"]) for r in areas.json()["rows"]), "rows point at an area name"
     assert client.get("/data/areas", params={"target": "Someone Else"}).status_code == 404
+    assets = client.get("/data/assets", params={"target": "Northwind Resources Ltd."})
+    assert assets.status_code == 200 and {"target", "areas", "rows", "types", "wells"} == set(assets.json()), "the areas' shape"
+    assert client.get("/data/assets", params={"target": "Someone Else"}).status_code == 404
 
 
 # ---------- Incidents page: the AER release log ----------

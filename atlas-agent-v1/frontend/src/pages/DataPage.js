@@ -3,6 +3,7 @@ import Card from "../components/common/Card";
 import OperatorSelect from "../components/common/OperatorSelect";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
+import usePins from "../hooks/usePins";
 import Button from "../components/common/Button";
 import DownloadIcon from "../components/common/DownloadIcon";
 import { monthLabel } from "../components/data/TimeSeriesChart";
@@ -14,10 +15,10 @@ import { VIEWS, ITEM_VIEWS, PROVINCES, KIND_LABELS, areaTotals, itemTiles } from
 import SearchBox from "../components/map/SearchBox";
 import { itemRows } from "../utils/itemRows";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../components/data/units";
-import { getProduction, getAreas, getFracs, getDrilling, getOutlook, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
+import { getProduction, getBreakdowns, getFracs, getDrilling, getOutlook, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
 import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../styles/theme";
-import { ChartArea, ChartColumnStacked, ChartLine, ChevronLeft, ChevronRight, MapPin, Maximize2, Minimize2, PanelLeftClose,
+import { ChartArea, ChartColumnStacked, ChartLine, ChevronLeft, ChevronRight, MapPin, Maximize2, Pin, Minimize2, PanelLeftClose,
          PanelLeftOpen, Table2, X } from "lucide-react";
 import Icon from "../components/common/Icon";
 import { FrameBand, ViewFrame, ViewsPanel } from "../components/layout/Frame";
@@ -35,7 +36,7 @@ const RATES = [["day", "Daily"], ["month", "Monthly"]];
 // Range presets: how many of the latest months to show (null = all)
 const RANGES = [["all", "All", null], ["36", "3-yr", 36], ["24", "2-yr", 24], ["12", "1-yr", 12], ["6", "6-mo", 6]];
 const OPTIONS = { measure: "production", compare: "value", deals: "on", water: "volumes", flaring: "volumes", activity: "drilling", fracs: "jobs", fracPurpose: "all",
-                  outlookWells: null, outlookHorizon: "24", quarters: "product", chart: "line" };
+                  outlookWells: null, outlookHorizon: "24", quarters: "product", chart: "line", areaBy: "area" };
 const PHONE = "(max-width: 860px)";
 // The search's formats (what /map/search matches: any part of a name, licence, code or location, 2 characters or more)
 const code = text => <span style={{ whiteSpace: "nowrap" }}>{text}</span>;
@@ -90,12 +91,17 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   const [rate, setRate] = useState("day");
   const [range, setRange] = useState({ preset: "all" });  // a preset, or {first, last} months picked with the brush
   const [opts, setOpts] = useState(OPTIONS);              // each view's own picks (what it shows)
+  const [pins, togglePin] = usePins();
   const [expanded, setExpanded] = useState(false);         // the chart panel opened over the whole window
   const [asTable, setAsTable] = useState(false);
   useEffect(() => setExpanded(false), [view, asTable]);  // another view or the table closes it
   const [data, setData] = useState(null);
   const [areas, setAreas] = useState(null);
   const [areasLoading, setAreasLoading] = useState(false);
+  // the operator's production by facility (with each one's asset type and wells), by asset type and by location: all
+  // in one request with the areas (/data/breakdowns)
+  const [assets, setAssets] = useState(null);
+  const [splits, setSplits] = useState(null);
   const [fracs, setFracs] = useState(null);  // the frac jobs on the group's wells (/data/fracs), loaded on their own
   const [fracsLoading, setFracsLoading] = useState(false);
   const [drilling, setDrilling] = useState(null);  // the group's wells spudded since 2022 (/data/drilling), on their own
@@ -144,10 +150,23 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
       .finally(() => { if (current) setLoading(false); });
     // Areas take a few seconds the first time (facility-level volumes): loaded on their own, so the page doesn't wait
     setAreas(null);
+    setAssets(null);
+    setSplits(null);
     setAreasLoading(true);
-    getAreas(target)
-      .then(a => { if (current) setAreas(a); })
-      .catch(() => { if (current) setAreas({ areas: [], rows: [] }); })
+    getBreakdowns(target)
+      .then(b => {
+        if (!current) return;
+        setAreas(b.area);
+        setAssets(b.facility);
+        setSplits({ type: b.asset_type, location: b.location });
+      })
+      .catch(() => {
+        if (!current) return;
+        const none = { areas: [], rows: [] };
+        setAreas(none);
+        setAssets(none);
+        setSplits({ type: none, location: none });
+      })
       .finally(() => { if (current) setAreasLoading(false); });
     setFracs(null);
     setFracsLoading(true);
@@ -249,7 +268,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   // one well or facility has its own months, not split by province
   let viewProvince = province;
   if (item) viewProvince = "All";
-  const ctx = { rows, shown, startAt, end, rate, province: viewProvince, opts, item: itemDetail, areaList, areaRank, areaRows: areas, areasLoading, deals, fileFor, exportAll, exporting, showArea,
+  const ctx = { rows, shown, startAt, end, rate, province: viewProvince, opts, item: itemDetail, areaList, areaRank, areaRows: areas, areasLoading, assetRows: assets, assetsLoading: areasLoading, typeRows: splits?.type, locationRows: splits?.location, deals, fileFor, exportAll, exporting, showArea,
                 wells, fracs, fracsLoading, drilling, drillingLoading, openWell, outlook, outlookLoading,
                 setOpt: (key, value) => setOpts(o => ({ ...o, [key]: value })) };
   // one well: no flaring (facilities report it); one facility: every item view
@@ -260,7 +279,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
     if (!shown.length) return [];
     return builders.map(build => build(ctx)).filter(v => v.has !== false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, shown, rate, province, opts, areaList, areaRank, areas, areasLoading, deals, exporting, target, wells, itemDetail,
+  }, [rows, shown, rate, province, opts, areaList, areaRank, areas, areasLoading, assets, splits, deals, exporting, target, wells, itemDetail,
       fracs, fracsLoading, drilling, drillingLoading, outlook, outlookLoading]);
   const current = views.find(v => v.key === view) || views[0];
   // ‹ › beside the title: the view before or after the open one, wrapping round at either end
@@ -394,6 +413,13 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
     barStyle = s.barIn;
     barInnerStyle = s.barInnerIn;
   }
+  // Pin keeps the operator in the sidebar's Pinned list (with its latest rate)
+  const pinned = pins.includes(target);
+  let pinLabel = "Pin", pinTitle = "Pin to the sidebar";
+  if (pinned) {
+    pinLabel = "Pinned";
+    pinTitle = "Unpin";
+  }
   // The page's picks in one bar; on a phone each is a scrolling row with no label (global.css .data-filters)
   const filterBar = (
     <div className="data-filters" style={barStyle} role="region" aria-label="Filters">
@@ -428,6 +454,12 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
           </div>
         </div>
         <div style={s.who}>
+          {target && !item && (
+            <Button variant="secondary" style={styleIf(s.exportButton, pinned, s.pinOn)} onClick={() => togglePin(target)}
+              aria-pressed={pinned} title={pinTitle}>
+              <Icon as={Pin} />{pinLabel}
+            </Button>
+          )}
           {onShowOnMap && (
             <Button variant="secondary" style={s.exportButton} disabled={!target}
               onClick={showOnMap}>
@@ -710,6 +742,7 @@ const s = {
             cursor: "pointer", display: "flex", alignItems: "center" },
   chartExpanded: { position: "fixed", inset: 24, zIndex: 41, boxShadow: C.shadowDialog },
   scrim: { position: "fixed", inset: 0, zIndex: 40, background: C.scrim },
+  pinOn: { background: C.raised, color: C.text },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
   lineKey: { width: 14, height: 3, borderRadius: 8, flex: "none" },
   // The chart's room: whatever the stage leaves (its size comes from the layout, never from the chart inside it)

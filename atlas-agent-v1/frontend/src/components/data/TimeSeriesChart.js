@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { C } from "../../styles/theme";
 
 // A monthly line chart in plain SVG: one or more 2px lines, one y-axis, no box behind it (it sits on the panel). Each
@@ -106,6 +106,12 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
   const stacked = kind === "stack";
   const drawn = drawnSeries(series, stacked);
   const { wrap, width, hover, setHover, onKey } = useChartFrame(months, 280, 800);
+  // the tooltip's own width, measured once it shows (it depends on its labels), to place it inside the chart
+  const tip = useRef(null);
+  const [tipWidth, setTipWidth] = useState(200);
+  useLayoutEffect(() => {
+    if (tip.current && tip.current.offsetWidth !== tipWidth) setTipWidth(tip.current.offsetWidth);
+  }, [hover, tipWidth]);
   let T = M.top;
   if (marks.length) T = MARK_TOP;
   let yName = yTitle;  // the unit unless a title (or "" for none) is given
@@ -201,12 +207,15 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
     const back = [...at].reverse().map(i => `L${x(i).toFixed(1)},${y(baseAt(sr, i, zeroLine)).toFixed(1)}`).join("");
     return `${top}${back}Z`;
   };
-  // The tooltip opens left of the crosshair near the right edge, so it stays inside the chart
+  // The tooltip beside the crosshair, kept inside the chart (the panel around a narrow chart clips what spills out):
+  // right of it when it fits, else left of it, else as far left as it goes while still fitting (tipLeft)
   let tipSide = null;
-  if (hover !== null) {
-    if (x(hover) > width - 220) tipSide = { right: width - x(hover) + 12 };
-    else tipSide = { left: x(hover) + 12 };
-  }
+  if (hover !== null) tipSide = { left: tipLeft(x(hover), tipWidth, width) };
+  // In a stack the rows follow the layers top to bottom, with their total last
+  let tipSeries = series;
+  if (stacked) tipSeries = [...series].reverse();
+  let stackTotal = null;
+  if (stacked && hover !== null) stackTotal = series.reduce((t, sr) => t + (sr.values[hover] || 0), 0);
 
   return (
     <div ref={wrap} style={{ position: "relative", userSelect: "none" }}
@@ -245,7 +254,7 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
           );
         })}
         <AxisTitles left={left} right={width - right} top={T} bottom={T + innerH} height={HEIGHT} x={xTitle} y={yName} />
-        <Marks marks={marks} x={x} top={T} bottom={T + innerH} />
+        <Marks marks={marks} x={x} top={T} bottom={T + innerH} right={width - right} />
         {hover !== null && (
           <line x1={x(hover)} x2={x(hover)} y1={T} y2={T + innerH} stroke={C.muted} strokeWidth={1} pointerEvents="none" />
         )}
@@ -272,9 +281,9 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
         ))}
       </svg>
       {hover !== null && (
-        <div style={{ ...s.tip, top: T, ...tipSide }}>
+        <div ref={tip} style={{ ...s.tip, top: T, ...tipSide }}>
           <div style={s.tipMonth}>{monthLabel(months[hover])}</div>
-          {series.map(sr => {
+          {tipSeries.map(sr => {
             let valueText = "—";
             if (sr.values[hover] != null) valueText = formatValue(sr.values[hover]);
             return (
@@ -286,6 +295,13 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
               </div>
             );
           })}
+          {stackTotal != null && (
+            <div style={{ ...s.tipRow, ...s.tipTotal }}>
+              <span style={{ ...s.key, background: "transparent" }} />
+              <span style={s.tipValue}>{formatValue(stackTotal)}</span>
+              <span style={s.tipName}>Total</span>
+            </div>
+          )}
           <MarkLines marks={marks} at={hover} />
         </div>
       )}
@@ -309,6 +325,13 @@ function drawnSeries(series, stacked) {
     below = values.map(v => v || 0);
     return out;
   });
+}
+// The tooltip's left edge for a crosshair at cx: 12 px right of it when it fits, else 12 px left of it, else pushed
+// inside the chart's width (never past its left edge)
+function tipLeft(cx, tipW, width) {
+  if (cx + 12 + tipW <= width) return cx + 12;
+  if (cx - 12 - tipW >= 0) return cx - 12 - tipW;
+  return Math.max(0, width - tipW);
 }
 // Where a series' point is drawn at month i (its stacked height in a stack)
 function drawnAt(drawn, key, i) {
@@ -344,20 +367,46 @@ const markColor = kind => {
   return C.textSoft;
 };
 
-// Marks on a chart: a dashed line from top to bottom on each marked month and a flag above the plot (hollow for a sale)
-export function Marks({ marks, x, top, bottom }) {
+// Marks on a chart: a dashed line from top to bottom on each marked month and a flag above the plot (hollow for a sale).
+// The largest few (by `size`, LABELLED at most) are named beside their flag with their `label`, unless that would
+// crowd another label (LABEL_GAP px); right of the line, or left of it near the plot's right end (`right`)
+const LABELLED = 3, LABEL_GAP = 150, LABEL_MAX = 26;
+export function Marks({ marks, x, top, bottom, right = Infinity }) {
+  const named = new Set();
+  const placed = [];
+  [...marks].filter(m => m.label).sort((a, b) => (b.size || 0) - (a.size || 0)).forEach(m => {
+    if (placed.length >= LABELLED || placed.some(px => Math.abs(px - x(m.i)) < LABEL_GAP)) return;
+    placed.push(x(m.i));
+    named.add(m);
+  });
   return marks.map((m, k) => {
     const cx = x(m.i), color = markColor(m.kind);
     let fill = color;
     if (m.kind === "sell") fill = "none";
+    let labelX = cx + 6, anchor = "start";
+    if (cx > right - LABEL_GAP) {
+      labelX = cx - 6;
+      anchor = "end";
+    }
     return (
       <g key={k} pointerEvents="none">
         <line x1={cx} x2={cx} y1={top} y2={bottom} stroke={color} strokeWidth={1} strokeDasharray="3 3" opacity={0.75} />
         <path d={`M${cx - 5},${top - 14} h10 v6 l-5,6 l-5,-6 Z`} fill={fill} stroke={color} strokeWidth={1.25} />
+        {named.has(m) && (
+          <text x={labelX} y={top + 12} textAnchor={anchor} style={markLabelStyle}>{shortLabel(m.label)}</text>
+        )}
       </g>
     );
   });
 }
+// a label cut to LABEL_MAX characters
+function shortLabel(text) {
+  if (text.length <= LABEL_MAX) return text;
+  return `${text.slice(0, LABEL_MAX - 1)}…`;
+}
+// the label on the plot: muted, with a halo in the panel colour so it reads over lines and fills
+const markLabelStyle = { fill: C.textSoft, fontSize: 11, fontWeight: 500, paintOrder: "stroke", stroke: C.surface,
+                         strokeWidth: 3, strokeLinejoin: "round" };
 
 // The hovered month's marks, listed under the tooltip's series (▽ for a sale, as its hollow flag)
 export function MarkLines({ marks, at }) {
@@ -390,7 +439,8 @@ const s = {
   year: { fill: C.textSoft, fontSize: 12, fontWeight: 600 },
   end: { fill: C.textSoft, fontSize: 12, fontWeight: 600, fontVariantNumeric: "tabular-nums" },
   ...tipStyles,
-  tip: { ...tipStyles.tip, minWidth: 180 },
+  tip: { ...tipStyles.tip, minWidth: 160, maxWidth: "100%", boxSizing: "border-box", whiteSpace: "nowrap" },
+  tipTotal: { borderTop: `1px solid ${C.line}`, marginTop: 4, paddingTop: 2 },
   tipDetail: { color: C.muted, marginLeft: "auto", paddingLeft: 10, fontVariantNumeric: "tabular-nums" },
   key: { width: 12, height: 2, borderRadius: 8, flex: "none" }
 };

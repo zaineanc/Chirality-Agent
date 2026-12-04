@@ -5,7 +5,8 @@ import Icon from "../common/Icon";
 import Logo from "../common/Logo";
 import ThemeToggle from "../common/ThemeToggle";
 
-// The top bar (the panel dashboard look, 2026-12-04): the Atlas mark ("Atlas by Chirality") over the sidebar's width,
+// The top bar (the panel dashboard look, 2026-12-04): room for the sidebar, which carries the Atlas mark at its top
+// (a phone: the menu button and the mark here),
 // the search box (opens Search, also Ctrl K), then the What's new bell, the light / dark switch and the signed-in test
 // account (mock sign-in). The pages are in the sidebar (SideBar.js); on a phone the menu button opens it.
 export default function TopNav({ overMap = false, bell = null, account = null, onSignOut = null, onSearch, onMenu = null }) {
@@ -40,7 +41,7 @@ export default function TopNav({ overMap = false, bell = null, account = null, o
         {onMenu && (
           <button type="button" style={s.iconBtn} onClick={onMenu} aria-label="Pages"><Icon as={Menu} size={18} /></button>
         )}
-        <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo size={20} fontSize={20} byline="logo" /></a>
+        {onMenu && <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo size={20} fontSize={20} byline="logo" /></a>}
       </div>
 
       <button type="button" className="topnav-search" style={s.search} onClick={onSearch} aria-label="Search (Ctrl K)">

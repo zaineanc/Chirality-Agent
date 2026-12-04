@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import TopNav from "./components/layout/TopNav";
 import SideBar from "./components/layout/SideBar";
+import { monthLabel } from "./components/data/TimeSeriesChart";
 import CommandPalette from "./components/layout/CommandPalette";
 import Footer from "./components/layout/Footer";
 import ErrorBoundary from "./components/common/ErrorBoundary";
@@ -231,7 +232,8 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
       <Toaster theme="dark" position="bottom-right" toastOptions={{ style: TOAST }} />
       <TopNav overMap={page === "home"} bell={bell} account={account} onSignOut={onSignOut} onSearch={openSearch}
         onMenu={menuButton} />
-      <SideBar active={page} phone={phone} open={menuOpen} onClose={closeMenu} updated={updatedOn(latestRun)} />
+      <SideBar active={page} phone={phone} open={menuOpen} onClose={closeMenu} updated={updatedOn(latestRun)}
+        dataThrough={dataThrough(status?.data_note)} onOperator={openOperator} />
       <CommandPalette open={searching} onClose={() => setSearching(false)} onOperator={openOperator}
         operators={(status?.target_operators || []).map(t => t.name)} />
       <main style={mainStyle}>
@@ -283,7 +285,14 @@ function updatedOn(run) {
   if (!when) return null;
   const date = new Date(String(when).replace(" ", "T"));
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+  return date.toLocaleString("en-CA", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+// The last month of production data: the latest "YYYY-MM to YYYY-MM" range in the status note, as "Sep 2026"
+function dataThrough(note) {
+  const ends = [...String(note || "").matchAll(/\d{4}-\d{2} to (\d{4}-\d{2})/g)].map(m => m[1]).sort();
+  if (!ends.length) return null;
+  return monthLabel(ends[ends.length - 1]);
 }
 
 // the app's toasts (sonner), in Atlas's palette

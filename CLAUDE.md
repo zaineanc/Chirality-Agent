@@ -1002,9 +1002,41 @@ need a `RUN_LABELS` entry.
   product's latest, sparkline, MoM / YoY) over `figureTiles || kpis`; a tile with `trend` gets a sparkline.
   DataTable columns take `bar` (a bar behind the value, its share of the column's largest kept) and `change` (green /
   red); rows denser (5 px). Bars on Production / Water / Flaring volumes and the Ranking table's scores.
+- 2026-12-04: **Sidebar like BarrelTrace's** (user): `SideBar.js` is the window's whole height with the Atlas mark at
+  its top (TopNav keeps only a spacer; the phone's top bar still shows the mark); groups Explore / Peers / Analysis /
+  Output; **Pinned** (folds, `atlas.nav.pinsOpen`): operators pinned with the Operators page's Pin button
+  (`hooks/usePins.js`, `atlas.pins`, max 5, shared by a window event), each with its latest all-province avg boe/d
+  (`/data/production`, once per session), a click opens it; the foot: **About the data** (the Sources page, which left
+  the list), "Data through <month>" (the latest "YYYY-MM to YYYY-MM" in status `data_note`), "Updated <date, time>",
+  Collapse. **Operators' Areas view rebuilt** (`components/data/AreasBoard.js`, `areaStats`): areas ranked by the
+  latest month shown (# / area + province / sparkline over up to 24 months / avg boe/d / MoM / YoY / share bar / fac.;
+  sortable; a row opens it on the map) and a **What moved** panel (5 largest YoY gains and declines in boe/d and %;
+  "new" when the area had none a year earlier), then the top 5 stacked over the months shown when the panel has room
+  (always on a phone). Figures: areas in the latest month, top area, top 3 share, reporting fac. The pie and bar list
+  are gone; the table view has the same columns plus YoY in boe/d. Wells per area aren't in the area data (facility
+  volumes), so no well columns.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use
   `sys.stdout.reconfigure(encoding="utf-8")` for non-ASCII output.
 - Worktrees need their own `npm ci`. A single-page-app tab keeps old code after a rebuild: reload first.
 - Filter the embedding model's progress bars. Delete `__pycache__` after bulk `sed` over `backend/`.
+- 2026-12-04: **BarrelTrace items, phase 1 (part)** (user: "Lets implement that all"). Figures: Summary and Production
+  gain **Prod. wells** (wells producing in the last month, from Outlook's `new_wells.producing`) with avg boe/d per
+  well, **From new wells** (share of the latest rate from wells in their first 12 months) and **Cond. yield** (bbl/MMcf)
+  (`views.js wellFigures`). Charts label up to 3 deals ("From seller" / "To buyer", `deals.js`, TimeSeriesChart Marks).
+  **Areas view By: Areas | Facilities** (the operator's largest assets): `compute_breakdowns(targets, kinds=...)` takes
+  a new kind "facility" (its name in title case, else its ID; a shared name gets the ID after it, `_facility_labels`);
+  `/data/assets` (same compact shape as `/data/areas`, both through `data_pages._breakdown`, cached per target, kind
+  and build), fetched only when Facilities is picked (`opts.areaBy`); AreasBoard `noun` drops the Fac. column.
+  Then **Summary rebuilt as BarrelTrace's company overview** (user, with a screenshot): `components/data/SummaryBoard.js`
+  for an operator (one well or facility keeps the old cards): **History** (Product / Type / Area split, line / area /
+  stack, the 6 largest deal flags) beside **This month** (each product's latest, sparkline, MoM, YoY; cond. yield, prod.
+  wells, per well, new wells; the latest month's transfers), then **Top assets** (facilities, asset-type chips, filter,
+  wells linked), **By area**, **By location** (township and range, BC NTS facilities by area). One request,
+  `/data/breakdowns` (`app/pages/operator_breakdowns.py`: area, facility + types + wells, asset_type, location from one
+  `compute_breakdowns` read; `/data/areas` and `/data/assets` slice it). Asset types = `monthly.asset_class` (Thermal,
+  Bitumen, Heavy, Crude, Gas, Other). First load ~20+ s for the largest operator on a cold server, then cached.
+  No Play split: production by formation isn't in the data (facility volumes).
+  Still to do from the list: By Play, Compare / Print, then Well Rankings, Type Curves, Pads, Overlap, Screener, Plays,
+  Charts builder, Monthly Brief, data-month picker, Sources calendar; new sources need the user's OK.

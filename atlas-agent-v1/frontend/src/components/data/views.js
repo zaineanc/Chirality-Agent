@@ -1,8 +1,6 @@
 import React, { useCallback, useRef, useState } from "react";
 import TimeSeriesChart, { monthLabel, tickLabel } from "./TimeSeriesChart";
 import ColumnChart from "./ColumnChart";
-import BarList from "./BarList";
-import PieChart from "./PieChart";
 import { KpiCards, MixBars } from "./KeyFigures";
 import StatTiles from "./StatTiles";
 import { dealMarks } from "../../utils/deals";
@@ -13,7 +11,9 @@ import { FileArchive } from "lucide-react";
 import Icon from "../common/Icon";
 import InfoTip from "../common/InfoTip";
 import { fracs } from "./fracView";
+import AreasBoard, { areaStats } from "./AreasBoard";
 import { outlook, quarters } from "./outlookView";
+import SummaryBoard from "./SummaryBoard";
 
 // The Data overview's views. Each is built from the page's picks (ctx) and gives the page what it shows:
 //   { key, label, rail: { value, sub, trend }, kpis: [StatTiles tiles], controls: [{ key, label, options, value }],
@@ -146,6 +146,33 @@ function productFigures(ctx) {
   });
 }
 
+// "This month" per-well figures (as BarrelTrace's company page): the wells producing in the latest month, avg boe/d per
+// well, the share of that month's production from wells in their first 12 months (the outlook's wells: those the group
+// holds today, /data/outlook), and the condensate yield. Each only when it has data; none for one well or facility.
+function wellFigures(ctx) {
+  const tiles = [];
+  if (ctx.item) return tiles;
+  const scope = ctx.outlook?.scopes?.[ctx.province];
+  const n = scope?.new;
+  if (n && n.producing > 0) {
+    const month = monthLabel(scope.last);
+    const total = n.new_rate + n.base_rate;
+    tiles.push({ key: "producing", label: `Prod. wells · ${month}`, value: whole(n.producing),
+                 sub: `${whole(total / n.producing)} avg boe/d per well` });
+    if (total > 0) {
+      tiles.push({ key: "newshare", label: "From new wells", value: `${((n.new_rate / total) * 100).toFixed(0)}%`,
+                   sub: `${whole(n.wells_12)} wells in first 12 mo` });
+    }
+  }
+  const endRow = ctx.rows[ctx.end];
+  const mmcf = endRow.gas_e3m3 * MCF_PER_E3M3 / 1000;
+  if (endRow.condensate_m3 > 0 && mmcf > 0) {
+    tiles.push({ key: "yield", label: "Cond. yield", value: ((endRow.condensate_m3 * BBL_PER_M3) / mmcf).toFixed(1),
+                 sub: `bbl/MMcf · ${lastMonth(ctx)}` });
+  }
+  return tiles;
+}
+
 function summary(ctx) {
   const { rows, shown, end, rate, startAt } = ctx;
   const endRow = rows[end];
@@ -201,7 +228,7 @@ function summary(ctx) {
     key: "wells", label: <>Active wells<InfoTip label="About active wells">Producing + injection/disposal, by current status; one per licence, as on the map.</InfoTip></>,
     value: wellsValue,
     sub: wellsSub
-  }];
+  }, ...wellFigures(ctx)];
   // one well or facility: its own tiles over the cards; the operator's active wells are a segment under them
   let kpis = [];
   if (ctx.item) kpis = itemTiles(ctx.item);
@@ -218,6 +245,11 @@ function summary(ctx) {
     rail: { value: formatOrNull(total.latest, whole), sub: `${total.unit} · ${lastMonth(ctx)}` },
     kpis, flow: true,
     render: height => {
+      // an operator: the overview board (SummaryBoard.js); one well or facility keeps its cards, mix and trend
+      if (!ctx.item) {
+        return <SummaryBoard ctx={{ ...ctx, marks: summaryMarks(ctx, months) }} height={height}
+          products={productSeries(ctx)} wellRows={summaryMonth(ctx)} unit={unitFor("boe", rate)} />;
+      }
       // the product cards fill the height given, the active wells and the mix in their own segments under them; on a
       // phone (no height) it takes its own
       let style = s.summary;
@@ -256,6 +288,82 @@ function summary(ctx) {
       ]
     }
   };
+}
+
+// The Summary board's History by product: oil, condensate and gas (as boe) over the months shown, at the page's rate
+function productSeries(ctx) {
+  const { shown, rate } = ctx;
+  return [
+    { key: "oil", label: "Oil", color: BLUE, of: r => r.oil_m3 * BBL_PER_M3 },
+    { key: "cond", label: "Condensate", color: AQUA, of: r => r.condensate_m3 * BBL_PER_M3 },
+    { key: "gas", label: "Gas", color: ORANGE, of: r => r.gas_e3m3 * BOE_PER_E3M3 }
+  ].filter(p => ctx.rows.some(r => p.of(r) > 0))
+    .map(p => ({ key: p.key, label: p.label, color: p.color, values: shown.map(r => perRate(p.of(r), r.days, rate)) }));
+}
+
+// the deal flags on the Summary's History (when Deals is on): only the months with the most facilities moved, so the
+// overview chart stays readable (Production shows every one)
+const SUMMARY_MARKS = 6;
+function summaryMarks(ctx, months) {
+  if (ctx.opts.deals !== "on" || !ctx.deals) return [];
+  const largest = dealMarks(ctx.deals, months).sort((a, b) => b.size - a.size).slice(0, SUMMARY_MARKS);
+  return largest.sort((a, b) => a.i - b.i);
+}
+
+// The Summary board's This month: each product (productFigures), then the condensate yield (with its own trend), the
+// producing wells and avg boe/d per well and the share from new wells (the outlook's latest month), then the latest
+// month with transfers (up to the last month shown)
+function summaryMonth(ctx) {
+  const { rows, end, startAt } = ctx;
+  const extra = [];
+  const yieldOf = r => {
+    const mmcf = r.gas_e3m3 * MCF_PER_E3M3 / 1000;
+    if (r.condensate_m3 > 0 && mmcf > 0) return (r.condensate_m3 * BBL_PER_M3) / mmcf;
+    return null;
+  };
+  const yields = rows.map(yieldOf);
+  const latestYield = at(yields, end);
+  if (latestYield != null) {
+    const change = b => {
+      if (b == null || !b) return null;
+      return pctChange(latestYield, b);
+    };
+    extra.push({ key: "yield", label: "Cond. yield", unit: "bbl/MMcf", value: latestYield.toFixed(1),
+                 trend: yields.slice(startAt, end + 1).map(v => v || 0), mom: change(at(yields, end - 1)),
+                 yoy: change(at(yields, end - 12)) });
+  }
+  const scope = ctx.outlook?.scopes?.[ctx.province];
+  const n = scope?.new;
+  if (n && n.producing > 0) {
+    const total = n.new_rate + n.base_rate;
+    extra.push({ key: "producing", label: "Prod. wells", unit: monthLabel(scope.last), value: whole(n.producing) });
+    extra.push({ key: "perwell", label: "Per well", unit: "avg boe/d", value: whole(total / n.producing) });
+    if (total > 0) {
+      extra.push({ key: "newshare", label: "New wells", unit: "first 12 mo", value: `${((n.new_rate / total) * 100).toFixed(0)}%` });
+    }
+  }
+  return { products: productFigures(ctx), extra, transfers: lastTransfers(ctx.deals || [], rows[end].month) };
+}
+
+const TRANSFERS_SHOWN = 4;
+// The latest month (up to `last`) in which the operator's facilities changed hands: each move as "From seller" (bought)
+// or "To buyer" (sold), largest first; internal moves and moves within the group left out
+function lastTransfers(moves, last) {
+  const real = moves.filter(r => r.get("kind") !== "internal" && r.get("side") !== "Within the group"
+    && r.get("month") <= last);
+  if (!real.length) return { month: null, rows: [] };
+  const month = real.reduce((m, r) => {
+    if (r.get("month") > m) return r.get("month");
+    return m;
+  }, real[0].get("month"));
+  const rows = real.filter(r => r.get("month") === month).map((r, k) => {
+    const seller = r.get("from_name") || r.get("from_ba"), buyer = r.get("to_name") || r.get("to_ba");
+    let label = `${seller} → ${buyer}`;
+    if (r.get("side") === "Sold") label = `To ${buyer}`;
+    else if (r.get("side")) label = `From ${seller}`;
+    return { key: k, label, text: `${seller} → ${buyer}`, facilities: r.get("facilities") || 0 };
+  }).sort((a, b) => b.facilities - a.facilities).slice(0, TRANSFERS_SHOWN);
+  return { month: monthLabel(month), rows };
 }
 
 // A chart as tall as the room its box leaves (`draw(height)`); a fixed 260 px when the page takes its own height (phone)
@@ -421,7 +529,7 @@ function production(ctx) {
     kpis: quantityTiles(ctx, QUANTITY[measure]),
     // the figures panel: every product's row, then the range's average (the latest, MoM and YoY are in the rows)
     figures: productFigures(ctx),
-    figureTiles: quantityTiles(ctx, QUANTITY[measure]).filter(t => t.key === "avg"),
+    figureTiles: [...quantityTiles(ctx, QUANTITY[measure]).filter(t => t.key === "avg"), ...wellFigures(ctx)],
     kinds,
     controls,
     legend,
@@ -450,11 +558,8 @@ function production(ctx) {
 // (over all its months, so each area keeps its colour whatever range is picked) and "Other", beside the bars
 export const PIE_COLOURS = [BLUE, ORANGE, AQUA, "var(--series-4)", "var(--series-5)"];  // the series order (styles/tokens.css), both themes
 export const PIE_OTHER = C.peer;  // a neutral grey that still clears 3:1 on the panel
-// Areas' layout (px): the figures strip's height, a segment's padding + title, one bar row
+// Areas' layout (px): the figures strip's height over the board
 const AREA_FIGURES_H = 104;
-const AREA_SEGMENT_CHROME = 24 + 2 + 18 + 8;
-const AREA_ROW_H = 27;
-const PIE_SLICES = PIE_COLOURS.length;
 export function areaTotals(areas, shown, province, rate) {
   if (!areas || !shown.length) return [];
   const months = new Set(shown.map(r => r.month));
@@ -498,10 +603,30 @@ export function areaMonthly(areaRows, shown, province, rate, keys) {
   return out;
 }
 
+// The Areas view's two ways to split production: by area, or by facility (the operator's largest assets; loaded the
+// first time it is picked)
+const AREA_BY = [["area", "Areas"], ["facility", "Facilities"]];
+const AREA_WORDS = {
+  area: { noun: "Area", plural: "Areas", top: "Top area", file: "production_by_area" },
+  facility: { noun: "Facility", plural: "Facilities", top: "Top facility", file: "production_by_facility" }
+};
+
 function areas(ctx) {
-  const { rate, areaList: all, areaRank = [] } = ctx;
+  const { rate, areaRank = [], opts } = ctx;
   const unit = unitFor("boe", rate);
+  let by = "area", source = ctx.areaRows, loading = ctx.areasLoading;
+  if (opts.areaBy === "facility") {
+    by = "facility";
+    source = ctx.assetRows;
+    loading = ctx.assetsLoading || !ctx.assetRows;
+  }
+  const words = AREA_WORDS[by];
+  // every area (or facility) by its latest month shown (AreasBoard.js): the table, What moved and the top 5 all come
+  // from this
+  const stats = areaStats(source, ctx.rows, ctx.end, ctx.startAt, ctx.province, rate);
+  const all = stats.list;
   const both = new Set(all.map(a => a.province)).size > 1;
+  const live = all.filter(a => a.latest > 0);
   const top3 = all.slice(0, 3).reduce((t, a) => t + a.share, 0);
   const facilities = all.reduce((t, a) => t + (a.facilities || 0), 0);
   // an area's name, with its province when the areas span more than one
@@ -511,120 +636,58 @@ function areas(ctx) {
   };
   const latest = lastMonth(ctx);
   // a click on an area opens it on the map, when the page can
-  const clickOf = a => {
-    if (!ctx.showArea) return null;
-    return () => ctx.showArea(a);
-  };
-  // The top area on the rail and the tiles; while the areas load (or when there are none) only the rail's line is left
+  let onOpen = null;
+  if (ctx.showArea && by === "area") onOpen = a => ctx.showArea(a);
+  // The top area on the rail and the figures; while the areas load (or when there are none) only the rail's line is left
   let rail = { value: null, sub: "top area" };
   let kpis = [];
-  let empty = "No area data in range.";
+  let empty = `No ${words.noun.toLowerCase()} data in range.`;
   if (all.length) {
     rail = { value: all[0].name, sub: `${all[0].share.toFixed(0)}% of prod.` };
     kpis = [
-      { key: "count", label: "Areas", value: whole(all.length), sub: rangeText(ctx) },
-      { key: "top", label: "Top area", value: label(all[0]), sub: `${all[0].share.toFixed(1)}% · ${whole(all[0].value)} ${unit}` },
-      { key: "top3", label: "Top 3", value: `${top3.toFixed(0)}%`, sub: "of prod." },
-      { key: "fac", label: `Reporting fac. · ${latest}`, value: whole(facilities) }
+      { key: "count", label: `${words.plural} · ${latest}`, value: whole(live.length), sub: `${whole(all.length)} in 24 mo` },
+      { key: "top", label: words.top, value: label(all[0]), sub: `${all[0].share.toFixed(1)}% · ${whole(all[0].latest)} ${unit}` },
+      { key: "top3", label: "Top 3", value: `${top3.toFixed(0)}%`, sub: "of prod." }
     ];
+    if (by === "area") kpis.push({ key: "fac", label: "Reporting fac.", value: whole(facilities), sub: latest });
     empty = null;
-  } else if (ctx.areasLoading) {
+  } else if (loading) {
     rail = { value: "Loading…", sub: "top area" };
-    empty = "Loading areas…";
+    empty = `Loading ${words.plural.toLowerCase()}…`;
   }
+  const controls = [{ key: "areaBy", label: "By", options: AREA_BY, value: by }];
   return {
     key: "areas", label: "Areas", has: ctx.areasLoading || areaRank.length > 0,
     rail,
-    kpis: [],  // drawn in the view: a strip of figures over the Share and Ranking segments
+    kpis: [],  // drawn in the view: a strip of figures over the board
+    controls,
     empty,
-    flow: true,  // on a phone the pie and the bars stack at their own height (the page scrolls)
+    flow: true,  // on a phone the table and What moved stack at their own height (the page scrolls)
     render: height => {
-      // the segments' room under the figures strip (its height, the gap, a segment's padding and title)
-      let room = 0;
-      if (height) room = height - AREA_FIGURES_H - 12 - AREA_SEGMENT_CHROME;
-      // as many bar rows as fit, one kept for "Other"; ten on a phone
-      let fit = 10;
-      if (height) fit = Math.max(4, Math.floor(room / AREA_ROW_H) - 1);
-      const items = all.slice(0, fit).map((a, k) => {
-        let reporting = "No";
-        if (a.facilities) reporting = whole(a.facilities);
-        return {
-          key: `${a.name}|${a.province}`, label: label(a), value: a.value, share: a.share / 100,
-          detail: [`${a.province} · #${k + 1} of ${whole(all.length)} · ${rangeText(ctx)}`,
-                   `${reporting} reporting fac. · ${latest}`],
-          onClick: clickOf(a)
-        };
-      });
-      const rest = all.slice(fit);
-      if (rest.length) {
-        const boe = rest.reduce((t, a) => t + a.value, 0), share = rest.reduce((t, a) => t + a.share, 0);
-        items.push({ key: "other", label: `Other (${rest.length} areas)`, value: boe, share: share / 100, muted: true,
-                     detail: [`${whole(rest.length)} other areas`,
-                              `${whole(rest.reduce((t, a) => t + (a.facilities || 0), 0))} reporting fac. · ${latest}`] });
-      }
-      // a wide screen: a names column of its own, so the bars start close to the names; a phone: the default split
-      let labelWidth;
-      if (height) labelWidth = 220;
-      const bars = <BarList items={items} color={BLUE} formatValue={whole} unit={unit} labelWidth={labelWidth} />;
-      // the pie: the five largest areas of all the operator's months in their fixed colours, then everything else
-      const keyOf = a => `${a.name}|${a.province}`;
-      const coloured = new Map(areaRank.slice(0, PIE_SLICES).map((a, k) => [keyOf(a), PIE_COLOURS[k]]));
-      const own = all.filter(a => coloured.has(keyOf(a)))
-        .sort((a, b) => PIE_COLOURS.indexOf(coloured.get(keyOf(a))) - PIE_COLOURS.indexOf(coloured.get(keyOf(b))));
-      const others = all.filter(a => !coloured.has(keyOf(a)));
-      const slices = own.map(a => ({ key: keyOf(a), label: label(a), value: a.value, share: a.share,
-                                     color: coloured.get(keyOf(a)), onClick: clickOf(a) }));
-      if (others.length) {
-        slices.push({ key: "other", label: `Other (${others.length} areas)`, muted: true, color: PIE_OTHER,
-          value: others.reduce((t, a) => t + a.value, 0), share: others.reduce((t, a) => t + a.share, 0) });
-      }
-      // the top 5 month by month (the pie's areas and colours) over the months shown
-      const monthly = areaMonthly(ctx.areaRows, ctx.shown, ctx.province, rate, own.map(keyOf));
-      const topSeries = own.map(a => ({ key: keyOf(a), label: label(a), color: coloured.get(keyOf(a)),
-                                        values: monthly[keyOf(a)] }));
-      // the left column's two segments share its height: the pie (with its readout line) ~40 % of the room, the top 5
-      // chart whatever is left (it measures its box); a phone: pie 220, the chart 260
-      let size = 220;
-      if (height) size = Math.max(120, Math.min(220, Math.round(room * 0.42) - 26));
-      const drawTop = boxHeight => (
-        <TimeSeriesChart months={ctx.shown.map(r => r.month)} series={topSeries} unit={unit} formatValue={whole}
-          labelEnds={false} yTitle={`Prod. (${unit})`} height={boxHeight} />
-      );
+      let boardHeight;
+      if (height) boardHeight = height - AREA_FIGURES_H - 12;
       let areasStyle = s.areasPhone;
-      if (height) areasStyle = s.areas;
+      if (height) areasStyle = { ...s.areas, height };
       return (
         <div style={areasStyle}>
           <section style={s.areaFigures} aria-label="Figures"><StatTiles segmented tiles={kpis} /></section>
-          <div style={s.areaRow}>
-            <div style={s.areaLeft}>
-              <section style={{ ...s.segment, ...s.areaSegment }} aria-label="Share">
-                <h3 style={s.segmentTitle}>Share</h3>
-                <PieChart slices={slices} format={whole} unit={unit} size={size} beside={!!height} />
-              </section>
-              {topSeries.length > 0 && ctx.shown.length > 1 && (
-                <section style={{ ...s.segment, ...s.areaSegment, ...s.areaTrend }} aria-label="Top 5">
-                  <h3 style={s.segmentTitle}>Top {topSeries.length}</h3>
-                  <FillHeight fixed={!height} draw={drawTop} />
-                </section>
-              )}
-            </div>
-            <section style={{ ...s.segment, ...s.areaRank }} aria-label="Ranking">
-              <h3 style={s.segmentTitle}>Ranking</h3>
-              {bars}
-            </section>
-          </div>
+          <AreasBoard stats={stats} unit={unit} height={boardHeight} both={both} onOpen={onOpen} noun={words.noun} />
         </div>
       );
     },
     table: {
-      file: ctx.fileFor("production_by_area"), rows: all,
+      file: ctx.fileFor(words.file), rows: all,
       columns: [
-        { key: "area", label: "Area", value: a => a.name },
+        { key: "rank", label: "#", value: a => a.rank, digits: 0 },
+        { key: "area", label: words.noun, value: a => a.name },
         { key: "province", label: "Province", value: a => PROVINCES[a.province] || a.province },
-        { key: "value", label: `Prod. in range (${unit})`, value: a => a.value, format: whole },
-        { key: "share", label: "Share of prod.", value: a => a.share, format: v => `${v.toFixed(1)}%`, digits: 2 },
+        { key: "latest", label: `${latest} (${unit})`, value: a => a.latest, format: whole, bar: true },
+        { key: "mom", label: "MoM %", value: a => a.mom, format: signedPct, digits: 2, change: true },
+        { key: "yoy", label: "YoY %", value: a => a.yoy, format: signedPct, digits: 2, change: true },
+        { key: "delta", label: `YoY (${unit})`, value: a => a.delta, format: signed, change: true },
+        { key: "share", label: "Share", value: a => a.share, format: v => `${v.toFixed(1)}%`, digits: 2 },
         { key: "facilities", label: `Reporting fac. (${latest})`, value: a => a.facilities, format: whole, digits: 0 }
-      ]
+      ].filter(c => c.key !== "facilities" || by === "area")
     }
   };
 }

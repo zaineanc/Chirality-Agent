@@ -138,3 +138,17 @@ def test_new_wells_give_the_pace_the_first_year_share_and_an_average_curve(monke
     assert all(a >= b for a, b in zip(new["curve"], new["curve"][1:])), "it declines all the way"
     scope = O.operator_outlook(["A1"])["scopes"]["AB"]
     assert scope["new"]["wells_12"] == 2
+
+
+def test_new_wells_counts_the_wells_producing_in_the_last_month(monkeypatch):
+    months = _months(2024, 12)
+    days = np.array([O._days_in(m) for m in months])
+    on = np.full(12, 50.0)
+    off_at_end = np.full(12, 50.0)
+    off_at_end[-1] = 0
+    never = np.zeros(12)
+    matrix = np.vstack([on, on, off_at_end, never]) * days
+    d = _cache(monkeypatch, {"operator": ["A1"] * 4, "province": ["AB"] * 4, "prow": [0, 1, 2, 3]}, matrix, months)
+    new = O.new_wells(d, np.arange(4), 11)
+    assert new["producing"] == 2, "only the wells with output in the last month count"
+    assert new["base_rate"] == pytest.approx(100.0)
