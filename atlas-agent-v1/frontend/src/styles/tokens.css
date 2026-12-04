@@ -91,8 +91,9 @@
 }
 
 /* The dark theme (Atlas opens in it unless light was picked: hooks/useTheme.js). .dark-chrome no longer forces it on the
-   top bar and the frames' bands (2026-12-04): they follow the theme like everything else. */
-:root[data-theme="dark"] {
+   frames' bands (2026-12-04): they follow the theme like everything else. .nav-chrome does: the top bar and the side bar
+   are dark in both themes (user, 2026-12-04, as in BarrelTrace). */
+:root[data-theme="dark"], .nav-chrome {
   color-scheme: dark;
   --surface-ground: #0e1117;
   --surface-panel: #151a22;

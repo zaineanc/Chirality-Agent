@@ -600,3 +600,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .frame-full > :not(.frame-band) { margin-left: 12px; margin-right: 12px; }
   .frame-full > .frame-band { padding: 8px 12px; }
 }
+
+/* The top bar and the side bar are dark in both themes (tokens.css .nav-chrome): their own text colour, since text
+   inherits the page's (light theme: dark ink) */
+.nav-chrome { color: var(--ink); }

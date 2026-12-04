@@ -168,7 +168,8 @@ need a `RUN_LABELS` entry.
   Semi Condensed, `BRAND_FONT`); `R` = 10 panels / floating, 6 controls / chips; sections, frames and tiles are bordered
   panels on a darker ground. Navigation: `layout/SideBar.js` (pages in `GROUPS`: Explore, Peers, Analysis, Output,
   Reference; collapses to icons with Ctrl B, `atlas.nav.collapsed`; sets `--side-w`; a drawer on a phone) and
-  `layout/CommandPalette.js` (Ctrl K: pages and operators). Operators' chart views put the figures in a "Figures" panel
+  `layout/CommandPalette.js` (Ctrl K: pages and operators). The top bar and SideBar are dark in both themes (`.nav-chrome`
+  in tokens.css takes the dark tokens; the Map's own icon rail stays in the theme). Operators' chart views put the figures in a "Figures" panel
   beside the chart (`StatTiles` `FigureList`); Quarters / Outlook = chart panel + 320 px side panel.
 - Older look (user, 2026-11-18: the Atlas Design Kit, "professional" light + dark): neutral surfaces, ink text, the main
   action and a picked chip/segment in ink (`ui.chipOn`), the current page an ink rule under its top-nav link; colour only
@@ -992,6 +993,15 @@ need a `RUN_LABELS` entry.
   Checked on the DB copy: every page and every Operators view, dark / light 1500 px and 400 px, no overflow or console
   errors; eslint and build clean; 370 tests pass (only the known data-age test fails). Front-page screenshots still
   show the old look.
+- 2026-12-04: **More BarrelTrace** (user picked all four): the top bar and SideBar dark in both themes (`.nav-chrome`).
+  `TimeSeriesChart` `kind` = line / area (soft fill to zero) / stack (filled layers, top = their sum; hover and end labels
+  keep each series' value). A chart view's panel head (DataPage `PanelHead`): legend, the range presets (moved there from
+  the range row), the view's `kinds` as icons (Production line / area / stack, stack only for several products' values,
+  without Total; Water volumes line / area; Flaring volumes all three; `opts.chart`) and Expand (the panel over the
+  window; Esc / scrim / another view closes it). Figures panel (300 px): a view's `figures` rows (Production: every
+  product's latest, sparkline, MoM / YoY) over `figureTiles || kpis`; a tile with `trend` gets a sparkline.
+  DataTable columns take `bar` (a bar behind the value, its share of the column's largest kept) and `change` (green /
+  red); rows denser (5 px). Bars on Production / Water / Flaring volumes and the Ranking table's scores.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

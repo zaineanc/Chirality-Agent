@@ -309,8 +309,8 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
     columns: [{ key: "rank", label: "Rank", value: r => r.rank, digits: 0 },
               { key: "op", label: "Operator", value: r => operatorName(r.operator, r.mine) },
               { key: "wells", label: "Wells", value: r => r.wells, digits: 0 },
-              ...league.groups.map((gr, k) => ({ key: gr, label: gr, value: r => r.scores[k], digits: 0 })),
-              { key: "overall", label: "Score", value: r => r.overall, digits: 0 },
+              ...league.groups.map((gr, k) => ({ key: gr, label: gr, value: r => r.scores[k], digits: 0, bar: true })),
+              { key: "overall", label: "Score", value: r => r.overall, digits: 0, bar: true },
               { key: "q", label: "Quartile", value: r => QUARTILES[r.quartile].name }]
   };
   let tableFor = table;

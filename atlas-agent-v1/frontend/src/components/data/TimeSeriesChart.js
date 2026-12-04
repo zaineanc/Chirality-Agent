@@ -97,9 +97,14 @@ export const tipStyles = {
 // [text] }]: a dashed line with a flag at the top (dark for a purchase or an operator change, lighter for a sale); the
 // hovered month's tooltip lists their lines.
 // xTitle / yTitle: the axes' titles (x "Month"; y the unit unless given; "" for none), drawn beside both axis lines.
+// kind: "line" (default), "area" (each line over a soft fill down to the axis) or "stack" (the series stacked as filled
+// areas, each on the ones before it: the top edge is their sum; the hover and the end labels keep each series' own
+// value). A stack always starts at zero.
 export default function TimeSeriesChart({ months, series, unit, formatValue, includeZero = false, tickFormat, detail,
                                          height: HEIGHT = DEFAULT_HEIGHT, labelEnds = true, formatEnd, marks = [],
-                                         xTitle = "Month", yTitle, bands = [] }) {
+                                         xTitle = "Month", yTitle, bands = [], kind = "line" }) {
+  const stacked = kind === "stack";
+  const drawn = drawnSeries(series, stacked);
   const { wrap, width, hover, setHover, onKey } = useChartFrame(months, 280, 800);
   let T = M.top;
   if (marks.length) T = MARK_TOP;
@@ -119,7 +124,7 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
     return left + innerW / 2;
   };
 
-  const values = [...series, ...bands.flatMap(b => [{ values: b.low }, { values: b.high }])]
+  const values = [...drawn, ...bands.flatMap(b => [{ values: b.low }, { values: b.high }])]
     .flatMap(s => s.values.filter(v => v != null));
   let max = 1, min = 0;
   if (values.length) {
@@ -128,7 +133,7 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
   }
   // Lines (not bars) can start above zero: when every value sits well above it, the axis fits the data so month-to-
   // month changes are visible (the tick labels show where it starts); otherwise it includes 0 (and negative values)
-  const fit = !includeZero && min > 0.35 * max;
+  const fit = !includeZero && !stacked && kind !== "area" && min > 0.35 * max;
   let lo = Math.min(0, min), floor = 0;
   if (fit) {
     lo = min;
@@ -152,7 +157,7 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
     for (const sr of series) {
       let i = sr.values.length - 1;
       while (i >= 0 && sr.values[i] == null) i--;
-      if (i >= 0) ends.push({ key: sr.key, i, v: sr.values[i], color: sr.color, at: y(sr.values[i]) });
+      if (i >= 0) ends.push({ key: sr.key, i, v: sr.values[i], color: sr.color, at: y(drawnAt(drawn, sr.key, i)) });
     }
     ends.sort((a, b) => a.at - b.at);
   }
@@ -184,6 +189,16 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
     if (at.length < 2) return "";
     const top = at.map(i => `L${x(i).toFixed(1)},${y(b.high[i]).toFixed(1)}`).join("").replace("L", "M");
     const back = [...at].reverse().map(i => `L${x(i).toFixed(1)},${y(b.low[i]).toFixed(1)}`).join("");
+    return `${top}${back}Z`;
+  };
+  // A filled area under a drawn series: down to the one stacked under it (its `base`), else to zero (or the axis's
+  // bottom when it starts above zero)
+  const zeroLine = Math.min(Math.max(0, yMin), yMax);
+  const fill = sr => {
+    const at = sr.values.map((v, i) => i).filter(i => sr.values[i] != null);
+    if (at.length < 2) return "";
+    const top = at.map(i => `L${x(i).toFixed(1)},${y(sr.values[i]).toFixed(1)}`).join("").replace("L", "M");
+    const back = [...at].reverse().map(i => `L${x(i).toFixed(1)},${y(baseAt(sr, i, zeroLine)).toFixed(1)}`).join("");
     return `${top}${back}Z`;
   };
   // The tooltip opens left of the crosshair near the right edge, so it stays inside the chart
@@ -235,7 +250,10 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
           <line x1={x(hover)} x2={x(hover)} y1={T} y2={T + innerH} stroke={C.muted} strokeWidth={1} pointerEvents="none" />
         )}
         {bands.map(b => <path key={b.key} d={area(b)} fill={b.color} fillOpacity={0.16} stroke="none" />)}
-        {series.map(sr => {
+        {kind !== "line" && drawn.map(sr => (
+          <path key={`fill-${sr.key}`} d={fill(sr)} fill={sr.color} fillOpacity={fillOpacity(stacked)} stroke="none" />
+        ))}
+        {drawn.map(sr => {
           let dash;
           if (sr.dashed) dash = "6 4";
           return (
@@ -249,7 +267,7 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
             <text x={x(e.i) + 9} y={e.at} dy="0.32em" style={s.end}>{endText(e.v)}</text>
           </g>
         ))}
-        {hover !== null && series.filter(sr => sr.values[hover] != null).map(sr => (
+        {hover !== null && drawn.filter(sr => sr.values[hover] != null).map(sr => (
           <circle key={sr.key} cx={x(hover)} cy={y(sr.values[hover])} r={4.5} fill={sr.color} stroke={SURFACE} strokeWidth={2} />
         ))}
       </svg>
@@ -273,6 +291,38 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
       )}
     </div>
   );
+}
+
+// The series as drawn: as given, or stacked (each series' values added to the ones before it, which it keeps as its
+// `base`; a missing month counts as zero inside a stack, so the layers never break apart)
+function drawnSeries(series, stacked) {
+  if (!stacked) return series;
+  let below = null;
+  return series.map(sr => {
+    const values = sr.values.map((v, i) => {
+      let under = 0;
+      if (below) under = below[i];
+      if (v == null && !below) return null;
+      return under + (v || 0);
+    });
+    const out = { ...sr, values, base: below };
+    below = values.map(v => v || 0);
+    return out;
+  });
+}
+// Where a series' point is drawn at month i (its stacked height in a stack)
+function drawnAt(drawn, key, i) {
+  return drawn.find(d => d.key === key).values[i];
+}
+// The bottom of a series' fill at month i: the layer under it, else the axis
+function baseAt(sr, i, floor) {
+  if (sr.base) return sr.base[i];
+  return floor;
+}
+// A stack's layers are solid enough to tell apart; an area's fill stays faint so the lines lead
+function fillOpacity(stacked) {
+  if (stacked) return 0.55;
+  return 0.12;
 }
 
 // Both axis lines (left and bottom) and their titles: x under the tick labels, y turned up beside them

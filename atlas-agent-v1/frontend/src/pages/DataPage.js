@@ -10,14 +10,15 @@ import DataTable, { saveCsv, fileName } from "../components/data/DataTable";
 import ViewList from "../components/data/ViewList";
 import StatTiles, { FigureList } from "../components/data/StatTiles";
 import RangeBrush from "../components/data/RangeBrush";
-import { VIEWS, ITEM_VIEWS, PROVINCES, areaTotals, itemTiles } from "../components/data/views";
+import { VIEWS, ITEM_VIEWS, PROVINCES, KIND_LABELS, areaTotals, itemTiles } from "../components/data/views";
 import SearchBox from "../components/map/SearchBox";
 import { itemRows } from "../utils/itemRows";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../components/data/units";
 import { getProduction, getAreas, getFracs, getDrilling, getOutlook, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
 import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../styles/theme";
-import { ChartLine, ChevronLeft, ChevronRight, MapPin, PanelLeftClose, PanelLeftOpen, Table2, X } from "lucide-react";
+import { ChartArea, ChartColumnStacked, ChartLine, ChevronLeft, ChevronRight, MapPin, Maximize2, Minimize2, PanelLeftClose,
+         PanelLeftOpen, Table2, X } from "lucide-react";
 import Icon from "../components/common/Icon";
 import { FrameBand, ViewFrame, ViewsPanel } from "../components/layout/Frame";
 import InfoTip from "../components/common/InfoTip";
@@ -34,7 +35,7 @@ const RATES = [["day", "Daily"], ["month", "Monthly"]];
 // Range presets: how many of the latest months to show (null = all)
 const RANGES = [["all", "All", null], ["36", "3-yr", 36], ["24", "2-yr", 24], ["12", "1-yr", 12], ["6", "6-mo", 6]];
 const OPTIONS = { measure: "production", compare: "value", deals: "on", water: "volumes", flaring: "volumes", activity: "drilling", fracs: "jobs", fracPurpose: "all",
-                  outlookWells: null, outlookHorizon: "24", quarters: "product" };
+                  outlookWells: null, outlookHorizon: "24", quarters: "product", chart: "line" };
 const PHONE = "(max-width: 860px)";
 // The search's formats (what /map/search matches: any part of a name, licence, code or location, 2 characters or more)
 const code = text => <span style={{ whiteSpace: "nowrap" }}>{text}</span>;
@@ -51,6 +52,8 @@ const SEARCH_HELP = (
 const PHONE_CHART = 320;
 // Chart / Table, the stage's two ways to show a view
 const SHOW_AS = [[false, "Chart", ChartLine], [true, "Table", Table2]];
+// The chart kinds' icons in a chart panel's head (views.js KIND_LABELS)
+const KIND_ICONS = { line: ChartLine, area: ChartArea, stack: ChartColumnStacked };
 // The province as the backend takes it: null for all of them
 const provinceOrNull = province => {
   if (province === "All") return null;
@@ -87,7 +90,9 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   const [rate, setRate] = useState("day");
   const [range, setRange] = useState({ preset: "all" });  // a preset, or {first, last} months picked with the brush
   const [opts, setOpts] = useState(OPTIONS);              // each view's own picks (what it shows)
+  const [expanded, setExpanded] = useState(false);         // the chart panel opened over the whole window
   const [asTable, setAsTable] = useState(false);
+  useEffect(() => setExpanded(false), [view, asTable]);  // another view or the table closes it
   const [data, setData] = useState(null);
   const [areas, setAreas] = useState(null);
   const [areasLoading, setAreasLoading] = useState(false);
@@ -329,6 +334,9 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   let splitStyle = s.splitPlain, chartPanelStyle = s.chartPlain;
   if (!phone) splitStyle = s.split;
   if (!phone && !current?.flow && !asTable) chartPanelStyle = s.chartPanel;
+  // A chart in its panel carries its own controls at its head: the legend, the range, the chart kind and expand
+  const panelHead = chartPanelStyle === s.chartPanel;
+  if (panelHead && expanded) chartPanelStyle = { ...s.chartPanel, ...s.chartExpanded };
   let pageStyle = s.page;
   if (phone) pageStyle = s.pagePhone;
   let bodyLayout = s.body;
@@ -500,8 +508,15 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
               {!sideFigures && <StatTiles segmented tiles={current.kpis} />}
 
               <div style={splitStyle}>
-                <section style={chartPanelStyle} aria-label={current.label}>
-                  {!asTable && current.legend?.length > 0 && (
+                {panelHead && expanded && <div style={s.scrim} onClick={() => setExpanded(false)} aria-hidden="true" />}
+                <section style={chartPanelStyle} aria-label={current.label}
+                  onKeyDown={e => { if (e.key === "Escape") setExpanded(false); }}>
+                  {panelHead && (
+                    <PanelHead legend={current.legend} rangeKey={rangeKey} onRange={preset => setRange({ preset })}
+                      kinds={current.kinds} kind={opts.chart} onKind={kind => setOpts(o => ({ ...o, chart: kind }))}
+                      expanded={expanded} onExpand={() => setExpanded(!expanded)} title={current.label} />
+                  )}
+                  {!panelHead && !asTable && current.legend?.length > 0 && (
                     <div style={s.legend}>
                       {current.legend.map(x => (
                         <span key={x.label} style={s.legendItem}><span style={lineKeyStyle(x)} />{x.label}</span>
@@ -516,14 +531,16 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
                 {sideFigures && (
                   <aside style={s.figures} aria-label="Figures">
                     <h3 style={s.figuresTitle}>Figures</h3>
-                    <FigureList tiles={current.kpis} />
+                    <FigureList rows={current.figures} tiles={current.figureTiles || current.kpis} />
                   </aside>
                 )}
               </div>
 
               <div style={s.rangeRow}>
-                <Chips options={RANGES.map(([key, label]) => [key, label])} value={rangeKey}
-                  onChange={preset => setRange({ preset })} />
+                {!panelHead && (
+                  <Chips options={RANGES.map(([key, label]) => [key, label])} value={rangeKey}
+                    onChange={preset => setRange({ preset })} />
+                )}
                 <RangeBrush months={rows.map(r => r.month)} values={brushValues} from={startAt} to={end}
                   onChange={pickMonths} />
                 <span style={s.rangeText}>{monthLabel(months[0])} – {monthLabel(months[months.length - 1])}
@@ -552,6 +569,49 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
           </ViewFrame>
         </div>
       )}
+    </div>
+  );
+}
+
+// A chart panel's head (BarrelTrace-like): the legend on the left; the range presets, the chart kinds the view offers (as
+// icons) and expand (the panel over the whole window; Esc or the scrim closes it) on the right
+function PanelHead({ legend, rangeKey, onRange, kinds, kind, onKind, expanded, onExpand, title }) {
+  let shownKind = "line";
+  if (kinds?.includes(kind)) shownKind = kind;
+  let expandIcon = Maximize2, expandLabel = "Expand";
+  if (expanded) {
+    expandIcon = Minimize2;
+    expandLabel = "Close";
+  }
+  return (
+    <div style={s.panelHead}>
+      <div style={s.legend}>
+        {expanded && <span style={s.panelTitle}>{title}</span>}
+        {(legend || []).map(x => (
+          <span key={x.label} style={s.legendItem}><span style={lineKeyStyle(x)} />{x.label}</span>
+        ))}
+      </div>
+      <div style={s.panelTools}>
+        <div style={s.mini} role="group" aria-label="Range">
+          {RANGES.map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={rangeKey === key} onClick={() => onRange(key)}
+              style={styleIf(s.miniBtn, rangeKey === key, s.miniOn)}>{label}</button>
+          ))}
+        </div>
+        {kinds?.length > 1 && (
+          <div style={s.mini} role="group" aria-label="Chart">
+            {kinds.map(k => (
+              <button key={k} type="button" aria-pressed={shownKind === k} onClick={() => onKind(k)} title={KIND_LABELS[k]}
+                aria-label={KIND_LABELS[k]} style={styleIf(s.miniIcon, shownKind === k, s.miniOn)}>
+                <Icon as={KIND_ICONS[k]} size={15} />
+              </button>
+            ))}
+          </div>
+        )}
+        <button type="button" style={s.expand} onClick={onExpand} title={expandLabel} aria-label={expandLabel}>
+          <Icon as={expandIcon} size={15} />
+        </button>
+      </div>
     </div>
   );
 }
@@ -617,7 +677,7 @@ const s = {
   chartPanel: { flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 10, padding: "14px 16px",
                 background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.panel },
   chartPlain: { flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 12 },
-  figures: { flex: "0 0 280px", minHeight: 0, overflowY: "auto", padding: "12px 16px", background: C.surface,
+  figures: { flex: "0 0 300px", minHeight: 0, overflowY: "auto", padding: "12px 16px", background: C.surface,
              border: `1px solid ${C.line}`, borderRadius: R.panel },
   figuresTitle: { margin: "0 0 4px", fontSize: 14, fontWeight: 600, color: C.text },
   steps: { display: "inline-flex", gap: 4, flex: "none" },
@@ -634,7 +694,22 @@ const s = {
   segment: { background: "transparent", border: "none", borderRadius: R.chip, padding: "4px 12px", fontFamily: "inherit",
              fontSize: 13, color: C.muted, cursor: "pointer" },
   segmentOn: { background: C.raised, color: C.text, fontWeight: 600, boxShadow: `inset 0 0 0 1px ${C.line}` },
-  legend: { display: "flex", flexWrap: "wrap", gap: "4px 18px", marginBottom: -4 },
+  legend: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 18px", marginBottom: -4 },
+  // a chart panel's head and its compact controls
+  panelHead: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px 16px", flexWrap: "wrap",
+               flex: "none" },
+  panelTitle: { fontSize: 15, fontWeight: 600, color: C.text },
+  panelTools: { display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" },
+  mini: { display: "flex", gap: 2, padding: 2, background: C.raised, borderRadius: R.control },
+  miniBtn: { border: "none", background: "none", color: C.muted, fontFamily: "inherit", fontSize: 12, fontWeight: 500,
+             padding: "3px 8px", borderRadius: R.control - 2, cursor: "pointer" },
+  miniIcon: { border: "none", background: "none", color: C.muted, padding: "3px 6px", borderRadius: R.control - 2,
+              cursor: "pointer", display: "flex", alignItems: "center" },
+  miniOn: { background: C.surface, color: C.text, boxShadow: `0 0 0 1px ${C.line}` },
+  expand: { border: `1px solid ${C.line}`, background: "none", color: C.muted, padding: 5, borderRadius: R.control,
+            cursor: "pointer", display: "flex", alignItems: "center" },
+  chartExpanded: { position: "fixed", inset: 24, zIndex: 41, boxShadow: C.shadowDialog },
+  scrim: { position: "fixed", inset: 0, zIndex: 40, background: C.scrim },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
   lineKey: { width: 14, height: 3, borderRadius: 8, flex: "none" },
   // The chart's room: whatever the stage leaves (its size comes from the layout, never from the chart inside it)

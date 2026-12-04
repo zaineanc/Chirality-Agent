@@ -1,6 +1,7 @@
 import React from "react";
 import { C, FONT_DISPLAY, R } from "../../styles/theme";
 import { signedPct, changeColor, changeGlyph } from "./units";
+import Sparkline from "./Sparkline";
 
 // A view's KPIs as a row of tiles: a label, one figure and a line under it (sub, else the unit). A change tile shows its
 // percentage with ▲/▼, green when it favours the operator and red when not (upIsGood); its absolute change goes in the
@@ -50,38 +51,73 @@ export default function StatTiles({ tiles, segmented = false }) {
   );
 }
 
-// The same tiles as rows down a figures panel (the Operators page's chart views on a wide screen, beside the chart): the
-// label with its line under it on the left, the figure on the right (a change coloured, with ▲/▼)
-export function FigureList({ tiles }) {
-  if (!tiles?.length) return null;
+// A figures panel's contents (the Operators page's chart views on a wide screen, beside the chart), BarrelTrace-like:
+// `rows` (a view's products: label and unit, a sparkline over the range shown, the latest figure, its MoM and YoY) over
+// the view's tiles as rows (label and its line on the left, the figure on the right, a sparkline between when the tile
+// has a `trend`)
+export function FigureList({ rows, tiles }) {
   return (
     <div style={s.list}>
-      {tiles.map(t => {
-        let figure;
-        if (t.change) {
-          const color = changeColor(t.change.pct, t.change.upIsGood !== false);
-          let changeText = "—";
-          if (t.change.pct != null) {
-            changeText = <><span aria-hidden="true" style={s.listArrow}>{changeGlyph(t.change.pct)}</span>{signedPct(t.change.pct)}</>;
-          }
-          figure = <span style={{ ...s.listValue, ...(color && { color }) }}>{changeText}</span>;
-        } else {
-          figure = <span style={s.listValue} title={t.value ?? undefined}>{t.value ?? "—"}</span>;
-        }
-        // the line under the label: the tile's sub-line, else its unit; with both, the unit goes beside the figure
-        const under = t.sub || t.unit;
-        let unit = null;
-        if (t.unit && t.sub) unit = t.unit;
-        return (
-          <div key={t.key} style={s.listRow}>
-            <span style={s.listLeft}>
-              <span style={s.listLabel}>{t.label}{t.badge && <span style={s.badge}>{t.badge}</span>}</span>
-              {under && <span style={s.listSub}>{under}</span>}
-            </span>
-            <span style={s.listRight}>{figure}{unit && <span style={s.listUnit}>{unit}</span>}</span>
-          </div>
-        );
-      })}
+      {(rows || []).map(r => <ProductRow key={r.key} row={r} />)}
+      {(tiles || []).map(t => <TileRow key={t.key} t={t} />)}
+    </div>
+  );
+}
+
+function ProductRow({ row }) {
+  return (
+    <div style={s.productRow}>
+      <span style={s.productLine}>
+        <span style={s.productName}>{row.label} <span style={s.listSub}>{row.unit}</span></span>
+        <span style={s.listValue}>{row.value ?? "—"}</span>
+      </span>
+      <span style={s.productLine}>
+        <Sparkline values={row.trend} width={64} height={22} zero={false} />
+        <span style={s.changes}>
+          <Change pct={row.mom} upIsGood={row.upIsGood} label="MoM" />
+          <Change pct={row.yoy} upIsGood={row.upIsGood} label="YoY" />
+        </span>
+      </span>
+    </div>
+  );
+}
+
+// A change in %, coloured by whether up is good, with its label after it (a dash when there is none)
+function Change({ pct, upIsGood, label }) {
+  if (pct == null) return <span style={s.change}>— {label}</span>;
+  const color = changeColor(pct, upIsGood);
+  return (
+    <span style={{ ...s.change, ...(color && { color }) }}>
+      <span aria-hidden="true" style={s.listArrow}>{changeGlyph(pct)}</span>{signedPct(pct)}
+      <span style={s.changeLabel}> {label}</span>
+    </span>
+  );
+}
+
+function TileRow({ t }) {
+  let figure;
+  if (t.change) {
+    const color = changeColor(t.change.pct, t.change.upIsGood !== false);
+    let changeText = "—";
+    if (t.change.pct != null) {
+      changeText = <><span aria-hidden="true" style={s.listArrow}>{changeGlyph(t.change.pct)}</span>{signedPct(t.change.pct)}</>;
+    }
+    figure = <span style={{ ...s.listValue, ...(color && { color }) }}>{changeText}</span>;
+  } else {
+    figure = <span style={s.listValue} title={t.value ?? undefined}>{t.value ?? "—"}</span>;
+  }
+  // the line under the label: the tile's sub-line, else its unit; with both, the unit goes beside the figure
+  const under = t.sub || t.unit;
+  let unit = null;
+  if (t.unit && t.sub) unit = t.unit;
+  return (
+    <div style={s.listRow}>
+      <span style={s.listLeft}>
+        <span style={s.listLabel}>{t.label}{t.badge && <span style={s.badge}>{t.badge}</span>}</span>
+        {under && <span style={s.listSub}>{under}</span>}
+      </span>
+      {t.trend && <Sparkline values={t.trend} width={64} height={24} zero={false} />}
+      <span style={s.listRight}>{figure}{unit && <span style={s.listUnit}>{unit}</span>}</span>
     </div>
   );
 }
@@ -90,7 +126,14 @@ const s = {
   list: { display: "flex", flexDirection: "column" },
   listRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "9px 0",
              borderBottom: `1px solid ${C.line}` },
-  listLeft: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0 },
+  productRow: { display: "flex", flexDirection: "column", gap: 4, padding: "9px 0", borderBottom: `1px solid ${C.line}` },
+  productLine: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, minWidth: 0 },
+  productName: { fontSize: 13, fontWeight: 600, color: C.text, whiteSpace: "nowrap", overflow: "hidden",
+                 textOverflow: "ellipsis", minWidth: 0 },
+  changes: { display: "flex", gap: 8 },
+  change: { fontSize: 11.5, fontWeight: 600, color: C.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
+  changeLabel: { fontWeight: 400, color: C.muted },
+  listLeft: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: 1 },
   listLabel: { fontSize: 13, color: C.textSoft, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" },
   listSub: { fontSize: 11.5, color: C.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   listRight: { display: "flex", flexDirection: "column", alignItems: "flex-end", flex: "none" },

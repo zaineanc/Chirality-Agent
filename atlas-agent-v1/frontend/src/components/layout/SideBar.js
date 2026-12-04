@@ -45,7 +45,7 @@ export default function SideBar({ active, phone, open, onClose, updated }) {
   return (
     <>
       {phone && <div style={s.scrim} onClick={onClose} aria-hidden="true" />}
-      <nav className="side-bar" style={barStyle} aria-label="Pages">
+      <nav className="side-bar nav-chrome" style={barStyle} aria-label="Pages">
         <div style={s.groups}>
           {GROUPS.map(group => (
             <div key={group.key} style={s.group}>

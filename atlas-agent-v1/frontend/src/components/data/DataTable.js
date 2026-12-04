@@ -5,6 +5,7 @@ import { FilterEditor, columnKinds, filterTest, describe } from "./TableFilters"
 import ColumnList from "./ColumnList";
 import { saveBlob } from "../../utils/saveFile";
 import { C, R, ui, tint } from "../../styles/theme";
+import { changeColor } from "./units";
 import { Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, Eye, ListFilter, Table2, X } from "lucide-react";
 import Icon from "../common/Icon";
 
@@ -16,7 +17,9 @@ import Icon from "../common/Icon";
 // or hides whole groups.
 //   columns: [{ key, label, value: row => number | text | null (the CSV's value), format: v => the table's text
 //               (none = as is), digits: decimals in the CSV (default 1), csvOnly: in the CSV but not the table,
-//               group: the column group's name (optional), tableOnly: shown but left out of the CSV (a button) }]
+//               group: the column group's name (optional), tableOnly: shown but left out of the CSV (a button),
+//               bar: a bar behind each value, as long as its share of the column's largest (the rows kept),
+//               change: a signed change, coloured green / red (upIsGood: false turns that round) }]
 //   Number columns are right-aligned.
 //   rows: oldest / largest first (the CSV's order); newestFirst shows the table the other way round
 //   file: the CSV's name without ".csv"; actions: more buttons beside the export (optional)
@@ -44,6 +47,21 @@ const display = (c, v) => {
   if (c.format) return c.format(v);
   return v;
 };
+// A cell's contents: its text, coloured when it is a change, over a bar when its column has bars
+function CellValue({ c, v, top }) {
+  const text = display(c, v);
+  let color;
+  if (c.change && typeof v === "number") color = changeColor(v, c.upIsGood !== false);
+  const look = color && { color, fontWeight: 600 };
+  if (!c.bar || !top || typeof v !== "number") return <span style={look || undefined}>{text}</span>;
+  const width = `${Math.min(100, (Math.abs(v) / top) * 100).toFixed(1)}%`;
+  return (
+    <span style={s.barCell}>
+      <span aria-hidden="true" style={{ ...s.cellBar, width }} />
+      <span style={{ ...s.barText, ...look }}>{text}</span>
+    </span>
+  );
+}
 const ARIA_SORT = { asc: "ascending", desc: "descending" };
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
@@ -213,6 +231,17 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
     if (numeric[c.key]) return s.thNum;
     return s.th;
   };
+  // Each bar column's largest absolute value among the rows kept: a full-length bar
+  const barTop = {};
+  for (const c of shown) {
+    if (!c.bar) continue;
+    let top = 0;
+    for (const r of kept) {
+      const v = c.value(r);
+      if (typeof v === "number" && Math.abs(v) > top) top = Math.abs(v);
+    }
+    barTop[c.key] = top;
+  }
   const cellStyle = c => {
     if (numeric[c.key]) return s.tdNum;
     return s.td;
@@ -320,7 +349,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
                   <tr key={i}>
                     {shown.map((c, j) => (
                       <td key={c.key} className={stickyClass(j)} style={cellStyle(c)}>
-                        {display(c, c.value(r))}
+                        <CellValue c={c} v={c.value(r)} top={barTop[c.key]} />
                       </td>
                     ))}
                   </tr>
@@ -405,6 +434,10 @@ const s = {
   },
   sortRight: { justifyContent: "flex-end", textAlign: "right" },
   arrow: { fontSize: 9, lineHeight: "16px", flex: "none" },
-  td: { padding: "7px 10px", color: C.textSoft, whiteSpace: "nowrap" },
-  tdNum: { padding: "7px 10px", color: C.text, textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }
+  td: { padding: "5px 10px", color: C.textSoft, whiteSpace: "nowrap" },
+  // a bar behind a number: from the cell's right edge (numbers are right-aligned), in a faint tint of the series blue
+  barCell: { position: "relative", display: "block", minWidth: 80 },
+  cellBar: { position: "absolute", right: 0, top: 1, bottom: 1, borderRadius: 2, background: tint(C.subject, 22) },
+  barText: { position: "relative" },
+  tdNum: { padding: "5px 10px", color: C.text, textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }
 };

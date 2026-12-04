@@ -64,6 +64,15 @@ const rateSuffix = rate => {
   if (rate === "day") return "d";
   return "mo";
 };
+// The chart kinds a view can offer (the chart panel's icons, DataPage): lines, lines over a soft fill, stacked areas
+export const KIND_LABELS = { line: "Line", area: "Area", stack: "Stack" };
+const LINE_KINDS = ["line", "area"];
+const STACK_KINDS = ["line", "area", "stack"];
+// The kind picked (opts.chart) when this view offers it, else a line
+function kindOf(opts, kinds) {
+  if (kinds.includes(opts.chart)) return opts.chart;
+  return "line";
+}
 const ratio = v => v.toFixed(2);
 const pct2 = v => `${v.toFixed(2)}%`;
 const MONTH = { key: "month", label: "Month", value: ({ r }) => r.month, format: monthLabel };
@@ -98,7 +107,8 @@ function quantityTiles(ctx, { label, total, unit, upIsGood = true }) {
     return { key, label: tileLabel, change: { pct, upIsGood }, sub };
   };
   return [
-    { key: "latest", label: `${label} · ${lastMonth(ctx)}`, value: formatOrNull(latest, whole), unit: u },
+    { key: "latest", label: `${label} · ${lastMonth(ctx)}`, value: formatOrNull(latest, whole), unit: u,
+      trend: series.slice(ctx.startAt, end + 1) },
     changeTile("month", prev, rows[end - 1]),
     changeTile("year", year, rows[end - 12]),
     { key: "avg", label: "Avg", value: whole(rangeRate(shown.reduce((t, r) => t + total(r), 0), shown, rate)),
@@ -116,6 +126,25 @@ const PRODUCTS = [
   { key: "water", label: "Water", unit: "bbl", of: r => r.water_produced_m3 * BBL_PER_M3, upIsGood: false,
     sub: (v, rate, row) => formatOrNull(waterCutOf(row), cut => `WC ${cut.toFixed(0)}%`) }
 ];
+
+// Each product's row in a figures panel (the Production view, beside its chart): its latest month, a sparkline over the
+// range shown, and its change vs the month before and the same month a year earlier
+function productFigures(ctx) {
+  const { rows, end, rate, startAt } = ctx;
+  const change = (a, b) => {
+    if (a == null || !b) return null;
+    return pctChange(a, b);
+  };
+  return PRODUCTS.filter(p => p.key === "total" || rows.some(r => p.of(r) > 0)).map(p => {
+    const series = rows.map(r => perRate(p.of(r), r.days, rate));
+    const latest = at(series, end);
+    return {
+      key: p.key, label: p.label, unit: unitFor(p.unit, rate), value: formatOrNull(latest, whole),
+      trend: series.slice(startAt, end + 1), upIsGood: p.upIsGood !== false,
+      mom: change(latest, at(series, end - 1)), yoy: change(latest, at(series, end - 12))
+    };
+  });
+}
 
 function summary(ctx) {
   const { rows, shown, end, rate, startAt } = ctx;
@@ -329,8 +358,15 @@ function production(ctx) {
   const deals = hasDeals(ctx);
   const full = productionLines(measure, rows, rate);
   const cut = values => values.slice(startAt, end + 1);
+  // Stacking adds the products up, so it is offered for the values of several products only; the stack's top edge is
+  // the total, so the Total line is left out of it
+  let kinds = LINE_KINDS;
+  if (mode === "value" && full.series.length > 1) kinds = STACK_KINDS;
+  const kind = kindOf(opts, kinds);
+  let lineSet = full.series;
+  if (kind === "stack") lineSet = full.series.filter(x => x.key !== "total");
   // the change is taken over every month, so the first month of the range still has one
-  const series = full.series.map(x => {
+  const series = lineSet.map(x => {
     let values = x.values;
     if (mode !== "value") values = vsLastMonth(x.values, mode);
     return { ...x, values: cut(values) };
@@ -383,12 +419,16 @@ function production(ctx) {
             trend: cut(totalSeries) },
     has: rows.some(r => boeOf(r) > 0 || r.water_produced_m3 > 0),
     kpis: quantityTiles(ctx, QUANTITY[measure]),
+    // the figures panel: every product's row, then the range's average (the latest, MoM and YoY are in the rows)
+    figures: productFigures(ctx),
+    figureTiles: quantityTiles(ctx, QUANTITY[measure]).filter(t => t.key === "avg"),
+    kinds,
     controls,
     legend,
     empty,
     render: height => (
       <TimeSeriesChart months={months} series={series} unit={shownAs.chartUnit} formatValue={format}
-        yTitle={shownAs.yTitle}
+        yTitle={shownAs.yTitle} kind={kind}
         includeZero={mode !== "value"} tickFormat={shownAs.tickFormat} detail={detail} height={height} marks={marks}
         formatEnd={shownAs.formatEnd} />
     ),
@@ -398,7 +438,8 @@ function production(ctx) {
         MONTH,
         { key: "province", label: "Province", value: () => PROVINCES[ctx.province], csvOnly: true },
         ...series.map(x => ({ key: x.key, label: `${x.label} (${full.unit})${shownAs.suffix}`,
-                              value: ({ i }) => x.values[i], format, digits: shownAs.digits }))
+                              value: ({ i }) => x.values[i], format, digits: shownAs.digits,
+                              bar: mode === "value", change: mode !== "value" }))
       ],
       actions
     }
@@ -647,13 +688,16 @@ function water(ctx) {
   }
   let controls = [];
   if (options.length > 1) controls = [{ key: "water", label: "Show", options, value: show }];
+  // the volumes as lines or areas (ratios are lines only)
+  let waterKinds = [];
+  if (volumes) waterKinds = LINE_KINDS;
   let legend = null;
   if (volumes && lines.length > 1) legend = lines;
   let empty = null;
   if (!lines.length) empty = "No water in range.";
   const tableColumns = [
     MONTH,
-    ...lines.map(l => ({ key: l.key, label: `${l.label} (${unit})`, value: ({ i }) => l.values[i], format: whole })),
+    ...lines.map(l => ({ key: l.key, label: `${l.label} (${unit})`, value: ({ i }) => l.values[i], format: whole, bar: true })),
     { key: "perboe", label: "Water/boe (bbl/boe)", value: ({ r }) => perBoe(r), format: ratio, digits: 3 }
   ];
   if (steam) tableColumns.push({ key: "sor", label: "SOR", value: ({ r }) => sorOf(r), format: ratio, digits: 3 });
@@ -662,16 +706,18 @@ function water(ctx) {
     rail: { value: formatOrNull(cut, c => `${c.toFixed(0)}%`), sub: `WC · ${lastMonth(ctx)}`,
             trend: rows.slice(startAt, end + 1).map(waterCutOf) },
     kpis: [
-      { key: "produced", label: `Water · ${lastMonth(ctx)}`, value: whole(latestOf("water_produced_m3")), unit },
+      { key: "produced", label: `Water · ${lastMonth(ctx)}`, value: whole(latestOf("water_produced_m3")), unit,
+        trend: shown.map(r => perRate(r.water_produced_m3 || 0, r.days, rate)) },
       { key: "cut", label: "WC", value: formatOrNull(cut, c => `${c.toFixed(1)}%`) },
       { key: "perboe", label: "Water/boe", value: formatOrNull(perBoeNow, ratio), unit: "bbl/boe" },
       lastTile
     ],
+    kinds: waterKinds,
     controls,
     legend,
     empty,
     render: height => (
-      <TimeSeriesChart months={months} series={chartSeries} height={height}
+      <TimeSeriesChart months={months} series={chartSeries} height={height} kind={kindOf(opts, waterKinds)}
         unit={chartUnit}
         yTitle={yTitle}
         formatValue={formatValue} formatEnd={formatEnd}
@@ -717,17 +763,22 @@ function flaring(ctx) {
   }
   let legend = null;
   if (show === "volumes" && lines.length > 1) legend = lines;
+  // flared, vented and fuel gas add up, so the volumes can stack; the share is a line
+  let flareKinds = [];
+  if (show === "volumes") flareKinds = STACK_KINDS;
   let empty = null;
   if (!any) empty = "No flare, vent or fuel gas in range.";
   return {
     key: "flaring", label: "Flaring", has: lines.length > 0,
     rail: { value: formatOrNull(share, pct2), sub: "flared+vented", trend: rows.slice(startAt, end + 1).map(shareOf) },
     kpis: [
-      { key: "flared", label: `Flared · ${lastMonth(ctx)}`, value: latestOf("flared_e3m3"), unit },
+      { key: "flared", label: `Flared · ${lastMonth(ctx)}`, value: latestOf("flared_e3m3"), unit,
+        trend: shown.map(r => perRate(r.flared_e3m3 || 0, r.days, rate)) },
       { key: "vented", label: "Vented", value: latestOf("vented_e3m3"), unit },
       { key: "fuel", label: "Fuel", value: latestOf("fuel_e3m3"), unit },
       { key: "share", label: "Flared+vented", value: formatOrNull(share, pct2), sub: shareSub }
     ],
+    kinds: flareKinds,
     controls,
     legend,
     empty,
@@ -742,14 +793,14 @@ function flaring(ctx) {
       }
       return (
         <TimeSeriesChart months={months} series={lines} unit="" formatValue={whole} formatEnd={compact} height={height}
-          yTitle={`Gas (${unit})`} />
+          yTitle={`Gas (${unit})`} kind={kindOf(opts, flareKinds)} />
       );
     },
     table: {
       file: ctx.fileFor("flaring_venting_fuel"), rows: monthRows(shown), newestFirst: true,
       columns: [
         MONTH,
-        ...lines.map(l => ({ key: l.key, label: `${l.label} (${unit})`, value: ({ i }) => l.values[i], format: whole })),
+        ...lines.map(l => ({ key: l.key, label: `${l.label} (${unit})`, value: ({ i }) => l.values[i], format: whole, bar: true })),
         { key: "share", label: "Flared+vented (% of gas)", value: ({ r }) => shareOf(r), format: pct2, digits: 3 }
       ]
     }

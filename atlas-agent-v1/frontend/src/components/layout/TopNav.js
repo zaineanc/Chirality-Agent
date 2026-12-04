@@ -35,7 +35,7 @@ export default function TopNav({ overMap = false, bell = null, account = null, o
   let barStyle = s.bar;
   if (overMap) barStyle = { ...s.bar, ...s.overMap };
   return (
-    <header ref={bar} className="topnav" style={barStyle}>
+    <header ref={bar} className="topnav nav-chrome" style={barStyle}>
       <div style={s.brandBox} className="topnav-brand">
         {onMenu && (
           <button type="button" style={s.iconBtn} onClick={onMenu} aria-label="Pages"><Icon as={Menu} size={18} /></button>
