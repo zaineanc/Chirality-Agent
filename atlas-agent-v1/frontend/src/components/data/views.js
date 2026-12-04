@@ -13,6 +13,7 @@ import { FileArchive } from "lucide-react";
 import Icon from "../common/Icon";
 import InfoTip from "../common/InfoTip";
 import { fracs } from "./fracView";
+import { outlook, quarters } from "./outlookView";
 
 // The Data overview's views. Each is built from the page's picks (ctx) and gives the page what it shows:
 //   { key, label, rail: { value, sub, trend }, kpis: [StatTiles tiles], controls: [{ key, label, options, value }],
@@ -886,7 +887,7 @@ function activity(ctx) {
   };
 }
 
-export const VIEWS = [summary, production, areas, water, flaring, activity, fracs];
+export const VIEWS = [summary, production, quarters, outlook, areas, water, flaring, activity, fracs];
 // one well or facility: no areas or activity (an operator's), and flaring only where a facility reports it
 export const ITEM_VIEWS = [summary, production, water, flaring];
 

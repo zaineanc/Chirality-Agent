@@ -4,7 +4,8 @@ import { C } from "../../styles/theme";
 // A monthly line chart in plain SVG: one or more 2px lines, one y-axis, no box behind it (it sits on the panel). Each
 // line ends in a dot with its latest value beside it (labelEnds); hovering (or arrow keys, once focused) moves a
 // crosshair to the nearest month, marks every line there and lists every series. Text never takes a series colour.
-//   months: ["2022-01", ...]; series: [{ key, label, color, values: [number per month] }]
+//   months: ["2022-01", ...]; series: [{ key, label, color, values: [number per month], dashed? (an estimate) }]
+//   bands: [{ key, color, low: [...], high: [...] }]: a shaded range under the lines (e.g. an outlook's P90-P10)
 export const SURFACE = C.surface;           // the panel the charts sit on: the series colours clear 3:1 on it
 export const GRID = C.grid;                // hairline gridlines, one step off the surface
 const AXIS = C.axis;
@@ -98,7 +99,7 @@ export const tipStyles = {
 // xTitle / yTitle: the axes' titles (x "Month"; y the unit unless given; "" for none), drawn beside both axis lines.
 export default function TimeSeriesChart({ months, series, unit, formatValue, includeZero = false, tickFormat, detail,
                                          height: HEIGHT = DEFAULT_HEIGHT, labelEnds = true, formatEnd, marks = [],
-                                         xTitle = "Month", yTitle }) {
+                                         xTitle = "Month", yTitle, bands = [] }) {
   const { wrap, width, hover, setHover, onKey } = useChartFrame(months, 280, 800);
   let T = M.top;
   if (marks.length) T = MARK_TOP;
@@ -118,7 +119,8 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
     return left + innerW / 2;
   };
 
-  const values = series.flatMap(s => s.values.filter(v => v != null));
+  const values = [...series, ...bands.flatMap(b => [{ values: b.low }, { values: b.high }])]
+    .flatMap(s => s.values.filter(v => v != null));
   let max = 1, min = 0;
   if (values.length) {
     max = Math.max(...values);
@@ -176,6 +178,14 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
     });
     return d;
   };
+  // A band's SVG area: along its high values, back along its low ones, over the months that have both
+  const area = b => {
+    const at = b.high.map((v, i) => i).filter(i => b.high[i] != null && b.low[i] != null);
+    if (at.length < 2) return "";
+    const top = at.map(i => `L${x(i).toFixed(1)},${y(b.high[i]).toFixed(1)}`).join("").replace("L", "M");
+    const back = [...at].reverse().map(i => `L${x(i).toFixed(1)},${y(b.low[i]).toFixed(1)}`).join("");
+    return `${top}${back}Z`;
+  };
   // The tooltip opens left of the crosshair near the right edge, so it stays inside the chart
   let tipSide = null;
   if (hover !== null) {
@@ -224,10 +234,15 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
         {hover !== null && (
           <line x1={x(hover)} x2={x(hover)} y1={T} y2={T + innerH} stroke={C.muted} strokeWidth={1} pointerEvents="none" />
         )}
-        {series.map(sr => (
-          <path key={sr.key} d={line(sr)} fill="none" stroke={sr.color} strokeWidth={2} strokeLinejoin="round"
-            strokeLinecap="round" />
-        ))}
+        {bands.map(b => <path key={b.key} d={area(b)} fill={b.color} fillOpacity={0.16} stroke="none" />)}
+        {series.map(sr => {
+          let dash;
+          if (sr.dashed) dash = "6 4";
+          return (
+            <path key={sr.key} d={line(sr)} fill="none" stroke={sr.color} strokeWidth={2} strokeLinejoin="round"
+              strokeLinecap="round" strokeDasharray={dash} />
+          );
+        })}
         {ends.map(e => (
           <g key={e.key}>
             <circle cx={x(e.i)} cy={y(e.v)} r={4} fill={e.color} stroke={SURFACE} strokeWidth={2} />

@@ -962,6 +962,23 @@ need a `RUN_LABELS` entry.
   place."; "What's in Atlas" replaces "See what's inside" / "What's inside"; "From Chirality Research" replaces
   "Discover more"). Checked at 1400 (light, dark) and 400 px: no overflow, no broken images, no console errors.
 
+- 2026-12-04: **Operators: Quarters and Outlook views** (user: "an outlook and quarter tracker"; style reference
+  app.barreltrace.ca: headline figures over the chart, a 320 px column of figure rows at the right; Atlas tokens, not its
+  look). `components/data/outlookView.js` (after Production in `VIEWS`). **Quarters**: the page's own months by calendar
+  quarter (agrees with Summary), avg rate per quarter stacked by product (or Total), the latest marked Part while under
+  3 months; QoQ / YoY, mix, recent quarters; table + CSV. **Outlook**: `/data/outlook?target=`
+  (`app/pages/operator_outlook.py`): the wells the group holds today; each producing well (output in the last 3 months)
+  gets an exponential decline fitted to its last 12 months of boe/d (months with none left out; clamped 0.2-15 %/mo) and
+  declines from its last-3-month average (the fitted line's end ran ~15 % high); under 6 months: the median decline of
+  the group's young fitted wells. P90 / P10 = every well at its slope ∓ 1.28 standard errors, at least ±1.5 % of P50 a
+  month ahead (`MIN_SPREAD`, set from a backtest on the DB copy: fits 12 / 18 months back, P50 within ±5 % for large
+  portfolios, -19 % to +25 % for some small ones; P90-P10 held the actual months ~71 % of the time). Each province from
+  its own last reported month; All adds them. New wells: the group's average new-well curve (wells first producing in
+  the last 3 years, by calendar month on production, 5+ wells a month, extended at its last 6 months' decline), pace =
+  wells first producing in the last 12 months; the view's slider (`opts.outlookWells`, default the pace; Pace / Flat
+  buttons) adds them, "to hold flat" = the wells a month that keep the horizon's rate at today's; 1Y / 2Y horizon.
+  TimeSeriesChart gained `bands` (a shaded range) and `dashed` series. Tests `tests/test_outlook.py` (7).
+
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use
   `sys.stdout.reconfigure(encoding="utf-8")` for non-ASCII output.

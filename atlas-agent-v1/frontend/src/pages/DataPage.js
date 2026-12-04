@@ -14,7 +14,7 @@ import { VIEWS, ITEM_VIEWS, PROVINCES, areaTotals, itemTiles } from "../componen
 import SearchBox from "../components/map/SearchBox";
 import { itemRows } from "../utils/itemRows";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../components/data/units";
-import { getProduction, getAreas, getFracs, getDrilling, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
+import { getProduction, getAreas, getFracs, getDrilling, getOutlook, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
 import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../styles/theme";
 import { ChartLine, ChevronLeft, ChevronRight, MapPin, PanelLeftClose, PanelLeftOpen, Table2, X } from "lucide-react";
@@ -33,7 +33,8 @@ import InfoTip from "../components/common/InfoTip";
 const RATES = [["day", "Daily"], ["month", "Monthly"]];
 // Range presets: how many of the latest months to show (null = all)
 const RANGES = [["all", "All", null], ["36", "3-yr", 36], ["24", "2-yr", 24], ["12", "1-yr", 12], ["6", "6-mo", 6]];
-const OPTIONS = { measure: "production", compare: "value", deals: "on", water: "volumes", flaring: "volumes", activity: "drilling", fracs: "jobs", fracPurpose: "all" };
+const OPTIONS = { measure: "production", compare: "value", deals: "on", water: "volumes", flaring: "volumes", activity: "drilling", fracs: "jobs", fracPurpose: "all",
+                  outlookWells: null, outlookHorizon: "24", quarters: "product" };
 const PHONE = "(max-width: 860px)";
 // The search's formats (what /map/search matches: any part of a name, licence, code or location, 2 characters or more)
 const code = text => <span style={{ whiteSpace: "nowrap" }}>{text}</span>;
@@ -94,6 +95,8 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   const [fracsLoading, setFracsLoading] = useState(false);
   const [drilling, setDrilling] = useState(null);  // the group's wells spudded since 2022 (/data/drilling), on their own
   const [drillingLoading, setDrillingLoading] = useState(false);
+  const [outlook, setOutlook] = useState(null);  // the group's wells' declines (/data/outlook), on their own
+  const [outlookLoading, setOutlookLoading] = useState(false);
   const [moves, setMoves] = useState([]);  // the group's facility moves (/data/acquisitions), for the deal marks
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -153,6 +156,13 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
       .then(w => { if (current) setDrilling(w); })
       .catch(() => { if (current) setDrilling(null); })
       .finally(() => { if (current) setDrillingLoading(false); });
+    setOutlook(null);
+    setOutlookLoading(true);
+    setOpts(o => ({ ...o, outlookWells: null }));  // the slider starts at each operator's own pace
+    getOutlook(target)
+      .then(o => { if (current) setOutlook(o); })
+      .catch(() => { if (current) setOutlook(null); })
+      .finally(() => { if (current) setOutlookLoading(false); });
     setMoves([]);
     getAcquisitions(target)
       .then(a => { if (current) setMoves(namedRows(a.moves)); })
@@ -235,7 +245,8 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   let viewProvince = province;
   if (item) viewProvince = "All";
   const ctx = { rows, shown, startAt, end, rate, province: viewProvince, opts, item: itemDetail, areaList, areaRank, areaRows: areas, areasLoading, deals, fileFor, exportAll, exporting, showArea,
-                wells, fracs, fracsLoading, drilling, drillingLoading, openWell };
+                wells, fracs, fracsLoading, drilling, drillingLoading, openWell, outlook, outlookLoading,
+                setOpt: (key, value) => setOpts(o => ({ ...o, [key]: value })) };
   // one well: no flaring (facilities report it); one facility: every item view
   let builders = VIEWS;
   if (item) builders = ITEM_VIEWS.filter((_, k) => item.kind === "facility" || k < 3);
@@ -245,7 +256,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
     return builders.map(build => build(ctx)).filter(v => v.has !== false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, shown, rate, province, opts, areaList, areaRank, areas, areasLoading, deals, exporting, target, wells, itemDetail,
-      fracs, fracsLoading, drilling, drillingLoading]);
+      fracs, fracsLoading, drilling, drillingLoading, outlook, outlookLoading]);
   const current = views.find(v => v.key === view) || views[0];
   // ‹ › beside the title: the view before or after the open one, wrapping round at either end
   const stepView = by => {

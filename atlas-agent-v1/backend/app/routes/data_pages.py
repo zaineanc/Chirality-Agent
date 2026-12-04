@@ -185,6 +185,15 @@ def operator_drilling_wells(request: Request, target: str):
     return _json(request, {"target": target, "group_name": group_name, **operator_drilling(codes)})
 
 
+
+@router.get("/data/outlook")
+def operator_outlook_view(request: Request, target: str):
+    """The Operators page's Outlook view: the target's company group's wells held today, each with an exponential
+    decline fitted to its last 12 months, summed per province with a P90-P10 range (pages/operator_outlook.py)."""
+    from ..pages.operator_outlook import operator_outlook
+    group_name, codes = _target_codes(target)
+    return _json(request, {"target": target, "group_name": group_name, **operator_outlook(codes)})
+
 _area_cache = {}
 
 
