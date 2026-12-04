@@ -8,7 +8,7 @@ import DownloadIcon from "../components/common/DownloadIcon";
 import { monthLabel } from "../components/data/TimeSeriesChart";
 import DataTable, { saveCsv, fileName } from "../components/data/DataTable";
 import ViewList from "../components/data/ViewList";
-import StatTiles from "../components/data/StatTiles";
+import StatTiles, { FigureList } from "../components/data/StatTiles";
 import RangeBrush from "../components/data/RangeBrush";
 import { VIEWS, ITEM_VIEWS, PROVINCES, areaTotals, itemTiles } from "../components/data/views";
 import SearchBox from "../components/map/SearchBox";
@@ -323,6 +323,12 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
     canvasStyle = { ...s.canvas, overflow };
     chartHeight = Math.max(160, canvasHeight);
   }
+  // A chart view on a wide screen: the chart in a panel and its figures in a panel beside it (the panel dashboard look);
+  // a phone, a table and the views with their own layout (Summary, Areas, Quarters, Outlook) keep the figures over it
+  const sideFigures = !phone && !asTable && !!current && !current.flow && current.kpis?.length > 0;
+  let splitStyle = s.splitPlain, chartPanelStyle = s.chartPlain;
+  if (!phone) splitStyle = s.split;
+  if (!phone && !current?.flow && !asTable) chartPanelStyle = s.chartPanel;
   let pageStyle = s.page;
   if (phone) pageStyle = s.pagePhone;
   let bodyLayout = s.body;
@@ -491,18 +497,28 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
 
             {inStage && filterBar}
             <div style={s.stageBody}>
-              <StatTiles segmented tiles={current.kpis} />
+              {!sideFigures && <StatTiles segmented tiles={current.kpis} />}
 
-              {!asTable && current.legend?.length > 0 && (
-                <div style={s.legend}>
-                  {current.legend.map(x => (
-                    <span key={x.label} style={s.legendItem}><span style={lineKeyStyle(x)} />{x.label}</span>
-                  ))}
-                </div>
-              )}
+              <div style={splitStyle}>
+                <section style={chartPanelStyle} aria-label={current.label}>
+                  {!asTable && current.legend?.length > 0 && (
+                    <div style={s.legend}>
+                      {current.legend.map(x => (
+                        <span key={x.label} style={s.legendItem}><span style={lineKeyStyle(x)} />{x.label}</span>
+                      ))}
+                    </div>
+                  )}
 
-              <div ref={canvasRef} style={canvasStyle}>
-                {canvas}
+                  <div ref={canvasRef} style={canvasStyle}>
+                    {canvas}
+                  </div>
+                </section>
+                {sideFigures && (
+                  <aside style={s.figures} aria-label="Figures">
+                    <h3 style={s.figuresTitle}>Figures</h3>
+                    <FigureList tiles={current.kpis} />
+                  </aside>
+                )}
               </div>
 
               <div style={s.rangeRow}>
@@ -595,6 +611,15 @@ const s = {
   stage: { flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 },
   // everything under the stage's head (the list floats over it)
   stageBody: { position: "relative", flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 },
+  // the chart's panel and the figures panel beside it (a wide screen); plain on a phone
+  split: { flex: 1, minHeight: 0, minWidth: 0, display: "flex", gap: 16 },
+  splitPlain: { display: "flex", flexDirection: "column", gap: 12, minWidth: 0 },
+  chartPanel: { flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 10, padding: "14px 16px",
+                background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.panel },
+  chartPlain: { flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 12 },
+  figures: { flex: "0 0 280px", minHeight: 0, overflowY: "auto", padding: "12px 16px", background: C.surface,
+             border: `1px solid ${C.line}`, borderRadius: R.panel },
+  figuresTitle: { margin: "0 0 4px", fontSize: 14, fontWeight: 600, color: C.text },
   steps: { display: "inline-flex", gap: 4, flex: "none" },
   step: { ...ui.chip, display: "inline-flex", alignItems: "center", justifyContent: "center", width: 30, height: 30,
           padding: 0 },
@@ -608,7 +633,7 @@ const s = {
   segmented: { display: "flex", background: C.bg, borderRadius: R.chip, padding: 2, flex: "none", marginLeft: "auto" },
   segment: { background: "transparent", border: "none", borderRadius: R.chip, padding: "4px 12px", fontFamily: "inherit",
              fontSize: 13, color: C.muted, cursor: "pointer" },
-  segmentOn: { background: C.textSoft, color: C.onInk, fontWeight: 600 },
+  segmentOn: { background: C.raised, color: C.text, fontWeight: 600, boxShadow: `inset 0 0 0 1px ${C.line}` },
   legend: { display: "flex", flexWrap: "wrap", gap: "4px 18px", marginBottom: -4 },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
   lineKey: { width: 14, height: 3, borderRadius: 8, flex: "none" },

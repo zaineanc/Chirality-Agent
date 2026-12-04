@@ -1,20 +1,15 @@
 import React, { useEffect, useRef } from "react";
-import { C, R } from "../../styles/theme";
-import { PAGES } from "../../constants/pages";
-import { LogOut } from "lucide-react";
+import { C, R, FONT } from "../../styles/theme";
+import { LogOut, Menu, Search } from "lucide-react";
 import Icon from "../common/Icon";
 import Logo from "../common/Logo";
 import ThemeToggle from "../common/ThemeToggle";
 
-// The top bar: the Atlas mark, one link per page (constants/pages.js, in its groups, a divider between) with an optional badge (e.g. "New" on Report),
-// then the What's new bell, the light / dark switch and the signed-in test account (mock sign-in). Chirality's logo sits
-// under ATLAS ("Atlas by Chirality").
-// The current page is ink with an ink rule along the bottom.
-export default function TopNav({ active, badges = {}, overMap = false, bell = null, account = null, onSignOut = null }) {
-  useEffect(() => {  // when the tabs scroll sideways: keep the current one in view
-    document.querySelector(".topnav-links [aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active]);
-  // the bar's real height as --nav-h, for what is placed under it (Home's side navbar and panels)
+// The top bar (the panel dashboard look, 2026-12-04): the Atlas mark ("Atlas by Chirality") over the sidebar's width,
+// the search box (opens Search, also Ctrl K), then the What's new bell, the light / dark switch and the signed-in test
+// account (mock sign-in). The pages are in the sidebar (SideBar.js); on a phone the menu button opens it.
+export default function TopNav({ overMap = false, bell = null, account = null, onSignOut = null, onSearch, onMenu = null }) {
+  // the bar's real height as --nav-h, for what is placed under it (the sidebar, Home's side navbar and panels)
   const bar = useRef(null);
   useEffect(() => {
     const el = bar.current;
@@ -25,34 +20,34 @@ export default function TopNav({ active, badges = {}, overMap = false, bell = nu
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+  // Ctrl K (⌘K) opens Search from anywhere
+  useEffect(() => {
+    const onKey = e => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        onSearch();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onSearch]);
   // over the map the bar is translucent
   let barStyle = s.bar;
   if (overMap) barStyle = { ...s.bar, ...s.overMap };
   return (
-    <header ref={bar} className="topnav dark-chrome" style={barStyle}>
-      <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo size={20} fontSize={20} byline="logo" /></a>
+    <header ref={bar} className="topnav" style={barStyle}>
+      <div style={s.brandBox} className="topnav-brand">
+        {onMenu && (
+          <button type="button" style={s.iconBtn} onClick={onMenu} aria-label="Pages"><Icon as={Menu} size={18} /></button>
+        )}
+        <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo size={20} fontSize={20} byline="logo" /></a>
+      </div>
 
-      <nav className="topnav-links" style={s.nav}>
-        {PAGES.map((page, i) => {
-          let look = s.link, ariaCurrent;
-          if (page.key === active) {
-            look = { ...s.link, ...s.linkActive };
-            ariaCurrent = "page";
-          }
-          // a thin divider where a new group of pages starts (constants/pages.js)
-          const newGroup = i > 0 && PAGES[i - 1].group !== page.group;
-          return (
-            <React.Fragment key={page.key}>
-              {newGroup && <span style={s.divider} aria-hidden="true" />}
-              <a href={`#/${page.path}`} style={look} aria-current={ariaCurrent}>
-                {page.icon && <span className="topnav-icon" style={s.icon}><Icon as={page.icon} size={14} /></span>}
-                {page.label}
-                {badges[page.key] && <span style={s.navBadge}>{badges[page.key]}</span>}
-              </a>
-            </React.Fragment>
-          );
-        })}
-      </nav>
+      <button type="button" className="topnav-search" style={s.search} onClick={onSearch} aria-label="Search (Ctrl K)">
+        <Icon as={Search} size={15} />
+        <span style={s.searchText}>Search operators and pages</span>
+        <kbd style={s.kbd} className="topnav-kbd">Ctrl K</kbd>
+      </button>
 
       <div style={s.right}>
         {bell}
@@ -71,26 +66,27 @@ export default function TopNav({ active, badges = {}, overMap = false, bell = nu
 
 const s = {
   bar: {
-    zIndex: 10, display: "flex", alignItems: "stretch", gap: 28, flexWrap: "wrap",
-    padding: "0 24px", minHeight: 60, background: C.bg, borderBottom: `1px solid ${C.line}`
+    zIndex: 10, display: "flex", alignItems: "center", gap: 16, padding: "0 16px 0 0", minHeight: 56,
+    background: C.bg, borderBottom: `1px solid ${C.line}`
   },
   // over the map on Home: translucent, the map showing through
   overMap: { background: C.float, backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)" },
-  brand: { display: "flex", alignItems: "center", alignSelf: "center", textDecoration: "none" },
-  nav: { display: "flex", alignItems: "stretch", gap: 4, flex: 1 },
-  icon: { display: "inline-flex", opacity: 0.85 },
-  link: {
-    display: "flex", alignItems: "center", gap: 6, padding: "0 12px", fontSize: 14, fontWeight: 500, color: C.muted,
-    textDecoration: "none", whiteSpace: "nowrap"
-  },
-  divider: { alignSelf: "center", width: 1, height: 18, background: C.line, margin: "0 4px", flex: "none" },
-  linkActive: { color: C.text, fontWeight: 600, boxShadow: `inset 0 -2px 0 ${C.text}` },
-  navBadge: { fontSize: 11, fontWeight: 600, color: C.onInk, background: C.text, borderRadius: R.chip, padding: "1px 8px" },
-  right: { display: "flex", alignItems: "center", gap: 12 },
-  account: { display: "inline-flex", alignItems: "center", gap: 8, padding: "4px 4px 4px 12px", background: C.raised,
-             borderRadius: R.chip, maxWidth: 260 },
+  // the mark over the sidebar's width (narrower when the sidebar is collapsed)
+  brandBox: { display: "flex", alignItems: "center", gap: 6, width: "var(--side-w, 216px)", minWidth: 60, flex: "none",
+              boxSizing: "border-box", padding: "0 16px", overflow: "hidden" },
+  brand: { display: "flex", alignItems: "center", textDecoration: "none" },
+  iconBtn: { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 34, height: 34, border: "none",
+             borderRadius: R.control, background: "none", color: C.textSoft, cursor: "pointer" },
+  search: { flex: "0 1 520px", minWidth: 0, display: "flex", alignItems: "center", gap: 10, height: 36, padding: "0 10px 0 12px",
+            background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.control, color: C.muted, cursor: "pointer",
+            fontFamily: FONT, fontSize: 13.5, textAlign: "left" },
+  searchText: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  kbd: { fontSize: 11, color: C.muted, border: `1px solid ${C.line}`, borderRadius: 4, padding: "0 5px", fontFamily: FONT },
+  right: { display: "flex", alignItems: "center", gap: 12, marginLeft: "auto" },
+  account: { display: "inline-flex", alignItems: "center", gap: 8, padding: "4px 4px 4px 12px", background: C.surface,
+             border: `1px solid ${C.line}`, borderRadius: R.control, maxWidth: 260 },
   org: { fontSize: 13, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
-  admin: { fontSize: 11, fontWeight: 600, color: C.onInk, background: C.text, borderRadius: R.chip, padding: "1px 7px" },
+  admin: { fontSize: 11, fontWeight: 600, color: C.textSoft, background: C.raised, borderRadius: 4, padding: "1px 7px" },
   signOut: { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, border: "none",
              borderRadius: R.control, background: "transparent", color: C.muted, cursor: "pointer" }
 };

@@ -1,6 +1,12 @@
 import React from "react";
 import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
-import { whole, signed, signedPct, changeColor, changeGlyph } from "./units";
+import { whole, compact, signed, signedPct, changeColor, changeGlyph } from "./units";
+
+// A figure shortened (1.2M, 45.6k), or a dash: the cards' Avg column is narrow
+function compactOrDash(v) {
+  if (v == null) return "—";
+  return compact(v);
+}
 
 // A figure as a whole number, or a dash when there is none
 function wholeOrDash(v) {
@@ -31,7 +37,7 @@ export function KpiCards({ rows, month, phone }) {
             <span style={{ ...s.cardStat, ...s.cardStatRule }}><span style={s.cardStatLabel}>YoY</span>
               <Change change={r.vsYear} unit={r.unit} upIsGood={r.upIsGood} /></span>
             <span style={{ ...s.cardStat, ...s.cardStatRule }}><span style={s.cardStatLabel}>Avg</span>
-              <span style={s.pct}>{wholeOrDash(r.range)}</span></span>
+              <span style={s.pct} title={wholeOrDash(r.range)}>{compactOrDash(r.range)}</span></span>
           </div>
         </section>
       ))}
@@ -91,7 +97,7 @@ export function MixBars({ title, bars, plain = false }) {
 }
 
 const s = {
-  pct: { fontSize: 15, fontWeight: 700, color: C.text, cursor: "default" },
+  pct: { fontSize: 12.5, fontWeight: 650, color: C.text, cursor: "default" },
   arrow: { fontSize: 11, marginRight: 4 },
   muted: { color: C.muted },
   mix: { display: "flex", flexDirection: "column", gap: 10, marginTop: 16, paddingTop: 14, borderTop: `1px solid ${C.line}` },
@@ -104,12 +110,12 @@ const s = {
   cardHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, minWidth: 0 },
   cardName: { fontSize: 14, fontWeight: 700, color: C.text },
   cardUnit: { fontSize: 12, color: C.muted, whiteSpace: "nowrap" },
-  cardValue: { display: "block", fontFamily: FONT_DISPLAY, fontSize: 32, fontWeight: 700, color: C.text, lineHeight: 1.1,
+  cardValue: { display: "block", fontFamily: FONT_DISPLAY, fontSize: 26, fontWeight: 700, color: C.text, lineHeight: 1.1,
                fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   cardSub: { display: "block", fontSize: 12, color: C.muted, marginTop: 2 },
-  cardStats: { display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", borderTop: `1px solid ${C.line}`,
+  cardStats: { display: "grid", gridTemplateColumns: "auto auto minmax(0, 1fr)", columnGap: 8, borderTop: `1px solid ${C.line}`,
                padding: "8px 0 0" },
-  cardStat: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0, paddingLeft: 8, whiteSpace: "nowrap",
+  cardStat: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0, paddingLeft: 8, paddingRight: 2, whiteSpace: "nowrap",
               overflow: "hidden", fontVariantNumeric: "tabular-nums" },
   cardStatRule: { borderLeft: `1px solid ${C.line}` },
   cardStatLabel: { fontSize: 11, color: C.muted },

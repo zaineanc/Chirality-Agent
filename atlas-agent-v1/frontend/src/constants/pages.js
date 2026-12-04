@@ -1,4 +1,4 @@
-// Pages in the top bar, grouped by what the user is doing (TopNav draws a thin divider between groups):
+// Pages in the sidebar (components/layout/SideBar.js), grouped by what the user is doing, each group under its heading:
 //   explore   — the map, then one operator's data;
 //   peers     — the operator against its peers (Benchmarks) and the data operators share for it (Shared);
 //   analyze   — operator transfers (Transfers), incidents;
@@ -17,4 +17,13 @@ export const PAGES = [
   { key: "incidents", label: "Incidents", path: "incidents", group: "analyze", icon: TriangleAlert },
   { key: "exports", label: "Exports", path: "exports", group: "produce", icon: Download },
   { key: "source-info", label: "Sources", path: "sources", group: "reference", icon: Database }
+];
+
+// The sidebar's groups, in order, with their one-word headings
+export const GROUPS = [
+  { key: "explore", label: "Explore" },
+  { key: "peers", label: "Peers" },
+  { key: "analyze", label: "Analysis" },
+  { key: "produce", label: "Output" },
+  { key: "reference", label: "Reference" }
 ];

@@ -50,7 +50,53 @@ export default function StatTiles({ tiles, segmented = false }) {
   );
 }
 
+// The same tiles as rows down a figures panel (the Operators page's chart views on a wide screen, beside the chart): the
+// label with its line under it on the left, the figure on the right (a change coloured, with ▲/▼)
+export function FigureList({ tiles }) {
+  if (!tiles?.length) return null;
+  return (
+    <div style={s.list}>
+      {tiles.map(t => {
+        let figure;
+        if (t.change) {
+          const color = changeColor(t.change.pct, t.change.upIsGood !== false);
+          let changeText = "—";
+          if (t.change.pct != null) {
+            changeText = <><span aria-hidden="true" style={s.listArrow}>{changeGlyph(t.change.pct)}</span>{signedPct(t.change.pct)}</>;
+          }
+          figure = <span style={{ ...s.listValue, ...(color && { color }) }}>{changeText}</span>;
+        } else {
+          figure = <span style={s.listValue} title={t.value ?? undefined}>{t.value ?? "—"}</span>;
+        }
+        // the line under the label: the tile's sub-line, else its unit; with both, the unit goes beside the figure
+        const under = t.sub || t.unit;
+        let unit = null;
+        if (t.unit && t.sub) unit = t.unit;
+        return (
+          <div key={t.key} style={s.listRow}>
+            <span style={s.listLeft}>
+              <span style={s.listLabel}>{t.label}{t.badge && <span style={s.badge}>{t.badge}</span>}</span>
+              {under && <span style={s.listSub}>{under}</span>}
+            </span>
+            <span style={s.listRight}>{figure}{unit && <span style={s.listUnit}>{unit}</span>}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 const s = {
+  list: { display: "flex", flexDirection: "column" },
+  listRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "9px 0",
+             borderBottom: `1px solid ${C.line}` },
+  listLeft: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0 },
+  listLabel: { fontSize: 13, color: C.textSoft, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" },
+  listSub: { fontSize: 11.5, color: C.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+  listRight: { display: "flex", flexDirection: "column", alignItems: "flex-end", flex: "none" },
+  listValue: { fontSize: 16, fontWeight: 650, color: C.text, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
+  listUnit: { fontSize: 11.5, color: C.muted },
+  listArrow: { fontSize: 11, marginRight: 4 },
   row: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 },
   tile: { padding: "4px 0", display: "flex", flexDirection: "column",
           gap: 3, minWidth: 0 },

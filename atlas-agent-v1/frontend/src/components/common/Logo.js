@@ -1,5 +1,5 @@
 import React from "react";
-import { C, FONT, FONT_DISPLAY } from "../../styles/theme";
+import { C, FONT, BRAND_FONT } from "../../styles/theme";
 
 // The Atlas mark ("Horizon", chosen 2026-11-19): the land as one line with a single peak, and a gold sun rising to the
 // east over the prairie, as on the sign-in screen. No container: open strokes on a 40 × 32 grid (wider than tall),
@@ -44,7 +44,7 @@ const GAP = 8;   // px between the mark and the word
 const s = {
   lock: { display: "inline-flex", flexDirection: "column" },
   row: { display: "inline-flex", alignItems: "center", gap: GAP },
-  word: { fontFamily: FONT_DISPLAY, fontWeight: 700, letterSpacing: "0.06em", color: C.text, lineHeight: 1 },
+  word: { fontFamily: BRAND_FONT, fontWeight: 700, letterSpacing: "0.06em", color: C.text, lineHeight: 1 },
   by: { fontFamily: FONT, fontSize: 12, fontWeight: 500, color: C.muted, marginTop: 6 },
   byLogo: { display: "inline-flex", alignItems: "center", gap: 5, fontFamily: FONT, fontSize: 12, fontWeight: 500,
             color: C.muted, marginTop: 4, lineHeight: 1 },

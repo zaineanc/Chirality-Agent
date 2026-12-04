@@ -162,7 +162,15 @@ need a `RUN_LABELS` entry.
   `styleIf(ui.chip, on, ui.chipOn)`). Never write a literal colour in a component: add a token with both values. Hover/media rules in `styles/global.css`. No Tailwind or component kit. Icons lucide-react (`common/Icon.js`),
   toasts sonner, map MapLibre GL 4.7.1, 3D well view three.js on demand (`utils/lazyWithReload.js`; it reads colours with
   `cssColor`). The map's own colours (`constants/map.js`, MapView paint) are the same in both themes.
-- Look (user, 2026-11-18: the Atlas Design Kit, "professional" light + dark): neutral surfaces, ink text, the main
+- **Look since 2026-12-04: the panel dashboard** (user, after app.barreltrace.ca: "lets apply the choices"; this
+  overrides the older look notes below where they differ: few boxes, near-square corners, Barlow, slate frames, top-bar
+  links). Dark first (`useTheme` default); Inter Variable (`@fontsource-variable/inter`; the ATLAS wordmark keeps Barlow
+  Semi Condensed, `BRAND_FONT`); `R` = 10 panels / floating, 6 controls / chips; sections, frames and tiles are bordered
+  panels on a darker ground. Navigation: `layout/SideBar.js` (pages in `GROUPS`: Explore, Peers, Analysis, Output,
+  Reference; collapses to icons with Ctrl B, `atlas.nav.collapsed`; sets `--side-w`; a drawer on a phone) and
+  `layout/CommandPalette.js` (Ctrl K: pages and operators). Operators' chart views put the figures in a "Figures" panel
+  beside the chart (`StatTiles` `FigureList`); Quarters / Outlook = chart panel + 320 px side panel.
+- Older look (user, 2026-11-18: the Atlas Design Kit, "professional" light + dark): neutral surfaces, ink text, the main
   action and a picked chip/segment in ink (`ui.chipOn`), the current page an ink rule under its top-nav link; colour only
   where it means something (subject, quartiles, changes, warnings); gold only in the Atlas mark. Nearly square corners (`R`:
   2 controls/chips/panels, 4 floating; user 2026-11-25 "less rounded squares"), no pills, no left-border accent stripes.
@@ -978,6 +986,12 @@ need a `RUN_LABELS` entry.
   wells first producing in the last 12 months; the view's slider (`opts.outlookWells`, default the pace; Pace / Flat
   buttons) adds them, "to hold flat" = the wells a month that keep the horizon's rate at today's; 1Y / 2Y horizon.
   TimeSeriesChart gained `bands` (a shaded range) and `dashed` series. Tests `tests/test_outlook.py` (7).
+
+- 2026-12-04: **Panel dashboard look** (see Look above): new tokens (dark and light), Inter, SideBar + Ctrl K search
+  replacing the top bar's links, panels everywhere, the Operators figures panel, Summary cards' Avg shortened (1.2M).
+  Checked on the DB copy: every page and every Operators view, dark / light 1500 px and 400 px, no overflow or console
+  errors; eslint and build clean; 370 tests pass (only the known data-age test fails). Front-page screenshots still
+  show the old look.
 
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use

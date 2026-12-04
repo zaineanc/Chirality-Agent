@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 // Barlow (the interface) and Barlow Semi Condensed (titles, figures, the wordmark), bundled so no font is fetched from
 // the internet (user's choice, 2026-11-27; IBM Plex Sans before)
+import '@fontsource-variable/inter';
 import '@fontsource/barlow/400.css';
 import '@fontsource/barlow/500.css';
 import '@fontsource/barlow/600.css';

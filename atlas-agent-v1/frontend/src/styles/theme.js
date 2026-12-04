@@ -44,26 +44,27 @@ export function styleIf(base, when, extra) {
   return base;
 }
 
-// Barlow for the interface and reading; Barlow Semi Condensed for titles, big figures and the wordmark. Both bundled in
-// index.js (no font is fetched from the internet).
-export const FONT = "'Barlow', 'Segoe UI', sans-serif";
-export const FONT_DISPLAY = "'Barlow Semi Condensed', 'Arial Narrow', sans-serif";
+// Inter for everything, titles and figures included (one family; the panel dashboard look, user 2026-12-04), bundled in
+// index.js (no font is fetched from the internet). FONT_DISPLAY stays a name so titles can differ later. The landing
+// page's wordmark keeps Barlow Semi Condensed (BRAND_FONT).
+export const FONT = "'Inter Variable', 'Inter', 'Segoe UI', sans-serif";
+export const FONT_DISPLAY = FONT;
+export const BRAND_FONT = "'Barlow Semi Condensed', 'Arial Narrow', sans-serif";
 
-// Corners by what a thing is: nearly square, never pills (controls, tags and panels 2, what floats 4; user, 2026-11-25:
-// "less rounded squares")
-export const R = { float: 4, panel: 2, control: 2, chip: 2 };
+// Corners by what a thing is: panels and what floats 10, controls and chips 6 (the panel dashboard look, 2026-12-04)
+export const R = { float: 10, panel: 10, control: 6, chip: 6 };
 
 // Styles shared by several components; each component keeps its own styles next to it
 export const ui = {
   page: { maxWidth: 1320, margin: "0 auto", padding: "28px 28px 48px", display: "flex", flexDirection: "column", gap: 20 },
-  // a section: a title over a hairline rule, no box around it (user, 2026-11-25: "less boxes")
-  card: { borderTop: `1px solid ${C.line}`, padding: "16px 0 4px" },
+  // a section: a panel, a hairline edge on the panel colour (the panel dashboard look, 2026-12-04)
+  card: { background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.panel, padding: "14px 16px" },
   cardHeader: {
     display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14
   },
   cardTitle: {
-    display: "inline-flex", alignItems: "center", gap: 6, margin: 0, fontFamily: FONT_DISPLAY, fontSize: 18,
-    fontWeight: 700, color: C.text
+    display: "inline-flex", alignItems: "center", gap: 6, margin: 0, fontFamily: FONT_DISPLAY, fontSize: 14,
+    fontWeight: 600, color: C.text
   },
   label: { fontSize: 12, fontWeight: 500, color: C.muted },
   statusLine: { fontSize: 14, color: C.text, padding: "2px 0" },
@@ -74,8 +75,8 @@ export const ui = {
     color: C.bad, padding: "10px 14px", fontSize: 14, marginTop: 8
   },
   input: {
-    background: C.input, border: `1px solid ${C.lineControl}`, borderRadius: R.control, color: C.text, fontFamily: FONT,
-    fontSize: 14, padding: "7px 11px", minWidth: 220
+    background: C.input, border: `1px solid ${C.line}`, borderRadius: R.control, color: C.text, fontFamily: FONT,
+    fontSize: 13.5, padding: "7px 11px", minWidth: 220
   },
   // Buttons, link buttons and chips lay out an icon (components/common/Icon.js) and their text in a row
   iconRow: { display: "inline-flex", alignItems: "center", gap: 6 },
@@ -86,7 +87,7 @@ export const ui = {
     fontFamily: FONT, fontSize: 14, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap"
   },
   // the quieter button: outlined (exports, secondary actions)
-  buttonSecondary: { background: "transparent", color: C.text, border: `1px solid ${C.lineControl}` },
+  buttonSecondary: { background: C.surface, color: C.text, border: `1px solid ${C.line}` },
   buttonDisabled: { opacity: 0.4, cursor: "not-allowed" },
   linkBtn: {
     display: "inline-flex", alignItems: "center", gap: 5,
@@ -95,9 +96,9 @@ export const ui = {
   },
   chip: {
     display: "inline-flex", alignItems: "center", gap: 6,
-    background: "transparent", color: C.textSoft, border: `1px solid ${C.lineControl}`, borderRadius: R.chip, padding: "5px 12px",
-    fontFamily: FONT, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap"
+    background: "transparent", color: C.muted, border: `1px solid ${C.line}`, borderRadius: R.chip, padding: "4px 10px",
+    fontFamily: FONT, fontSize: 12.5, fontWeight: 500, cursor: "pointer", whiteSpace: "nowrap"
   },
-  // the picked chip / segment: inverted, ink fill (never a tinted accent)
-  chipOn: { background: C.text, color: C.onInk, border: `1px solid ${C.text}` }
+  // the picked chip / segment: a raised fill with ink text and a firmer edge (the panel dashboard look)
+  chipOn: { background: C.raised, color: C.text, border: `1px solid ${C.lineControl}`, fontWeight: 600 }
 };

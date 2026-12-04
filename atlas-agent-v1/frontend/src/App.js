@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react";
 import TopNav from "./components/layout/TopNav";
+import SideBar from "./components/layout/SideBar";
+import CommandPalette from "./components/layout/CommandPalette";
 import Footer from "./components/layout/Footer";
 import ErrorBoundary from "./components/common/ErrorBoundary";
 import HomePage from "./pages/HomePage";
@@ -91,6 +93,16 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
     setMapRequest({ ...request, at: Date.now() });
     window.location.hash = "#/";
   };
+  // Search (Ctrl K) and, on a phone, the sidebar as a drawer; an operator picked in Search opens on the Operators page
+  const [searching, setSearching] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [operatorPick, setOperatorPick] = useState(null);
+  const openSearch = React.useCallback(() => setSearching(true), []);
+  const closeMenu = React.useCallback(() => setMenuOpen(false), []);
+  const openOperator = React.useCallback(name => {
+    setOperatorPick({ name, at: Date.now() });
+    window.location.hash = "#/data";
+  }, []);
   const statusState = useStatus();
   const jobState = useJob(statusState.reload);
   const { job } = jobState;
@@ -192,7 +204,8 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
     const labels = [...new Set(loading.map(t => t.label))].join(", ");
     progress = <LoadProgress key="loading" variant="floating" label={`Loading ${labels}`} />;
   }
-  const badges = {};
+  let menuButton = null;  // the phone's menu button opens the sidebar as a drawer
+  if (phone) menuButton = () => setMenuOpen(true);
 
   let shellStyle = s.shell, mainStyle = s.main;
   if (fixed) {
@@ -216,7 +229,11 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   return (
     <div style={shellStyle}>
       <Toaster theme="dark" position="bottom-right" toastOptions={{ style: TOAST }} />
-      <TopNav active={page} badges={badges} overMap={page === "home"} bell={bell} account={account} onSignOut={onSignOut} />
+      <TopNav overMap={page === "home"} bell={bell} account={account} onSignOut={onSignOut} onSearch={openSearch}
+        onMenu={menuButton} />
+      <SideBar active={page} phone={phone} open={menuOpen} onClose={closeMenu} updated={updatedOn(latestRun)} />
+      <CommandPalette open={searching} onClose={() => setSearching(false)} onOperator={openOperator}
+        operators={(status?.target_operators || []).map(t => t.name)} />
       <main style={mainStyle}>
         {/* Kept mounted while hidden, so the map and a running update's log survive a visit to another page */}
         <div hidden={page !== "home"}>
@@ -226,7 +243,8 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
         </div>
         {page !== "home" && (
           <ErrorBoundary key={page}>
-            {page === "data" && <DataPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} demoTarget={demo?.operator} />}
+            {page === "data" && <DataPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap}
+              demoTarget={demo?.operator || operatorPick?.name} />}
             {page === "shared" && <SharedPage account={account} operators={status?.target_operators} onShowOnMap={showOnMap} />}
             {page === "benchmarks" && <BenchmarkPage status={benchStatus} dataVersion={dataVersion} account={account} onShowOnMap={showOnMap}
               tour={benchTour} />}
@@ -237,7 +255,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
           </ErrorBoundary>
         )}
       </main>
-      {page !== "home" && !fixed && <Footer />}
+      {page !== "home" && !fixed && <div style={s.footer}><Footer /></div>}
       {demo && <DemoTour step={demo.step} busy={demoBusy} onExit={exitDemo} operator={demo.operator}
         onStep={goToStep} />}
       <LoadingScreen {...warmup} />
@@ -259,13 +277,25 @@ function Refreshing({ warmup }) {
     steps={steps.map(st => ({ label: st.label, state: st.state }))} share={share} />;
 }
 
+// "Dec 4" for the last update's end (the sidebar's foot), null before any
+function updatedOn(run) {
+  const when = run?.finished_at || run?.started_at;
+  if (!when) return null;
+  const date = new Date(String(when).replace(" ", "T"));
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+}
+
 // the app's toasts (sonner), in Atlas's palette
 const TOAST = { background: C.raised, border: `1px solid ${C.line}`, color: C.text, fontFamily: FONT };
 
 const s = {
   // A column as tall as the window at least, so the footer sits at the bottom of a short page
   shell: { minHeight: "100vh", display: "flex", flexDirection: "column", background: C.bg, fontFamily: FONT, color: C.textSoft },
-  main: { flex: 1 },
+  // the pages (and the footer) start after the sidebar (--side-w: SideBar.js sets it; 0 on a phone); the top bar spans
+  // the whole width
+  main: { flex: 1, paddingLeft: "var(--side-w, 0px)", minWidth: 0 },
+  footer: { paddingLeft: "var(--side-w, 0px)" },
   fixed: { height: "100vh", overflow: "hidden" },
   mainFixed: { minHeight: 0, display: "flex", flexDirection: "column" }
 };

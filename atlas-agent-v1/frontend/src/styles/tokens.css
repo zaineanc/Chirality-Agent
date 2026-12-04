@@ -1,4 +1,4 @@
-/* Atlas's colours (the Atlas Design Kit): one custom property per role, a light and a dark value. The light theme is
+/* Atlas's colours (the panel dashboard look since 2026-12-04, dark first): one custom property per role, a light and a dark value. The light theme is
    :root; the dark one applies when <html data-theme="dark"> (hooks/useTheme.js sets it). Components read them through
    C in theme.js, so switching the theme re-colours everything without a re-render. Text tokens clear 4.5:1 and
    meaningful marks 3:1 on every surface, in both themes (checked 2026-11-18). The map's own colours (constants/map.js)
@@ -8,37 +8,37 @@
   /* surfaces */
   /* light: a white page (sections are unfilled, so a grey ground made every page grey on grey); a light grey only
      marks what is picked, hovered or a header; inputs white inside their border (2026-11-27) */
-  --surface-ground: #ffffff;   /* page background */
+  --surface-ground: #f2f4f7;   /* page background */
   --surface-panel: #ffffff;    /* panels, cards, charts, tables, dialogs, menus */
-  --surface-raised: #e3e7eb;   /* picked rows, hovered rows, table headers */
+  --surface-raised: #eef1f5;   /* picked rows, hovered rows, table headers */
   --surface-input: #ffffff;    /* text fields and selects */
-  --float: rgba(255, 255, 255, 0.92);  /* panels floating over the map */
-  --rail: rgba(255, 255, 255, 0.9);    /* Home's side rail and phone tab bar */
-  --scrim: rgba(21, 25, 30, 0.45);     /* behind a dialog */
-  --hover: rgba(21, 25, 30, 0.06);    /* a hovered chart row or slot */
-  --stripe: rgba(21, 25, 30, 0.035);   /* every other table row */
+  --float: rgba(255, 255, 255, 0.94);  /* panels floating over the map */
+  --rail: rgba(255, 255, 255, 0.94);    /* Home's side rail and phone tab bar */
+  --scrim: rgba(17, 24, 39, 0.45);     /* behind a dialog */
+  --hover: rgba(17, 24, 39, 0.05);    /* a hovered chart row or slot */
+  --stripe: rgba(17, 24, 39, 0.025);   /* every other table row */
   /* lines */
-  --line: #b9c0c8;             /* dividers, panel edges */
-  --line-control: #6e7781;     /* borders that carry meaning: inputs, chips, secondary buttons */
-  --grid: #dde1e6;             /* chart gridlines */
-  --col-rule: #ccd2d8;         /* the hairline between a table's columns (quieter than its row lines) */
-  --axis: #7d8690;             /* chart axis lines */
-  --zero: #9aa3ac;             /* a chart's zero line */
+  --line: #dfe3e9;             /* dividers, panel edges */
+  --line-control: #8a94a3;     /* borders that carry meaning: inputs, chips, secondary buttons */
+  --grid: #edf0f3;             /* chart gridlines */
+  --col-rule: transparent;         /* the hairline between a table's columns (quieter than its row lines) */
+  --axis: #b9c1cc;             /* chart axis lines */
+  --zero: #a3acb8;             /* a chart's zero line */
   /* text */
-  --ink: #15191e;              /* primary text, figures, the main button's fill, a picked chip */
-  --ink-soft: #2f363e;         /* secondary text */
-  --muted: #4e5761;            /* labels, units, ticks */
+  --ink: #111827;              /* primary text, figures, the main button's fill, a picked chip */
+  --ink-soft: #374151;         /* secondary text */
+  --muted: #5c6675;            /* labels, units, ticks */
   --on-ink: #ffffff;           /* text on an ink fill */
-  --link: #1f5fb8;
-  --focus: #1f6fd1;
+  --link: #2158d0;
+  --focus: #2158d0;
   --brand-gold: #b8860b;       /* the lateral in the Atlas mark, nothing else */
   /* data */
-  --subject: #1f6fd1;          /* your well or operator in charts */
-  --peer: #737c86;             /* other operators' marks */
-  --series-blue: #1f6fd1;
-  --series-orange: #c2410c;
-  --series-green: #0f7a57;
-  --series-total: #15191e;     /* totals and the peer P50 */
+  --subject: #2f6fde;          /* your well or operator in charts */
+  --peer: #8a94a3;             /* other operators' marks */
+  --series-blue: #2f6fde;
+  --series-orange: #d4622a;
+  --series-green: #0f8f83;
+  --series-total: #111827;     /* totals and the peer P50 */
   --series-4: #a86d00;         /* the 4th and 5th pie slices (Areas) */
   --series-5: #b8326a;
   --on-series: #ffffff;        /* text on a series colour (pie slice labels) */
@@ -61,13 +61,13 @@
   --q3: #8f5a0b;
   --q4: #b42318;
   /* states */
-  --good: #1e7b45;
-  --bad: #b42318;
+  --good: #13753a;
+  --bad: #c42020;
   --caution: #9a6700;
   --caution-tint: #fff6e0;
   /* depth */
-  --shadow-float: 0 6px 18px rgba(21, 25, 30, 0.14);
-  --shadow-dialog: 0 18px 48px rgba(21, 25, 30, 0.22);
+  --shadow-float: 0 8px 24px rgba(17, 24, 39, 0.12);
+  --shadow-dialog: 0 20px 56px rgba(17, 24, 39, 0.2);
   /* the white Chirality logo in the top bar, darkened on a light bar */
   --company-logo: invert(1) brightness(0.25);
   --map-icon: none;               /* MapLibre's own control icons (dark artwork) */
@@ -81,53 +81,47 @@
   --horizon-detail: rgba(21, 25, 30, 0.42);
 }
 
-/* The frames' colours (components/layout/Frame.js, "Slate frames", user 2026-12-02), one value per theme. Kept out of
-   the .dark-chrome block below on purpose: a band or rail takes the dark chrome's text and control colours but keeps
-   these, so its own background stays the theme's slate. Layout lives in global.css and is the same in both themes. */
+/* The frames' colours (components/layout/Frame.js): since 2026-12-04 (the panel dashboard look, user) a frame is a
+   panel, its title row on the panel itself and its edge a hairline, in both themes. */
 :root {
-  --band: #38414b;          /* a frame's title band and a table's header row */
-  --on-band: #ffffff;
-  --plot: #f5f7fa;          /* inside a frame, under its band */
-  --frame-edge: #38414b;
-}
-:root[data-theme="dark"] {
-  --band: #2d3238;
-  --on-band: #e8ebee;
-  --plot: #1b1e22;
-  --frame-edge: #3a4047;
+  --band: var(--surface-panel);   /* a frame's title row and a table's header row */
+  --on-band: var(--muted);
+  --plot: var(--surface-panel);   /* inside a frame */
+  --frame-edge: var(--line);
 }
 
-/* .dark-chrome: the top bar takes the dark colours in both themes (user, 2026-12-02; the map's side rail went back to light) */
-:root[data-theme="dark"], .dark-chrome {
+/* The dark theme (Atlas opens in it unless light was picked: hooks/useTheme.js). .dark-chrome no longer forces it on the
+   top bar and the frames' bands (2026-12-04): they follow the theme like everything else. */
+:root[data-theme="dark"] {
   color-scheme: dark;
-  --surface-ground: #1b1e22;
-  --surface-panel: #23272c;
-  --surface-raised: #2d3238;
-  --surface-input: #2d3238;
-  --float: rgba(35, 39, 44, 0.92);
-  --rail: rgba(27, 30, 34, 0.9);
-  --scrim: rgba(8, 10, 12, 0.66);
-  --hover: rgba(255, 255, 255, 0.045);
-  --stripe: rgba(255, 255, 255, 0.025);
-  --line: #3a4047;
-  --line-control: #6d7680;
-  --grid: #2c3137;
-  --col-rule: #31373d;
-  --axis: #5b636c;
-  --zero: #4c545d;
-  --ink: #eceef0;
-  --ink-soft: #c8ced4;
-  --muted: #9aa3ac;
-  --on-ink: #16191c;
-  --link: #8ab8f5;
-  --focus: #8ab8f5;
+  --surface-ground: #0e1117;
+  --surface-panel: #151a22;
+  --surface-raised: #1d2430;
+  --surface-input: #1a202a;
+  --float: rgba(21, 26, 34, 0.94);
+  --rail: rgba(14, 17, 23, 0.94);
+  --scrim: rgba(4, 6, 10, 0.7);
+  --hover: rgba(255, 255, 255, 0.04);
+  --stripe: rgba(255, 255, 255, 0.02);
+  --line: #252d3a;
+  --line-control: #5d6a7e;
+  --grid: #1e2530;
+  --col-rule: transparent;
+  --axis: #3a4454;
+  --zero: #4a5568;
+  --ink: #e6eaf0;
+  --ink-soft: #c0c8d4;
+  --muted: #8f99a9;
+  --on-ink: #0e1117;
+  --link: #74a9fb;
+  --focus: #74a9fb;
   --brand-gold: #f2c230;
-  --subject: #6aa8f0;
-  --peer: #7d858d;
-  --series-blue: #5594dc;
-  --series-orange: #de6c34;
-  --series-green: #38aa82;
-  --series-total: #eceef0;
+  --subject: #5b9cf5;
+  --peer: #7d8798;
+  --series-blue: #4d8ef0;
+  --series-orange: #ee8a45;
+  --series-green: #2fb3a3;
+  --series-total: #e6eaf0;
   --series-4: #e0a51f;
   --series-5: #e07aa3;
   --on-series: #15191e;
@@ -148,12 +142,12 @@
   --q2: #b9d77a;
   --q3: #f0b35c;
   --q4: #f28b82;
-  --good: #7fd99b;
-  --bad: #ff9a8f;
+  --good: #43cf95;
+  --bad: #f47c7e;
   --caution: #f5b82e;
   --caution-tint: #3a2f14;
-  --shadow-float: 0 6px 18px rgba(0, 0, 0, 0.45);
-  --shadow-dialog: 0 18px 48px rgba(0, 0, 0, 0.55);
+  --shadow-float: 0 10px 28px rgba(0, 0, 0, 0.5);
+  --shadow-dialog: 0 22px 60px rgba(0, 0, 0, 0.6);
   --company-logo: none;
   --map-icon: invert(0.9);
   --hover-brightness: 1.15;

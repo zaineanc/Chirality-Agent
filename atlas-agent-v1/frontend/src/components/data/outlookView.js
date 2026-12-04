@@ -509,12 +509,14 @@ const perOr = (v, days, rate) => {
 const s = {
   layout: { display: "flex", gap: 16, minHeight: 0, minWidth: 0 },
   layoutPhone: { display: "flex", flexDirection: "column", gap: 16, minWidth: 0 },
-  main: { flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 10 },
+  // the chart and the figures each a panel (the panel dashboard look)
+  main: { flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 10, padding: "14px 16px",
+          background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.panel },
   heads: { display: "flex", flexWrap: "wrap", gap: "8px 32px", alignItems: "flex-end", flex: "none" },
   fill: { flex: 1, minHeight: 0, minWidth: 0, overflow: "hidden" },
-  side: { flex: "0 0 320px", minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column",
-          borderLeft: `1px solid ${C.line}`, paddingLeft: 16 },
-  sidePhone: { flex: "none", borderLeft: "none", paddingLeft: 0, overflowY: "visible" },
+  side: { flex: "0 0 320px", minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", padding: "4px 16px",
+          background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.panel },
+  sidePhone: { flex: "none", overflowY: "visible" },
   headline: { display: "flex", flexDirection: "column", gap: 2 },
   headLabel: { fontSize: 12, color: C.muted },
   headValueRow: { display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: 8 },
