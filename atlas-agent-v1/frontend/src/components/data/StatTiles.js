@@ -7,10 +7,21 @@ import { signedPct, changeColor, changeGlyph } from "./units";
 // line under it.
 //   tiles: [{ key, label, value (text), unit, sub, badge, change: { pct, upIsGood }, text (a name, not a figure: smaller,
 //   wrapping) }]
-export default function StatTiles({ tiles }) {
+//   segmented: the Operators page's look (user: KPIs with contrast and lines to segment them): one strip on the panel
+//   colour with a hairline round it and between every figure. The lines are the strip's own colour showing through a
+//   1 px gap, so a figure that wraps to a new row is ruled off too, and the last row stretches (no empty cells).
+export default function StatTiles({ tiles, segmented = false }) {
   if (!tiles?.length) return null;
+  let rowStyle = s.row;
+  let tileStyle = s.tile;
+  let labelStyle = s.label;
+  if (segmented) {
+    rowStyle = s.strip;
+    tileStyle = s.cell;
+    labelStyle = { ...s.label, ...s.cellLabel };
+  }
   return (
-    <div style={s.row}>
+    <div style={rowStyle}>
       {tiles.map(t => {
         let figure;
         if (t.change) {
@@ -28,8 +39,8 @@ export default function StatTiles({ tiles }) {
           figure = <span style={valueStyle} title={t.value ?? undefined}>{t.value ?? "—"}</span>;
         }
         return (
-          <div key={t.key} style={s.tile}>
-            <span style={s.label}>{t.label}{t.badge && <span style={s.badge}>{t.badge}</span>}</span>
+          <div key={t.key} style={tileStyle}>
+            <span style={labelStyle}>{t.label}{t.badge && <span style={s.badge}>{t.badge}</span>}</span>
             {figure}
             {(t.sub || t.unit) && <span style={s.sub}>{t.sub || t.unit}</span>}
           </div>
@@ -49,5 +60,11 @@ const s = {
            fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   text: { fontSize: 16, lineHeight: 1.3, whiteSpace: "normal", overflowWrap: "anywhere" },
   arrow: { fontSize: 14, marginRight: 4, verticalAlign: "2px" },
+  // segmented
+  strip: { display: "flex", flexWrap: "wrap", gap: 1, background: C.line, border: `1px solid ${C.line}`,
+           borderRadius: R.panel, overflow: "hidden" },
+  cell: { flex: "1 1 150px", minWidth: 0, display: "flex", flexDirection: "column", gap: 3, padding: "10px 14px",
+          background: C.surface },
+  cellLabel: { color: C.textSoft, fontWeight: 600 },
   sub: { fontSize: 12, color: C.textSoft, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }
 };

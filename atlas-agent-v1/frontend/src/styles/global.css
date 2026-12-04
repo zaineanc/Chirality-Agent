@@ -424,7 +424,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .frame { border: 1px solid var(--frame-edge); border-radius: 2px; background-color: var(--plot); padding: 0 0 12px; }
 .frame > :not(.frame-band) { margin-left: 12px; margin-right: 12px; }
 .frame > .frame-band { background-color: var(--band); padding: 8px 12px; margin-bottom: 4px; align-items: center !important; }
-.frame-full { border-width: 0; border-radius: 0; }
+.frame-full { border-width: 0; border-radius: 0; position: relative; }  /* ViewsPanel's box */
 .frame-full > :not(.frame-band) { margin-left: 24px; margin-right: 24px; }
 .frame-full > .frame-band { padding: 8px 24px; }
 .frame-tile { padding: 0 0 8px; }

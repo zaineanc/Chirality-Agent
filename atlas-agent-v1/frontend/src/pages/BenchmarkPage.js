@@ -10,7 +10,7 @@ import SearchSelect from "../components/benchmark/SearchSelect";
 import { PEER_HELP, WELL_HELP, TABLE_HELP, LEAGUE_HELP, METRIC_HELP, scoreHelp, CHART_HELP } from "../components/benchmark/help";
 import InfoTip from "../components/common/InfoTip";
 import Icon from "../components/common/Icon";
-import { FrameBand, SlateRail, ViewFrame } from "../components/layout/Frame";
+import { FrameBand, ViewFrame, ViewsPanel } from "../components/layout/Frame";
 import BenchmarkGuide from "../components/benchmark/BenchmarkGuide";
 import BenchmarkRail from "../components/benchmark/BenchmarkRail";
 import { Chips, MapButton, LegendKey, Help, barButton } from "../components/benchmark/BenchmarkControls";
@@ -19,7 +19,7 @@ import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { getBcBenchmark, getMapSearch, getBenchDashboard, saveBenchDashboard, resetBenchDashboard } from "../api/client";
 import { toast } from "sonner";
-import { C, FONT_DISPLAY, R, ui, styleIf } from "../styles/theme";
+import { C, FONT_DISPLAY, ui, styleIf } from "../styles/theme";
 
 // Benchmarks (Rushmore-style, docs/research/2026-11-13-bc-drilling-completions-benchmark.md; every number from
 // /data/bc-benchmark). One screen on a desktop, nothing to scroll:
@@ -418,9 +418,9 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
       onChange={setMetric} controls="bench-stage" label="Views" />;
   } else if (listOpen) {
     viewPicker = (
-      <SlateRail as="div" floating style={s.railFloat} onKeyDown={e => { if (e.key === "Escape") setRailOpen(false); }}>
+      <ViewsPanel as="div" style={s.railFloat} onKeyDown={e => { if (e.key === "Escape") setRailOpen(false); }}>
         <BenchmarkRail rows={rail} value={viewKey} onChange={setMetric} />
-      </SlateRail>
+      </ViewsPanel>
     );
   }
   // the stage: the open view as a table when asked (and it has one), else the Ranking, the Overview or the chart
@@ -589,8 +589,8 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
               <div ref={canvasRef} style={s.canvas}>
                 {stageContent}
               </div>
-              {!phone && viewPicker}
             </div>
+            {!phone && viewPicker}
           </ViewFrame>
         </div>
       )}
@@ -631,10 +631,8 @@ const s = {
   bodyPhone: { padding: "10px 12px 18px", display: "flex", flexDirection: "column", gap: 10 },
   stage: { flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 8 },
   stagePhone: { minWidth: 0, display: "flex", flexDirection: "column", gap: 8 },
-  // the views list over the charts: a floating panel along the stage's left edge
-  railFloat: { position: "absolute", top: 0, left: 0, bottom: 0, zIndex: 6, width: 288, boxSizing: "border-box",
-               padding: "8px 12px", overflowY: "auto", background: C.surface, border: `1px solid ${C.line}`,
-               borderRadius: R.float, boxShadow: C.shadowFloat },
+  // the views list: a drawer along the application's side (ViewsPanel places it)
+  railFloat: { padding: "8px 12px" },
   head: { display: "flex", alignItems: "center", gap: "8px 20px", flexWrap: "wrap" },
   steps: { display: "inline-flex", gap: 4, flex: "none" },
   step: { ...ui.chip, display: "inline-flex", alignItems: "center", justifyContent: "center", width: 30, height: 30,

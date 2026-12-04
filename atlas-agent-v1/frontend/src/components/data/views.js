@@ -196,7 +196,7 @@ function summary(ctx) {
         <div style={style}>
           <KpiCards rows={figures} month={lastMonth(ctx)} phone={!height} />
           <div style={s.summaryFoot}>
-            {!ctx.item && <section style={s.segment} aria-label="Active wells"><StatTiles tiles={wellTiles} /></section>}
+            {!ctx.item && <section style={s.wellsSegment} aria-label="Active wells"><StatTiles segmented tiles={wellTiles} /></section>}
             <section style={{ ...s.segment, ...s.segmentWide }} aria-label="Mix">
               <MixBars plain title={`Mix (boe) · liquids ${(liquids * 100).toFixed(0)}% · ${lastMonth(ctx)}`} bars={mix} />
             </section>
@@ -552,7 +552,7 @@ function areas(ctx) {
       if (height) areasStyle = s.areas;
       return (
         <div style={areasStyle}>
-          <section style={{ ...s.segment, ...s.areaFigures }} aria-label="Figures"><StatTiles tiles={kpis} /></section>
+          <section style={s.areaFigures} aria-label="Figures"><StatTiles segmented tiles={kpis} /></section>
           <div style={s.areaRow}>
             <div style={s.areaLeft}>
               <section style={{ ...s.segment, ...s.areaSegment }} aria-label="Share">
@@ -894,6 +894,8 @@ const s = {
   summary: { display: "flex", flexDirection: "column", gap: 12, minHeight: 0, color: C.textSoft },
   summaryFoot: { display: "flex", flexWrap: "wrap", gap: 12, flex: "none" },
   segment: { padding: "12px 14px", border: `1px solid ${C.line}`, borderRadius: R.panel, background: C.surface, minWidth: 200 },
+  // the figures strip draws its own frame and rules (StatTiles segmented)
+  wellsSegment: { minWidth: 200 },
   segmentWide: { flex: "1 1 420px", minWidth: 0 },
   // the production chart takes whatever height the cards and segments leave
   trendSegment: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 6 },

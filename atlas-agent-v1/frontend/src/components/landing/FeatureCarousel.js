@@ -80,10 +80,10 @@ export default function FeatureCarousel({ features, slide, onSlide, src }) {
   if (still) barClass = "carousel-bar carousel-bar-paused";
 
   return (
-    <section id="landing-features" style={s.box} aria-roledescription="carousel" aria-label="What's inside Atlas"
+    <section id="landing-features" style={s.box} aria-roledescription="carousel" aria-label="What's in Atlas"
       onKeyDown={onKey} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
       onFocus={() => setPaused(true)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setPaused(false); }}>
-      <h2 style={s.heading}>What's inside</h2>
+      <h2 style={s.heading}>What's in Atlas</h2>
       <div style={s.tabs} role="tablist" aria-label="Features" className="carousel-tabs">
         {features.map((x, i) => {
           const on = i === slide;
@@ -163,7 +163,7 @@ export default function FeatureCarousel({ features, slide, onSlide, src }) {
 }
 
 const s = {
-  // scrolled to (See what's inside, the footer's links) below the front page's sticky top bar
+  // scrolled to (What's in Atlas, the footer's links) below the front page's sticky top bar
   box: { display: "flex", flexDirection: "column", gap: 20, outline: "none", scrollMarginTop: 88 },
   heading: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: 34, fontWeight: 700, color: C.text, textAlign: "center" },
   tabs: { display: "flex", justifyContent: "center", gap: 6, flexWrap: "wrap", borderBottom: `1px solid ${C.line}` },

@@ -10,6 +10,7 @@ export const C = {
   float: "var(--float)",             // panels floating over the map
   scrim: "var(--scrim)",             // behind a dialog
   hover: "var(--hover)",             // a hovered chart row or slot
+  plot: "var(--plot)",               // inside a frame, under its band (a chart's pinned axis takes it)
   line: "var(--line)",               // dividers, panel edges
   lineControl: "var(--line-control)",  // borders that carry meaning: inputs, chips, secondary buttons
   grid: "var(--grid)",               // chart gridlines

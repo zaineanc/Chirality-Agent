@@ -16,41 +16,44 @@ import FeatureCarousel from "../components/landing/FeatureCarousel";
 // computer asks for reduced motion). Footer pages: About, Contact, Privacy, Terms are placeholders; Data sources lists
 // the real credits. "Sign in" opens the sign-in page (onSignIn), then the app's Home.
 const FEATURES = [
-  { id: "landing-map", tab: "Map", image: "map", title: "Every well on one map",
-    lead: "Wells, facilities, pipelines, incidents and Crown land sales across BC, Alberta and Saskatchewan, coloured " +
-          "by status or production.",
-    points: ["Filter by operator, formation, field and production rate",
-             "Draw an area to total its wells, production and liability",
-             "Open any well for its drilling, completion and production history"],
-    alt: "The Atlas map of central Alberta: wells and Crown land sale parcels over satellite imagery" },
-  { id: "landing-operators", tab: "Operators", image: "operators", title: "An operator's production at a glance",
-    lead: "Monthly volumes from Petrinex and the BC Energy Regulator, rolled up by company group.",
-    points: ["Oil, condensate, gas and water, month on month and year on year",
-             "Areas, water cut, flaring and drilling activity in one view",
-             "Any table exported as CSV"],
-    alt: "An operator's summary in Atlas: production by product with monthly and yearly change" },
-  { id: "landing-benchmarks", tab: "Benchmarks", image: "benchmarks", title: "Benchmarks against your peers",
-    lead: "Drilling and completion performance for every BC well, ranked against the peer group you choose.",
-    points: ["Quartiles, percentiles and rank on every metric",
-             "Peers kept anonymous; your own wells in full",
-             "One well against the other operators' wells"],
-    alt: "The Benchmarks overview: drilling, completion and results metrics with quartiles and peer percentiles" },
-  { id: "landing-transfers", tab: "Transfers", image: "transfers", title: "Every transfer, with what came with it",
-    lead: "Facility operator changes from Petrinex, with the production before and after each deal.",
-    points: ["The wells, facilities and pipelines in each move",
-             "Surface and bottom-hole locations, licences and UWIs",
-             "Each asset type exported as its own table"],
+  { id: "landing-map", tab: "Map", image: "map", title: "Wells, pipelines and land sales on one map",
+    lead: "Every well, facility and pipeline the regulators publish for BC, Alberta and Saskatchewan, with incidents " +
+          "and Crown land sales. Colour wells by status or by what they produce.",
+    points: ["Filter by operator, formation, field or rate",
+             "Draw a shape to add up the wells inside it",
+             "Click a well for its drilling, frac and production records"],
+    alt: "The Atlas map: wells and Crown land sale parcels across Western Canada" },
+  { id: "landing-operators", tab: "Operators", image: "operators", title: "Production by operator",
+    lead: "Monthly volumes from Petrinex and the BC Energy Regulator, grouped by parent company so subsidiaries and " +
+          "amalgamated codes count together.",
+    points: ["Oil, condensate, gas and water, with month-over-month and year-over-year change",
+             "Water cut, flaring, areas, spuds and frac jobs",
+             "Any table downloads as CSV"],
+    alt: "An operator's production in Atlas, by product, with monthly and yearly change" },
+  { id: "landing-benchmarks", tab: "Benchmarks", image: "benchmarks", title: "Drilling and completion benchmarks",
+    lead: "BC horizontal wells compared within a formation, field and range of spud years. You see your own wells; " +
+          "other operators stay anonymous.",
+    points: ["Quartile, percentile and rank for each metric",
+             "Drill days, metres a day, stages, treated length, 12-month production",
+             "Put a single well up against everyone else's"],
+    alt: "The Benchmarks overview: drilling, completion and production metrics with quartiles and peer percentiles" },
+  { id: "landing-transfers", tab: "Transfers", image: "transfers", title: "Facility transfers and what moved with them",
+    lead: "Petrinex records each time a facility changes operator. Atlas lists those moves with the wells, facilities " +
+          "and pipelines tied to them, and production before and after.",
+    points: ["Licences, UWIs, surface and bottom-hole locations",
+             "Who holds each asset today",
+             "Wells, facilities and pipelines as separate downloads"],
     alt: "The Transfers timeline: an operator's production with its deals marked, and facilities bought and sold" }
 ];
 const MORE = [
-  ["Shared", "Your own well files, kept private or shared, beside the public regulator data."],
-  ["Incidents", "Every release the AER has recorded, searchable by licensee, cause and substance."],
-  ["Exports", "Ready-made data files, every column described: production, wells, frac jobs and chemicals, land sales."]
+  ["Shared", "Upload well files and choose who sees them. Chirality reviews each one before it goes up."],
+  ["Incidents", "AER releases, searchable by licensee, cause and substance."],
+  ["Exports", "CSV files with every column described: production, wells, frac jobs, chemicals and land sales."]
 ];
 // Chirality Research's own site: its home, its papers, its services (each opens in a new tab)
 const DISCOVER = [
-  ["Chirality Research", "The research group behind Atlas.", "https://chiralityresearch.org/"],
-  ["Publications", "Chirality Research's papers.", "https://chiralityresearch.org/publications/"],
+  ["Chirality Research", "The research group that builds Atlas.", "https://chiralityresearch.org/"],
+  ["Publications", "Papers and reports.", "https://chiralityresearch.org/publications/"],
   ["Services", "What Chirality Research offers.", "https://chiralityresearch.org/services/"]
 ];
 const CREDITS = "Data: Petrinex (© Government of Alberta), Alberta Energy Regulator, BC Energy Regulator, " +
@@ -155,16 +158,16 @@ function Front({ theme, onSignIn, slide, onSlide }) {
       <section style={s.hero} className="landing-hero" aria-labelledby="landing-title">
         <AppBackdrop layout="hero" />
         <div style={s.heroText}>
-          <h1 id="landing-title" style={s.title} className="landing-in">Western Canada's oil and gas data, on one map.</h1>
+          <h1 id="landing-title" style={s.title} className="landing-in">Western Canada's public oil and gas data, in one place.</h1>
           <p style={s.lead} className="landing-in landing-in-2">
-            Atlas brings the regulators' public records together for operators: production, wells, facilities, transfers
-            and land sales, with benchmarks against your peers.
+            Production, wells, facilities, transfers and land sales from Petrinex, the AER, the BCER and Saskatchewan,
+            matched up by operator. BC drilling and completions are benchmarked against peer wells.
           </p>
           <div style={s.heroActions} className="landing-in landing-in-3">
             <button type="button" style={{ ...ui.button, ...s.cta }} onClick={onSignIn}>Sign in</button>
             <button type="button" style={{ ...ui.button, ...ui.buttonSecondary, ...s.cta }}
               onClick={() => scrollTo("landing-features")}>
-              See what's inside<Icon as={ChevronDown} />
+              What's in Atlas<Icon as={ChevronDown} />
             </button>
           </div>
         </div>
@@ -187,7 +190,7 @@ function Front({ theme, onSignIn, slide, onSlide }) {
       </section>
 
       <section style={s.discover} className="landing-reveal" aria-labelledby="landing-discover">
-        <h2 id="landing-discover" style={s.discoverTitle}>Discover more</h2>
+        <h2 id="landing-discover" style={s.discoverTitle}>From Chirality Research</h2>
         <div style={s.discoverGrid} className="landing-more">
           {DISCOVER.map(([name, line, href]) => (
             <a key={href} href={href} target="_blank" rel="noopener noreferrer" style={s.discoverLink}
@@ -201,7 +204,7 @@ function Front({ theme, onSignIn, slide, onSlide }) {
 
       <section style={s.close} className="landing-reveal" aria-labelledby="landing-close">
         <h2 id="landing-close" style={s.closeTitle}>Sign in to Atlas</h2>
-        <p style={s.closeText}>Atlas is Chirality Research's research tool, open to its team and partner operators.</p>
+        <p style={s.closeText}>Atlas is open to Chirality Research's team and partner operators.</p>
         <button type="button" style={{ ...ui.button, ...s.cta }} onClick={onSignIn}>Sign in</button>
       </section>
     </>

@@ -937,6 +937,31 @@ need a `RUN_LABELS` entry.
   computed rows cell for cell. **The real database gets them on the next menu 3 update** (until then the app and the
   exports work them out). Test `test_the_update_stores_transfer_wells_and_pipelines`.
 
+- 2026-12-02: **Operators' figures segmented** (user: "KPIs ... have contrast and lines to segment them"): `StatTiles segmented`
+  = one strip on the panel colour, a hairline round it and between every figure (the strip's `C.line` showing through a
+  1 px gap, so wrapped rows are ruled too; the last row stretches), labels `C.textSoft` 600. Used on every Operators
+  view (DataPage's `current.kpis`, a single well's figures, Summary's Active wells, the Areas strip); MoreDetails keeps
+  the plain look. Checked: 7 views, light / dark 1500 px, light 400 px, no overflow or errors.
+- 2026-12-02: **Benchmarks' Box chart: the x axis pinned** (user). `OperatorRanges` draws the plot without its x axis
+  and adds `PinnedXAxis` (BenchmarkCharts.js): line, ticks, numbers and title as a strip with `position: sticky;
+  bottom: 0` on the frame's `C.plot` (new theme key for `--plot`), so with many operators (rows at their 18 px floor)
+  the scale stays at the bottom of the scrolling stage or Dashboard tile while the rows scroll under it; when the chart
+  fits it looks as before. Checked at 1500 x 420 (13 operators scroll): the axis stays on the stage's bottom edge.
+
+- 2026-12-02: **Views panel as a side drawer** (user: "aligned with the side of the application"). `ViewsPanel`
+  (`components/layout/Frame.js`; `SlateRail` now forwards its ref) is a direct child of the page's `<ViewFrame full>`
+  (`.frame-full` is `position: relative`): flush with the window's left edge, from right under the frame's band (it
+  measures the band, which can wrap) to the bottom, 288 px, square, a right hairline and the float shadow. Operators and
+  Benchmarks use it (their `s.rail` / `s.railFloat` keep only padding). Checked: left 0, top = band bottom, bottom =
+  window bottom on both pages, light and dark.
+- 2026-12-02: **Front page refreshed** (user: "update the home page screenshots, make it sound less AI"). All ten
+  `public/landing/*` images retaken from the DB copy with the current look (app = Map with Layers; map = Alberta wells +
+  land sales, controls and Table button hidden; operators = Summary; benchmarks = Overview; transfers = every operator's
+  Timeline), with the filter bars and the Transfers operator picker hidden so no company is named; checked by eye. Copy
+  rewritten plainer and more specific (`FEATURES`, `MORE`, hero: "Western Canada's public oil and gas data, in one
+  place."; "What's in Atlas" replaces "See what's inside" / "What's inside"; "From Chirality Research" replaces
+  "Discover more"). Checked at 1400 (light, dark) and 400 px: no overflow, no broken images, no console errors.
+
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use
   `sys.stdout.reconfigure(encoding="utf-8")` for non-ASCII output.

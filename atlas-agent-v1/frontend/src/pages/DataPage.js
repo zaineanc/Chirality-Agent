@@ -19,7 +19,7 @@ import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../styles/theme";
 import { ChartLine, ChevronLeft, ChevronRight, MapPin, PanelLeftClose, PanelLeftOpen, Table2, X } from "lucide-react";
 import Icon from "../components/common/Icon";
-import { FrameBand, SlateRail, ViewFrame } from "../components/layout/Frame";
+import { FrameBand, ViewFrame, ViewsPanel } from "../components/layout/Frame";
 import InfoTip from "../components/common/InfoTip";
 
 // Data overview: a target operator's monthly production and activity for its whole company group (as in the reports
@@ -427,7 +427,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
       {((!data && loading) || itemLoading) && <div style={{ ...ui.muted, padding: 24 }}>Loading…</div>}
       {item && itemDetail && !shown.length && (
         <div style={s.noProduction}>
-          <StatTiles tiles={itemTiles(itemDetail)} />
+          <StatTiles segmented tiles={itemTiles(itemDetail)} />
           <div style={ui.statusLine}>No prod. for {itemName}.</div>
         </div>
       )}
@@ -480,7 +480,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
 
             {inStage && filterBar}
             <div style={s.stageBody}>
-              <StatTiles tiles={current.kpis} />
+              <StatTiles segmented tiles={current.kpis} />
 
               {!asTable && current.legend?.length > 0 && (
                 <div style={s.legend}>
@@ -502,26 +502,26 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
                 <span style={s.rangeText}>{monthLabel(months[0])} – {monthLabel(months[months.length - 1])}
                   <span style={s.rangeCount}> · {months.length} mo</span></span>
               </div>
-              {!phone && railOpen && (
-                <SlateRail floating style={s.rail} onKeyDown={e => { if (e.key === "Escape") setRailOpen(false); }}>
-                  {item && (
-                    <div style={s.item}>
-                      <div style={s.itemName}>{itemName}</div>
-                      <div style={s.itemSub}>{itemKind} · {itemDetail?.label || item.id}</div>
-                      <button type="button" style={{ ...ui.linkBtn, alignSelf: "flex-start" }} onClick={closeItem}>Back to {target}</button>
-                    </div>
-                  )}
-                  {!item && (  // the company group (when it isn't the operator's own name) over its BA codes
-                    <div style={s.whoText}>
-                      {group && <div style={s.whoGroup}>{group}</div>}
-                      <div>{codes} {codesLabel}</div>
-                    </div>
-                  )}
-                  <ViewList views={views.map(v => ({ key: v.key, label: v.label, ...v.rail }))} value={current.key}
-                    onChange={setView} />
-                </SlateRail>
-              )}
             </div>
+            {!phone && railOpen && (
+              <ViewsPanel style={s.rail} onKeyDown={e => { if (e.key === "Escape") setRailOpen(false); }}>
+                {item && (
+                  <div style={s.item}>
+                    <div style={s.itemName}>{itemName}</div>
+                    <div style={s.itemSub}>{itemKind} · {itemDetail?.label || item.id}</div>
+                    <button type="button" style={{ ...ui.linkBtn, alignSelf: "flex-start" }} onClick={closeItem}>Back to {target}</button>
+                  </div>
+                )}
+                {!item && (  // the company group (when it isn't the operator's own name) over its BA codes
+                  <div style={s.whoText}>
+                    {group && <div style={s.whoGroup}>{group}</div>}
+                    <div>{codes} {codesLabel}</div>
+                  </div>
+                )}
+                <ViewList views={views.map(v => ({ key: v.key, label: v.label, ...v.rail }))} value={current.key}
+                  onChange={setView} />
+              </ViewsPanel>
+            )}
           </ViewFrame>
         </div>
       )}
@@ -579,10 +579,8 @@ const s = {
           boxSizing: "border-box", display: "flex",
           flexDirection: "column", transition: "opacity 120ms" },
   bodyPhone: { padding: "12px 12px 20px", display: "flex", flexDirection: "column", gap: 12 },
-  // the views list over the stage's contents: a floating panel along its left edge
-  rail: { position: "absolute", top: 0, left: 0, bottom: 0, zIndex: 6, width: 288, boxSizing: "border-box",
-          display: "flex", flexDirection: "column", gap: 12, overflowY: "auto", padding: "12px 10px",
-          background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.float, boxShadow: C.shadowFloat },
+  // the views list: a drawer along the application's side (ViewsPanel places it), its contents in a column
+  rail: { display: "flex", flexDirection: "column", gap: 12, padding: "12px 10px" },
   stage: { flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 },
   // everything under the stage's head (the list floats over it)
   stageBody: { position: "relative", flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 },

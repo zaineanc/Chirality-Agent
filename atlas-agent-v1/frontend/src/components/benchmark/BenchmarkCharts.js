@@ -64,6 +64,27 @@ function Axes({ left, right, top, bottom, height, x, y, xTicks = NO_TICKS, yTick
   );
 }
 
+// A chart's x axis as its own strip that sticks to the bottom of the box scrolling the chart (the Benchmarks stage, a
+// Dashboard tile), so the scale stays in view while many rows scroll past (user: "make the axis pinned"). When the chart
+// fits, it sits right under the plot and looks the same as an axis drawn in the plot. Its background is the frame's, so
+// rows scrolling under it are hidden.
+//   left, right: the plot's edges; ticks: [{ px, label }]; minor: [px]; title: the axis title
+function PinnedXAxis({ width, left, right, ticks, minor, title }) {
+  return (
+    <svg width={width} height={XT} style={s.pinnedAxis} aria-hidden="true">
+      <line x1={left} x2={right} y1={0.5} y2={0.5} stroke={AXIS} />
+      {ticks.map(t => (
+        <g key={t.px}>
+          <line x1={t.px} x2={t.px} y1={0} y2={5} stroke={AXIS} />
+          <text x={t.px} y={TICK_LABEL} fill={C.muted} fontSize="11" textAnchor="middle">{t.label}</text>
+        </g>
+      ))}
+      {minor.map(px => <line key={`m${px}`} x1={px} x2={px} y1={0} y2={3} stroke={AXIS} />)}
+      {title && <text x={(left + right) / 2} y={XT - 5} textAnchor="middle" fontSize="11.5" fill={C.textSoft}>{title}</text>}
+    </svg>
+  );
+}
+
 // The subject's label (e.g. "Well 18.5") in blue over a dark edge, kept inside the chart
 function Tag({ x, y, width, children }) {
   // near either edge the label is anchored on that side so it stays inside
@@ -137,8 +158,7 @@ export function OperatorRanges({ rows, peer, format, unit, better, name, height:
   const low = Math.min(0, ...values), high = Math.max(...values);
   const scale = niceScale(low, high, tickCount(plotW, labelGap([format(low), format(high)])));
   const x = v => LABEL + ((clamp(v, scale.lo, scale.hi) - scale.lo) / (scale.hi - scale.lo)) * plotW;
-  const bottom = TOP + rows.length * ROW;
-  const height = bottom + XT;
+  const bottom = TOP + rows.length * ROW;  // the plot svg's height; the pinned x axis (XT) goes under it
   const bands = zones(peer, scale.lo, scale.hi, better);
   // behind the rows: the quartile zones (labelled where wide enough) for a ranked metric, else the peers' middle half
   let backdrop;
@@ -158,16 +178,10 @@ export function OperatorRanges({ rows, peer, format, unit, better, name, height:
   return (
     <div ref={ref} style={{ position: "relative" }} onPointerLeave={() => setHover(null)}>
       {width > 0 && (
-        <svg width={width} height={height} style={svgStyle} role="img" aria-label={`Operators' ${unit}: P10-P90, middle half and median, ranked`}>
+        <svg width={width} height={bottom} style={svgStyle} role="img" aria-label={`Operators' ${unit}: P10-P90, middle half and median, ranked`}>
           {backdrop}
-          {ticksOf(scale).map(t => (
-            <g key={t}>
-              <line x1={x(t)} x2={x(t)} y1={TOP} y2={bottom} stroke={GRID} />
-              <text x={x(t)} y={bottom + TICK_LABEL} fill={C.muted} fontSize="11" textAnchor="middle">{format(t)}</text>
-            </g>
-          ))}
-          <Axes left={LABEL} right={LABEL + plotW} top={TOP} bottom={bottom} height={height} x={xTitle} y={yTitle}
-            xTicks={tickMarks(scale, x)} />
+          {ticksOf(scale).map(t => <line key={t} x1={x(t)} x2={x(t)} y1={TOP} y2={bottom} stroke={GRID} />)}
+          <Axes left={LABEL} right={LABEL + plotW} top={TOP} bottom={bottom} height={bottom} y={yTitle} />
           <line x1={x(peer.p50)} x2={x(peer.p50)} y1={TOP} y2={bottom} stroke={TOTAL} strokeDasharray="4 3" />
           {rows.map(([raw, n, p25, med, p75, mine, pct, q, p10, p90], i) => {
             const label = rowLabel(raw, mine, name);
@@ -221,6 +235,10 @@ export function OperatorRanges({ rows, peer, format, unit, better, name, height:
             </g>
           )}
         </svg>
+      )}
+      {width > 0 && (
+        <PinnedXAxis width={width} left={LABEL} right={LABEL + plotW} title={xTitle}
+          ticks={ticksOf(scale).map(t => ({ px: x(t), label: format(t) }))} minor={minorTicksOf(scale).map(x)} />
       )}
       <Card at={hover} />
     </div>
@@ -625,6 +643,7 @@ export function CountBars({ rows, name, height: room, xTitle = "Wells", yTitle =
 }
 
 const s = {
+  pinnedAxis: { display: "block", position: "sticky", bottom: 0, background: C.plot },
   card: { position: "fixed", zIndex: 60, width: 252, background: C.surface, border: `1px solid ${C.line}`, borderRadius: 4,
           padding: "8px 10px", boxShadow: C.shadowFloat, pointerEvents: "none" },
   cardTitle: { fontSize: 13, fontWeight: 700, color: C.text, marginBottom: 2, overflowWrap: "anywhere" },
