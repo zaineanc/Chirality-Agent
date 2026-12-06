@@ -33,8 +33,9 @@ export function useThemeState() {
 }
 
 // A colour token's value right now ("var(--surface-panel)" → "#ffffff"), for what can't read CSS (three.js)
-export function cssColor(value) {
+export function cssColor(value, scope) {
   const m = /^var\((--[\w-]+)\)$/.exec(value || "");
   if (!m) return value;  // already a plain colour
-  return getComputedStyle(document.documentElement).getPropertyValue(m[1]).trim() || "#000000";
+  // read where it is drawn (`scope`, e.g. a window on the always-dark map page), else the page's theme
+  return getComputedStyle(scope || document.documentElement).getPropertyValue(m[1]).trim() || "#000000";
 }

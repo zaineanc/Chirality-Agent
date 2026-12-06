@@ -11,8 +11,8 @@ import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";
 // the account picked, each following the page's bar (operator, formation, field, years, well). A tile is
 // { metric, chart, x } or { chart: "league" } (the Ranking). A tile with no data in this group is left out but stays
 // saved. The page (pages/BenchmarkPage.js) loads and saves the tiles (/data/bench-dashboard).
-export const MAX_TILES = 6;
-export const LEAGUE_TILE = "league";
+const MAX_TILES = 6;
+const LEAGUE_TILE = "league";
 // the built-in default, also what Reset brings back
 export const DEFAULT_TILES = [
   { metric: "days_per_well", chart: "box" },

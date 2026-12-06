@@ -33,8 +33,3 @@ BC_NOT_BUILT = "Cancelled"  # a BCER facility permit never built: counts and the
 def by_column(metrics):
     """[(summary column, ActivityID, ProductIDs)]: the metrics as the summaries name them."""
     return [(column, activity, products) for column, _, activity, products in metrics]
-
-
-def by_label(metrics):
-    """[(report label, ActivityID, ProductIDs)]: the metrics as the report's evidence names them."""
-    return [(label, activity, products) for _, label, activity, products in metrics]

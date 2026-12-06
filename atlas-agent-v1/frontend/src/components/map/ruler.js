@@ -11,7 +11,7 @@ export function km([lon1, lat1], [lon2, lat2]) {
   return 2 * EARTH_KM * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-export function lengthText(k) {
+function lengthText(k) {
   if (k < 1) return `${Math.round(k * 1000)} m`;
   if (k < 10) return `${k.toFixed(2)} km`;
   if (k < 100) return `${k.toFixed(1)} km`;

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useDarkClass } from "./darkZone";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Download, Table2, X } from "lucide-react";
@@ -106,6 +107,7 @@ function cellValue(v) {
 // The file as a table in a window: a workbook's sheets as chips, the table with its search, filters and CSV export.
 // Esc, the close button or a click outside closes it.
 function TableWindow({ file, onClose }) {
+  const darkClass = useDarkClass();
   const [sheet, setSheet] = useState(null);  // null = the backend's first sheet
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -142,7 +144,7 @@ function TableWindow({ file, onClose }) {
   }
   const sheets = (data && data.sheets) || [];
   return createPortal(
-    <div style={s.backdrop} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div style={s.backdrop} className={darkClass} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={box} role="dialog" aria-modal="true" aria-label={file.title} tabIndex={-1} style={s.dialog}>
         <div style={s.dialogHead}>
           <div style={{ minWidth: 0 }}>

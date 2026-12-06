@@ -17,7 +17,7 @@ import { RATES, DAYS_PER_MONTH } from "../../utils/rate";
 // pipelines) has a chevron that opens them under it (remembered; nothing opens by itself) and, while folded, one
 // line saying what its options are set to. Status ticks have an "Only" shortcut per row; the facility marker key sits
 // behind its own toggle. The base map last.
-export const LAYERS = [
+const LAYERS = [
   ["wells", "Wells", { background: STATUS[0][2], borderRadius: "50%" }],
   ["facilities", "Facilities", { background: "transparent", border: `2px solid ${FACILITY_COLOUR}`, boxSizing: "border-box" }],
   ["incidents", "Incidents", { background: INCIDENT_COLOUR, borderRadius: "50%", border: "1.5px solid #fff",
@@ -38,7 +38,8 @@ const GROUPS = [["points", "Wells/fac.", ["wells", "facilities"]],
 const WITH_OPTIONS = ["wells", "facilities", "pipelines", "land_sales"];
 const NAME_LAYERS = [["wells", "Wells"], ["facilities", "Facilities"], ["pipelines", "Pipelines"]];
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
-const BASEMAPS = [["satellite", "Satellite"], ["dark", "Dark"], ["light", "Light"], ["none", "None"]];
+// no light base map: the map page is dark in both themes (user, 2026-12-04)
+const BASEMAPS = [["satellite", "Satellite"], ["dark", "Dark"], ["none", "None"]];
 // the production key's labels (boe/day) as the average month: each number × 365.25 / 12, to two figures
 const monthLabel = label => label.replace(/[\d.]+/g, n => {
   const v = Number(n) * DAYS_PER_MONTH;

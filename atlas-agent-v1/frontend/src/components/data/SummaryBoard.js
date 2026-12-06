@@ -88,7 +88,7 @@ export default function SummaryBoard({ ctx, height, products, wellRows, unit }) 
         <TopAssets wide={wide} stats={assets} source={ctx.assetRows} unit={unit} both={both}
           loading={ctx.areasLoading} />
         <RankPanel wide={wide} title="By area" noun="Area" stats={areaList} unit={unit} both={both}
-          loading={ctx.areasLoading} onOpen={ctx.showArea} />
+          loading={ctx.areasLoading} onOpen={ctx.showArea} allHref="#/areas" />
         <RankPanel wide={wide} title="By location" noun="Location" stats={places} unit={unit} both={both}
           loading={ctx.areasLoading} />
       </div>
@@ -248,6 +248,7 @@ function TopAssets({ wide, stats, source, unit, both, loading }) {
       <div style={s.head}>
         <h3 style={s.title}>Top assets</h3>
         <span style={s.note}>{stats.list.length}</span>
+        <a href="#/facilities" style={s.allLink}>All ›</a>
         <span style={s.spacer} />
         <label style={s.search}>
           <Icon as={Search} size={13} />
@@ -272,12 +273,14 @@ function TopAssets({ wide, stats, source, unit, both, loading }) {
   );
 }
 
-function RankPanel({ wide, title, noun, stats, unit, both, loading, onOpen }) {
+// allHref: the cross-operator page with every operator's rows (By area: the Areas page)
+function RankPanel({ wide, title, noun, stats, unit, both, loading, onOpen, allHref }) {
   return (
     <section style={styleIf(s.panel, wide, s.rankPanel)} aria-label={title}>
       <div style={s.head}>
         <h3 style={s.title}>{title}</h3>
         <span style={s.note}>{stats.list.length}</span>
+        {allHref && <a href={allHref} style={s.allLink}>All ›</a>}
       </div>
       <RankTable wide={wide} list={stats.list} unit={unit} both={both} noun={noun} loading={loading}
         onOpen={onOpen} />
@@ -360,6 +363,7 @@ const s = {
   title: { margin: 0, fontSize: 14, fontWeight: 600, color: C.text },
   note: { fontSize: 12, color: C.muted, fontVariantNumeric: "tabular-nums" },
   spacer: { flex: 1 },
+  allLink: { fontSize: 12, fontWeight: 500, color: C.link, textDecoration: "none" },
   legend: { display: "flex", flexWrap: "wrap", gap: "4px 14px", fontSize: 12, color: C.textSoft, flex: "none" },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6 },
   swatch: { width: 10, height: 10, borderRadius: 2, flex: "none" },

@@ -167,7 +167,7 @@ need a `RUN_LABELS` entry.
   links). Dark first (`useTheme` default); Inter Variable (`@fontsource-variable/inter`; the ATLAS wordmark keeps Barlow
   Semi Condensed, `BRAND_FONT`); `R` = 10 panels / floating, 6 controls / chips; sections, frames and tiles are bordered
   panels on a darker ground. Navigation: `layout/SideBar.js` (pages in `GROUPS`: Explore, Peers, Analysis, Output,
-  Reference; collapses to icons with Ctrl B, `atlas.nav.collapsed`; sets `--side-w`; a drawer on a phone) and
+  Reference; rests as icons and unfolds over the page on hover / focus; `--side-w` = the rail; a drawer on a phone) and
   `layout/CommandPalette.js` (Ctrl K: pages and operators). The top bar and SideBar are dark in both themes (`.nav-chrome`
   in tokens.css takes the dark tokens; the Map's own icon rail stays in the theme). Operators' chart views put the figures in a "Figures" panel
   beside the chart (`StatTiles` `FigureList`); Quarters / Outlook = chart panel + 320 px side panel.
@@ -1040,3 +1040,130 @@ need a `RUN_LABELS` entry.
   No Play split: production by formation isn't in the data (facility volumes).
   Still to do from the list: By Play, Compare / Print, then Well Rankings, Type Curves, Pads, Overlap, Screener, Plays,
   Charts builder, Monthly Brief, data-month picker, Sources calendar; new sources need the user's OK.
+- 2026-12-04: **Research pages, phase A** (user: BarrelTrace's sidebar; design `docs/superpowers/specs/2026-12-04-research-pages-design.md`,
+  on disk only; phases B Well Rankings / Type Curves / Pads, C Plays / Overlap / Screener, D Quarter Tracker / Outlook /
+  Charts not built). Sidebar groups (`constants/pages.js` `group`): **Research** Map, Operators, Snapshot, Areas, Facilities
+  (user: Map first, then Operators); **Analysis** Transfers, Incidents; **Peers** Benchmarks, Shared; the foot Exports, About
+  the data. Groups fold (`atlas.nav.folded`; a folded group still shows the open page). Shared data:
+  `app/pages/industry.py` (`production()` every operator's facility x month with company group names, `facilities()` facts:
+  label, asset type, area, township, wells; `targets_by_code()` = which operators link to the Operators page; cached per
+  build, warmed at start ~20 s with the Facilities / Areas boards). Pages (App's `fixed` list, ViewFrame + PageHeader band):
+  **Snapshot** (`/industry/snapshot`: province figures, 24-mo production by province, top 10, Movers, latest transfers,
+  next land sales), **Areas** (`/industry/areas`, `/industry/area`: every area ranked across operators; a row opens its
+  operators, chart and facilities, Map), **Facilities** (`/industry/facilities`, `/industry/facility`: ranked, asset-type
+  chips, search, 300 rows shown + CSV; a row opens figures, product chart, facts, Show on map). Operators' Summary links
+  "All ›" to Facilities and Areas. Also: Areas view's side panel = "Movers" (Top 5 chart on top, 380 px), `signedPct`
+  shows ">+999%" past 999, `asset_class` puts OIL SANDS under Thermal. Tests `test_industry.py`, `test_snapshot_page.py`,
+  `test_areas_page.py`, `test_facilities_page.py`. Checked on the DB copy: 387 pass (only the data-age test fails), every
+  page dark / light 1500 px and 400 px, no overflow or console errors.
+- 2026-12-04: **Land Sales page, the first Activity page** (plan for the group: the research pages design doc, "Activity").
+  Sidebar group **Activity** (between Research and Analysis; Drilling, Flaring, Water, Inactive Wells, Gas Flows, Pipelines
+  join it when built). `#/land-sales` (`pages/LandSalesPage.js`, `components/landsales/`; backend
+  `app/pages/land_sales_page.py`, routes `/industry/land-sales?province`, `/industry/land-sale?province&key`): a sale =
+  a province's parcels with one sale date (AB, BC) or one month (SK: dispositions' issue dates), from 2024-01; figures =
+  the 12 months to the latest sale held (sold parcels, bonus, avg $/ha, ha) + the next sale; By month (Bonus / ha / $/ha,
+  columns per province); Buyers (12 mo, a joint bid split by its shares, `buyer_shares`; a row = Home's land layer
+  filtered to the buyer, Layers open); Sales (offered first, then newest; a row = its parcels, Map = Home's land layer on
+  the sale's period with its largest parcel picked). Home's `mapRequest.land = { period, buyer }` turns the layer on;
+  a `land_sale` pick skips `revealPick`. Snapshot's Land sales link now "All ›" to this page; AreaDetail exports `Fill`.
+  Tests in `test_land_sales.py` (2). Checked on the DB copy: 109 sales, 174 buyers in 12 mo, API ~0.4 s; 1500 / 1280 /
+  400 px both themes, no overflow or console errors.
+- 2026-12-04: **Operator logos** (user: "add the company logos"; picked a logo service for the top operators, shown
+  beside names everywhere). `reference/operator_logos.json` = 61 company group names → their website domain (each
+  checked by fetching the site; Suncor, Imperial, CNOOC, TAQA, Teine, Headwater and others blocked the check, so not
+  listed). `backend/app/pages/logos.py`: `python -m backend.app.pages.logos [--force]` (by hand, not in the update)
+  fetches each site's icon (apple-touch-icon / largest `icon` link, else Google's s2 favicon at 128 px), trims
+  transparent padding to a square (`_trim`), skips icons showing on under 3 % of it (`MIN_VISIBLE`), into `logos/`
+  beside the SQLite file with `index.json` (matching key → file; `key()` = capitals, & → AND, suffixes dropped). Routes
+  `GET /logos`, `GET /logos/file/{name}` (plain names only, cached a day). Frontend `utils/logos.js` (`logoKey` = the
+  backend's `key()`: keep in step; `useLogos` loads once; `logoFor` = exact key, else the longest key starting the other
+  at a word break when the shorter has 2+ words) and `components/common/OperatorLogo.js` (the logo on a `--logo-tile`
+  tile, else initials; initials only in the guided demo). Shown in RankedTable / Snapshot names, Facilities' operator
+  cell, Pinned operators, the Ctrl K palette and beside the picked operator in `OperatorSelect` (Operators, Incidents,
+  Transfers, Shared). DB copy: 56 logos; no logo for Ovintiv, Orlen, PetroChina, Rockpoint (none found). Logos are the
+  companies' trademarks: internal use. Test `tests/test_logos.py`. The real data folder needs the fetch run once.
+- 2026-12-04: **Front page's top bar always dark** (`nav-chrome` on LandingPage's header) and **the sidebar overlays**
+  (user): on a desktop SideBar rests as the 60 px icon rail and the page always starts after it (`--side-w` 60 px);
+  Expand / Ctrl B opens the 216 px list over the page with the float shadow (z 32, over the top bar's corner), folded
+  back by a page or pinned-operator pick, Esc or a click outside. Not remembered (`atlas.nav.collapsed` no longer read).
+- 2026-12-04: **Front page rebuilt around screen recordings** (user; rhythm after barreltrace.ca, inspiration only).
+  `pages/LandingPage.js`: a two-beat headline ("Western Canada's oil and gas data. Sorted by operator.") + Sign in /
+  What's in Atlas, then the **tour** video in an app window (Map, Operators Summary, Snapshot, Areas, Benchmarks,
+  Shared), a one-line "Data from" sources row, two video sections side by side with words (**wells**: Filters →
+  Canadian Natural, Montney, Top 10 → table → WA 42708 → Details → More details; **shared**: Shared → Assets → licence
+  42708 → its file → Map → Files tab → Table), four pages as stills in a 2 × 2 grid (Operators, Snapshot, Benchmarks,
+  Transfers), then More / Chirality Research / Sign in / footer as before (footer Atlas links scroll to the sections).
+  Under the tour and the shared clip, one line: "Demo footage. The shared file shown is sample data, not a file shared
+  by Canadian Natural Resources." `components/landing/DemoVideo.js`: muted, looping, inline, poster = first frame, plays
+  only while on screen, poster `<img>` alone with reduced motion. FeatureCarousel.js and its global.css rules removed
+  (with a duplicated copy of the old landing / carousel rules). Files in `public/landing/`: `clip-{tour,wells,shared}`
+  .webm (VP8: no ffmpeg on the machine, so Playwright's bundled one; 34 / 25 / 21 s, 2.1 / 1.9 / 1.9 MB) + .jpg
+  posters (dark theme), stills `{app,operators,snapshot,benchmarks,transfers}-{light,dark}.jpg` retaken 1600 × 1000
+  (app / AppBackdrop on the sign-in page still use app, operators, benchmarks, transfers); `map-*` removed. The
+  **mock file** lives only in the DB copy's shared store: "Completion summary (sample)",
+  `SAMPLE_completion_summary_WA42708.csv` (47 synthetic stages, a "# SYNTHETIC SAMPLE DATA" first line), approved,
+  public, on WA 42708 (CNRL HZ FIREWEED), organization set to Canadian Natural (mock: true). Recording rules used:
+  sign-in behind a cover and trimmed off, the operator picker's list hidden until a name is typed, target-only operator
+  links (Snapshot, Areas, Facilities colour target-list names as links) drawn as plain text while recording, waits for
+  data cut out; scripts in the session scratchpad (`lp_rec.py`, `lp_encode.py`, `lp_stills.py`). Footage predates the
+  60 px icon-rail sidebar and the new logo: retake after the logo is picked. Checked: eslint, `CI=true` build, Edge at
+  1400 light / dark and 400 px (no overflow, no console errors, videos play and pause off screen, posters only with
+  reduced motion, sign-in backdrop images load), stills of every clip looked at.
+- 2026-12-04: **Sidebar edge arrow** (user): a round 24 px button on SideBar's right edge, halfway down
+  (`s.edge`, global.css `.side-bar-edge`): › expands, ‹ collapses (same as the foot's Expand / Collapse, Ctrl B).
+- 2026-12-04: **Sidebar name popups** (user): while SideBar is icons only, hovering or focusing an icon (pages, the mark,
+  Expand) shows its name in a small floating box beside it (`tip` state, `s.tip`, `position: fixed` because the list's
+  scroll box clips overflow; role tooltip); the edge arrow always shows "Expand / Collapse (Ctrl B)". Replaces the
+  native `title` tips there.
+- 2026-12-04: **Areas page: By Areas | Operators** (user: "a leaderboard of operators by areas they operate across all
+  provinces"; the existing Areas page took it rather than a second "Areas" tab). `components/areas/OperatorBoard.js`
+  from the same `/industry/areas` answer (no new route): `rankOperators` = each operator's areas producing in their
+  province's latest month, Leads (areas where it is the largest producer), provinces, production summed (each province
+  at its own latest month), share, top area; ranked by areas then production (headers sort). A row opens
+  `OperatorAreas` (its areas: own rate, share of the operator, share of the area, place "n of m", the area's total; a
+  row opens the area, whose Back returns there). Remembered `atlas.areas.by`. DB copy: 478 operators, 51 in 2+
+  provinces; Canadian Natural first (361 areas, leads 200).
+- 2026-12-04: **Map page always dark** (user): HomePage's wrapper carries `nav-chrome` (tokens.css's dark colours) and
+  provides `DarkZone` (`components/map/darkZone.js`); MoreDetails, WellFiles' table window, Well3DView and InfoTip put
+  `nav-chrome` on their portal root inside it (`useDarkClass`), so they follow the theme elsewhere (Shared). No Light
+  base map (LayerRail; a remembered "light" becomes "dark"). `cssColor(value, scope)` reads a token where it is drawn
+  (the 3D scene's background).
+- 2026-12-04: **Sidebar unfolds on hover** (user, replacing the edge arrow, the foot's Expand / Collapse, Ctrl B and the
+  name popups): pointer over the rail (120 ms) or keyboard focus in it unfolds the list over the page; leaving (250 ms)
+  or Esc / a click outside folds it (`OPEN_MS`, `CLOSE_MS`).
+- 2026-12-04: **Well Rankings page** (user; Research, after Facilities, icon Trophy, `#/well-rankings`):
+  `app/pages/well_rankings.py` on the map cache: producing wells (boe_day > 0, status not "injection": the producing
+  injection wells are gas storage, Aitken Creek / Carrot Creek / Wayne-Rosedale, which topped the list) ranked by the
+  12-mo average rate (the map's Rate), in the province / formation / field picked (options cascade, with counts; a well
+  in several formations counts in each); figures wells, total, P50, top 10 share; the top `LIMIT` 1000 rows (or the
+  search's matches over well, name, licence, operator, keeping their rank) with operator (+ target link), formation
+  (picked, else own, else first listed: BC / SK), field, status, 12-mo and latest-month rate (each province's last
+  reported month), liquids % of the 12 months' boe, 12-mo boe. Route `GET /industry/well-rankings`; page
+  `pages/WellRankingsPage.js` (Province chips, Formation / Field SearchSelect, Daily / Monthly, search; a row = the
+  well on the map). Tests `tests/test_well_rankings.py`. DB copy: 190,550 wells, ~0.7 s (search ~1.6 s); top Cenovus
+  Hardy / Fisher thermal and Ovintiv Heritage Montney wells.
+- 2026-12-04: **Subtle motion** (user: "smooth out some animations ... the side navbar ... sliding out, not popping out
+  immediately"). SideBar's width eases open / shut (`transition` on `s.bar` with `--motion-slide` 200 ms, overflow hidden
+  so labels are revealed as it widens); pages fade up 6 px on a switch (App.js wraps the non-home page in
+  `<div className="page-enter">`, `display: contents`, so layouts are untouched); dialogs, listboxes and menus pop in
+  (140 ms); the map's side panel slides in from the left, the phone sheet up. All in global.css (end of file), using the
+  `translate` property so `transform` positions stay put; none with prefers-reduced-motion (`--motion-slide` 0 ms).
+- 2026-12-04: **Chemicals page like the Operators page; a bigger More details window** (user). The well window is
+  1560 × 960 (was 1180 × 760; Compare's stays compact). `WellChemicals.js`: job chips, a segmented `StatTiles` strip
+  (figures with no value left out; the date tile `wide`, a new StatTiles tile option), then an **Ingredients** panel
+  (PanelHead + row count, purpose chips, the table) beside a 320 px **Additives** panel (the pie, then Products /
+  Suppliers / Ingredients / Trade secret rows, `FigureList`); the section is `bare` (MoreDetails' `Sections` draws no box
+  round it). Fixed: tokens made from other tokens (`--band`, `--on-band`, `--plot`, `--frame-edge`) are declared on
+  `.nav-chrome` too, else the always-dark map kept light mode's white table headers. Found, not fixed (a source change,
+  offered): 295 of 6,821 BC frac jobs list every ingredient twice in `frac_chemicals`, doubling their % of fluid.
+- 2026-12-05: **Code clean-up** (user: "remove all bloated code, unused code and unnecessary code"). Removed: unimported
+  `HorizonBackdrop.js` (+ the `--horizon-*` tokens) and `SectionNav.js`; routes the app no longer calls (`/data/areas`,
+  `/data/assets` (the Summary reads `/data/breakdowns`), `/sharing/operators` + `sharing.operators()`) and their client
+  calls; `views.areaMonthly`, `format.toHeader` / `shortDateTime`, the report's unused `.markdown-content` CSS; Python
+  `metrics.by_label`, `provinces.province_name`, `petrinex_reference.report_url`, `petrinex_volumes.CITATION_URL`,
+  `conformed.incident_rows`, and unused imports / variables (pyflakes); ~20 exports used only in their own file are plain
+  module code now. global.css held a whole block twice and two Frames blocks (the older, later one overriding the panel
+  look's): merged into one block holding the values that applied, so nothing moved (computed styles of every element
+  compared before / after on 9 pages, 2 themes, desktop and phone). test_gold now tests `/data/breakdowns`. Checked:
+  395 tests pass (only the data-age test fails), eslint and build clean. Kept on purpose: pytest fixture imports,
+  `update_log`'s `get_engine` (noqa), the `pyodbc` probe, test-only helpers in the sources.

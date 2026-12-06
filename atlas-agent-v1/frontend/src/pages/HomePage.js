@@ -18,7 +18,7 @@ import { namedRows } from "../utils/rows";
 import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapGrid, getLandSaleProvinces, getLandSales, getMapStep, postMapSelection, postMapCompareArea, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
 import { STATUS, OPERATOR_COLOURS, OPERATOR_SHAPES, FACILITY_STATUS, PIPELINE_STATUS, LAND_SALE_PERIODS } from "../constants/map";
 import { C, ui, styleIf } from "../styles/theme";
-import { useTheme } from "../hooks/useTheme";
+import { DarkZone } from "../components/map/darkZone";
 import { BookOpen, Database, GitCompareArrows, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
 import { DEMO_LICENCE } from "../demo/steps";
 import SideNav from "../components/home/SideNav";
@@ -205,11 +205,10 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
   const [exporting, setExporting] = useState(false);
   const [flyTo, setFlyTo] = useState(null);
   const [basemap, setBasemap] = useRemembered("atlas.map.basemap", FIRST_BASEMAP);
-  // a drawn base map follows the theme (dark map in the dark theme, light map in the light one); satellite and none stay
-  const { theme } = useTheme();
+  // the map page is dark in both themes: a light base map remembered from before becomes the dark one
   useEffect(() => {
-    if ((basemap === "dark" || basemap === "light") && basemap !== theme) setBasemap(theme);
-  }, [theme]);  // eslint-disable-line react-hooks/exhaustive-deps
+    if (basemap === "light") setBasemap("dark");
+  }, [basemap]);  // eslint-disable-line react-hooks/exhaustive-deps
   // production per day (average) or per month, everywhere on Home: hover, Details, Selection, table, key, More details
   const [rate, setRate] = useRemembered("atlas.more.rate", "day");
   // the operator's name under wells and facilities and along pipelines when zoomed in, each switched in Layers
@@ -427,9 +426,15 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
       setField(null);
       pendingField.current = mapRequest.area || null;
     }
-    const p = mapRequest.pick;  // a well, facility or pipeline from another page: shown, picked, flown to, Details open
+    const landAsk = mapRequest.land;  // from the Land Sales page: the land layer on, with its period and buyer
+    if (landAsk) {
+      setShow(prev => ({ ...prev, land_sales: true }));
+      if (landAsk.period) setLandPeriod(landAsk.period);
+      setLandBuyer(landAsk.buyer || "");
+    }
+    const p = mapRequest.pick;  // a well, facility, pipeline or land parcel from another page: shown, picked, flown to, Details open
     if (p) {
-      revealPick(p);
+      if (p.kind !== "land_sale") revealPick(p);  // a parcel's layer is turned on above
       setPicked({ kind: p.kind, id: p.id });
       // the map frames the operator once its summary arrives: fly after that, or now when nothing changes
       let place = null;
@@ -437,7 +442,8 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
       if (same && !formation && !field && !mapRequest.formation) setFlyTo(place);
       else pendingFly.current = place;
       openPanel("details");
-    } else if (!phone) setPanel("filters");
+    } else if (landAsk) openPanel("layers");  // the land layer's period and Buyer search
+    else if (!phone) setPanel("filters");
   }, [mapRequest?.at]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {  // after the formation and field asked for are set: each re-frames the map
     if (!summary || !pendingFly.current || pendingFormation.current || pendingField.current) return;
@@ -1074,23 +1080,28 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
     const data = items.findIndex(i => i.key === "status");
     const phoneItems = [...items.slice(0, data), { key: "table", label: "Table", icon: Table2 }, ...items.slice(data)];
     return (
-      <div className="home-page home-phone">
-        <div className="home-map">{map}</div>
-        <SideNav compact items={phoneItems} footer={demoButton} active={sheet} onActive={setSheet}
-          panels={{ ...panels, table: <MapTable {...tableProps} docked={false} /> }} />
-        {moreWindow}
-      </div>
+      <DarkZone.Provider value={true}>
+        <div className="home-page home-phone nav-chrome">
+          <div className="home-map">{map}</div>
+          <SideNav compact items={phoneItems} footer={demoButton} active={sheet} onActive={setSheet}
+            panels={{ ...panels, table: <MapTable {...tableProps} docked={false} /> }} />
+          {moreWindow}
+        </div>
+      </DarkZone.Provider>
     );
   }
-  let pageClass = "home-page";
-  if (tableOpen) pageClass = "home-page table-open";
+  // dark in both themes (nav-chrome = tokens.css's dark colours; DarkZone darkens the windows it opens in portals)
+  let pageClass = "home-page nav-chrome";
+  if (tableOpen) pageClass = "home-page nav-chrome table-open";
   return (
-    <div className={pageClass} style={{ "--table-h": `${tableHeight}px` }}>
-      <div className="home-map">{map}</div>
-      <SideNav items={items} footer={demoButton} active={panel} onActive={setPanel} panels={panels} />
-      <MapTable {...tableProps} open={tableOpen} onOpen={setTableOpen} height={tableHeight} onHeight={setTableHeight} />
-      {moreWindow}
-    </div>
+    <DarkZone.Provider value={true}>
+      <div className={pageClass} style={{ "--table-h": `${tableHeight}px` }}>
+        <div className="home-map">{map}</div>
+        <SideNav items={items} footer={demoButton} active={panel} onActive={setPanel} panels={panels} />
+        <MapTable {...tableProps} open={tableOpen} onOpen={setTableOpen} height={tableHeight} onHeight={setTableHeight} />
+        {moreWindow}
+      </div>
+    </DarkZone.Provider>
   );
 }
 

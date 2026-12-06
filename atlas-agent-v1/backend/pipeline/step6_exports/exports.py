@@ -8,7 +8,7 @@ from sqlalchemy import select
 from ...db import volume_store as VS
 from ...db import (volumes, facility_volumes, volume_facilities, facility_operator_history, petrinex_facilities,
                    bc_facilities, well_infrastructure, bc_well_locations, facility_transfers, incident_events,
-                   company_links, ghgrp_emissions, federal_grants, operator_summary, target_monthly)
+                   ghgrp_emissions, federal_grants, operator_summary, target_monthly)
 from ...core.metrics import VOLUMES, EMISSIONS, BBL_PER_M3, BOE_PER_10E3M3_GAS
 from ...core.provinces import code_province
 from ..step4_summaries import operator_summary as S

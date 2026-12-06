@@ -12,6 +12,7 @@
   --surface-panel: #ffffff;    /* panels, cards, charts, tables, dialogs, menus */
   --surface-raised: #eef1f5;   /* picked rows, hovered rows, table headers */
   --surface-input: #ffffff;    /* text fields and selects */
+  --logo-tile: #ffffff;        /* behind an operator logo (logos are drawn for white) */
   --float: rgba(255, 255, 255, 0.94);  /* panels floating over the map */
   --rail: rgba(255, 255, 255, 0.94);    /* Home's side rail and phone tab bar */
   --scrim: rgba(17, 24, 39, 0.45);     /* behind a dialog */
@@ -72,18 +73,13 @@
   --company-logo: invert(1) brightness(0.25);
   --map-icon: none;               /* MapLibre's own control icons (dark artwork) */
   --hover-brightness: 0.94;       /* a hovered button darkens a little on light */
-  /* the sign-in backdrop: a horizon across BC, AB and SK (components/common/HorizonBackdrop.js), paler with distance */
-  --horizon-sky: #e7ebef;
-  --horizon-far: #d6dce3;
-  --horizon-mid: #c6ced7;
-  --horizon-hills: #b6bfc9;
-  --horizon-near: #a5afba;
-  --horizon-detail: rgba(21, 25, 30, 0.42);
 }
 
 /* The frames' colours (components/layout/Frame.js): since 2026-12-04 (the panel dashboard look, user) a frame is a
    panel, its title row on the panel itself and its edge a hairline, in both themes. */
-:root {
+/* Declared on .nav-chrome too: a token made from another is worked out where it is declared, so without this the
+   always-dark map (HomePage's nav-chrome) kept the light theme's white table headers. */
+:root, .nav-chrome {
   --band: var(--surface-panel);   /* a frame's title row and a table's header row */
   --on-band: var(--muted);
   --plot: var(--surface-panel);   /* inside a frame */
@@ -99,6 +95,7 @@
   --surface-panel: #151a22;
   --surface-raised: #1d2430;
   --surface-input: #1a202a;
+  --logo-tile: #e9edf2;
   --float: rgba(21, 26, 34, 0.94);
   --rail: rgba(14, 17, 23, 0.94);
   --scrim: rgba(4, 6, 10, 0.7);
@@ -152,10 +149,4 @@
   --company-logo: none;
   --map-icon: invert(0.9);
   --hover-brightness: 1.15;
-  --horizon-sky: #20252b;
-  --horizon-far: #262c33;
-  --horizon-mid: #2c333b;
-  --horizon-hills: #333a43;
-  --horizon-near: #3a424c;
-  --horizon-detail: rgba(236, 238, 240, 0.32);
 }

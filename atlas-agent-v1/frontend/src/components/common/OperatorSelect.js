@@ -3,6 +3,7 @@ import { sortedTargets } from "../../utils/targets";
 import { C, ui } from "../../styles/theme";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Icon from "./Icon";
+import OperatorLogo from "./OperatorLogo";
 
 // The operator dropdown of the Data overview, Incidents and Acquisitions pages: the target list A–Z ("All operators"
 // first when `all`), with ‹ › to step to the previous / next operator. value = a target's name ("" = All operators).
@@ -37,6 +38,7 @@ export default function OperatorSelect({ targets, value, onChange, all = false, 
       {!inline && <span className={labelClassName} style={ui.label}>Operator</span>}
       <span style={s.row}>
         {arrow(-1, "Previous operator")}
+        {value && <OperatorLogo name={value} size={22} />}
         <select style={selectStyle} value={value} onChange={e => onChange(e.target.value)} aria-label="Operator">
           {all && <option value="">All</option>}
           {names.filter(Boolean).map(n => <option key={n} value={n}>{n}</option>)}

@@ -20,7 +20,6 @@ from ...core.progress import progress
 # records tell an update what is missing, and recent months are refreshed because operators amend volumes afterwards.
 
 URL = "https://www.petrinex.gov.ab.ca/publicdata/API/Files/{province}/Vol/{month}/CSV"
-CITATION_URL = "https://www.petrinex.ca/PD/Pages/default.aspx"
 FIRST_MONTH = "2022-01"  # earliest month Petrinex publishes
 REFRESH_MONTHS = 12      # most amendments land within a year
 DOWNLOAD_ATTEMPTS = 2

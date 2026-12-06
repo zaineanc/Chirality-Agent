@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useId } from "react";
+import { useDarkClass } from "../map/darkZone";
 import { createPortal } from "react-dom";
 import { C } from "../../styles/theme";
 
@@ -16,6 +17,7 @@ export default function InfoTip({ children, label = "More information" }) {
   const tipRef = useRef(null);
   const closing = useRef(null);
   const id = useId();
+  const darkClass = useDarkClass();  // dark on the map page whatever the theme
 
   const show = () => {
     clearTimeout(closing.current);
@@ -82,7 +84,7 @@ export default function InfoTip({ children, label = "More information" }) {
         </svg>
       </button>
       {open && createPortal(
-        <span ref={tipRef} role="tooltip" id={id} className="info-tip" style={{ ...s.tip, ...at }}
+        <span ref={tipRef} role="tooltip" id={id} className={["info-tip", darkClass].filter(Boolean).join(" ")} style={{ ...s.tip, ...at }}
           onMouseEnter={show} onMouseLeave={hideSoon}>
           <span style={s.box}>{children}</span>
         </span>,

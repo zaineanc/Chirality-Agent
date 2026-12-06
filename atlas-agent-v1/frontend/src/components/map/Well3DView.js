@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useDarkClass } from "./darkZone";
 import { createPortal } from "react-dom";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -47,6 +48,7 @@ const STAGE_VIEW_M = 420;  // the stage camera's distance from one picked stage
 
 // tabRequest: a tab to show (the guided demo moves through them)
 export default function Well3DView({ id, name, onClose, tabRequest }) {
+  const darkClass = useDarkClass();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [curve, setCurve] = useState("Gamma");
@@ -145,7 +147,10 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
     setTab("3d");
   };
   // the scene's background follows the theme (the render loop draws it on the next frame)
-  useEffect(() => { if (sceneRef.current) sceneRef.current.background = new THREE.Color(cssColor(C.bg)); }, [theme]);
+  // read inside the window, which is dark on the map page whatever the theme
+  useEffect(() => {
+    if (sceneRef.current) sceneRef.current.background = new THREE.Color(cssColor(C.bg, mount.current));
+  }, [theme]);
   // what the scene shows for the step: re-applied when the step, the filter or the scene changes
   useEffect(() => {
     // the stages pumped before the current one (only Completion has an order to pump in)
@@ -158,7 +163,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
     if (!data || !mount.current || tab !== "3d") return undefined;
     const el = mount.current;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(cssColor(C.bg));
+    scene.background = new THREE.Color(cssColor(C.bg, el));
     sceneRef.current = scene;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -548,7 +553,7 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
     if (data.formations.some(f => !f.rock?.code)) rockKey.push(["", ["Not described", NOT_DESCRIBED]]);
   }
   return createPortal(
-    <div style={s.backdrop} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div style={s.backdrop} className={darkClass} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label={`3D well view: ${name || id}`} style={s.dialog}>
         <div style={s.head}>
           <div style={{ minWidth: 0 }}>

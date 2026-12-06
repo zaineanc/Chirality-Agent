@@ -13,6 +13,11 @@ import IncidentsPage from "./pages/IncidentsPage";
 import AcquisitionsPage from "./pages/AcquisitionsPage";
 import SourceInfo from "./pages/SourceInfo";
 import ExportsPage from "./pages/ExportsPage";
+import SnapshotPage from "./pages/SnapshotPage";
+import AreasPage from "./pages/AreasPage";
+import FacilitiesPage from "./pages/FacilitiesPage";
+import WellRankingsPage from "./pages/WellRankingsPage";
+import LandSalesPage from "./pages/LandSalesPage";
 import usePage from "./hooks/usePage";
 import useStatus from "./hooks/useStatus";
 import useJob from "./hooks/useJob";
@@ -163,7 +168,8 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   const benchStatus = React.useMemo(() => scopeStatus(statusState.status, account), [statusState.status, account]);
   // The Data overview and Sources fill the window and never scroll on a wide screen (their panels scroll inside); on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
-  const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents", "shared", "exports"].includes(page) && !phone;
+  const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents", "shared", "exports", "snapshot", "areas",
+                 "facilities", "land-sales", "well-rankings"].includes(page) && !phone;
   // The update log: reloaded when an update job finishes here (and every two minutes, for updates run in the terminal);
   // a newer update than the one the app opened with shows a toast; the bell's dot until the user looks
   const updates = useUpdates();
@@ -245,6 +251,8 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
         </div>
         {page !== "home" && (
           <ErrorBoundary key={page}>
+            {/* a fresh box per page (display: contents, so the layout is unchanged): its pages fade in (global.css) */}
+            <div className="page-enter">
             {page === "data" && <DataPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap}
               demoTarget={demo?.operator || operatorPick?.name} />}
             {page === "shared" && <SharedPage account={account} operators={status?.target_operators} onShowOnMap={showOnMap} />}
@@ -253,7 +261,17 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
             {page === "incidents" && <IncidentsPage status={status} dataVersion={dataVersion} />}
             {page === "acquisitions" && <AcquisitionsPage status={status} dataVersion={dataVersion} />}
             {page === "exports" && <ExportsPage dataVersion={dataVersion} />}
+            {page === "snapshot" && <SnapshotPage status={status} dataVersion={dataVersion} onOperator={openOperator}
+              onShowOnMap={showOnMap} />}
+            {page === "areas" && <AreasPage status={status} dataVersion={dataVersion} onOperator={openOperator}
+              onShowOnMap={showOnMap} />}
+            {page === "land-sales" && <LandSalesPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} />}
+            {page === "facilities" && <FacilitiesPage status={status} dataVersion={dataVersion} onOperator={openOperator}
+              onShowOnMap={showOnMap} />}
+            {page === "well-rankings" && <WellRankingsPage status={status} dataVersion={dataVersion} onOperator={openOperator}
+              onShowOnMap={showOnMap} />}
             {page === "source-info" && <SourceInfo status={status} updates={updates} jobState={jobState} />}
+            </div>
           </ErrorBoundary>
         )}
       </main>

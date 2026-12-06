@@ -6,17 +6,17 @@ import { whole, signed, signedPct, pctChange, changeColor, changeGlyph, BLUE, OR
 
 // The Operators page's Areas view (BarrelTrace's area pages as the model, user 2026-12-04): every area the operator
 // produced from (Alberta field, Saskatchewan pool, else township-range; from facility volumes) ranked by its latest
-// month, with a sparkline over up to 24 months, MoM, YoY, its share and its reporting facilities; beside it, What moved
+// month, with a sparkline over up to 24 months, MoM, YoY, its share and its reporting facilities; beside it, Movers
 // (the largest gains and declines against the same month a year earlier) and the top 5 areas over the months shown.
 
 const SPARK_MONTHS = 24;
-const MOVERS = 5;   // gains and declines listed in What moved
+const MOVERS = 5;   // gains and declines listed in Movers
 const TOP_LINES = 5;
 const TOP_COLOURS = [BLUE, ORANGE, AQUA, "var(--series-4)", "var(--series-5)"];  // as the Areas pie had them
 
 // Each area's months up to the last one shown (`end`, an index into rows): its latest rate, the month before, the same
 // month a year earlier, a sparkline over up to 24 months, the facilities reporting in the latest month; plus the
-// months shown, for the top 5 chart. rows: the page's months (with their days); areaRows: /data/areas ({ areas, rows:
+// months shown, for the top 5 chart. rows: the page's months (with their days); areaRows: /data/breakdowns' area split ({ areas, rows:
 // [month, province, area index, boe in the month, facilities] }). Rates: avg boe/d (the month's boe ÷ its days) or boe/mo.
 export function areaStats(areaRows, rows, end, startAt, province, rate) {
   if (!areaRows || !rows.length) return { list: [], total: 0 };
@@ -153,11 +153,13 @@ export default function AreasBoard({ stats, unit, height, both, onOpen, noun = "
           </table>
         </div>
       </section>
-      <aside style={styleIf(s.panel, wide, s.sidePanel)} aria-label="What moved">
-        <h3 style={s.title}>What moved <span style={s.titleNote}>YoY · {unit}</span></h3>
-        <Movers label="Gains" items={stats.gains} />
-        <Movers label="Declines" items={stats.declines} />
+      <aside style={styleIf(s.panel, wide, s.sidePanel)} aria-label="Movers">
         {stats.months.length > 1 && <TopAreas stats={stats} unit={unit} fixed={!wide} both={both} />}
+        <h3 style={s.title}>Movers <span style={s.titleNote}>YoY · {unit}</span></h3>
+        <div style={styleIf(s.moversList, wide, s.moversScroll)}>
+          <Movers label="Gains" items={stats.gains} />
+          <Movers label="Declines" items={stats.declines} />
+        </div>
       </aside>
     </div>
   );
@@ -266,7 +268,7 @@ const s = {
   panel: { display: "flex", flexDirection: "column", gap: 8, minWidth: 0, padding: "14px 16px", background: C.surface,
            border: `1px solid ${C.line}`, borderRadius: R.panel },
   tablePanel: { flex: 1, minHeight: 0 },
-  sidePanel: { flex: "0 0 320px", minHeight: 0, overflow: "hidden" },
+  sidePanel: { flex: "0 0 380px", minHeight: 0, overflow: "hidden" },
   title: { margin: 0, fontSize: 14, fontWeight: 600, color: C.text },
   titleNote: { fontSize: 12, fontWeight: 400, color: C.muted, marginLeft: 6 },
   tableWrap: { overflowX: "auto", minWidth: 0 },
@@ -299,8 +301,12 @@ const s = {
   moverName: { color: C.textSoft, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   moverDelta: { fontWeight: 600, textAlign: "right", fontVariantNumeric: "tabular-nums" },
   moverPct: { textAlign: "right", fontVariantNumeric: "tabular-nums" },
-  top: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 4, overflow: "hidden" },
-  topPhone: { display: "flex", flexDirection: "column", gap: 4, paddingTop: 8, borderTop: `1px solid ${C.line}` },
+  // the top 5 chart first, with half the panel (user: its tip was cut off at the foot), then the movers under a rule
+  top: { flex: "0 0 50%", minHeight: 0, display: "flex", flexDirection: "column", gap: 4,
+         paddingBottom: 8, borderBottom: `1px solid ${C.line}` },
+  topPhone: { display: "flex", flexDirection: "column", gap: 4, paddingBottom: 8, borderBottom: `1px solid ${C.line}` },
+  moversList: { display: "flex", flexDirection: "column", gap: 8 },
+  moversScroll: { flex: 1, minHeight: 0, overflowY: "auto" },
   topKeys: { display: "flex", flexWrap: "wrap", gap: "2px 10px" },
   topKey: { display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: C.textSoft, whiteSpace: "nowrap" },
   swatch: { width: 8, height: 8, borderRadius: 2, flex: "none" },

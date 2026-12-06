@@ -6,7 +6,7 @@ import { C } from "../../styles/theme";
 // crosshair to the nearest month, marks every line there and lists every series. Text never takes a series colour.
 //   months: ["2022-01", ...]; series: [{ key, label, color, values: [number per month], dashed? (an estimate) }]
 //   bands: [{ key, color, low: [...], high: [...] }]: a shaded range under the lines (e.g. an outlook's P90-P10)
-export const SURFACE = C.surface;           // the panel the charts sit on: the series colours clear 3:1 on it
+const SURFACE = C.surface;           // the panel the charts sit on: the series colours clear 3:1 on it
 export const GRID = C.grid;                // hairline gridlines, one step off the surface
 const AXIS = C.axis;
 export const ZERO = C.zero;                // the zero line (or the fitted axis's base): a step brighter than the grid

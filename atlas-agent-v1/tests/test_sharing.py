@@ -58,8 +58,6 @@ def test_an_upload_waits_for_review_then_reaches_the_showcase(client):
     assert client.post(f"/sharing/{record['id']}/review", headers=_as("admin"), json={"approve": True}).json()["status"] == "approved"
     public = client.get("/sharing/files?scope=public", headers=_as("other")).json()
     assert [r["id"] for r in public] == [record["id"]]
-    profiles = client.get("/sharing/operators", headers=_as("other")).json()
-    assert profiles[0]["name"] == "Alpha Energy Ltd." and profiles[0]["files"] == 1 and profiles[0]["formations"] == ["Montney"]
     got = client.get(f"/sharing/{record['id']}/download", headers=_as("other"))
     assert got.status_code == 200 and got.content.startswith(b"md,gamma")
 

@@ -447,6 +447,7 @@ def test_monthly_breakdowns_by_facility_type_and_area(temp_companies, monkeypatc
     from backend.app.pages.operator_breakdowns import breakdowns, asset_class
     assert asset_class("CRUDE OIL MULTIWELL PRORATION BATTERY") == "Crude"
     assert asset_class("IN-SITU OIL SANDS") == "Thermal" and asset_class("GAS PLANT SWEET") == "Gas"
+    assert asset_class("SULPHUR REPORTING AT OIL SANDS") == "Thermal", "not Crude: an oil sands facility"
     assert asset_class("HEAVY CRUDE OIL SINGLE-WELL BATTERY") == "Heavy" and asset_class("DISPOSAL") == "Other"
     out = breakdowns([t for t in TARGETS if t["name"] == "Northwind"])
     assert set(out) == {"area", "facility", "asset_type", "location"}
@@ -492,13 +493,13 @@ def test_data_page_production_series(temp_companies, monkeypatch):
     # The Data overview's panels: water, flaring and the monthly event counts come with each row
     assert {"water_injected_m3", "steam_injected_m3", "flared_e3m3", "vented_e3m3", "fuel_e3m3", "wells_spudded",
             "facilities_acquired", "facilities_divested", "releases"} <= set(rows[("2026-08", "All")])
-    areas = client.get("/data/areas", params={"target": "Northwind Resources Ltd."})
-    assert areas.status_code == 200 and set(areas.json()) == {"target", "areas", "rows"}
-    assert all(0 <= r[2] < len(areas.json()["areas"]) for r in areas.json()["rows"]), "rows point at an area name"
-    assert client.get("/data/areas", params={"target": "Someone Else"}).status_code == 404
-    assets = client.get("/data/assets", params={"target": "Northwind Resources Ltd."})
-    assert assets.status_code == 200 and {"target", "areas", "rows", "types", "wells"} == set(assets.json()), "the areas' shape"
-    assert client.get("/data/assets", params={"target": "Someone Else"}).status_code == 404
+    splits = client.get("/data/breakdowns", params={"target": "Northwind Resources Ltd."})
+    assert splits.status_code == 200 and {"target", "area", "facility", "asset_type", "location"} <= set(splits.json())
+    areas = splits.json()["area"]
+    assert {"areas", "rows"} <= set(areas)
+    assert all(0 <= r[2] < len(areas["areas"]) for r in areas["rows"]), "rows point at an area name"
+    assert {"areas", "rows", "types", "wells"} <= set(splits.json()["facility"]), "facilities add types and wells"
+    assert client.get("/data/breakdowns", params={"target": "Someone Else"}).status_code == 404
 
 
 # ---------- Incidents page: the AER release log ----------
@@ -730,7 +731,6 @@ def test_production_windows_around_a_move(tmp_path, monkeypatch):
     didn't report count as zero; too few months inside the data give no figure; a well never in the data gets none."""
     import calendar
     import pandas as pd
-    from sqlalchemy import insert
     from backend import db
     from backend.app.pages import acquisitions as A
     engine = db.get_engine(f"sqlite:///{(tmp_path / 'prod.db').as_posix()}")

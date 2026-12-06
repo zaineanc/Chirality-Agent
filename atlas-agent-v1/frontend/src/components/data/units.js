@@ -18,7 +18,13 @@ const sign = r => {
   return "";
 };
 export const signed = v => { const r = Math.round(v); return `${sign(r)}${Math.abs(r).toLocaleString()}`; };
-export const signedPct = v => { const r = Number(v.toFixed(1)); return `${sign(r)}${Math.abs(r).toFixed(1)}%`; };
+// a signed change in %; past ±999% (a tiny month a year earlier) only ">+999%", so the figure fits its column
+const PCT_SHOWN = 999;
+export const signedPct = v => {
+  const r = Number(v.toFixed(1));
+  if (Math.abs(r) > PCT_SHOWN) return `>${sign(r)}${PCT_SHOWN}%`;
+  return `${sign(r)}${Math.abs(r).toFixed(1)}%`;
+};
 // Short enough for a label at a line's end: 1.06M, 523k, 4.5k, 912
 export const compact = v => {
   const a = Math.abs(v);

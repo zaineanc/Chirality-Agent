@@ -116,7 +116,7 @@ const quarterLabel = q => `${q.slice(5)} ${q.slice(2, 4)}`;
 
 // The months grouped by calendar quarter, oldest first: each with its rows, how many of its 3 months are reported, and
 // its average rate (total and per product) over the months it has
-export function quarterRows(rows, rate) {
+function quarterRows(rows, rate) {
   const byQuarter = new Map();
   for (const r of rows) {
     const q = quarterOf(r.month);
@@ -323,7 +323,7 @@ const HORIZONS = [["12", "1Y"], ["24", "2Y"]];
 
 // the new wells' boe/d in each forecast month: `perMonth` wells start every month from the first forecast month, each
 // following `curve` (boe/d by month on production), so month j has wells aged 1..j
-export function newWellRates(curve, perMonth, months) {
+function newWellRates(curve, perMonth, months) {
   const out = [];
   let running = 0;
   for (let j = 0; j < months; j++) {

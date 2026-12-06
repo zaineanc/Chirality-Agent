@@ -584,25 +584,6 @@ export function areaTotals(areas, shown, province, rate) {
     .map(a => ({ ...a, value: scale(a.boe), share: (a.boe / sum) * 100 }));
 }
 
-// Each area's production per month over the months shown (avg boe/d: the month's boe over its days; or boe/mo), for the
-// areas keyed "<name>|<province>" in `keys`. Returns { key: [value per shown month] }; a month an area didn't report = 0.
-export function areaMonthly(areaRows, shown, province, rate, keys) {
-  const out = {};
-  keys.forEach(k => { out[k] = shown.map(() => 0); });
-  if (!areaRows) return out;
-  const at = new Map(shown.map((r, i) => [r.month, i]));
-  for (const [month, p, a, boe] of areaRows.rows) {
-    const i = at.get(month);
-    if (i === undefined || (province !== "All" && p !== province)) continue;
-    const values = out[`${areaRows.areas[a]}|${p}`];
-    if (!values) continue;
-    let value = boe;
-    if (rate === "day") value = boe / shown[i].days;
-    values[i] += value;
-  }
-  return out;
-}
-
 // The Areas view's two ways to split production: by area, or by facility (the operator's largest assets; loaded the
 // first time it is picked)
 const AREA_BY = [["area", "Areas"], ["facility", "Facilities"]];
@@ -621,7 +602,7 @@ function areas(ctx) {
     loading = ctx.assetsLoading || !ctx.assetRows;
   }
   const words = AREA_WORDS[by];
-  // every area (or facility) by its latest month shown (AreasBoard.js): the table, What moved and the top 5 all come
+  // every area (or facility) by its latest month shown (AreasBoard.js): the table, Movers and the top 5 all come
   // from this
   const stats = areaStats(source, ctx.rows, ctx.end, ctx.startAt, ctx.province, rate);
   const all = stats.list;
@@ -662,7 +643,7 @@ function areas(ctx) {
     kpis: [],  // drawn in the view: a strip of figures over the board
     controls,
     empty,
-    flow: true,  // on a phone the table and What moved stack at their own height (the page scrolls)
+    flow: true,  // on a phone the table and Movers stack at their own height (the page scrolls)
     render: height => {
       let boardHeight;
       if (height) boardHeight = height - AREA_FIGURES_H - 12;

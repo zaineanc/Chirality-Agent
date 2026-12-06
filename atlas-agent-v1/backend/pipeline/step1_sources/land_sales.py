@@ -566,7 +566,6 @@ class BCLandSaleSource(PipelineSource):
             if year >= BC_FIRST_YEAR:
                 links += bc_page_links(fetch(page_url, timeout=120), r"(_disposed\.zip|res\.rpt)$")
         links += bc_page_links(notices, r"_offered\.zip$")
-        today = date.today().strftime("%y%m")
         for url in links:
             name = url.rsplit("/", 1)[-1]
             if not BC_FILE.search(name) or name in files:

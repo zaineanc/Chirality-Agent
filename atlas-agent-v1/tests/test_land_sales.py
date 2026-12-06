@@ -125,3 +125,52 @@ def test_bc_rights_owners_and_links():
             b'<a href="https://www2.gov.bc.ca/assets/x/nov26res.rpt">R</a><a href="/x/nov26res.pdf">P</a>')
     assert L.bc_page_links(page, r"(_disposed\.zip|res\.rpt)$") == [
         "https://www2.gov.bc.ca/assets/x/results-2026-2027/nov26_disposed.zip", "https://www2.gov.bc.ca/assets/x/nov26res.rpt"]
+
+
+def _page_with(tmp_path, monkeypatch, parcels):
+    """The Land Sales page (app/pages/land_sales_page.py) on a database holding `parcels`."""
+    from sqlalchemy import insert
+    from backend import db
+    from backend.app.pages import land_sales_page as page
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'sales.db').as_posix()}")
+    monkeypatch.setattr(page, "get_engine", lambda: engine)
+    monkeypatch.setattr(page, "_cache", {})
+    with engine.begin() as conn:
+        conn.execute(insert(db.land_sale_parcels), [
+            {"province": p, "parcel_id": pid, "sale_date": d, "parcel": pid, "status": st, "hectares": ha, "bonus": bonus,
+             "buyer": buyer} for p, pid, d, st, ha, bonus, buyer in parcels])
+    return page
+
+
+def test_land_sales_page_sales_figures_and_buyers(tmp_path, monkeypatch):
+    page = _page_with(tmp_path, monkeypatch, [
+        ("AB", "A1", "2026-11-18", "Sold", 10.0, 1000.0, "A LTD. (60%); B LTD. (40%)"),
+        ("AB", "A2", "2026-11-18", "No bid", 20.0, None, None),
+        ("AB", "A3", "2027-01-13", "Offered", 5.0, None, None),
+        ("SK", "S1", "2026-10-06", "Sold", 30.0, 3000.0, "B LTD."),
+        ("SK", "S2", "2026-10-07", "Sold", 10.0, 500.0, "B LTD."),
+        ("SK", "S0", "1999-05-01", "Sold", 99.0, 99.0, "OLD LTD.")])
+    data = page.land_sales()
+    keys = [(x["province"], x["key"], x["offered"]) for x in data["sales"]]
+    assert keys == [("AB", "2027-01-13", True), ("AB", "2026-11-18", False), ("SK", "2026-10", False)], \
+        "offered first; Saskatchewan by month; nothing before 2024"
+    ab = data["sales"][1]
+    assert (ab["parcels"], ab["sold"], ab["no_bid"], ab["hectares"], ab["bonus"], ab["per_ha"]) == (2, 1, 1, 10.0, 1000, 100.0)
+    f = data["figures"]
+    assert (f["parcels"], f["bonus"], f["hectares"], f["next"]["date"]) == (3, 4500, 50.0, "2027-01-13")
+    buyers = {b["name"]: b for b in data["buyers"]}
+    assert buyers["B LTD."]["bonus"] == 3900 and buyers["A LTD."]["bonus"] == 600, "a joint bid split by its shares"
+    assert data["months"][0] == "2024-01" and data["months"][-1] == "2026-11"
+    assert [m["province"] for m in page.land_sales("SK")["monthly"]] == ["SK"]
+
+
+def test_land_sale_parcels_and_routes(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.app import server
+    _page_with(tmp_path, monkeypatch, [("SK", "S1", "2026-10-06", "Sold", 30.0, 3000.0, "B LTD."),
+                                       ("SK", "S2", "2026-10-07", "Sold", 10.0, 500.0, "B LTD.")])
+    client = TestClient(server.app)
+    sale = client.get("/industry/land-sale", params={"province": "SK", "key": "2026-10"}).json()
+    assert [p["parcel"] for p in sale["parcels_list"]] == ["S1", "S2"] and sale["top_buyer"] == "B LTD."
+    assert client.get("/industry/land-sale", params={"province": "SK", "key": "2025-01"}).status_code == 404
+    assert client.get("/industry/land-sales").json()["provinces"] == ["SK"]

@@ -5,7 +5,7 @@ import { QUARTILES } from "./quartiles";
 // The Benchmarks overview (the metrics table) and the ranking table, in the page's one ranking language
 // (components/benchmark/quartiles.js).
 
-export function QuartileTag({ q, long = false }) {
+function QuartileTag({ q, long = false }) {
   if (!q) return <span style={s.mutedCell}>N/A</span>;   // a design metric: compared, never scored
   const x = QUARTILES[q];
   let word = x.short;

@@ -1,29 +1,37 @@
-// Pages in the sidebar (components/layout/SideBar.js), grouped by what the user is doing, each group under its heading:
-//   explore   — the map, then one operator's data;
-//   peers     — the operator against its peers (Benchmarks) and the data operators share for it (Shared);
-//   analyze   — operator transfers (Transfers), incidents;
-//   produce   — something to take away (exports);
-//   reference — where the data comes from (Sources).
-// `path` is the part after "#/" in the address ("" = Home, labelled Map, the page the app opens on); `icon` the small
-// glyph before the label in the top bar (lucide-react; left out on narrow screens, global.css .topnav-icon).
-import { ArrowLeftRight, Building2, ChartColumn, Database, Download, Map, Share2, TriangleAlert } from "lucide-react";
+// Pages in the sidebar (components/layout/SideBar.js), grouped by what the user is doing, each group under its heading
+// (user, 2026-12-04, after BarrelTrace's sidebar):
+//   research — the map, one operator, then the whole industry (Snapshot), the areas and facilities across operators
+//              (user: Map first, then Operators, then the rest);
+//   activity — what the industry is doing across operators (Land Sales; Drilling, Flaring, Water... planned);
+//   analysis — transfers, incidents;
+//   peers    — the operator against its peers (Benchmarks) and the data operators share for it (Shared);
+//   foot     — at the sidebar's foot: Exports and About the data (the Sources page).
+// `path` is the part after "#/" in the address ("" = Home, labelled Map, the page the app opens on); `icon` the glyph
+// before the label (lucide-react).
+import { ArrowLeftRight, Building2, ChartColumn, Database, Download, Factory, Landmark, LayoutDashboard, Map, MapPinned, Share2,
+         TriangleAlert, Trophy } from "lucide-react";
 
 export const PAGES = [
-  { key: "home", label: "Map", path: "", group: "explore", icon: Map },
-  { key: "data", label: "Operators", path: "data", group: "explore", icon: Building2 },
+  { key: "home", label: "Map", path: "", group: "research", icon: Map },
+  { key: "data", label: "Operators", path: "data", group: "research", icon: Building2 },
+  { key: "snapshot", label: "Snapshot", path: "snapshot", group: "research", icon: LayoutDashboard },
+  { key: "areas", label: "Areas", path: "areas", group: "research", icon: MapPinned },
+  { key: "facilities", label: "Facilities", path: "facilities", group: "research", icon: Factory },
+  { key: "well-rankings", label: "Well Rankings", path: "well-rankings", group: "research", icon: Trophy },
+  { key: "land-sales", label: "Land Sales", path: "land-sales", group: "activity", icon: Landmark },
+  { key: "acquisitions", label: "Transfers", path: "acquisitions", group: "analysis", icon: ArrowLeftRight },
+  { key: "incidents", label: "Incidents", path: "incidents", group: "analysis", icon: TriangleAlert },
   { key: "benchmarks", label: "Benchmarks", path: "benchmarks", group: "peers", icon: ChartColumn },
   { key: "shared", label: "Shared", path: "shared", group: "peers", icon: Share2 },
-  { key: "acquisitions", label: "Transfers", path: "acquisitions", group: "analyze", icon: ArrowLeftRight },
-  { key: "incidents", label: "Incidents", path: "incidents", group: "analyze", icon: TriangleAlert },
-  { key: "exports", label: "Exports", path: "exports", group: "produce", icon: Download },
-  { key: "source-info", label: "Sources", path: "sources", group: "reference", icon: Database }
+  { key: "exports", label: "Exports", path: "exports", group: "foot", icon: Download },
+  { key: "source-info", label: "About the data", path: "sources", group: "foot", icon: Database }
 ];
 
-// The sidebar's groups, in order, with their one-word headings
+// The sidebar's groups, in order, with their headings; "foot" is drawn at the sidebar's foot, without a heading
 export const GROUPS = [
-  { key: "explore", label: "Explore" },
+  { key: "research", label: "Research" },
+  { key: "activity", label: "Activity" },
+  { key: "analysis", label: "Analysis" },
   { key: "peers", label: "Peers" },
-  { key: "analyze", label: "Analysis" },
-  { key: "produce", label: "Output" },
-  { key: "reference", label: "Reference" }
+  { key: "foot", label: "" }
 ];

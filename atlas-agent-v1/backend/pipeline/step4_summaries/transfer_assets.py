@@ -3,8 +3,7 @@ facility_transfers. The rows are worked out by the Transfers page's own code (ap
 its CSVs and the exports all show the same thing; storing them means the app reads them instead of spending ~30 s
 working them out when it starts, and they sit in the database beside the rest of the gold tables."""
 from datetime import datetime
-import pandas as pd
-from sqlalchemy import select, delete, insert
+from sqlalchemy import delete, insert
 from ...db import get_engine, loads, well_transfers, transfer_pipelines
 
 SOURCE = "transfer_assets"  # its `loads` record: the app trusts the tables only when this is newer than facility_transfers'

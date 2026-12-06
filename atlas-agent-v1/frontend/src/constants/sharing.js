@@ -3,11 +3,11 @@ import Derrick from "../components/common/Derrick";
 
 // The shared files' types (backend/app/pages/sharing.py CATEGORIES): an icon each, and what that kind of data is for
 // (the map's Details panel says it under a file's title). Change them with CATEGORIES.
-export const TYPE_ICON = {
+const TYPE_ICON = {
   Logs: Activity, Drilling: Derrick, Completion: Layers, Production: Gauge, Geology: Mountain, Other: FileText
 };
 
-export const TYPE_PURPOSE = {
+const TYPE_PURPOSE = {
   Logs: "Well logs by depth: formation tops, rock properties and the landing zone.",
   Drilling: "Day-by-day drilling: depth, time and events, for drilling performance.",
   Completion: "Frac stages: proppant, fluid, rate and pressure, for completion design and benchmarking.",

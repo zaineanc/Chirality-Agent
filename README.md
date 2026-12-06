@@ -2,8 +2,8 @@
 
 Chirality Research's internal tool for Western Canadian oil and gas operators. It loads public regulator data
 (Petrinex, AER, BC Energy Regulator, Saskatchewan, federal) into a local database and shows it as a map, operator
-pages, benchmarks, frac jobs and chemicals, transfers, incidents, land sales, shared operator files and ready-made
-exports. Its data-sharing platform is planned to move to a non-profit organization of Montney operators (see
+pages (with quarters and a production outlook), industry views (Snapshot, Areas, Facilities, Well Rankings, Land
+Sales), BC benchmarks, frac jobs and chemicals, transfers, incidents, shared operator files and ready-made exports. Its data-sharing platform is planned to move to a non-profit organization of Montney operators (see
 [7. Handover](#7-handover)).
 
 This file sets Atlas up from a fresh clone and hands it over. More detail:
@@ -85,6 +85,8 @@ project README. A failed source keeps its previous data and is retried on the ne
   `test_data_status_staleness` fails when the data is weeks old). Never run tests during an update.
 - `python main.py` → **2** opens Atlas at http://localhost:8000 (**11** = developer mode on :3000).
 - Menu **5** builds the Exports page's files; **7** lists the tables.
+- Once, for operator logos: `python -m backend.app.pages.logos` (fetches each listed company's site icon into
+  `data/logos/`; without it names show initials).
 - Updates are manual: menu **3**, or **10** for failed / never-checked sources only. Petrinex and the AER's frac file
   are monthly, BCER every few weeks: weekly is plenty.
 - After pulling new code that changes how a source is cleaned (its `rules_version`), run menu **3** (menu 10 skips
@@ -107,12 +109,14 @@ project README. A failed source keeps its previous data and is retried on the ne
 
 ## 7. Handover
 
-**Where things stand (2026-11-30).**
+**Where things stand (2026-12-05).**
 - **Built and working:**
   - the map with layers, filters, Compare and well details (production, drilling, casing, frac chemicals, 3D);
-  - Operators pages (production, areas, water, flaring, activity, fracs);
-  - BC Benchmarks, Transfers, Incidents, land sales;
-  - the Exports page (monthly, registers, completions, land).
+  - Operators pages (summary, production, quarters, outlook, areas, water, flaring, activity, fracs);
+  - industry views: Snapshot, Areas, Facilities, Well Rankings, Land Sales;
+  - BC Benchmarks (with a saved dashboard per account), Transfers, Incidents;
+  - the Exports page (monthly, registers, completions, land);
+  - the front page, a sidebar with Ctrl K search and pinned operators, dark and light themes.
 - **Mock, not production:**
   - sign-in (demo accounts, no security);
   - the Shared page's uploads and review (files on local disk).
@@ -128,7 +132,8 @@ as its neutral administrator, so operators can trust that no company gains an ad
 started; what it means for the code:
 - **Chirality's own parts stay with Chirality:** the target-operator list, `business_context/`, operator reports and
   their emails, and the guided demo built around a target operator. The non-profit gets the platform: the map, operator
-  data, Benchmarks, Transfers, Incidents, Exports and data sharing.
+  data, the industry views, Benchmarks, Transfers, Incidents, Exports and data sharing. Operator logos are trademarks
+  fetched for internal use; the non-profit decides its own use of them.
 - **Organizations become members:** the non-profit's member operators (name, operator codes, users and roles) replace
   Chirality's target list wherever Atlas asks which operator an account belongs to.
 - **Licences don't transfer:** the non-profit needs its own permission from the AER and the Province of BC, and its own

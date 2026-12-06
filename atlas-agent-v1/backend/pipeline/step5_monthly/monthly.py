@@ -331,9 +331,10 @@ def _facility_areas(conn):
 BREAKDOWN_KINDS = ("facility_type", "area")
 
 # A facility's asset type for the Operators page (its Petrinex / BCER subtype in a few classes, first match wins): in-situ
-# oil sands = Thermal, bitumen batteries = Bitumen, heavy oil = Heavy, other oil = Crude, gas batteries, gathering and
-# plants = Gas; disposal, injection, water and the rest = Other
-ASSET_CLASSES = (("IN-SITU", "Thermal"), ("THERMAL", "Thermal"), ("BITUMEN", "Bitumen"), ("HEAVY", "Heavy"),
+# oil sands (and the oil sands' sulphur-reporting facilities) = Thermal, bitumen batteries = Bitumen, heavy oil = Heavy,
+# other oil = Crude, gas batteries, gathering and plants = Gas; disposal, injection, water and the rest = Other
+ASSET_CLASSES = (("IN-SITU", "Thermal"), ("THERMAL", "Thermal"), ("OIL SANDS", "Thermal"), ("BITUMEN", "Bitumen"),
+                 ("HEAVY", "Heavy"),
                  ("CRUDE", "Crude"), ("OIL", "Crude"), ("GAS", "Gas"))
 
 

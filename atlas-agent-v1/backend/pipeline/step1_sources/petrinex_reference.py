@@ -109,10 +109,6 @@ def normalize(text):
     return " ".join(text.split()).upper()
 
 
-def report_url(title):
-    return BASE_URL + REPORTS_BY_TITLE[title]["file"]
-
-
 def _rows(chunk, title):
     """The chunk's table rows, normalized."""
     start = REPORTS_BY_TITLE[title]["record_start"]

@@ -3,7 +3,6 @@ from sqlalchemy import inspect, select, func, table
 from . import metadata, loads
 from .connection import make_engine, database_url, DatabaseSettings, describe
 from . import volume_store as VS
-from ..core.config import DATA_DIR
 
 # Menu option 7: every table in the database, by layer, with its rows, when it was last updated and what it holds.
 # Opens the database without creating anything (make_engine, not db.get_engine) and only reads.

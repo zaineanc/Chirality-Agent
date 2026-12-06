@@ -72,6 +72,15 @@ def _warm_pages(version=None):
         from ..pages.acquisitions import acquisitions
         from ..pages.map_data import layers
         run_warmup({"layers": layers, "incidents": incident_log, "acquisitions": acquisitions})
+        try:   # then, unseen, every operator's production by facility (~5 s: Snapshot, Areas, Facilities)
+            from ..pages.industry import warm as warm_industry
+            warm_industry()
+            from ..pages.facilities_page import warm as warm_facilities
+            warm_facilities()  # and the Facilities page's ranked board (~3 s)
+            from ..pages.areas_page import warm as warm_areas
+            warm_areas()  # and the Areas page's grouping (~1-2 s)
+        except Exception as e:
+            print(f"[web] Industry production not prepared: {e}")
         try:   # then, unseen, the Home table's spud dates and directions (~12 s), so its first sort doesn't wait
             from ..pages.map_data import _data, _well_extra
             _well_extra(_data())

@@ -389,30 +389,6 @@ def listing(scope, account):
     return [_public(r) for r in rows]
 
 
-def operators():
-    """The showcase's operator profiles: every organization with an approved public file, with what it has shared."""
-    profiles = {}
-    for r in listing("public", {}):
-        p = profiles.setdefault(r["organization"], {"name": r["organization"], "files": 0, "wells": set(),
-                                                     "formations": set(), "provinces": set(), "categories": set(),
-                                                     "latest": ""})
-        p["files"] += 1
-        a = _asset(r)
-        p["wells"].add((a.get("kind"), a.get("id")))
-        if r.get("formation"):
-            p["formations"].add(r["formation"])
-        if a.get("province"):
-            p["provinces"].add(a["province"])
-        p["categories"].add(r["category"])
-        p["latest"] = max(p["latest"], r["uploaded_at"])
-    out = []
-    for p in profiles.values():
-        out.append({**p, "wells": len(p["wells"]), "formations": sorted(p["formations"]),
-                    "provinces": sorted(p["provinces"]), "categories": sorted(p["categories"])})
-    out.sort(key=lambda p: p["latest"], reverse=True)
-    return out
-
-
 def _safe_name(name):
     """A file name with no folders and nothing a file system rejects."""
     base = os.path.basename(str(name or "file")).strip() or "file"
@@ -531,8 +507,6 @@ PREVIEW_ROWS = 1000   # rows a table preview returns (the whole file stays a dow
 def for_well(account, well_id):
     """The files shared on one well that the account may see: approved public ones, and every file of its own
     organization (any status or access; the admin sees all), newest first."""
-    with _lock:
-        records = _load()
     return for_asset(account, "well", well_id)
 
 

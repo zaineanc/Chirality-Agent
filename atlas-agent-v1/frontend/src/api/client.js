@@ -12,8 +12,9 @@ export const API = api;
 const LABELS = [
   ["/map/layers", "map"], ["/map/view", "map"], ["/map/pipelines", "pipelines"], ["/map/detail", "details"],
   ["/map/selection/details", "more details"], ["/map/selection", "selection"], ["/map/export", "selection export"],
-  ["/data/production", "production"], ["/data/areas", "areas"], ["/data/assets", "facilities"], ["/data/breakdowns", "production splits"], ["/data/bc-benchmark", "benchmark"], ["/data/incidents", "incident log"],
-  ["/data/acquisitions", "transfers"], ["/exports", "exports"], ["/updates", "update history"], ["/export/", "export"]
+  ["/data/production", "production"], ["/data/breakdowns", "production splits"], ["/data/bc-benchmark", "benchmark"], ["/data/incidents", "incident log"],
+  ["/data/acquisitions", "transfers"], ["/industry/snapshot", "snapshot"], ["/industry/areas", "areas"],
+  ["/industry/area", "area"], ["/industry/facilities", "facilities"], ["/industry/facility", "facility"], ["/industry/land-sales", "land sales"], ["/industry/land-sale", "land sale"], ["/industry/well-rankings", "well rankings"], ["/exports", "exports"], ["/updates", "update history"], ["/export/", "export"]
 ];
 const labelFor = path => LABELS.find(([prefix]) => path.startsWith(prefix))?.[1];
 
@@ -120,7 +121,6 @@ export const resetBenchDashboard = () => call("/data/bench-dashboard", { method:
 
 // MOCK data sharing (backend/app/routes/sharing.py): the showcase, an organization's uploads, Chirality's review queue
 export const getSharedFiles = scope => call(`/sharing/files?scope=${encodeURIComponent(scope)}`);
-export const getSharedOperators = () => call("/sharing/operators");
 export const getShareCategories = () => call("/sharing/categories");
 // one page of an operator's assets (wells / facilities / pipelines, filtered on the server), and one asset's files
 export const getSharingAssets = params => call(`/sharing/assets?${query(params)}`);
@@ -191,11 +191,8 @@ export const getBcBenchmark = ({ target, formation, field, first_year, last_year
   const params = query({ target, formation, field, first_year, last_year, names: namesFlag, well });
   return request(`/data/bc-benchmark?${params}`);
 };
-export const getAreas = target => request(`/data/areas?target=${encodeURIComponent(real(target))}`);
 // Every split at once (the Summary and Areas views): { area, facility (+ types, wells), asset_type, location }
 export const getBreakdowns = target => request(`/data/breakdowns?target=${encodeURIComponent(real(target))}`);
-// The same by facility (the operator's largest assets), same shape: { areas: facility names, rows }
-export const getAssets = target => request(`/data/assets?target=${encodeURIComponent(real(target))}`);
 // The same target's frac jobs (on the wells it holds, each with its map well) and the products pumped per month:
 // { jobs: { fields, rows }, products: { fields, rows } }
 export const getFracs = target => request(`/data/fracs?target=${encodeURIComponent(real(target))}`);
@@ -295,3 +292,18 @@ export const downloadOperatorMonthly = () => download("/export/operator_monthly"
 // The file name comes from the backend.
 export const downloadMonthly = target => download(`/export/target_monthly${targetQuery(target)}`,
   res => /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "target_monthly.zip");
+
+// The cross-operator pages (Snapshot, Areas, Facilities: backend routes/snapshot_page.py, areas_page.py,
+// facilities_page.py); each takes an object of query parameters (unset ones left out)
+export const getSnapshot = (params = {}) => request(`/industry/snapshot?${query(params)}`);
+export const getIndustryAreas = (params = {}) => request(`/industry/areas?${query(params)}`);
+export const getIndustryArea = (params = {}) => request(`/industry/area?${query(params)}`);
+export const getIndustryFacilities = (params = {}) => request(`/industry/facilities?${query(params)}`);
+export const getIndustryFacility = (params = {}) => request(`/industry/facility?${query(params)}`);
+// The Land Sales page (backend routes/land_sales_page.py)
+export const getIndustryLandSales = (params = {}) => request(`/industry/land-sales?${query(params)}`);
+export const getIndustryLandSale = (params = {}) => request(`/industry/land-sale?${query(params)}`);
+// Operator logos (backend routes/logos.py): {matching key: address}
+export const getLogos = () => call("/logos");
+// The Well Rankings page (backend routes/well_rankings.py)
+export const getWellRankings = (params = {}) => request(`/industry/well-rankings?${query(params)}`);

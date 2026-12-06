@@ -91,7 +91,7 @@ function addTerrain(m, shaded = true) {
                         "hillshade-accent-color": "#000000", "hillshade-illumination-direction": 315 },
                layout: { visibility: visibility(shaded) } }, under);
 }
-export const FIT_PADDING = 24;
+const FIT_PADDING = 24;
 
 // Light base map: the dark base map's own layers recoloured in place (same tiles, fonts and icons), so Atlas's layers
 // stay as they are; each layer's light colours by what it draws (its source layer and type)
@@ -151,7 +151,7 @@ function atlasOnGround(m, light) {
 
 // The "!" marker of a pipeline incident: a red disc with a white ring and a white exclamation mark, drawn once at twice
 // the pixel size for sharp edges
-export function incidentMarker(size = 44) {
+function incidentMarker(size = 44) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   const g = canvas.getContext("2d");
@@ -167,7 +167,7 @@ export function incidentMarker(size = 44) {
 
 const polygon = coords => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...coords, coords[0]]] } });
 
-export function wellColour(colourBy, operatorColours) {
+function wellColour(colourBy, operatorColours) {
   if (colourBy === "production") {
     // a step expression: the first band's colour, then each next band's lower bound and colour
     return ["step", ["coalesce", ["get", "boe_day"], 0], ...PRODUCTION.flatMap(([at, , c], i) => {

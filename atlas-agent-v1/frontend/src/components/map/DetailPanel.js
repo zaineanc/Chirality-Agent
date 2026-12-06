@@ -96,7 +96,7 @@ function Trend({ title, months, values, unit, digits = 0 }) {
 }
 
 // A well's number as its province gives it: BC's WA number, Alberta's and Saskatchewan's licence
-export const wellLabel = w => w.label || `WA ${w.id}`;
+const wellLabel = w => w.label || `WA ${w.id}`;
 const REGULATOR = { BC: "BCER", AB: "AER", SK: "SK Energy and Resources" };
 const INCIDENT_TITLE = { bcer: "Pipeline incident", aer: "Release", sk: "Incident" };
 

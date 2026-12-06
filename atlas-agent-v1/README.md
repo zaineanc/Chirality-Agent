@@ -28,13 +28,29 @@ report) are gone; the rest keep their numbers.
 
 ## The app
 
-Sign-in is a **mock** (accounts in `business_context/demo_accounts.json`; a member sees its own operator's benchmarks
-and files). Pages: **Home** (the map: wells, facilities, pipelines, incidents, land sales; filters, selection, compare,
-details: production, drilling, casing, frac chemicals, files, 3D), **Operators** (production, areas, water, flaring,
-activity, fracs: each frac job opens its well), **Benchmarks** (BC drilling and completions vs anonymous peers),
-**Shared** (operators' files on their wells, facilities and pipelines, reviewed by Chirality), **Transfers**,
-**Incidents**, **Exports** (monthly, yearly, registers, completions, land; each file with a description of
-every column), **Sources**.
+A front page (what Atlas holds, short screen recordings) leads to the sign-in, which is a **mock** (accounts in
+`business_context/demo_accounts.json`; a member sees its own operator's benchmarks and files). The look is dark first
+with a light theme (sun / moon in the top bar). Pages sit in a left sidebar that rests as icons and unfolds on hover;
+**Ctrl K** searches pages and operators; up to 5 operators can be pinned to the sidebar with their latest rate.
+
+| Group | Page | Shows |
+|---|---|---|
+| Research | **Map** | Wells, facilities, pipelines, incidents, land sales; filters (formation, field, rate, top wells, data kinds), area selection, Compare two operators or picked wells, a ruler; a well's details: production, drilling, casing, frac jobs and chemicals, shared files, 3D view and frac stages |
+| | **Operators** | One operator: Summary (history, this month, top assets, by area and location), Production, Quarters, Outlook (a decline forecast with P90 / P10 and new wells), Areas (or Facilities) with movers, Water, Flaring, Activity (spuds, rig releases), Fracs (each job opens its well) |
+| | **Snapshot** | The industry at a glance: province production, top operators, movers, latest transfers, next land sales |
+| | **Areas** | Every area ranked across operators, or operators ranked by the areas they produce in; an area opens its operators and facilities |
+| | **Facilities** | Every facility ranked, by asset type; a facility opens its production and facts |
+| | **Well Rankings** | Producing wells ranked by their 12-month rate, by province, formation and field |
+| Activity | **Land Sales** | Crown sales by month, buyers (joint bids split), each sale's parcels on the map |
+| Analysis | **Transfers** | Facility operator changes and each move's wells, facilities and pipelines |
+| | **Incidents** | Releases and incidents |
+| Peers | **Benchmarks** | BC drilling and completions vs anonymous peers: a saved dashboard, Overview, Ranking, every metric as box, histogram, cross-plot, history, wells; one well against the rest |
+| | **Shared** | Operators' files on their wells, facilities and pipelines (public or private), reviewed by Chirality |
+| Foot | **Exports** | Monthly, yearly, registers, completions, land; each file with a description of every column |
+| | **About the data** | Every source, its licence, freshness and update history |
+
+Operator logos (internal use; they are the companies' trademarks) are fetched by hand, not by the update:
+`python -m backend.app.pages.logos` (add `--force` to fetch again). Names without a logo show initials.
 
 ## Failures and error codes
 
@@ -92,6 +108,8 @@ members (ratios never averaged). Monthly series per target: `target_monthly` and
   DuckDB. Only through `backend/db/volume_store.py`. `LAKE_DIR` moves the folder.
 - **Map cache** `data/cache/map.pkl` + `.npy`, built by the update.
 - **Shared files** (mock) `data/shared/` beside the database.
+- **Beside the database too:** `dashboards.json` (each account's Benchmarks dashboard) and `logos/` (operator logos
+  with `index.json`).
 
 ### Company database (SQL Server / Azure SQL)
 

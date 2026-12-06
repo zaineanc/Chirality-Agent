@@ -1,5 +1,4 @@
 # The data pages: Operator Data (production, areas), Incidents and Acquisitions.
-import calendar
 from fastapi import APIRouter, Body, HTTPException, Request, Response
 from .common import _json, _target_codes
 
@@ -185,7 +184,6 @@ def operator_drilling_wells(request: Request, target: str):
     return _json(request, {"target": target, "group_name": group_name, **operator_drilling(codes)})
 
 
-
 @router.get("/data/outlook")
 def operator_outlook_view(request: Request, target: str):
     """The Operators page's Outlook view: the target's company group's wells held today, each with an exponential
@@ -219,16 +217,3 @@ def production_breakdowns(target: str):
     """Every split at once for the Operators page's Summary: {target, area, facility, asset_type, location}, each
     {areas: names, rows: [month, province, name index, boe in the month, facilities]}; facility adds types and wells."""
     return {"target": target, **_breakdowns(target)}
-
-
-@router.get("/data/areas")
-def production_areas(target: str):
-    """One target's production by area (Alberta: Petrinex field; Saskatchewan: pool; BC: BCER area; else
-    township-range), per month and province, from the stored facility volumes."""
-    return {"target": target, **_breakdowns(target)["area"]}
-
-
-@router.get("/data/assets")
-def production_assets(target: str):
-    """One target's production by facility (its largest assets), same shape as /data/areas plus types and wells."""
-    return {"target": target, **_breakdowns(target)["facility"]}

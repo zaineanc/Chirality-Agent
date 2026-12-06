@@ -67,17 +67,6 @@ def ensure_built(engine=None):
         build_conformed(engine)
 
 
-def incident_rows(ba_codes, source=None):
-    """incident_events rows for these BA codes (one source's, or all)."""
-    ensure_built()
-    i = incident_events.c
-    query = select(incident_events).where(i.operator_ba.in_(sorted(ba_codes)))
-    with get_engine().connect() as conn:
-        if source:
-            query = query.where(i.source == source)
-        return pd.read_sql(query, conn)
-
-
 def build_conformed(engine=None):
     """Rebuild every conformed table from the sources' tables, with a `loads` record, in one transaction. Returns the
     rows written."""

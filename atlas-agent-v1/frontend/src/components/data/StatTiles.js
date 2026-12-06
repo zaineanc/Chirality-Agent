@@ -8,6 +8,7 @@ import Sparkline from "./Sparkline";
 // line under it.
 //   tiles: [{ key, label, value (text), unit, sub, badge, change: { pct, upIsGood }, text (a name, not a figure: smaller,
 //   wrapping) }]
+//   wide (a tile): a segmented cell at least 200 px wide (a date that must not be cut)
 //   segmented: the Operators page's look (user: KPIs with contrast and lines to segment them): one strip on the panel
 //   colour with a hairline round it and between every figure. The lines are the strip's own colour showing through a
 //   1 px gap, so a figure that wraps to a new row is ruled off too, and the last row stretches (no empty cells).
@@ -39,8 +40,10 @@ export default function StatTiles({ tiles, segmented = false }) {
           if (t.text) valueStyle = { ...s.value, ...s.text };  // a name: smaller and wrapping
           figure = <span style={valueStyle} title={t.value ?? undefined}>{t.value ?? "—"}</span>;
         }
+        let cellStyle = tileStyle;
+        if (segmented && t.wide) cellStyle = { ...tileStyle, flexBasis: 200 };
         return (
-          <div key={t.key} style={tileStyle}>
+          <div key={t.key} style={cellStyle}>
             <span style={labelStyle}>{t.label}{t.badge && <span style={s.badge}>{t.badge}</span>}</span>
             {figure}
             {(t.sub || t.unit) && <span style={s.sub}>{t.sub || t.unit}</span>}

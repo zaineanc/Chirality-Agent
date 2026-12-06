@@ -19,14 +19,6 @@ def sharing_files(request: Request, scope: str = "public"):
     return rows
 
 
-@router.get("/sharing/operators")
-def sharing_operators(request: Request):
-    """The showcase's operator profiles (operators with approved public files)."""
-    from ..pages.sharing import operators
-    require_account(request)
-    return operators()
-
-
 @router.get("/sharing/categories")
 def sharing_categories():
     from ..pages.sharing import CATEGORIES

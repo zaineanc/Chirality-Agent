@@ -1,16 +1,18 @@
 import React, { useMemo, useState } from "react";
 import FillTable from "../data/FillTable";
-import Figures from "../common/Figures";
+import StatTiles, { FigureList } from "../data/StatTiles";
 import PieChart from "../data/PieChart";
+import { PanelHead, panelStyle } from "../areas/AreaDetail";
 import { fileName } from "../data/DataTable";
 import { PIE_COLOURS, PIE_OTHER } from "../data/views";
 import { C, ui, styleIf } from "../../styles/theme";
 
-// A well's frac chemicals (More details' Chemicals page), laid out top to bottom:
+// A well's frac chemicals (More details' Chemicals page), laid out like the Operators page (user, 2026-12-04):
 //   1. Jobs: "All jobs" and one chip per job (its dates) when the well has several, newest first
-//   2. One row of figures for the job picked (or every job): dates, days, stages, water, proppant, additives
-//   3. Two sections side by side (stacked on a phone): "Additives by purpose" (a pie: a slice narrows the table) and
-//      "Ingredients" (purpose chips over the table: every ingredient with its job's date and length)
+//   2. A segmented figures strip for the job picked (or every job): start, days, stages, water, proppant, additives
+//   3. Two panels (stacked on a phone): "Ingredients" (purpose chips over the table: every ingredient with its job's
+//      date and length) and a 320 px side panel "Additives" (a pie by purpose: a slice narrows the table; then the
+//      products, suppliers, ingredients and trade secrets of the job as figure rows)
 // A well with no frac disclosures still has the page (the user's choice, 2026-11-30): it says there is no frac data.
 //   rows: [{ date, purpose, filed, trade, supplier, ingredient, cas, pct, pct_additive, kg }] (/map/detail chemicals)
 //   jobs: [{ date, end, days, stages, water_m3, proppant_t, estimated }] (/map/detail frac_jobs)
@@ -82,41 +84,58 @@ const COLUMNS = [
 // a phone's window scrolls, so the table keeps its own height there instead of filling the page
 const PHONE_PX = 860;
 const onPhone = () => typeof window !== "undefined" && window.innerWidth <= PHONE_PX;
-const PIE_PX = 200;
+const PIE_PX = 170;
+const SIDE_PX = 320;
 
-// the figures of the jobs shown: one job's dates and size, or every job's totals
-function jobFigures(shownJobs, additives) {
+// the strip's figures for the jobs shown: one job's dates and size, or every job's totals
+function jobTiles(shownJobs, additives) {
   const first = shownJobs[shownJobs.length - 1];  // newest first: the last is the earliest
   const last = shownJobs[0];
-  let dates = null;
+  const end = last.end || last.date;
+  let startSub = null;
+  if (end && end !== first.date) startSub = `to ${end}`;
   let days = null;
+  let daysSub = null;
   let stages = null;
   if (shownJobs.length === 1) {
-    dates = dateSpan(first.date, first.end);
     if (first.days) days = String(first.days);
     if (first.stages) stages = first.stages.toLocaleString();
-  } else if (shownJobs.length > 1) {
-    dates = dateSpan(first.date, last.end || last.date);
-    days = `${sum(shownJobs, "days")} (${shownJobs.length} jobs)`;
+  } else {
+    days = String(sum(shownJobs, "days"));
+    daysSub = `${shownJobs.length} jobs`;
   }
   let proppant = null;
+  let proppantSub = "t";
   if (shownJobs.some(j => j.proppant_t != null)) {
-    let approx = "";
-    if (shownJobs.some(j => j.estimated)) approx = "~";  // BC's proppant is estimated
-    proppant = `${approx}${whole(sum(shownJobs, "proppant_t"))}`;
+    proppant = whole(sum(shownJobs, "proppant_t"));
+    if (shownJobs.some(j => j.estimated)) proppantSub = "t (est.)";  // BC's proppant is estimated
   }
   // a share of the fluid belongs to one job: several jobs' shares don't add up (their masses do)
   const additivePct = sum(additives, "pct");
   let pctText = null;
   if (additivePct && shownJobs.length === 1) pctText = `${share(additivePct)}%`;
+  // a figure the job didn't report is left out (no data, no option), which also gives the date room on a laptop
+  const tiles = [
+    { key: "start", label: "Job date", value: first.date, sub: startSub, wide: true },
+    { key: "days", label: "Days", value: days, sub: daysSub },
+    { key: "stages", label: "Stages", value: stages },
+    { key: "water", label: "Water", value: whole(sum(shownJobs, "water_m3")) || null, sub: "m³" },
+    { key: "proppant", label: "Proppant", value: proppant, sub: proppantSub },
+    { key: "pct", label: "Additives", value: pctText, sub: "of fluid" },
+    { key: "kg", label: "Additives (est.)", value: mass(sum(additives, "kg")), sub: "mass" }
+  ];
+  return tiles.filter(t => t.value);
+}
+
+// the side panel's rows: how many products, suppliers and ingredients the job lists, and how many are trade secrets
+function listTiles(list) {
+  const count = key => new Set(list.map(r => r[key]).filter(Boolean)).size;
+  const secret = list.filter(r => r.cas === "Trade secret").length;
   return [
-    { label: "Job date", value: dates },
-    { label: "Days", value: days },
-    { label: "Stages", value: stages },
-    { label: "Water (m³)", value: whole(sum(shownJobs, "water_m3")) || null },
-    { label: "Proppant (t)", value: proppant },
-    { label: "Additives", value: pctText, note: "of fluid" },
-    { label: "Additives (est.)", value: mass(sum(additives, "kg")) }
+    { key: "products", label: "Products", value: count("trade").toLocaleString() },
+    { key: "suppliers", label: "Suppliers", value: count("supplier").toLocaleString() },
+    { key: "ingredients", label: "Ingredients", value: list.length.toLocaleString() },
+    { key: "secret", label: "Trade secret", sub: "CAS withheld", value: secret.toLocaleString() }
   ];
 }
 
@@ -173,12 +192,18 @@ export default function WellChemicals({ rows, licence, jobs, narrow = onPhone() 
     setJob(date);
     setPurpose(null);
   };
+  let page = s.page;
   let body = s.body;
-  if (narrow) body = s.bodyStacked;
+  if (narrow) {
+    page = s.pageStacked;
+    body = s.bodyStacked;
+  }
   let tableFile = fileName("frac_chemicals", licence, job, purpose);
   if (job === ALL) tableFile = fileName("frac_chemicals", licence, "all_jobs", purpose);
+  let rowCount = `${shown.length.toLocaleString()} rows`;
+  if (shown.length === 1) rowCount = "1 row";
   return (
-    <div style={s.page}>
+    <div style={page}>
       {allJobs.length > 1 && (
         <div style={s.chips} role="group" aria-label="Job">
           <button type="button" aria-pressed={job === ALL} onClick={() => pickJob(ALL)}
@@ -189,18 +214,12 @@ export default function WellChemicals({ rows, licence, jobs, narrow = onPhone() 
           ))}
         </div>
       )}
-      <Figures items={jobFigures(shownJobs, additives)} compact />
+      <StatTiles tiles={jobTiles(shownJobs, additives)} segmented />
       {!ofJob.length && <div style={s.none}>No chemicals were disclosed for this frac job.</div>}
       {ofJob.length > 0 && (
         <div style={body}>
-          {slices.length > 0 && (
-            <section style={s.pie} aria-label="Additives by purpose">
-              <h4 style={s.heading}>Additives by purpose</h4>
-              <PieChart slices={slices} format={share} unit="% of fluid" size={PIE_PX} label="Additives by purpose" />
-            </section>
-          )}
-          <section style={s.table} aria-label="Ingredients">
-            <h4 style={s.heading}>Ingredients</h4>
+          <section style={s.main} aria-label="Ingredients">
+            <PanelHead title="Ingredients" count={rowCount} />
             <div style={s.chips} role="group" aria-label="Purpose">
               <button type="button" aria-pressed={!purpose} onClick={() => setPurpose(null)}
                 style={styleIf(ui.chip, !purpose, ui.chipOn)}>All</button>
@@ -212,6 +231,16 @@ export default function WellChemicals({ rows, licence, jobs, narrow = onPhone() 
             <FillTable fill={!narrow} key={`${job}|${purpose}`} columns={COLUMNS} rows={shown} collapsible={false}
               file={tableFile} />
           </section>
+          <aside style={s.side} aria-label="Additives">
+            <PanelHead title="Additives" count="% of fluid by purpose" />
+            {slices.length > 0 && (
+              <div style={s.pie}>
+                <PieChart slices={slices} format={share} unit="% of fluid" size={PIE_PX} label="Additives by purpose" />
+              </div>
+            )}
+            {!slices.length && <div style={s.none}>No additives listed.</div>}
+            <FigureList tiles={listTiles(ofJob)} />
+          </aside>
         </div>
       )}
     </div>
@@ -220,12 +249,13 @@ export default function WellChemicals({ rows, licence, jobs, narrow = onPhone() 
 
 const s = {
   page: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 12 },
+  pageStacked: { display: "flex", flexDirection: "column", gap: 12 },
   chips: { display: "flex", flexWrap: "wrap", gap: 6, flex: "none" },
-  body: { flex: 1, minHeight: 0, display: "flex", gap: 24, alignItems: "stretch" },
-  bodyStacked: { display: "flex", flexDirection: "column", gap: 16 },
-  heading: { ...ui.label, margin: 0, paddingBottom: 6, borderBottom: `1px solid ${C.line}` },
-  pie: { flex: `0 0 ${PIE_PX + 40}px`, minWidth: 0, overflow: "hidden", display: "flex", flexDirection: "column",
-         gap: 10 },
-  table: { flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 8 },
+  body: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `minmax(0, 1fr) ${SIDE_PX}px`, gap: 12 },
+  bodyStacked: { display: "flex", flexDirection: "column", gap: 12 },
+  main: { ...panelStyle, minHeight: 0 },
+  // on a short window the figure rows scroll under the pie rather than being cut off
+  side: { ...panelStyle, minHeight: 0, overflowY: "auto" },
+  pie: { display: "flex", justifyContent: "center", flex: "none", paddingBottom: 4 },
   none: { color: C.muted, fontSize: 14, padding: "8px 0" }
 };

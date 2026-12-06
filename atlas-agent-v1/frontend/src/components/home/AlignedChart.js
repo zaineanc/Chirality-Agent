@@ -9,7 +9,7 @@ import { C } from "../../styles/theme";
 // under MIN_BAND wells loses its band and its median turns dashed (too few wells to trust). Hover or arrow keys: each
 // side's value and wells that month.
 //   sides: [{ key, name, colour, band: { p10, p50, p90, count } | null, lines: [{ id, label, values }] | null }]
-export const MIN_BAND = 3;
+const MIN_BAND = 3;
 const HEIGHT = 230;  // the default height (the panel); the Compare window passes its own
 const TIP_W = 190;  // the tooltip's width
 const M = { top: 12, right: 14, bottom: 34 + X_TITLE, left: 44 + Y_TITLE };

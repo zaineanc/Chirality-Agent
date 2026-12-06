@@ -7,6 +7,7 @@ export const C = {
   surface: "var(--surface-panel)",   // panels, cards, charts, tables, dialogs, menus
   raised: "var(--surface-raised)",   // picked rows, hovered rows, table headers
   input: "var(--surface-input)",     // text fields and selects (white in light, raised in dark)
+  logoTile: "var(--logo-tile)",      // behind an operator logo
   float: "var(--float)",             // panels floating over the map
   scrim: "var(--scrim)",             // behind a dialog
   hover: "var(--hover)",             // a hovered chart row or slot

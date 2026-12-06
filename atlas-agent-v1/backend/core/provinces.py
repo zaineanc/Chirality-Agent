@@ -12,8 +12,3 @@ def code_province(code):
     if len(code) == 5 and code.isdigit():
         return "SK"
     return "AB"
-
-
-def province_name(code):
-    """The province's name for a BA code."""
-    return PROVINCES[code_province(code)]

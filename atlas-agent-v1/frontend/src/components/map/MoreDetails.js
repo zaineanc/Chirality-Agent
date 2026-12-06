@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useDarkClass } from "./darkZone";
 import { createPortal } from "react-dom";
 import TimeSeriesChart, { monthLabel } from "../data/TimeSeriesChart";
 import ColumnChart from "../data/ColumnChart";
@@ -81,6 +82,7 @@ function useSize() {
 // page to open on ("Wells:<operator>" = Compare's Wells page, that operator's own page when narrow)
 export default function MoreDetails({ kind, detail, body, result, operators, onOpen, onClose, rate: homeRate, onRate,
                                       startPage }) {
+  const darkClass = useDarkClass();
   const box = useRef(null);
   const [extra, setExtra] = useState({ data: null, error: null });
   const [pageKey, setPageKey] = useRemembered("atlas.more.page", "overview");
@@ -137,7 +139,7 @@ export default function MoreDetails({ kind, detail, body, result, operators, onO
 
   // on the page's body, so no panel's stacking (Home's layout) can put the top bar over it
   return createPortal(
-    <div style={s.backdrop} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div style={s.backdrop} className={darkClass} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={box} role="dialog" aria-modal="true" aria-label={`More details: ${title}`} tabIndex={-1}
         style={styleIf(s.dialog, kind === "compare", s.dialogCompact)}>
         <div style={s.head}>
@@ -269,12 +271,16 @@ function Sections({ list, narrow, onOpen }) {
   if (narrow) layout = s.sectionsStacked;
   return (
     <div style={{ ...s.sections, ...layout }}>
-      {list.map(sec => (
+      {list.map(sec => {
+        // a bare section draws its own panels (the Chemicals page, laid out like the Operators page)
+        if (sec.bare) return <div key={sec.title} style={s.bare}><SectionBody sec={sec} onOpen={onOpen} /></div>;
+        return (
         <section key={sec.title} style={s.section}>
           <h3 style={s.sectionTitle}>{sec.title}</h3>
           <div style={s.sectionBody}><SectionBody sec={sec} onOpen={onOpen} /></div>
         </section>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -565,7 +571,7 @@ function wellView(d) {
         render: () => <Rows rows={[...completionRows(d.drilling), ...fluidRows(d.frac_fluids)]} /> },
       // every ingredient of its frac disclosures (AB and BC); always there for a well, saying so when it has none (the
       // user's choice, 2026-11-30, an exception to "no data, no option")
-      { title: "Frac chemicals", page: "Chemicals", size: 1,
+      { title: "Frac chemicals", page: "Chemicals", size: 1, bare: true,
         render: () => <WellChemicals rows={d.chemicals} licence={d.licence} jobs={d.frac_jobs} /> },
       { title: "Site facilities", page: "Nearby", size: d.facilities.length, empty: "No facilities at this well's site.",
         render: onOpen => <List items={d.facilities.map(f => (
@@ -1027,7 +1033,7 @@ const s = {
   backdrop: { position: "fixed", inset: 0, zIndex: 50, background: C.scrim, display: "flex",
               alignItems: "center", justifyContent: "center", padding: 16 },
   // a fixed size: the pages fit it, nothing scrolls
-  dialog: { width: "min(1180px, 100%)", height: "min(760px, 100%)", background: C.surface, borderRadius: R.float,
+  dialog: { width: "min(1560px, 100%)", height: "min(960px, 100%)", background: C.surface, borderRadius: R.float,
             boxShadow: C.shadowDialog, display: "flex", flexDirection: "column", outline: "none", minWidth: 0,
             overflow: "hidden" },
   head: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, padding: "16px 22px 4px" },
@@ -1059,6 +1065,7 @@ const s = {
   section: { background: C.raised, borderRadius: R.panel, padding: "12px 14px", display: "flex", flexDirection: "column",
              gap: 8, minWidth: 0, minHeight: 0 },
   sectionTitle: { margin: 0, fontSize: 13, fontWeight: 600, color: C.text },
+  bare: { display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 },
   sectionBody: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" },
   rows: { display: "grid", gridTemplateColumns: "auto 1fr", gap: "5px 12px", margin: 0, fontSize: 13, alignContent: "start" },
   dt: { color: C.muted },

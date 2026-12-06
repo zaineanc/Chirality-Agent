@@ -3,6 +3,7 @@ import { Building2, CornerDownLeft, Search } from "lucide-react";
 import { C, R, FONT } from "../../styles/theme";
 import { PAGES } from "../../constants/pages";
 import Icon from "../common/Icon";
+import OperatorLogo from "../common/OperatorLogo";
 
 // Search (Ctrl K, or the top bar's search box): a window over the app that finds a page or an operator by any part of
 // its name; Enter or a click opens it (a page by its address; an operator on the Operators page: onOperator(name)).
@@ -60,7 +61,7 @@ export default function CommandPalette({ open, onClose, operators = [], onOperat
             return (
               <li key={item.key} role="option" aria-selected={k === at} style={look}
                 onMouseEnter={() => setAt(k)} onClick={() => pick(item)}>
-                <Icon as={item.icon} size={15} />
+                <ItemIcon item={item} />
                 <span style={s.name}>{item.label}</span>
                 <span style={s.kind}>{item.kind}</span>
                 {k === at && <Icon as={CornerDownLeft} size={13} />}
@@ -94,3 +95,9 @@ const s = {
   empty: { padding: "10px", fontSize: 13, color: C.muted },
   more: { padding: "8px 16px 10px", fontSize: 12, color: C.muted, borderTop: `1px solid ${C.line}` }
 };
+
+// An operator shows its logo (or initials); a page its icon
+function ItemIcon({ item }) {
+  if (item.kind === "Operator") return <OperatorLogo name={item.label} size={16} />;
+  return <Icon as={item.icon} size={15} />;
+}

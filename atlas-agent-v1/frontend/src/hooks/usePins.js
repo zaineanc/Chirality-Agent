@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 // component using it hears a change made by another (a window event), so pinning on the page updates the sidebar.
 const KEY = "atlas.pins";
 const EVENT = "atlas-pins";
-export const MAX_PINS = 5;
+const MAX_PINS = 5;
 
 function readPins() {
   try {
