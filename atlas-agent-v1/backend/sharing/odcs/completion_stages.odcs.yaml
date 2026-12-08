@@ -1,0 +1,290 @@
+# Atlas data contract: Completion stages.
+# Open Data Contract Standard v3.2.0 (https://github.com/bitol-io/open-data-contract-standard).
+# Checked against the standard by tests/test_contracts.py; loaded by backend/sharing/contracts.py.
+apiVersion: v3.2.0
+kind: DataContract
+id: atlas-completion-stages
+name: Completion stages
+version: 1.0.0
+status: draft
+domain: completions
+dataProduct: Atlas shared operator data
+tags:
+- atlas
+- montney-jip
+- draft
+description:
+  purpose: Stage-by-stage completion design and cost, which the regulators' public files don't carry (BCER's stage
+    files have no proppant or fluid per stage; neither regulator publishes cost or NPT).
+  usage: Operators upload a file in this layout on the Atlas Shared page. Each row is checked against this contract;
+    valid rows are stored, rows that fail go to the review queue with the reason.
+  limitations: A draft chosen by Chirality Research to fill what Atlas's public data lacks. To be replaced by the
+    data dictionary the members agree. Bump `version` whenever a column or a limit changes.
+team:
+  name: Atlas data stewards
+  description: The non-profit's administrator and the reviewers who check shared files.
+customProperties:
+- property: atlasLabel
+  value: Stages
+  description: The format's one-word name in Atlas.
+- property: atlasCategory
+  value: Completion
+  description: The file type a file in this format is filed under.
+schema:
+- name: completion_stages
+  businessName: Completion stages
+  logicalType: object
+  physicalType: file
+  description: 'One row per frac stage. CSV or Excel (first sheet); lines starting with # are skipped.'
+  dataGranularityDescription: One row per frac stage
+  customProperties:
+  - property: wellIdentifier
+    value:
+      columns:
+      - uwi
+      - licence
+      province: province
+      partOfKey: true
+    description: Each row names its well by UWI or licence (with its province); the well is part of every row's
+      key. A file shared on one well may leave them empty.
+  properties:
+  - name: uwi
+    logicalType: string
+    description: The well's Unique Well Identifier, any spelling (100/01-01-001-15W4/00, 100010100115W400). Give
+      a UWI or a licence.
+    synonyms:
+    - synonym: uwi_number
+    - synonym: well_uwi
+    - synonym: unique_well_identifier
+  - name: licence
+    logicalType: string
+    description: The well's licence (AB, SK) or WA number (BC), leading zeros optional. Give a UWI or a licence.
+    synonyms:
+    - synonym: license
+    - synonym: licence_number
+    - synonym: license_number
+    - synonym: well_licence
+    - synonym: wa_number
+    - synonym: wa_num
+    - synonym: wa
+  - name: province
+    logicalType: string
+    description: 'The well''s province: AB, SK or BC.'
+    enum:
+    - value: AB
+    - value: SK
+    - value: BC
+    synonyms:
+    - synonym: prov
+  - name: stage
+    logicalType: integer
+    description: The stage number, heel to toe order as the operator numbers it.
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    logicalTypeOptions:
+      minimum: 1
+      maximum: 500
+    synonyms:
+    - synonym: stage_number
+    - synonym: stage_no
+    - synonym: stage_#
+    - synonym: stg
+  - name: top_md_m
+    logicalType: number
+    description: Measured depth of the stage interval's top.
+    required: true
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 10000
+    synonyms:
+    - synonym: top_m
+    - synonym: top_md
+    - synonym: interval_top_m
+    - synonym: top
+    customProperties:
+    - property: unit
+      value: m
+  - name: base_md_m
+    logicalType: number
+    description: Measured depth of the stage interval's base.
+    required: true
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 10000
+    synonyms:
+    - synonym: base_m
+    - synonym: base_md
+    - synonym: interval_base_m
+    - synonym: bottom_md_m
+    - synonym: base
+    customProperties:
+    - property: unit
+      value: m
+  - name: frac_date
+    logicalType: date
+    description: The day the stage was pumped.
+    required: true
+    logicalTypeOptions:
+      format: yyyy-MM-dd
+      minimum: '2000-01-01'
+    synonyms:
+    - synonym: date
+    - synonym: stage_date
+    customProperties:
+    - property: notAfter
+      value: today
+      description: No value later than the day (or month) the file is checked.
+  - name: formation
+    logicalType: string
+    description: The formation the stage was placed in, as the operator names it.
+  - name: proppant_t
+    logicalType: number
+    description: Proppant placed in the stage.
+    required: true
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 2000
+    synonyms:
+    - synonym: proppant
+    - synonym: proppant_tonnes
+    - synonym: sand_t
+    customProperties:
+    - property: unit
+      value: t
+  - name: fluid_m3
+    logicalType: number
+    description: Clean fluid pumped in the stage.
+    required: true
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 20000
+    synonyms:
+    - synonym: fluid
+    - synonym: clean_fluid_m3
+    - synonym: fluid_volume_m3
+    - synonym: water_m3
+    customProperties:
+    - property: unit
+      value: m³
+  - name: fluid_system
+    logicalType: string
+    description: The fluid system.
+    enum:
+    - value: slickwater
+    - value: hybrid
+    - value: gel
+    - value: energized
+    - value: other
+  - name: completion_method
+    logicalType: string
+    description: Plug and perf, sliding sleeve, or other.
+    enum:
+    - value: plug_perf
+    - value: sleeve
+    - value: other
+    synonyms:
+    - synonym: method
+  - name: clusters
+    logicalType: integer
+    description: Perforation clusters in the stage.
+    logicalTypeOptions:
+      minimum: 1
+      maximum: 50
+    synonyms:
+    - synonym: cluster_count
+  - name: avg_pressure_kpa
+    logicalType: number
+    description: Average treating pressure.
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 150000
+    synonyms:
+    - synonym: avg_pressure
+    - synonym: pressure_kpa
+    customProperties:
+    - property: unit
+      value: kPa
+  - name: max_pressure_kpa
+    logicalType: number
+    description: Maximum treating pressure.
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 150000
+    synonyms:
+    - synonym: max_pressure
+    customProperties:
+    - property: unit
+      value: kPa
+  - name: isip_kpa
+    logicalType: number
+    description: Instantaneous shut-in pressure.
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 150000
+    synonyms:
+    - synonym: isip
+    customProperties:
+    - property: unit
+      value: kPa
+  - name: avg_rate_m3_min
+    logicalType: number
+    description: Average slurry rate.
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 40
+    synonyms:
+    - synonym: avg_rate
+    - synonym: rate_m3_min
+    customProperties:
+    - property: unit
+      value: m³/min
+  - name: npt_hours
+    logicalType: number
+    description: Non-productive time.
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 500
+    synonyms:
+    - synonym: npt
+    - synonym: npt_h
+    customProperties:
+    - property: unit
+      value: h
+  - name: stage_cost_cad
+    logicalType: number
+    description: The stage's cost.
+    logicalTypeOptions:
+      minimum: 0
+    synonyms:
+    - synonym: stage_cost
+    - synonym: cost_cad
+    - synonym: cost
+    customProperties:
+    - property: unit
+      value: CAD
+  quality:
+  - name: base above top
+    type: sql
+    dimension: consistency
+    severity: error
+    description: base_md_m must not be less than top_md_m; a row that breaks it goes to review.
+    query: SELECT COUNT(*) FROM completion_stages WHERE base_md_m < top_md_m
+    mustBe: 0
+    customProperties:
+    - property: notLessThan
+      value:
+        column: base_md_m
+        than: top_md_m
+  - name: max pressure below average
+    type: sql
+    dimension: consistency
+    severity: error
+    description: max_pressure_kpa must not be less than avg_pressure_kpa; a row that breaks it goes to review.
+    query: SELECT COUNT(*) FROM completion_stages WHERE max_pressure_kpa < avg_pressure_kpa
+    mustBe: 0
+    customProperties:
+    - property: notLessThan
+      value:
+        column: max_pressure_kpa
+        than: avg_pressure_kpa

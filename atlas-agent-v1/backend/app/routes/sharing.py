@@ -1,7 +1,7 @@
 # MOCK data sharing (backend/app/pages/sharing.py): uploads tied to a well, Chirality's review, the public showcase and
 # downloads. Every call needs a signed-in account (the mock sign-in's header, routes/auth.py).
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel
 from .auth import require_account
 from .common import _target_codes
@@ -15,7 +15,7 @@ def sharing_files(request: Request, scope: str = "public"):
     from ..pages.sharing import listing
     rows = listing(scope, require_account(request))
     if rows is None:
-        raise HTTPException(status_code=403, detail="Only Chirality reviews shared files")
+        raise HTTPException(status_code=403, detail="Only reviewers review shared files")
     return rows
 
 
@@ -28,19 +28,60 @@ def sharing_categories():
 @router.post("/sharing/upload")
 def sharing_upload(request: Request, file: UploadFile = File(...), category: str = Form(...), access: str = Form(...),
                    asset_kind: str = Form("well"), asset_id: str = Form(""), well_id: str = Form(""),
-                   title: str = Form(""), description: str = Form(""), formation: str = Form("")):
-    """Upload a file tied to an asset (a well, facility or pipeline; `well_id` = the older form), pending until
-    Chirality reviews it."""
+                   title: str = Form(""), description: str = Form(""), formation: str = Form(""),
+                   format: str = Form("")):
+    """Upload a file tied to an asset (a well, facility or pipeline; `well_id` = the older form), or, with a contract
+    format and no asset, an operator's file covering several wells; pending until a reviewer reviews it. `format`:
+    "" (guessed from the header), "document" or a contract's name."""
     from ..pages.sharing import upload
     account = require_account(request)
     chosen = asset_id or well_id
-    if not chosen:
-        raise HTTPException(status_code=400, detail="Pick an asset")
     try:
         return upload(account, chosen, category, access, title, description, formation, file.filename, file.file,
-                      asset_kind)
+                      asset_kind, format)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/sharing/contracts")
+def sharing_contracts():
+    """The data contracts a shared table can follow: fields, units, limits."""
+    from ...sharing.contracts import summary
+    return summary()
+
+
+@router.get("/sharing/contracts/{name}/template.csv")
+def sharing_contract_template(name: str):
+    """A contract as a CSV to fill in."""
+    from ...sharing.contracts import CONTRACTS, template_csv
+    if name not in CONTRACTS:
+        raise HTTPException(status_code=404, detail="No such contract")
+    return PlainTextResponse(template_csv(name), media_type="text/csv",
+                             headers={"Content-Disposition": f'attachment; filename="{name}_template.csv"'})
+
+
+@router.get("/sharing/contracts/{name}/contract.yaml")
+def sharing_contract_file(name: str):
+    """A contract's Open Data Contract Standard file, as it is (the agreement itself)."""
+    from ...sharing.contracts import CONTRACTS, contract_path
+    if name not in CONTRACTS:
+        raise HTTPException(status_code=404, detail="No such contract")
+    return FileResponse(contract_path(name), media_type="application/yaml", filename=CONTRACTS[name]["file"])
+
+
+@router.post("/sharing/{record_id}/version")
+def sharing_new_version(request: Request, record_id: str, file: UploadFile = File(...)):
+    """The uploading organization sends a fixed file for a record: version + 1, pending and checked again."""
+    from ..pages.sharing import new_version
+    try:
+        found = new_version(require_account(request), record_id, file.filename, file.file)
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such file")
+    return found
 
 
 class Review(BaseModel):

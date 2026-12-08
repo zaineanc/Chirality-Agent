@@ -154,3 +154,27 @@ def test_an_additive_filed_at_an_implausible_share_gets_no_mass():
     assert pd.isna(c.loc["methanol", "mass_kg"]) and pd.isna(c.loc["inert", "mass_kg"]), "CI-9 adds to 6 %"
     assert c.loc["hydrochloric acid", "mass_kg"] == pytest.approx(10000 * 12 / 90 * 1000, abs=1), "acid: up to 25 %"
     assert c.loc["glutaraldehyde", "mass_kg"] == pytest.approx(10000 * 0.02 / 90 * 1000, abs=0.1)
+
+
+def test_the_cleanings_blanks_become_dead_letters_and_the_tables_stay_the_same():
+    """With the update's source, a proppant unit slip (AB) and a proppant share out of range (BC) are kept as field
+    letters; a BC job with no proppant isn't one; the tables are the same as without a source."""
+    class Source:
+        key = "aer_frac"
+    source = Source()
+    slip_rows = [AER_COLUMNS, aer_row("789", "100.0", "Proppant", "Sand", "Metric Tonnes", "90000.0", "silica", stages="10"),
+                 aer_row("790", "100.0", "Proppant", "Sand", "Metric Tonnes", "900.0", "silica", stages="10")]
+    content = (AER_HEAD + "\n" + "\n".join(slip_rows) + "\n").encode("utf-8")
+    with_letters = aer_tables(content, source)[0]
+    pd.testing.assert_frame_equal(with_letters, aer_tables(content)[0])
+    slips = [l for l in source.dead if l["check_name"] == "proppant unit slip"]
+    assert len(slips) == 1 and slips[0]["column_name"] == "proppant_t" and slips[0]["kind"] == "field"
+    assert "789" in slips[0]["row_json"]
+    bc = Source()
+    bc.key = "bcer_frac"
+    rows = [BC_COLUMNS, bc_row("888", "02-FEB-2025", "Carrier", "water", "100", water="3000"),
+            bc_row("999", "02-FEB-2025", "Carrier", "water", "10", water="3000"),
+            bc_row("999", "02-FEB-2025", "Proppant", "sand", "90", water="3000")]
+    bcer_tables(("\n".join(rows) + "\n").encode("cp1252"), bc)
+    shares = [l for l in bc.dead if l["check_name"] == "proppant share out of range"]
+    assert len(shares) == 1 and "00999" in shares[0]["row_json"], "90% proppant is out of range; no proppant isn't"

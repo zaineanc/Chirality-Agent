@@ -151,7 +151,30 @@ export async function downloadShared(id, name) {
   if (!res.ok) throw new Error((await res.json()).detail || `backend returned ${res.status}`);
   saveBlob(name, await res.blob());
 }
-export const getWell3d = id => track("3D well view", call(`/wells/3d/${encodeURIComponent(id)}`));
+// the data contracts a shared table can follow (backend/sharing/contracts.py), and one as a CSV to fill in
+export const getContracts = () => call("/sharing/contracts");
+export const downloadContractTemplate = name => download(`/sharing/contracts/${encodeURIComponent(name)}/template.csv`,
+  () => `${name}_template.csv`);
+// the contract itself, as its Open Data Contract Standard YAML file
+export const downloadContractFile = name => download(`/sharing/contracts/${encodeURIComponent(name)}/contract.yaml`,
+  () => `${name}.odcs.yaml`);
+// a fixed file for one of the organization's records: version + 1, checked and reviewed again
+export async function uploadSharedVersion(id, file) {
+  notInDemo();
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API}/sharing/${id}/version`, withAccount({ method: "POST", body: form }));
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || `backend returned ${res.status}`);
+  return data;
+}
+// the dead-letter queue (backend/app/routes/dead_letters.py): one page of the letters the account may see, filtered
+// ({origin, key, status, check, page}), and a reviewer's decision on one (dismissed / sent_back, with a note)
+export const getDeadLetters = params => call(`/dead-letters?${query(params)}`);
+export const decideDeadLetter = (id, status, note = "") => call(`/dead-letters/${encodeURIComponent(id)}/decision`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status, note })
+});
+export const getWell3d = id =>track("3D well view", call(`/wells/3d/${encodeURIComponent(id)}`));
 export const getWellLogs = id => track("well log", call(`/wells/3d/${encodeURIComponent(id)}/logs`));
 export const getWellSheet = (id, name) => track("well data", call(`/wells/3d/${encodeURIComponent(id)}/sheet/${encodeURIComponent(name)}`));
 export const postMapSelection = body => request("/map/selection", {

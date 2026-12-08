@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from ..core.config import PROJECT_ROOT
 from .routes import actions, auth, data_pages, exports, map, sharing, status, wells
-from .routes import snapshot_page, areas_page, facilities_page, land_sales_page, logos, well_rankings
+from .routes import snapshot_page, areas_page, facilities_page, land_sales_page, logos, well_rankings, dead_letters
 
 # The web app: its pages' data, plus the menu's data update (main.py menu 3) run in the background, the data's status
 # and the exports.
@@ -75,7 +75,7 @@ app.add_middleware(
 )
 
 for routes in (status, actions, exports, data_pages, map, wells, auth, sharing,  # the endpoints, in the order they were written
-               snapshot_page, areas_page, facilities_page, land_sales_page, logos, well_rankings):
+               snapshot_page, areas_page, facilities_page, land_sales_page, logos, well_rankings, dead_letters):
     app.include_router(routes.router)
 
 

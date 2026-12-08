@@ -25,22 +25,29 @@ export function titleCase(text) {
   }).join(" ");
 }
 
-// the asset a file is tied to (older records name only their well)
+// the asset a file is tied to (older records name only their well; an operator's file: its wells)
 export function assetOf(file) {
+  if (file.asset?.kind === "operator") return { ...file.asset, wells: file.wells || [] };   // its rows' wells
   return file.asset || { ...(file.well || {}), kind: "well" };
 }
 
 // an asset's short name in a table: a well's licence label, a facility's id, a pipeline's licence
 export function assetName(asset) {
+  if (asset.kind === "operator") return count((asset.wells || []).length, "well");
   return asset.label || asset.licence || asset.id || "";
 }
 
-// "Well", "Facility", "Pipeline"
-export const KIND_WORD = { well: "Well", facility: "Facility", pipeline: "Pipeline" };
+// "Well", "Facility", "Pipeline"; an operator's file covering several wells is "Wells"
+export const KIND_WORD = { well: "Well", facility: "Facility", pipeline: "Pipeline", operator: "Wells" };
 
 // a file's status and access in words
 export const STATUS_WORD = { pending: "Pending", approved: "Approved", rejected: "Rejected" };
 export const ACCESS_WORD = { public: "Public", private: "Private" };
+// a file's check against its contract (backend/sharing/validate.py); "none" = a document or an older file, not checked
+export const CHECK_WORD = { passed: "Passed", partial: "Partial", failed: "Failed", none: "Unchecked" };
+// a dead letter's origin and status
+export const ORIGIN_WORD = { pipeline: "Pipeline", submission: "Shared file" };
+export const LETTER_WORD = { open: "Open", dismissed: "Dismissed", sent_back: "Sent back" };
 
 // a file handed to the viewer to save, any failure shown as a toast
 export function download(file) {

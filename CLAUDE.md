@@ -1016,6 +1016,32 @@ need a `RUN_LABELS` entry.
   are gone; the table view has the same columns plus YoY in boe/d. Wells per area aren't in the area data (facility
   volumes), so no well columns.
 
+- 2026-12-06: **Data contracts, dead-letter queue, review roles** (user: "implement"; design
+  `docs/superpowers/specs/2026-12-06-data-contracts-dlq-design.md`, plan `docs/superpowers/plans/2026-12-06-data-contracts-dlq.md`,
+  on disk only). `backend/sharing/` (imports nothing from report / business context / targets): `contracts.py` (draft
+  contracts completion_stages / production_monthly / drilling_summary, fields, aliases, limits, `version`, templates),
+  `validate.py` (file checks fail the file; row checks = dead letters; flags never reject), `roles.py` (admin everything;
+  intermediary every submission incl. private; reviewer other operators' public ones + pipeline letters; member its own,
+  read only). Tables `dead_letters` (id = sha1 of origin, key, check, column, row: identical rows collapse with
+  `occurrences`, `DEAD_PER_CHECK` 5000 + a summary), `dead_letter_decisions` (never replaced), `shared_rows` (a contract
+  file's valid rows); health skips them (`VARYING`). Pipeline: `source.dead` collected by `pipeline/common/dead.py`
+  (`drop` / `blank` / `note`), repeated keys from `silver.replace`, written in the load's transaction; a failed load adds
+  a `load` letter. Only frac_fluids reports its cleaning so far (both sources `rules_version` 5). Shared: Format on upload
+  (Auto / Document / a contract, Template link); an operator's file over several wells (asset `operator`, `wells`; shows
+  on each well); duplicate = same sha256 + organization + asset + access; `POST /sharing/{id}/version` (rows and letters
+  replaced, decisions kept); routes `/sharing/contracts`, `/dead-letters` (+ counts, decision). UI: Files' Upload, Check
+  column and filter, the file panel's check + rows sent to review + New version, Review > Files | Dropped
+  (`components/shared/DeadLettersView.js`), Review for intermediaries and reviewers. Seeds v3: three MOCK contract files
+  on the BC operator with the most wells (the stages one with 2 bad rows). Mock accounts `intermediary` and `reviewer`
+  added. Not done: recheck when a contract's version is bumped, dead.drop in the other sources, counts on Sources.
+  Then **contracts as ODCS YAML** (user: "implement the yaml format"): `backend/sharing/odcs/<table>.odcs.yaml`, Open
+  Data Contract Standard v3.2.0 (the latest Bitol release, 2026-09-08), with the standard's JSON Schema beside them
+  (Apache-2.0); `contracts.py` only loads them (types = logicalType, limits = logicalTypeOptions, values = enum,
+  header spellings = synonyms, key = primaryKey; customProperties unit / notAfter / atlasLabel / atlasCategory, a
+  quality rule's notLessThan beside its SQL). Same rules as before (checked field by field), versions now "1.0.0".
+  `GET /sharing/contracts/{name}/contract.yaml`; the upload form's Contract link. PyYAML (requirements), jsonschema
+  (dev). The datacontract CLI is not used (it judges whole datasets; Atlas needs each bad row with its reason).
+
 ## Working notes
 - Windows: Bash = Git Bash (PowerShell too). Heredoc Python mangles backslashes: write scripts with Write. Use
   `sys.stdout.reconfigure(encoding="utf-8")` for non-ASCII output.

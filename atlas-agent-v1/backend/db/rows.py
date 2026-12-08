@@ -17,3 +17,13 @@ def unique_rows(table, df):
     if len(unique) < len(df):
         print(f"[db] {table.name}: {len(df) - len(unique):,} rows repeat a key ({', '.join(key)}), the last copy kept")
     return unique
+
+
+def split_unique(table, df):
+    """(rows kept, rows left out) for unique_rows' rule: the second frame holds every row that repeats a later row's
+    primary key (empty when nothing repeats), so the load can record them as dead letters."""
+    key = [c.name for c in table.primary_key.columns if c.name in data_columns(table)]
+    if not key or not len(df) or not set(key) <= set(df.columns):
+        return df, df.iloc[0:0]
+    repeated = df.duplicated(key, keep="last")
+    return df[~repeated], df[repeated]

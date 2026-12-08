@@ -45,7 +45,7 @@ with a light theme (sun / moon in the top bar). Pages sit in a left sidebar that
 | Analysis | **Transfers** | Facility operator changes and each move's wells, facilities and pipelines |
 | | **Incidents** | Releases and incidents |
 | Peers | **Benchmarks** | BC drilling and completions vs anonymous peers: a saved dashboard, Overview, Ranking, every metric as box, histogram, cross-plot, history, wells; one well against the rest |
-| | **Shared** | Operators' files on their wells, facilities and pipelines (public or private), reviewed by Chirality |
+| | **Shared** | Operators' files on their wells, facilities and pipelines, or tables over several wells (public or private), checked against a data contract and reviewed; Review > Dropped = the dead-letter queue |
 | Foot | **Exports** | Monthly, yearly, registers, completions, land; each file with a description of every column |
 | | **About the data** | Every source, its licence, freshness and update history |
 
@@ -107,7 +107,13 @@ members (ratios never averaged). Monthly series per target: `target_monthly` and
 - **Parquet** `data/lake/`: `well_production` and `facility_volumes`, one file per table × province × month, read with
   DuckDB. Only through `backend/db/volume_store.py`. `LAKE_DIR` moves the folder.
 - **Map cache** `data/cache/map.pkl` + `.npy`, built by the update.
-- **Shared files** (mock) `data/shared/` beside the database.
+- **Shared files** (mock) `data/shared/` beside the database. A table can follow a **data contract**
+  (Open Data Contract Standard v3.2.0 YAML files in `backend/sharing/odcs/`, read by `backend/sharing/contracts.py`; Stages,
+  Monthly, Drilling; a draft until the members agree a data dictionary; change a column = bump the file's `version`;
+  `tests/test_contracts.py` checks every file against the standard's JSON Schema kept beside them). Valid rows go to `shared_rows`; rows that break it, rows a source drops or blanks for a
+  quality reason (`pipeline/common/dead.py`: `drop`, `blank`, `note`; repeated primary keys automatically) and failed
+  loads go to `dead_letters` (`backend/db/dead_queue.py`; same row = same id, a rerun replaces, decisions kept in
+  `dead_letter_decisions`). Who reviews what: `backend/sharing/roles.py` (admin, intermediary, reviewer, member).
 - **Beside the database too:** `dashboards.json` (each account's Benchmarks dashboard) and `logos/` (operator logos
   with `index.json`).
 

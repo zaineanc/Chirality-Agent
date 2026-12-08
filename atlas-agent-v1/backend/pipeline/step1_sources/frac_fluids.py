@@ -3,7 +3,7 @@ import re
 from datetime import date
 import pandas as pd
 from ...db import aer_frac_disclosures, bcer_frac_disclosures, frac_chemicals
-from ..common import quality
+from ..common import quality, dead
 from ..common.base import PipelineSource
 from ..common.bronze import fetch, last_fetched
 from ..common.companies import link
@@ -45,12 +45,13 @@ def _aer_rows(content):
                        encoding="utf-8-sig", na_values=["NULL"], keep_default_na=False, chunksize=CHUNK)
 
 
-def aer_tables(content):
-    """The AER file's two silver tables from one read: (disclosures, chemicals)."""
+def aer_tables(content, source=None):
+    """The AER file's two silver tables from one read: (disclosures, chemicals). With the update's `source`, what the
+    cleaning blanks is kept as dead letters (pipeline/common/dead.py)."""
     rows = _aer_frame(content)
-    disclosures = _aer_disclosures(rows)
+    disclosures = _aer_disclosures(rows, source)
     water = disclosures.groupby(["licence_number", "start_date"]).water_m3.sum(min_count=1)
-    return disclosures, _aer_chemicals(rows, water)
+    return disclosures, _aer_chemicals(rows, water, source)
 
 
 def aer_disclosures(content):
@@ -67,7 +68,7 @@ def _aer_frame(content):
     return pd.DataFrame(columns=AER_COLUMNS)
 
 
-def _aer_disclosures(rows):
+def _aer_disclosures(rows, source=None):
     """One row per AER disclosure (licence, UWI, start date): its stages, water m3 (the carrier fluid's water rows) and
     proppant tonnes (the Proppant components reported in metric tonnes). A component lists one row per ingredient and
     repeats its totals on each, so a component counts once (by its type, trade name and totals)."""
@@ -86,6 +87,8 @@ def _aer_disclosures(rows):
     out = first.join(water.rename("water_m3")).join(proppant.rename("proppant_t")).reset_index()
     stages = number(out.stages)
     slip = (out.proppant_t > MAX_PROPPANT_T) | (out.proppant_t / stages.where(stages > 0) > MAX_PROPPANT_PER_STAGE_T)
+    dead.note(source, out, slip, "proppant_t", "proppant unit slip", "aer_frac_disclosures",
+              f"over {MAX_PROPPANT_PER_STAGE_T:,} t a stage or {MAX_PROPPANT_T:,} t in all")
     out["proppant_t"] = out.proppant_t.where(~slip)
     return pd.DataFrame({
         "licence_number": text(out.Well_Licence_Number).str.zfill(7),
@@ -102,10 +105,11 @@ def _aer_disclosures(rows):
 PROPPANT_SHARE = (0.001, 0.6)  # proppant's share of a disclosure's mass that gives an estimate (outside: none)
 
 
-def bcer_tables(content):
-    """BCER's file's two silver tables from one read: (disclosures, chemicals)."""
+def bcer_tables(content, source=None):
+    """BCER's file's two silver tables from one read: (disclosures, chemicals); with `source`, blanks kept as dead
+    letters."""
     rows = _bcer_frame(content)
-    return _bcer_disclosures(rows), _bcer_chemicals(rows)
+    return _bcer_disclosures(rows, source), _bcer_chemicals(rows, source)
 
 
 def bcer_disclosures(content):
@@ -121,7 +125,7 @@ def _bcer_frame(content):
     return rows[rows.wa_num.notna() & rows.frac_date.notna()].reset_index(drop=True)
 
 
-def _bcer_disclosures(rows):
+def _bcer_disclosures(rows, source=None):
     """One row per BC disclosure (WA number, frac date): the total water m3, proppant's share of the fluid's mass (the
     ingredients whose purpose is proppant / propping agent) and every ingredient's share added up, with the proppant
     tonnes estimated as water m3 x proppant % / (total % - proppant %): the rest of the fluid is water and ~1-2 %
@@ -138,6 +142,9 @@ def _bcer_disclosures(rows):
     low, high = PROPPANT_SHARE
     of_total = out.proppant_pct / out.total_pct.where(out.total_pct > 0)
     usable = of_total.between(low, high) & (out.water_m3 > 0)
+    dead.note(source, out, (out.water_m3 > 0) & (out.proppant_pct > 0) & ~of_total.between(low, high), "proppant_t",
+              "proppant share out of range", "bcer_frac_disclosures",
+              f"proppant {low:.1%}-{high:.0%} of the filed total gives an estimate")
     estimate = (out.water_m3 * out.proppant_pct / (out.total_pct - out.proppant_pct)).where(usable)
     return pd.DataFrame({
         "wa_num": out.wa_num, "frac_date": out.frac_date, "operator": text(out.operator),
@@ -221,7 +228,7 @@ def _cas(series):
 
 
 def _chemicals(province, licence, job_date, purpose, filed, trade, supplier, ingredient, cas, pct, pct_additive,
-               water_m3):
+               water_m3, source=None):
     """The frac_chemicals rows from aligned series: seq numbers each job's ingredients; mass from the job's water (its
     m3 x the ingredient's % / the water rows' %, in kg; none when water is under MIN_WATER_PCT of the fluid)."""
     out = pd.DataFrame({"province": province, "licence": licence.values, "job_date": job_date.values,
@@ -244,12 +251,16 @@ def _chemicals(province, licence, job_date, purpose, filed, trade, supplier, ing
     cap = out.purpose.map(MAX_PRODUCT_PCT).fillna(MAX_ADDITIVE_PCT)
     # a negative share (a filing slip) gives no mass
     usable = (water_pct >= MIN_WATER_PCT) & (out.water_m3 > 0) & (out.pct_fluid >= 0) & (product_pct <= cap)
+    has_water = (water_pct >= MIN_WATER_PCT) & (out.water_m3 > 0)
+    dead.note(source, out, has_water & (out.pct_fluid < 0), "mass_kg", "negative share of the fluid", "frac_chemicals")
+    dead.note(source, out, has_water & (out.pct_fluid >= 0) & (product_pct > cap), "mass_kg",
+              "product share implausible", "frac_chemicals", "its ingredients add up to more than its plausible share")
     out["mass_kg"] = (out.water_m3 * out.pct_fluid / water_pct * 1000).where(usable).round(1)
     out["pct_fluid"] = out.pct_fluid.round(6)
     return out.drop(columns="water_m3")
 
 
-def _aer_chemicals(rows, water):
+def _aer_chemicals(rows, water, source=None):
     """Every ingredient of each AER disclosure's latest submission (a resubmission repeats the job in full): carrier
     and proppant by component type, additives by their purpose. `water` = the jobs' water m3 by (licence, start date)."""
     key = ["Well_Licence_Number", "UWI", "Start_Date"]
@@ -262,17 +273,17 @@ def _aer_chemicals(rows, water):
     job_water = pd.Series(list(zip(licence, job_date)), index=rows.index).map(water.to_dict())
     return _chemicals("AB", licence, job_date, filed.map(purpose_of), filed, rows.Component_Trade_Name,
                       rows.Component_Supplier_Name, rows.Ingredient_Name, _cas(rows["CAS#_HMIRC#"]),
-                      rows.Concentration_HFF, rows.Concentration_Component, job_water)
+                      rows.Concentration_HFF, rows.Concentration_Component, job_water, source)
 
 
-def _bcer_chemicals(rows):
+def _bcer_chemicals(rows, source=None):
     """Every ingredient of each BC disclosure, its purpose sorted into the list (the filed text kept)."""
     water = number(rows["Total Water Volume (m^3)"])
     job_water = water.groupby([rows.wa_num, rows.frac_date]).transform("max")
     return _chemicals("BC", rows.wa_num, rows.frac_date, rows.Purpose.map(purpose_of), rows.Purpose,
                       rows["Trade Name"], rows.Supplier, rows["Ingredient Name"], _cas(rows["CAS Number"]),
                       rows["Ingredient Concentration in HF Fluid % by Mass"],
-                      rows["Ingredient Percentage in Additive by % Mass"], job_water)
+                      rows["Ingredient Percentage in Additive by % Mass"], job_water, source)
 
 
 def chemical_checks(c, minimum):
@@ -286,14 +297,14 @@ def chemical_checks(c, minimum):
 class AERFracSource(PipelineSource):
     key = "aer_frac"
     name = "AER hydraulic fracturing water, proppant and chemicals"
-    rules_version = 4  # 2: proppant unit slips dropped; 3: frac_chemicals; 4: implausible additive shares
+    rules_version = 5  # 2: proppant unit slips dropped; 3: frac_chemicals; 4: implausible additive shares; 5: dead letters
     provinces = ("AB",)  # frac_chemicals is shared with BCER's disclosures (each replaces its own province)
 
     def fetch(self, previous):
         return {AER_FILE: (AER_URL, fetch(AER_URL, since=last_fetched(previous, AER_FILE), timeout=900))}
 
     def to_silver(self, raw):
-        disclosures, chemicals = aer_tables(raw[AER_FILE])
+        disclosures, chemicals = aer_tables(raw[AER_FILE], self)
         return {aer_frac_disclosures: disclosures, frac_chemicals: chemicals}, NO_LINKS
 
     def checks(self, tables, links):
@@ -319,14 +330,14 @@ class AERFracSource(PipelineSource):
 class BCERFracSource(PipelineSource):
     key = "bcer_frac"
     name = "BCER hydraulic fracturing disclosures and chemicals"
-    rules_version = 4  # 2: frac_chemicals; 3: no mass from a negative share; 4: implausible additive shares
+    rules_version = 5  # 2: frac_chemicals; 3: no mass from a negative share; 4: implausible additive shares; 5: dead letters
     provinces = ("BC",)  # frac_chemicals is shared with the AER's disclosures (each replaces its own province)
 
     def fetch(self, previous):
         return {BCER_FILE: (BCER_URL, fetch(BCER_URL, timeout=600))}  # APEX sends no Last-Modified: whole file each time
 
     def to_silver(self, raw):
-        disclosures, chemicals = bcer_tables(raw[BCER_FILE])
+        disclosures, chemicals = bcer_tables(raw[BCER_FILE], self)
         return {bcer_frac_disclosures: disclosures, frac_chemicals: chemicals}, NO_LINKS
 
     def checks(self, tables, links):

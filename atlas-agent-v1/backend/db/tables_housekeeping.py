@@ -59,3 +59,48 @@ update_log = Table(
     Column("months_new", String(200)),                       # new months stored, "2026-08; 2026-09"
     Column("error_code", String(5)),
 )
+
+# ── Dead letters (backend/db/dead_letters.py) ───────────────────────────────────────────────────────────────
+# Every row a pipeline source drops or blanks for a quality reason, every row of a shared file that breaks its contract,
+# and every load that failed its checks: kept with why, for the reviewers. A source's letters are replaced with its
+# silver tables (one transaction), a submission's with its record, so a rerun never duplicates them. The id hashes what
+# the row is (origin, key, check, column, content), so the same bad row next week keeps its id and its decision.
+dead_letters = Table(
+    "dead_letters", metadata,
+    Column("id", String(40), primary_key=True),
+    Column("origin", String(12), nullable=False),            # pipeline, submission
+    Column("origin_key", String(50), nullable=False),        # a source key (aer_frac) or a shared record id
+    Column("target", String(60)),                            # the silver table or contract it was meant for
+    Column("kind", String(6), nullable=False),               # row, field (a value blanked), file, load
+    Column("check_name", String(100), nullable=False),
+    Column("detail", String(300)),
+    Column("column_name", String(60)),                       # a field letter's column
+    Column("row_json", Text),                                # the row as received, at most 4,000 characters
+    Column("row_number", Integer),                           # its line in the file, when known
+    Column("occurrences", Integer, nullable=False),          # identical rows collapse into one letter
+    Column("first_seen", String(19), nullable=False),
+    Column("last_seen", String(19), nullable=False),
+    Column("load_fingerprint", String(64)),
+    Index("ix_dead_letters_origin", "origin", "origin_key"),
+)
+
+# The reviewers' decisions, by letter id: never replaced by a load, so a dismissed row stays dismissed when it returns
+dead_letter_decisions = Table(
+    "dead_letter_decisions", metadata,
+    Column("id", String(40), primary_key=True),
+    Column("status", String(10), nullable=False),            # dismissed, sent_back
+    Column("note", String(500)),
+    Column("decided_by", String(100)),
+    Column("decided_at", String(19), nullable=False),
+)
+
+# The rows of shared files that passed their contract, keyed so a new version or a recheck replaces them
+shared_rows = Table(
+    "shared_rows", metadata,
+    Column("record_id", String(40), primary_key=True),
+    Column("row_key", String(120), primary_key=True),        # the contract's key: well + stage, well + month, well
+    Column("contract", String(40), nullable=False),
+    Column("well_id", String(30)),
+    Column("row_json", Text, nullable=False),
+    Index("ix_shared_rows_well", "well_id"),
+)

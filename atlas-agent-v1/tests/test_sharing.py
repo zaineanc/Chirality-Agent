@@ -7,6 +7,8 @@ import pytest
 
 ACCOUNTS = [
     {"id": "admin", "name": "Admin", "role": "admin", "organization": "Chirality Research"},
+    {"id": "rep", "name": "Beta Rep", "role": "reviewer", "organization": "Beta Oil Corp."},
+    {"id": "neutral", "name": "Neutral", "role": "intermediary", "organization": "Neutral Party"},
     {"id": "verm", "name": "Verm User", "role": "member", "organization": "Alpha Energy Ltd.", "operator": "Alpha Energy Ltd."},
     {"id": "other", "name": "Other User", "role": "member", "organization": "Beta Oil Corp.", "operator": "Beta Oil Corp."}]
 WELLS = {
@@ -29,6 +31,18 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(sharing, "folder", lambda: str(tmp_path / "shared"))
     monkeypatch.setattr(sharing, "SEEDS", {v: (lambda: []) for v in range(1, sharing.SEED_VERSION + 1)})
     monkeypatch.setattr(sharing, "well_context", lambda well_id: json.loads(json.dumps(WELLS.get(str(well_id)))))
+    from backend import db
+    from backend.db import dead_queue
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'sharing.db').as_posix()}")
+    monkeypatch.setattr(sharing, "get_engine", lambda: engine)
+    monkeypatch.setattr(dead_queue, "get_engine", lambda: engine)
+
+    def resolve(id_text, province):
+        for well in WELLS.values():
+            if well["licence"].lstrip("0") == str(id_text).lstrip("0"):
+                return json.loads(json.dumps(well))
+        return None
+    monkeypatch.setattr(sharing, "resolve_well", resolve)
     return TestClient(server.app)
 
 
@@ -158,3 +172,117 @@ def test_a_workbook_previews_one_sheet_at_a_time(client, tmp_path):
     assert first["sheets"] == ["Survey", "Stages"] and first["sheet"] == "Survey" and first["rows"] == [[100, 0.5]]
     picked = client.get(f"/sharing/{made['id']}/preview?sheet=Stages", headers=_as("verm")).json()
     assert picked["columns"] == ["Stage", "Proppant"] and picked["rows"] == [[1, 52.5]]
+
+
+# ---------- contracts, dead letters, roles, multi-well files, versions ----------
+
+STAGES = ("licence,province,stage,top_md_m,base_md_m,frac_date,proppant_t,fluid_m3\n"
+          "1,AB,1,3000,3050,2025-03-01,120,900\n"
+          "1,AB,2,3050,3100,2025-03-01,9000,900\n"
+          "2,AB,1,2000,2050,2025-04-01,100,800\n"
+          "77,AB,1,2000,2050,2025-04-01,100,800\n")
+
+
+def _contract_upload(client, account, content=STAGES, access="public", well=""):
+    data = {"category": "Completion", "access": access, "title": "Stages", "format": "completion_stages"}
+    if well:
+        data["well_id"] = well
+    return client.post("/sharing/upload", headers=_as(account), data=data,
+                       files={"file": ("stages.csv", content.encode(), "text/csv")})
+
+
+def test_an_operators_file_covers_its_wells_and_its_bad_rows_are_dead_letters(client):
+    record = _contract_upload(client, "verm").json()
+    assert record["asset"]["kind"] == "operator" and record["validation"] == "partial"
+    assert record["wells"] == ["AB-0000001", "AB-0000002"] and record["rows_valid"] == 2 and record["rows_dead"] == 2
+    assert record["row_flags"], "AB-0000002 is Beta's well: flagged, not rejected"
+    on_two = [r["id"] for r in client.get("/sharing/well/AB-0000002", headers=_as("verm")).json()]
+    assert on_two == [record["id"]], "the whole file shows on every well it names"
+    letters = client.get("/dead-letters", headers=_as("verm")).json()
+    assert sorted(r["check_name"] for r in letters["rows"]) == ["proppant_t above 2000", "unknown well"]
+    assert all(not r["can_decide"] for r in letters["rows"]), "members see their own letters, never decide"
+    assert letters["titles"] == {record["id"]: record["title"]}, "the Source filter names the file"
+    assert client.get("/dead-letters", headers=_as("other")).json()["total"] == 0
+
+
+def test_no_asset_needs_a_contract_format(client):
+    made = client.post("/sharing/upload", headers=_as("verm"), data={"category": "Logs", "access": "public"},
+                       files={"file": ("log.csv", b"md,gamma\n1,2\n", "text/csv")})
+    assert made.status_code == 400
+
+
+def test_the_same_file_twice_is_one_record(client):
+    first = _contract_upload(client, "verm").json()
+    again = _contract_upload(client, "verm").json()
+    assert again["id"] == first["id"]
+    assert len(client.get("/sharing/files?scope=mine", headers=_as("verm")).json()) == 1
+
+
+def test_roles_keep_private_files_from_operator_representatives(client):
+    public = _contract_upload(client, "verm").json()
+    private = _contract_upload(client, "verm", access="private").json()
+    own = _contract_upload(client, "other", access="public", well="AB-0000002").json()
+    rep = [r["id"] for r in client.get("/sharing/files?scope=review", headers=_as("rep")).json()]
+    assert rep == [public["id"]], "a representative reviews other operators' public files only"
+    neutral = sorted(r["id"] for r in client.get("/sharing/files?scope=review", headers=_as("neutral")).json())
+    assert neutral == sorted([public["id"], private["id"], own["id"]])
+    assert client.post(f"/sharing/{private['id']}/review", headers=_as("rep"), json={"approve": True}).status_code == 403
+    assert client.post(f"/sharing/{own['id']}/review", headers=_as("rep"), json={"approve": True}).status_code == 403
+    assert client.get(f"/sharing/{private['id']}/download", headers=_as("rep")).status_code == 403
+    rep_letters = {r["origin_key"] for r in client.get("/dead-letters", headers=_as("rep")).json()["rows"]}
+    assert rep_letters == {public["id"], own["id"]}, "a private file's letters stay with intermediaries (its own: its org)"
+    letter = next(r for r in client.get("/dead-letters", headers=_as("neutral")).json()["rows"]
+                  if r["origin_key"] == private["id"])
+    assert client.post(f"/dead-letters/{letter['id']}/decision", headers=_as("rep"),
+                       json={"status": "dismissed"}).status_code == 404
+    sent = client.post(f"/dead-letters/{letter['id']}/decision", headers=_as("neutral"),
+                       json={"status": "sent_back", "note": "Fix the units"})
+    assert sent.status_code == 200 and sent.json()["status"] == "sent_back"
+
+
+def test_a_new_version_replaces_rows_and_letters_and_keeps_decisions(client):
+    record = _contract_upload(client, "verm").json()
+    letters = client.get("/dead-letters", headers=_as("admin")).json()["rows"]
+    unknown = next(r for r in letters if r["check_name"] == "unknown well")
+    client.post(f"/dead-letters/{unknown['id']}/decision", headers=_as("admin"), json={"status": "dismissed"})
+    fixed = STAGES.replace(",9000,", ",900,")
+    made = client.post(f"/sharing/{record['id']}/version", headers=_as("verm"),
+                       files={"file": ("stages.csv", fixed.encode(), "text/csv")}).json()
+    assert made["id"] == record["id"] and made["version"] == 2 and made["status"] == "pending"
+    assert made["rows_valid"] == 3 and made["rows_dead"] == 1
+    after = client.get("/dead-letters", headers=_as("admin")).json()["rows"]
+    assert [(r["check_name"], r["status"]) for r in after] == [("unknown well", "dismissed")]
+    assert client.post(f"/sharing/{record['id']}/version", headers=_as("other"),
+                       files={"file": ("x.csv", b"a\n", "text/csv")}).status_code == 403
+    client.delete(f"/sharing/{record['id']}", headers=_as("verm"))
+    assert client.get("/dead-letters", headers=_as("admin")).json()["total"] == 0, "removed with its record"
+
+
+def test_contracts_and_templates_are_served(client):
+    names = [c["name"] for c in client.get("/sharing/contracts").json()]
+    assert names == ["completion_stages", "production_monthly", "drilling_summary"]
+    got = client.get("/sharing/contracts/production_monthly/template.csv")
+    assert got.status_code == 200 and got.text.splitlines()[-1].startswith("uwi,licence,province,month")
+    assert client.get("/sharing/contracts/nope/template.csv").status_code == 404
+    odcs = client.get("/sharing/contracts/drilling_summary/contract.yaml")
+    assert odcs.status_code == 200 and "apiVersion: v3.2.0" in odcs.text and "kind: DataContract" in odcs.text
+    assert client.get("/sharing/contracts/nope/contract.yaml").status_code == 404
+
+
+def test_the_mock_contract_files_pass_their_contracts_with_two_bad_stage_rows(tmp_path):
+    from backend.app.pages import sharing
+    from backend.sharing import validate
+    known = {"100": {"id": "100"}, "200": {"id": "200"}, "300": {"id": "300"}}
+    wells = [("100", 2024), ("200", 2024), ("300", 2024)]
+    results = {}
+    for name in ("completion_stages", "production_monthly", "drilling_summary"):
+        path = tmp_path / f"{name}.csv"
+        path.write_bytes(sharing._contract_csv(name, wells))
+        header, rows = validate.read_table(str(path), path.name)
+        assert validate.guess_format(header) == name
+        results[name] = validate.check(name, header, rows, lambda i, p: known.get(i))
+    stages = results["completion_stages"]
+    assert stages["status"] == "partial" and len(stages["valid"]) == 90
+    assert sorted(d["check"] for d in stages["dead"]) == ["proppant_t above 2000", "unknown well"]
+    assert results["production_monthly"]["status"] == "passed" and len(results["production_monthly"]["valid"]) == 12
+    assert results["drilling_summary"]["status"] == "passed" and results["drilling_summary"]["wells"] == ["100", "200", "300"]

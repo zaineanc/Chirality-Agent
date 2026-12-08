@@ -14,5 +14,19 @@
     "organization": "Example Energy Ltd.",
     "operator": "Example Energy Ltd.",
     "demo": true
+  },
+  {
+    "id": "intermediary",
+    "name": "Neutral administrator",
+    "email": "intermediary@example.com",
+    "role": "intermediary",
+    "organization": "Independent Data Steward"
+  },
+  {
+    "id": "reviewer",
+    "name": "Operator reviewer",
+    "email": "reviewer@example.com",
+    "role": "reviewer",
+    "organization": "Review Committee"
   }
 ]

@@ -1,0 +1,180 @@
+# Atlas data contract: Drilling summary.
+# Open Data Contract Standard v3.2.0 (https://github.com/bitol-io/open-data-contract-standard).
+# Checked against the standard by tests/test_contracts.py; loaded by backend/sharing/contracts.py.
+apiVersion: v3.2.0
+kind: DataContract
+id: atlas-drilling-summary
+name: Drilling summary
+version: 1.0.0
+status: draft
+domain: drilling
+dataProduct: Atlas shared operator data
+tags:
+- atlas
+- montney-jip
+- draft
+description:
+  purpose: Drilling time, depth and cost per well, to benchmark beside BCER's public drilling facts.
+  usage: Operators upload a file in this layout on the Atlas Shared page. Each row is checked against this contract;
+    valid rows are stored, rows that fail go to the review queue with the reason.
+  limitations: A draft chosen by Chirality Research to fill what Atlas's public data lacks. To be replaced by the
+    data dictionary the members agree. Bump `version` whenever a column or a limit changes.
+team:
+  name: Atlas data stewards
+  description: The non-profit's administrator and the reviewers who check shared files.
+customProperties:
+- property: atlasLabel
+  value: Drilling
+  description: The format's one-word name in Atlas.
+- property: atlasCategory
+  value: Drilling
+  description: The file type a file in this format is filed under.
+schema:
+- name: drilling_summary
+  businessName: Drilling summary
+  logicalType: object
+  physicalType: file
+  description: 'One row per well. CSV or Excel (first sheet); lines starting with # are skipped.'
+  dataGranularityDescription: One row per well
+  customProperties:
+  - property: wellIdentifier
+    value:
+      columns:
+      - uwi
+      - licence
+      province: province
+      partOfKey: true
+    description: Each row names its well by UWI or licence (with its province); the well is part of every row's
+      key. A file shared on one well may leave them empty.
+  properties:
+  - name: uwi
+    logicalType: string
+    description: The well's Unique Well Identifier, any spelling (100/01-01-001-15W4/00, 100010100115W400). Give
+      a UWI or a licence.
+    synonyms:
+    - synonym: uwi_number
+    - synonym: well_uwi
+    - synonym: unique_well_identifier
+  - name: licence
+    logicalType: string
+    description: The well's licence (AB, SK) or WA number (BC), leading zeros optional. Give a UWI or a licence.
+    synonyms:
+    - synonym: license
+    - synonym: licence_number
+    - synonym: license_number
+    - synonym: well_licence
+    - synonym: wa_number
+    - synonym: wa_num
+    - synonym: wa
+  - name: province
+    logicalType: string
+    description: 'The well''s province: AB, SK or BC.'
+    enum:
+    - value: AB
+    - value: SK
+    - value: BC
+    synonyms:
+    - synonym: prov
+  - name: spud_date
+    logicalType: date
+    description: The spud date.
+    required: true
+    logicalTypeOptions:
+      format: yyyy-MM-dd
+      minimum: '1950-01-01'
+    synonyms:
+    - synonym: spud
+    customProperties:
+    - property: notAfter
+      value: today
+      description: No value later than the day (or month) the file is checked.
+  - name: rig_release_date
+    logicalType: date
+    description: The rig release date.
+    required: true
+    logicalTypeOptions:
+      format: yyyy-MM-dd
+      minimum: '1950-01-01'
+    synonyms:
+    - synonym: rig_release
+    - synonym: rr_date
+    customProperties:
+    - property: notAfter
+      value: today
+      description: No value later than the day (or month) the file is checked.
+  - name: td_md_m
+    logicalType: number
+    description: Total depth, measured.
+    required: true
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 10000
+    synonyms:
+    - synonym: td_m
+    - synonym: total_depth_m
+    - synonym: md_m
+    customProperties:
+    - property: unit
+      value: m
+  - name: lateral_m
+    logicalType: number
+    description: Lateral length.
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 6000
+    synonyms:
+    - synonym: lateral_length_m
+    - synonym: lateral
+    customProperties:
+    - property: unit
+      value: m
+  - name: rig
+    logicalType: string
+    description: The rig's name or number.
+  - name: drill_days
+    logicalType: number
+    description: Days from spud to rig release.
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 365
+    synonyms:
+    - synonym: days
+    customProperties:
+    - property: unit
+      value: d
+  - name: npt_hours
+    logicalType: number
+    description: Non-productive time.
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 2000
+    synonyms:
+    - synonym: npt
+    customProperties:
+    - property: unit
+      value: h
+  - name: well_cost_cad
+    logicalType: number
+    description: The well's drilling cost.
+    logicalTypeOptions:
+      minimum: 0
+    synonyms:
+    - synonym: well_cost
+    - synonym: cost_cad
+    - synonym: cost
+    customProperties:
+    - property: unit
+      value: CAD
+  quality:
+  - name: rig release before spud
+    type: sql
+    dimension: consistency
+    severity: error
+    description: rig_release_date must not be less than spud_date; a row that breaks it goes to review.
+    query: SELECT COUNT(*) FROM drilling_summary WHERE rig_release_date < spud_date
+    mustBe: 0
+    customProperties:
+    - property: notLessThan
+      value:
+        column: rig_release_date
+        than: spud_date

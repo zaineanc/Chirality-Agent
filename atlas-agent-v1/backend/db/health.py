@@ -114,9 +114,13 @@ def _list_check(name, names, why):
     return _check(name, "pass", 0, "")
 
 
+# Tables that are empty or shrink in a healthy database: the dead-letter queue empties as problems are fixed
+VARYING = {"dead_letters", "dead_letter_decisions", "shared_rows"}
+
+
 def _tables(rows):
     missing = [n for n, _, count, _, _ in rows if count is None]
-    empty = [n for n, layer, count, _, _ in rows if count == 0 and layer != "Not used by Atlas"]
+    empty = [n for n, layer, count, _, _ in rows if count == 0 and layer != "Not used by Atlas" and n not in VARYING]
     leftover = [n for n, layer, count, _, _ in rows if layer == "Not used by Atlas" and count is not None]
     return [
         _list_check("missing", missing, "Atlas creates them when it starts or on the next update"),
@@ -136,6 +140,7 @@ def _previous(conn):
 
 
 def _shrank(counts, previous):
+    counts = {t: n for t, n in counts.items() if t not in VARYING}
     emptied = [t for t, n in counts.items() if n == 0 and previous.get(t, 0) > 0]
     shrunk = [f"{t} {previous[t]:,} → {n:,}" for t, n in counts.items()
               if previous.get(t) and n < previous[t] * (1 - SHRINK_SHARE) and previous[t] - n >= SHRINK_ROWS and n > 0]

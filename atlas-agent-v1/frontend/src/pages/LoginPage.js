@@ -48,11 +48,9 @@ export default function LoginPage({ onSignIn, onBack = null }) {
           <div style={s.dev}>
             <span style={ui.label}>Test accounts</span>
             {accounts.map(a => {
-              let roleStyle = s.role, roleLabel = "Member";
-              if (a.role === "admin") {
-                roleStyle = { ...s.role, ...s.admin };
-                roleLabel = "Admin";
-              }
+              let roleStyle = s.role;
+              const roleLabel = ROLE_WORD[a.role] || "Member";
+              if (a.role === "admin") roleStyle = { ...s.role, ...s.admin };
               return (
                 <button key={a.id} type="button" className="bench-row" style={s.account} onClick={() => onSignIn(a)}>
                   <span style={s.org}>{a.organization}</span>
@@ -66,6 +64,8 @@ export default function LoginPage({ onSignIn, onBack = null }) {
     </div>
   );
 }
+
+const ROLE_WORD = { admin: "Admin", intermediary: "Intermediary", reviewer: "Reviewer", member: "Member" };
 
 const s = {
   page: { minHeight: "100vh", display: "grid", placeItems: "center", background: C.bg, padding: "24px 16px", boxSizing: "border-box",

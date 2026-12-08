@@ -1,0 +1,165 @@
+# Atlas data contract: Monthly production.
+# Open Data Contract Standard v3.2.0 (https://github.com/bitol-io/open-data-contract-standard).
+# Checked against the standard by tests/test_contracts.py; loaded by backend/sharing/contracts.py.
+apiVersion: v3.2.0
+kind: DataContract
+id: atlas-production-monthly
+name: Monthly production
+version: 1.0.0
+status: draft
+domain: production
+dataProduct: Atlas shared operator data
+tags:
+- atlas
+- montney-jip
+- draft
+description:
+  purpose: Monthly well production as the operator measures it, with hours on and choke, to compare with Petrinex
+    and BCER volumes and to align wells by producing month.
+  usage: Operators upload a file in this layout on the Atlas Shared page. Each row is checked against this contract;
+    valid rows are stored, rows that fail go to the review queue with the reason.
+  limitations: A draft chosen by Chirality Research to fill what Atlas's public data lacks. To be replaced by the
+    data dictionary the members agree. Bump `version` whenever a column or a limit changes.
+team:
+  name: Atlas data stewards
+  description: The non-profit's administrator and the reviewers who check shared files.
+customProperties:
+- property: atlasLabel
+  value: Monthly
+  description: The format's one-word name in Atlas.
+- property: atlasCategory
+  value: Production
+  description: The file type a file in this format is filed under.
+schema:
+- name: production_monthly
+  businessName: Monthly production
+  logicalType: object
+  physicalType: file
+  description: 'One row per well and month. CSV or Excel (first sheet); lines starting with # are skipped.'
+  dataGranularityDescription: One row per well and month
+  customProperties:
+  - property: wellIdentifier
+    value:
+      columns:
+      - uwi
+      - licence
+      province: province
+      partOfKey: true
+    description: Each row names its well by UWI or licence (with its province); the well is part of every row's
+      key. A file shared on one well may leave them empty.
+  properties:
+  - name: uwi
+    logicalType: string
+    description: The well's Unique Well Identifier, any spelling (100/01-01-001-15W4/00, 100010100115W400). Give
+      a UWI or a licence.
+    synonyms:
+    - synonym: uwi_number
+    - synonym: well_uwi
+    - synonym: unique_well_identifier
+  - name: licence
+    logicalType: string
+    description: The well's licence (AB, SK) or WA number (BC), leading zeros optional. Give a UWI or a licence.
+    synonyms:
+    - synonym: license
+    - synonym: licence_number
+    - synonym: license_number
+    - synonym: well_licence
+    - synonym: wa_number
+    - synonym: wa_num
+    - synonym: wa
+  - name: province
+    logicalType: string
+    description: 'The well''s province: AB, SK or BC.'
+    enum:
+    - value: AB
+    - value: SK
+    - value: BC
+    synonyms:
+    - synonym: prov
+  - name: month
+    logicalType: date
+    description: The production month.
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    logicalTypeOptions:
+      format: yyyy-MM
+      minimum: 2000-01
+    synonyms:
+    - synonym: production_month
+    - synonym: period
+    customProperties:
+    - property: notAfter
+      value: this month
+      description: No value later than the day (or month) the file is checked.
+  - name: oil_m3
+    logicalType: number
+    description: Oil produced in the month.
+    required: true
+    logicalTypeOptions:
+      minimum: 0
+    synonyms:
+    - synonym: oil
+    customProperties:
+    - property: unit
+      value: m³
+  - name: condensate_m3
+    logicalType: number
+    description: Condensate produced in the month.
+    required: true
+    logicalTypeOptions:
+      minimum: 0
+    synonyms:
+    - synonym: condensate
+    - synonym: cond_m3
+    customProperties:
+    - property: unit
+      value: m³
+  - name: gas_e3m3
+    logicalType: number
+    description: Gas produced in the month.
+    required: true
+    logicalTypeOptions:
+      minimum: 0
+    synonyms:
+    - synonym: gas
+    - synonym: gas_10e3m3
+    - synonym: gas_103m3
+    customProperties:
+    - property: unit
+      value: 10³m³
+  - name: water_m3
+    logicalType: number
+    description: Water produced in the month.
+    required: true
+    logicalTypeOptions:
+      minimum: 0
+    synonyms:
+    - synonym: water
+    customProperties:
+    - property: unit
+      value: m³
+  - name: hours_on
+    logicalType: number
+    description: Hours the well produced in the month.
+    required: true
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 744
+    synonyms:
+    - synonym: hours
+    - synonym: producing_hours
+    customProperties:
+    - property: unit
+      value: h
+  - name: choke_mm
+    logicalType: number
+    description: Choke size at month end.
+    logicalTypeOptions:
+      minimum: 0
+      maximum: 100
+    synonyms:
+    - synonym: choke
+    customProperties:
+    - property: unit
+      value: mm

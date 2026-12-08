@@ -1,8 +1,10 @@
 # MOCK sign-in for the demo (not real authentication: no passwords, the account travels in a request header). The test
 # accounts live in business_context/demo_accounts.json (confidential: it names a target operator; git-ignored), else the
-# committed business_context/_example_demo_accounts.json. An account: { id, name, email, role: "admin" | "member",
-# organization, operator (a member's own target operator), demo (true: the account the guided demo runs as) }. A member sees only its own operator, peers anonymous; the
-# admin sees everything. Real sign-in (OIDC, organizations, row-level security) replaces this.
+# committed business_context/_example_demo_accounts.json. An account: { id, name, email, role: "admin" | "intermediary" |
+# "reviewer" | "member", organization, operator (a member's own target operator), demo (true: the account the guided demo
+# runs as) }. A member sees only its own operator, peers anonymous; the admin sees everything. Who reviews which shared
+# files and dead letters: backend/sharing/roles.py (intermediary = every submission; reviewer = other operators' public
+# ones; outside Shared both act as members). Real sign-in (OIDC, organizations, row-level security) replaces this.
 import json
 import os
 from fastapi import APIRouter, HTTPException, Request

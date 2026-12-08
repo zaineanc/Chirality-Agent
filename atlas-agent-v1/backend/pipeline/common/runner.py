@@ -1,6 +1,7 @@
 import time
 from . import bronze, silver, quality
 from ...core import alerts
+from ...db import dead_queue
 
 
 def run_source(source):
@@ -20,13 +21,24 @@ def run_source(source):
     if not changed and previous.get("fingerprint") == fingerprint:
         return "unchanged"
 
+    source.dead = []   # what to_silver drops or blanks for a quality reason (pipeline/common/dead.py)
     tables, links = source.to_silver({name: bronze.read(source.key, name) for name in fetched})
     quality.record(source.key, source.checks(tables, links))
-    rows = silver.replace(source.key, tables, links, fingerprint, source.provinces)
+    rows = silver.replace(source.key, tables, links, fingerprint, source.provinces, source.dead)
     print(f"[{source.key}] silver: {rows:,} rows saved in {time.time() - started:.0f} s")
     if previous:
         return "updated"
     return "new"
+
+
+def _load_letter(source, code, error):
+    """A failed load as one dead letter (kind load), beside the source's row letters, which stay as they were; the
+    next successful load clears it. Never stops the update."""
+    found = dead_queue.letter("pipeline", source.key, None, "load", f"load failed [{code}]", None, str(error))
+    try:
+        dead_queue.write("pipeline", source.key, [found], kinds=["load"])
+    except Exception as e:  # the queue is a record, never a reason to fail
+        print(f"[{source.key}] dead letter not saved: {e}")
 
 
 # run_source's result, as the update's log says it
@@ -51,6 +63,7 @@ def run_pipeline_sources(keys=None):
             except Exception as e:
                 code = alerts.record(source.key, e).code
                 print(f"{place}: FAILED [{code}], keeping the previous data: {e}")
+                _load_letter(source, code, e)
                 failed.append(source.key)
             bar.advance()
     return failed

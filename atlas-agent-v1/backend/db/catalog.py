@@ -93,6 +93,9 @@ TABLES = {
     "update_log": ("Bookkeeping", [], "What each source did in each update: changed, unchanged or failed, rows, new months"),
     "bronze_files": ("Bookkeeping", [], "The latest raw download of each pipeline source (files in data/bronze/)"),
     "quality_checks": ("Bookkeeping", [], "Results of the pipeline's quality checks"),
+    "dead_letters": ("Bookkeeping", [], "Rows dropped or rejected by a source or a shared file's contract, with why"),
+    "dead_letter_decisions": ("Bookkeeping", [], "Reviewers' decisions on dead letters (dismissed, sent back)"),
+    "shared_rows": ("Bookkeeping", [], "Rows of shared files that passed their contract"),
 }
 
 

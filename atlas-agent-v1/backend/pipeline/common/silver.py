@@ -2,7 +2,8 @@ import re
 from datetime import datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert, inspect
-from ...db import get_engine, loads, company_links, data_columns, unique_rows
+from ...db import get_engine, loads, company_links, data_columns, unique_rows, dead_queue
+from ...db.rows import split_unique
 from ...db import volume_store as VS
 
 # Silver: one cleaned table per source, replaced whole in one transaction together with the source's company
@@ -37,7 +38,15 @@ def _columns_changed(conn, table):
     return {c["name"] for c in inspect(conn).get_columns(table.name)} != {c.name for c in table.columns}
 
 
-def replace(source, tables, links, fingerprint, provinces=None):
+def repeated_letters(source, table, df):
+    """`df` without rows that repeat a later row's primary key, and those rows as dead letters."""
+    kept, repeated = split_unique(table, df)
+    letters = [dead_queue.letter("pipeline", source, table.name, "row", "repeats a primary key", row,
+                                 "a later row with the same key was kept") for row in repeated.to_dict("records")]
+    return kept, letters
+
+
+def replace(source, tables, links, fingerprint, provinces=None, dead=None):
     """Replace each {Table: DataFrame} and the source's company links in one transaction, with its loads
     record: all of it is saved, or none. A table whose columns changed in backend/db is recreated in the same
     transaction (a database can't change an existing table's columns; silver is rebuilt whole anyway).
@@ -46,10 +55,16 @@ def replace(source, tables, links, fingerprint, provinces=None):
     `province` column only those provinces' rows are replaced, so another source's rows stay. Tables without
     a province column are replaced whole. A scoped table whose columns changed can't be recreated without
     dropping the other provinces' rows, so that raises: rebuild every source that writes it. A table the volume store
-    keeps in Parquet files (facility_volumes, from BCER) is replaced there, the same provinces only."""
+    keeps in Parquet files (facility_volumes, from BCER) is replaced there, the same provinces only.
+
+    `dead` = the letters the source collected while cleaning (pipeline/common/dead.py); they, and any rows that repeat
+    a primary key, replace the source's dead letters in the same transaction (a load letter from a failed run too)."""
     rows = 0
+    letters = list(dead or [])
     with get_engine().begin() as conn:
         for table, df in tables.items():
+            df, repeats = repeated_letters(source, table, df)
+            letters += repeats
             if VS.in_lake(table, conn.engine):
                 every = provinces or sorted({p for p, _ in VS.partitions(conn, table)} | set(df.province))
                 rows += VS.replace_provinces(conn, table, every, unique_rows(table, df))
@@ -73,6 +88,7 @@ def replace(source, tables, links, fingerprint, provinces=None):
         conn.execute(delete(company_links).where(company_links.c.source == source))
         if len(links):
             conn.execute(insert(company_links), records(links.assign(source=source)[data_columns(company_links)]))
+        dead_queue.replace_letters(conn, "pipeline", source, letters, fingerprint=fingerprint)
         conn.execute(delete(loads).where((loads.c.source == source) & (loads.c.unit == "silver")))
         conn.execute(insert(loads).values(source=source, unit="silver", rows=rows, fingerprint=fingerprint,
                                           loaded_at=datetime.now().isoformat(timespec="seconds")))

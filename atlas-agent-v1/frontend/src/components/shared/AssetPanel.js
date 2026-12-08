@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Download, MapPin, Upload, X } from "lucide-react";
 import Icon from "../common/Icon";
 import InfoTip from "../common/InfoTip";
-import { getAssetShared, getShareCategories, uploadShared } from "../../api/client";
+import { downloadContractFile, downloadContractTemplate, getAssetShared, getContracts, getShareCategories, uploadShared } from "../../api/client";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";
 import { BOE_D } from "../../utils/rate";
 import { ACCESS_WORD, KIND_WORD, STATUS_WORD, day, download, fileSize, mapRequestFor, titleCase } from "./format";
@@ -112,34 +112,54 @@ function factsOf(a, statusWord) {
   return rows;
 }
 
-// The upload form for this asset: the file (dropped or chosen), type, public or private, title, description, formation
-// (a well's from Atlas unless changed)
-function UploadForm({ asset, onDone }) {
+// The upload form: the file (dropped or chosen), its format (Auto = guessed from its header; Document = not checked; or
+// one of the data contracts, with its template to download), type, public or private, title, description, formation (a
+// well's from Atlas unless changed). With no asset it is the operator's file over several wells: contracts only, each
+// row naming its well. After the upload the toast says how the file did against its contract.
+export function UploadForm({ asset = null, onDone }) {
   const [categories, setCategories] = useState([]);
   const [category, setCategory] = useState("");
+  const [contracts, setContracts] = useState([]);
+  const [fmt, setFmt] = useState("");
   const [access, setAccess] = useState("public");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [formation, setFormation] = useState(asset.formation || "");
+  const [formation, setFormation] = useState(asset?.formation || "");
   const [file, setFile] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const picker = useRef(null);
   useEffect(() => { getShareCategories().then(c => { setCategories(c); setCategory(c[0]); }).catch(() => {}); }, []);
+  useEffect(() => {
+    getContracts().then(c => {
+      setContracts(c);
+      if (!asset && c.length) pickFormat(c[0].name, c);
+    }).catch(() => {});
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {  // another asset: start over
-    setFormation(asset.formation || "");
+    setFormation(asset?.formation || "");
     setTitle("");
     setDescription("");
     setFile(null);
-  }, [asset.kind, asset.id, asset.formation]);
-  const ready = Boolean(file && category && !busy);
+  }, [asset?.kind, asset?.id, asset?.formation]);
+  // a contract brings its type with it
+  function pickFormat(name, list = contracts) {
+    setFmt(name);
+    const contract = list.find(c => c.name === name);
+    if (contract) setCategory(contract.category);
+  }
+  const contract = contracts.find(c => c.name === fmt);
+  const ready = Boolean(file && category && !busy && (asset || contract));
   const submit = e => {
     e.preventDefault();
     if (!ready) return;
     const form = new FormData();
     form.append("file", file);
-    form.append("asset_kind", asset.kind);
-    form.append("asset_id", asset.id);
+    if (asset) {
+      form.append("asset_kind", asset.kind);
+      form.append("asset_id", asset.id);
+    }
+    form.append("format", fmt);
     form.append("category", category);
     form.append("access", access);
     form.append("title", title);
@@ -147,8 +167,8 @@ function UploadForm({ asset, onDone }) {
     form.append("formation", formation);
     setBusy(true);
     uploadShared(form)
-      .then(() => {
-        toast.success("Uploaded for review");
+      .then(record => {
+        toast.success("Uploaded for review", { description: checkLine(record) });
         setTitle(""); setDescription(""); setFile(null);
         onDone();
       })
@@ -166,9 +186,11 @@ function UploadForm({ asset, onDone }) {
   if (dragging) dropStyle = { ...s.drop, ...s.dropOn };
   let label = "Upload for review";
   if (busy) label = "Uploading…";
+  const formats = contracts.map(c => [c.name, c.label]);
+  if (asset) formats.unshift(["", "Auto"], ["document", "Document"]);
   return (
     <form style={s.section} onSubmit={submit} aria-label="Upload a file">
-      <h3 style={s.h3}>Upload</h3>
+      {asset && <h3 style={s.h3}>Upload</h3>}
       <div style={dropStyle} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
         onDrop={onDrop} onClick={() => picker.current?.click()} role="button" tabIndex={0}
         onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); picker.current?.click(); } }}
@@ -183,6 +205,23 @@ function UploadForm({ asset, onDone }) {
         <input ref={picker} type="file" hidden onChange={e => { setFile(e.target.files[0] || null); e.target.value = ""; }} />
       </div>
       <div style={s.row2}>
+        <div style={s.field}><span style={ui.label}>Format
+          <InfoTip label="About formats">Auto: a table whose columns match a contract is checked against it. Document: kept
+            as filed. Stages, Monthly, Drilling: checked row by row; failed rows go to review.</InfoTip></span>
+          <div style={s.withLink}>
+            <select id="asset-format" style={s.input} value={fmt} onChange={e => pickFormat(e.target.value)} aria-label="Format">
+              {formats.map(([k, text]) => <option key={k} value={k}>{text}</option>)}
+            </select>
+            {contract && (
+              <button type="button" style={s.mini} onClick={() => downloadContractTemplate(contract.name)}
+                title={`${contract.title} v${contract.version}: ${contract.what}`}>Template</button>
+            )}
+            {contract && (
+              <button type="button" style={s.mini} onClick={() => downloadContractFile(contract.name)}
+                title="The contract (Open Data Contract Standard YAML)">Contract</button>
+            )}
+          </div>
+        </div>
         <label style={s.field} htmlFor="asset-type"><span style={ui.label}>Type</span>
           <select id="asset-type" style={s.input} value={category} onChange={e => setCategory(e.target.value)}>
             {categories.map(c => <option key={c} value={c}>{c}</option>)}
@@ -207,12 +246,23 @@ function UploadForm({ asset, onDone }) {
         <textarea id="asset-desc" style={{ ...s.input, height: 56, resize: "vertical", padding: "6px 8px" }} value={description}
           onChange={e => setDescription(e.target.value)} />
       </label>
-      <label style={s.field} htmlFor="asset-formation"><span style={ui.label}>Formation</span>
-        <input id="asset-formation" style={s.input} value={formation} onChange={e => setFormation(e.target.value)} />
-      </label>
+      {asset && (
+        <label style={s.field} htmlFor="asset-formation"><span style={ui.label}>Formation</span>
+          <input id="asset-formation" style={s.input} value={formation} onChange={e => setFormation(e.target.value)} />
+        </label>
+      )}
       <button type="submit" style={submitStyle} disabled={!ready}><Icon as={Upload} />{label}</button>
     </form>
   );
+}
+
+// the upload toast's second line: how the file did against its contract
+export function checkLine(record) {
+  if (!record || record.validation === "none" || !record.validation) return undefined;
+  if (record.validation === "failed") return (record.file_errors || []).join(" ") || "The file failed its contract";
+  let line = `${(record.rows_valid || 0).toLocaleString()} of ${(record.rows_total || 0).toLocaleString()} rows passed`;
+  if (record.rows_dead) line += `; ${record.rows_dead.toLocaleString()} sent to review`;
+  return line;
 }
 
 const s = {
@@ -246,6 +296,7 @@ const s = {
   dropText: { minWidth: 0, overflowWrap: "anywhere", color: C.textSoft },
   mini: { background: "none", border: "none", color: C.link, fontFamily: "inherit", fontSize: 12.5, cursor: "pointer",
           padding: "0 0 0 8px" },
+  withLink: { display: "flex", alignItems: "center", gap: 2, minWidth: 0 },
   row2: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 },
   field: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   input: { ...ui.input, width: "100%", height: 34, boxSizing: "border-box", minWidth: 0, fontFamily: "inherit", fontSize: 13 },

@@ -1,6 +1,6 @@
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Box, Download, MapPin, Search, X } from "lucide-react";
+import { AlertTriangle, Box, Download, MapPin, Search, Upload, X } from "lucide-react";
 import Icon from "../common/Icon";
 import FillTable from "../data/FillTable";
 import OperatorPicker from "./OperatorPicker";
@@ -8,16 +8,19 @@ import { fileName } from "../data/DataTable";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import lazyWithReload from "../../utils/lazyWithReload";
 import { typePurpose } from "../../constants/sharing";
-import { getSharedFiles, getWells3d, removeShared, reviewShared } from "../../api/client";
-import { C, FONT_DISPLAY, ui } from "../../styles/theme";
+import { UploadForm, checkLine } from "./AssetPanel";
+import { getDeadLetters, getSharedFiles, getWells3d, removeShared, reviewShared, uploadSharedVersion } from "../../api/client";
+import { C, FONT_DISPLAY, ui, styleIf } from "../../styles/theme";
 import {
-  ACCESS_WORD, KIND_WORD, STATUS_WORD, assetName, assetOf, day, download, fileSize, mapRequestFor, titleCase
+  ACCESS_WORD, CHECK_WORD, KIND_WORD, LETTER_WORD, STATUS_WORD, assetName, assetOf, day, download, fileSize,
+  mapRequestFor, titleCase
 } from "./format";
 
 // The Shared page's file lists, one table each under the same filter bar as Assets (search titles and assets; Asset,
 // Type, Status, Access, Province, Formation, each only with more than one value; Columns and CSV from DataTable), a
 // row's Open showing it beside:
-//   files   — the organization's uploads, any status or access: Remove, and Chirality's note;
+//   files   — the organization's uploads, any status or access: Remove, New version, Chirality's note, and Upload for
+//             a file covering several wells (a data contract's table, each row naming its well);
 //   library — approved public files from every operator: Download, Map, 3D when Atlas has the well's workbook;
 //   review  — the admin's queue: flags to check, a note, Reject / Approve.
 const Well3DView = lazyWithReload(() => import("../map/Well3DView"));
@@ -38,13 +41,15 @@ const COLUMN = {
   status: { key: "status", label: "Status", value: f => STATUS_WORD[f.status] },
   by: { key: "by", label: "By", value: f => f.uploaded_by },
   date: { key: "date", label: "Date", value: f => (f.uploaded_at || "").slice(0, 10) },
-  flags: { key: "flags", label: "Flags", value: f => (f.flags || []).length || null, digits: 0 }
+  flags: { key: "flags", label: "Flags", value: f => (f.flags || []).length || null, digits: 0 },
+  check: { key: "check", label: "Check", value: f => CHECK_WORD[f.validation || "none"] }
 };
 // the filter bar's selects: [key, label, the file's value, the value's word]
 const FILTERS = [
   ["kind", "Asset", f => asset(f).kind, v => KIND_WORD[v] || v],
   ["type", "Type", f => f.category, v => v],
   ["status", "Status", f => f.status, v => STATUS_WORD[v] || v],
+  ["check", "Check", f => f.validation || "none", v => CHECK_WORD[v] || v],
   ["access", "Access", f => f.access, v => ACCESS_WORD[v] || v],
   ["province", "Province", f => asset(f).province, v => v],
   ["formation", "Formation", f => f.formation, v => v]
@@ -69,12 +74,12 @@ const SEARCH_HINT = { files: "Title, licence, location or UWI", library: "Title,
                       review: "Title, operator, licence or location" };
 
 const COLUMNS = {
-  files: ["title", "type", "kind", "asset", "formation", "province", "access", "status", "date"],
+  files: ["title", "type", "kind", "asset", "formation", "province", "access", "status", "check", "date"],
   library: ["title", "type", "operator", "kind", "asset", "formation", "province", "date"],
-  review: ["title", "type", "operator", "kind", "asset", "access", "by", "date", "flags"]
+  review: ["title", "type", "operator", "kind", "asset", "access", "check", "by", "date", "flags"]
 };
 
-export default function FilesView({ mode, version, onChanged, onShowOnMap }) {
+export default function FilesView({ mode, version, onChanged, onShowOnMap, canUpload = false }) {
   const phone = useMediaQuery("(max-width: 860px)");
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
@@ -84,7 +89,8 @@ export default function FilesView({ mode, version, onChanged, onShowOnMap }) {
   const [operator, setOperator] = useState("");   // Library and Review: one operator's files ("" = every one)
   const [text, setText] = useState("");
   const [picks, setPicks] = useState({});   // the filter bar's choices, {key: value}
-  useEffect(() => { setText(""); setPicks({}); setOperator(""); setOpenId(null); }, [mode]);
+  const [uploading, setUploading] = useState(false);   // Files: the upload panel for a file covering several wells
+  useEffect(() => { setText(""); setPicks({}); setOperator(""); setOpenId(null); setUploading(false); }, [mode]);
   useEffect(() => {
     getSharedFiles(SCOPE[mode]).then(r => { setRows(r); setError(null); }).catch(e => setError(e.message));
   }, [mode, version]);
@@ -94,12 +100,39 @@ export default function FilesView({ mode, version, onChanged, onShowOnMap }) {
   }, [mode]);
   const columns = useMemo(() => {
     const open = { key: "open", label: "", tableOnly: true, value: f => f.id,
-                   format: id => <button type="button" style={s.open} onClick={() => setOpenId(id)}>Open</button> };
+                   format: id => <button type="button" style={s.open} onClick={() => { setOpenId(id); setUploading(false); }}>Open</button> };
     return [open, ...COLUMNS[mode].map(k => COLUMN[k])];
   }, [mode]);
   if (error) return <div style={ui.alert}>{error}</div>;
   if (!rows) return <div style={ui.muted}>Loading…</div>;
-  if (!rows.length) return <div style={s.empty}>{EMPTY[mode]}</div>;
+  const uploadButton = canUpload && mode === "files" && (
+    <button type="button" style={s.action} onClick={() => { setUploading(true); setOpenId(null); }}>
+      <Icon as={Upload} />Upload</button>
+  );
+  let sideStyle = s.panel;
+  if (phone) sideStyle = s.sheet;
+  let wideBody = s.body;   // the table (or the empty line) with a 380 px panel beside it
+  if (!phone) wideBody = { ...s.body, gridTemplateColumns: "minmax(0, 1fr) 380px" };
+  const uploadPanel = uploading && (
+    <aside style={sideStyle} aria-label="Upload a file covering several wells">
+      <div style={s.head}>
+        <h2 style={s.title}>Upload</h2>
+        <button type="button" style={s.close} onClick={() => setUploading(false)} aria-label="Close"><Icon as={X} /></button>
+      </div>
+      <UploadForm onDone={() => { setUploading(false); onChanged(); }} />
+    </aside>
+  );
+  if (!rows.length) {
+    return (
+      <div style={s.view}>
+        {uploadButton && <div style={s.tools}>{uploadButton}</div>}
+        <div style={styleIf(s.body, uploading, wideBody)}>
+          <div style={s.empty}>{EMPTY[mode]}</div>
+          {uploadPanel}
+        </div>
+      </div>
+    );
+  }
   const organizations = [...new Set(rows.map(f => f.organization))].sort();
   const pickable = mode !== "files" && organizations.length > 1;
   let mine = rows;
@@ -115,7 +148,7 @@ export default function FilesView({ mode, version, onChanged, onShowOnMap }) {
   const pick = (key, value) => setPicks(p => ({ ...p, [key]: value }));
   const opened = shownRows.find(f => f.id === openId) || null;
   let bodyStyle = s.body;
-  if (opened && !phone) bodyStyle = { ...s.body, gridTemplateColumns: "minmax(0, 1fr) 380px" };
+  if (opened || uploading) bodyStyle = wideBody;
   return (
     <div style={s.view}>
       {pickable && (
@@ -138,6 +171,7 @@ export default function FilesView({ mode, version, onChanged, onShowOnMap }) {
           </select>
         ))}
         {filteredOn && <button type="button" style={s.clear} onClick={() => { setText(""); setPicks({}); }}>Clear</button>}
+        {uploadButton && <span style={s.push}>{uploadButton}</span>}
       </div>
       <div style={bodyStyle}>
       <div style={s.tableBox}>
@@ -147,7 +181,8 @@ export default function FilesView({ mode, version, onChanged, onShowOnMap }) {
             simple file={fileName("shared", mode, operator)} />
         )}
       </div>
-      {opened && (
+      {uploadPanel}
+      {opened && !uploading && (
         <FilePanel file={opened} mode={mode} phone={phone} wells3d={wells3d} onClose={() => setOpenId(null)}
           onChanged={() => { setOpenId(null); onChanged(); }} onShowOnMap={onShowOnMap} onOpen3d={setOpen3d} />
       )}
@@ -214,7 +249,8 @@ function FilePanel({ file, mode, phone, wells3d, onClose, onChanged, onShowOnMap
           </React.Fragment>
         ))}
       </dl>
-      {file.review_note && <div style={s.note}><b>Chirality:</b> {file.review_note}</div>}
+      <CheckSection file={file} />
+      {file.review_note && <div style={s.note}><b>Reviewer:</b> {file.review_note}</div>}
       {mode === "review" && (file.flags || []).map(flag => (
         <div key={flag} style={s.flag}><Icon as={AlertTriangle} />{flag}</div>
       ))}
@@ -228,6 +264,7 @@ function FilePanel({ file, mode, phone, wells3d, onClose, onChanged, onShowOnMap
           </div>
         </div>
       )}
+      {mode === "files" && <NewVersion file={file} onDone={onChanged} />}
       {mode === "files" && !confirming && (
         <button type="button" style={s.remove} onClick={() => setConfirming(true)}>Remove</button>
       )}
@@ -242,7 +279,81 @@ function FilePanel({ file, mode, phone, wells3d, onClose, onChanged, onShowOnMap
   );
 }
 
+// How a contract file did: the result, its rows, what failed the whole file, flags, and the rows sent to review (each
+// with its check, and the reviewer's decision and note once there is one). Nothing for a document.
+const ROWS_SHOWN = 25;
+function CheckSection({ file }) {
+  const [letters, setLetters] = useState(null);
+  const checked = file.validation && file.validation !== "none";
+  useEffect(() => {
+    setLetters(null);
+    if (!checked || !(file.rows_dead || (file.file_errors || []).length)) return;
+    getDeadLetters({ origin: "submission", key: file.id }).then(d => setLetters(d.rows)).catch(() => setLetters([]));
+  }, [file.id, file.version, checked, file.rows_dead, file.file_errors]);
+  if (!checked) return null;
+  const facts = [["Check", `${CHECK_WORD[file.validation]} (v${file.contract_version || 1})`], ["Rows", checkLine(file)],
+                 ["Version", file.version]];
+  const rows = (letters || []).filter(l => l.kind === "row").sort((a, b) => (a.row_number || 0) - (b.row_number || 0));
+  return (
+    <section style={s.check} aria-label="Contract check">
+      <dl style={s.facts}>
+        {facts.filter(([, v]) => v != null && v !== "").map(([label, value]) => (
+          <React.Fragment key={label}>
+            <dt style={s.dt}>{label}</dt>
+            <dd style={s.dd}>{value}</dd>
+          </React.Fragment>
+        ))}
+      </dl>
+      {(file.row_flags || []).map(flag => <div key={flag} style={s.flag}><Icon as={AlertTriangle} />{flag}</div>)}
+      {rows.length > 0 && (
+        <table className="atlas-table" style={s.rows}>
+          <thead><tr><th style={s.th}>Row</th><th style={s.th}>Problem</th><th style={s.th}>Status</th></tr></thead>
+          <tbody>
+            {rows.slice(0, ROWS_SHOWN).map(l => (
+              <tr key={l.id}>
+                <td style={s.td}>{l.row_number}</td>
+                <td style={s.td}>{l.detail || l.check_name}{l.note && <div style={s.letterNote}>{l.note}</div>}</td>
+                <td style={s.td}>{LETTER_WORD[l.status]}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {rows.length > ROWS_SHOWN && <div style={ui.muted}>+{(rows.length - ROWS_SHOWN).toLocaleString()} more rows</div>}
+    </section>
+  );
+}
+
+// The organization sends a fixed file for this record: it takes the same place, is checked again and waits for review
+function NewVersion({ file, onDone }) {
+  const picker = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const send = chosen => {
+    if (!chosen) return;
+    setBusy(true);
+    uploadSharedVersion(file.id, chosen)
+      .then(record => { toast.success(`Version ${record.version} sent for review`, { description: checkLine(record) }); onDone(); })
+      .catch(e => toast.error(e.message))
+      .finally(() => setBusy(false));
+  };
+  let label = "New version";
+  if (busy) label = "Sending…";
+  return (
+    <>
+      <button type="button" style={{ ...s.action, alignSelf: "flex-start" }} disabled={busy} onClick={() => picker.current?.click()}>
+        <Icon as={Upload} />{label}</button>
+      <input ref={picker} type="file" hidden onChange={e => { send(e.target.files[0]); e.target.value = ""; }} />
+    </>
+  );
+}
+
 const s = {
+  check: { display: "flex", flexDirection: "column", gap: 10 },
+  rows: { width: "100%", borderCollapse: "collapse", fontSize: 12.5 },
+  th: { textAlign: "left", padding: "4px 6px", fontWeight: 600 },
+  td: { padding: "4px 6px", borderBottom: `1px solid ${C.line}`, verticalAlign: "top", color: C.text },
+  letterNote: { color: C.muted, marginTop: 2 },
+  push: { marginLeft: "auto" },
   view: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 12 },
   // the filter bar, as the Assets tab's
   tools: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
