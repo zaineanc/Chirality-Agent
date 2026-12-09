@@ -82,15 +82,15 @@ export function OperatorList({ stats, shown, unit, both, wide, province, latest,
     { key: "name", label: "Operator", csv: o => o.name,
       render: o => <OperatorName name={o.name} target={o.target} onOperator={onOperator} /> },
     { key: "areas", label: "Areas", num: true, width: 72, sort: o => o.count, csv: o => o.count, render: o => whole(o.count) },
-    { key: "leads", label: "Leads", num: true, width: 72, sort: o => o.leads, csv: o => o.leads,
+    { key: "leads", optional: true, label: "Leads", num: true, width: 72, sort: o => o.leads, csv: o => o.leads,
       csvLabel: "Areas led", render: o => o.leads || "—" },
-    { key: "provinces", label: "Prov.", width: 96, csv: o => o.provinceList.join(" "), csvLabel: "Provinces",
+    { key: "provinces", optional: true, label: "Prov.", width: 96, csv: o => o.provinceList.join(" "), csvLabel: "Provinces",
       render: o => <span style={s.provs}>{o.provinceList.join(" · ")}</span> },
     { key: "rate", label: unit, num: true, width: 110, sort: o => o.latest, csv: o => Math.round(o.latest),
       render: o => whole(o.latest) },
     { key: "share", label: "Share", num: true, width: 120, sort: o => o.share, csv: o => o.share.toFixed(2),
       csvLabel: "Share (%)", render: o => <ShareBar share={o.share} top={topShare} /> },
-    { key: "top", label: "Top area", width: 240, csv: o => o.top && o.top.name, render: o => topArea(o, both) },
+    { key: "top", optional: true, label: "Top area", width: 240, csv: o => o.top && o.top.name, render: o => topArea(o, both) },
     { key: "topShare", label: "Top area share (%)", csv: o => o.top && o.top.share.toFixed(1), hidden: true }
   ];
   if (!both) {

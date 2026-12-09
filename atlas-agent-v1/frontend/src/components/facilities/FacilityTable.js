@@ -2,12 +2,14 @@ import React, { useMemo, useState } from "react";
 import Sparkline from "../data/Sparkline";
 import { saveCsv } from "../data/DataTable";
 import OperatorLogo from "../common/OperatorLogo";
+import useWidth from "../../hooks/useWidth";
 import { C, R, tint } from "../../styles/theme";
 import { whole, signedPct, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "../data/units";
 
 // The Facilities page's ranked table: the rows /industry/facilities sent (largest latest month first), sortable by any
 // figure (a header click: largest first, again to reverse, a third time back to the rank), a row opens the facility,
-// an operator on the target list opens the Operators page. The rows scroll inside (`height`), a phone scrolls sideways.
+// an operator on the target list opens the Operators page. The rows scroll inside (`height`); a narrow table leaves out
+// Type, 24 mo and MoM, and a phone scrolls sideways.
 
 // each asset type keeps its colour (as the Operators Summary's Top assets)
 export const TYPE_COLOURS = { Thermal: "var(--series-5)", Bitumen: "var(--series-4)", Heavy: ORANGE, Crude: BLUE, Gas: AQUA,
@@ -17,17 +19,19 @@ const COLUMNS = [
   { key: "rank", label: "#", num: true, width: 44 },
   { key: "label", label: "Facility" },
   { key: "operator", label: "Operator", width: "18%" },
-  { key: "subtype", label: "Type", width: "14%" },
+  { key: "subtype", label: "Type", width: "14%", optional: true },
   { key: "area", label: "Area", width: "11%" },
   { key: "province", label: "Prov.", width: 52 },
-  { key: "trend", label: "24 mo", width: 70 },
+  { key: "trend", label: "24 mo", width: 70, optional: true },
   { key: "latest", label: "Latest", num: true, width: 84 },
-  { key: "mom", label: "MoM", num: true, width: 70 },
+  { key: "mom", label: "MoM", num: true, width: 70, optional: true },
   { key: "yoy", label: "YoY", num: true, width: 70 },
   { key: "share", label: "Share", num: true, width: 92 },
   { key: "wells", label: "Wells", num: true, width: 58 }
 ];
 const SORTABLE = new Set(["latest", "mom", "yoy", "share", "wells"]);
+// a table narrower than this (a laptop) leaves out the optional columns, so the names keep their room
+const ALL_COLUMNS_MIN = 1100;
 
 export function Change({ pct }) {
   if (pct == null) return <span style={s.dash}>—</span>;
@@ -69,15 +73,19 @@ export default function FacilityTable({ rows, unit, height, onOpen, onOperator }
   const [sort, setSort] = useState(null);
   const shown = useMemo(() => sorted(rows, sort), [rows, sort]);
   const topShare = Math.max(0, ...rows.map(r => r.share || 0));
+  const [boxRef, boxWidth] = useWidth();
+  let columns = COLUMNS;
+  if (boxWidth && boxWidth < ALL_COLUMNS_MIN) columns = COLUMNS.filter(c => !c.optional);
+  const kept = new Set(columns.map(c => c.key));
   let wrapStyle = s.wrap;
   if (height) wrapStyle = { ...s.wrap, height };
   return (
-    <div style={wrapStyle}>
+    <div ref={boxRef} style={wrapStyle}>
       <table className="atlas-table data-table" style={s.table}>
-        <colgroup>{COLUMNS.map(c => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
+        <colgroup>{columns.map(c => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
         <thead>
           <tr>
-            {COLUMNS.map(c => {
+            {columns.map(c => {
               let label = c.label;
               if (c.key === "latest") label = unit;
               let th = s.th;
@@ -109,12 +117,12 @@ export default function FacilityTable({ rows, unit, height, onOpen, onOperator }
                 </span>
               </td>
               <td style={s.td}><Operator row={r} onOperator={onOperator} /></td>
-              <td style={s.tdSoft} title={r.subtype}>{r.subtype}</td>
+              {kept.has("subtype") && <td style={s.tdSoft} title={r.subtype}>{r.subtype}</td>}
               <td style={s.tdSoft} title={r.area || ""}>{r.area || "—"}</td>
               <td style={s.tdSoft}>{r.province}</td>
-              <td style={s.tdSpark}><Sparkline values={r.trend} width={60} height={18} zero={false} /></td>
+              {kept.has("trend") && <td style={s.tdSpark}><Sparkline values={r.trend} width={60} height={18} zero={false} /></td>}
               <td style={s.tdNum}>{formatNumber(r.latest)}</td>
-              <td style={s.tdNum}><Change pct={r.mom} /></td>
+              {kept.has("mom") && <td style={s.tdNum}><Change pct={r.mom} /></td>}
               <td style={s.tdNum}><Change pct={r.yoy} /></td>
               <td style={s.tdNum}><ShareBar share={r.share} top={topShare} /></td>
               <td style={s.tdNum}>{formatNumber(r.wells)}</td>

@@ -26,19 +26,15 @@ export function dealMarks(moves, months, { min = DEAL_FACILITIES } = {}) {
     // a month with a purchase is a purchase, even with a sale too; every operator's moves are changes of hands
     if (!side) mark.kind = "change";
     else if (side !== "Sold") mark.kind = "buy";
-    // the short label the chart writes beside the flag (BarrelTrace's "From Bonavista Energy"): the other side
-    let label = `${seller} → ${buyer}`;
-    if (side === "Sold") label = `To ${buyer}`;
-    else if (side) label = `From ${seller}`;
-    mark.deals.push([n, text, label]);
+    mark.deals.push([n, text]);
     byMonth.set(i, mark);
   }
   return [...byMonth.values()].map(m => {
     const deals = m.deals.sort((a, b) => b[0] - a[0]);
     const lines = deals.slice(0, MAX_LINES).map(d => d[1]);
     if (deals.length > MAX_LINES) lines.push(`+${deals.length - MAX_LINES} more`);
-    // size: the month's facilities, so a chart labels its largest deals first
-    return { i: m.i, kind: m.kind, lines, label: deals[0][2], size: deals.reduce((t, d) => t + d[0], 0) };
+    // size: the month's facilities, so the Summary flags only the largest deals
+    return { i: m.i, kind: m.kind, lines, size: deals.reduce((t, d) => t + d[0], 0) };
   });
 }
 

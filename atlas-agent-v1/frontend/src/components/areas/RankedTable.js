@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { C, styleIf, tint } from "../../styles/theme";
 import { signedPct, changeColor, changeGlyph } from "../data/units";
 import { saveCsv } from "../data/DataTable";
+import useWidth from "../../hooks/useWidth";
 import OperatorLogo from "../common/OperatorLogo";
 
 // The Areas page's tables (the Operators page's Areas board as the model): rows in their given order (largest first)
@@ -9,7 +10,9 @@ import OperatorLogo from "../common/OperatorLogo";
 // first `step` rows with "Show more" (an area list is ~2,000 rows of sparklines). `fill`: the rows scroll inside the
 // space given (a wide screen); else the table takes its own height (a phone).
 //   columns: [{ key, label, num (right-aligned, sortable), sort: row => number, render: row => contents,
-//               csv: row => value (left out of the CSV when missing), width }]
+//               csv: row => value (left out of the CSV when missing), width, optional }]
+// A column marked `optional` (a sparkline, MoM) is left out while the table would not fit its box, the last first, so
+// a narrow window drops detail instead of scrolling sideways.
 const STEP = 200;
 const RANK_W = 34;     // px: the # column
 const NAME_MIN = 150;  // px: a column without a set width (names) at the least
@@ -39,20 +42,23 @@ export default function RankedTable({ columns, rows, onRow, rowTitle, fill = tru
     else if (sort?.key === key) setSort(null);
     else setSort({ key, dir: -1 });
   };
-  // fixed columns keep their widths and the rest at least NAME_MIN each: narrower than that, the table scrolls sideways
-  const minWidth = columns.reduce((t, c) => t + (c.width || NAME_MIN), RANK_W);
+  // fixed columns keep their widths and the rest at least NAME_MIN each; optional columns go while that is wider than
+  // the box (only past them does the table scroll sideways)
+  const [boxRef, boxWidth] = useWidth();
+  const shownColumns = fitColumns(columns, boxWidth);
+  const minWidth = widthNeeded(shownColumns);
   return (
-    <div style={styleIf(s.wrap, fill, s.wrapFill)}>
+    <div ref={boxRef} style={styleIf(s.wrap, fill, s.wrapFill)}>
       <div style={styleIf(s.scroll, fill, s.scrollFill)}>
         <table className="atlas-table" style={{ ...s.table, minWidth }}>
           <colgroup>
             <col style={{ width: RANK_W }} />
-            {columns.map(c => <col key={c.key} style={widthOf(c)} />)}
+            {shownColumns.map(c => <col key={c.key} style={widthOf(c)} />)}
           </colgroup>
           <thead>
             <tr>
               <th style={s.thNum}>#</th>
-              {columns.map(c => <Head key={c.key} c={c} sort={sort} onSort={sortBy} />)}
+              {shownColumns.map(c => <Head key={c.key} c={c} sort={sort} onSort={sortBy} />)}
             </tr>
           </thead>
           <tbody>
@@ -60,7 +66,7 @@ export default function RankedTable({ columns, rows, onRow, rowTitle, fill = tru
               <tr key={r.key} style={styleIf(s.row, !!onRow, s.rowLink)} onClick={() => onRow && onRow(r)}
                 title={rowTitle && rowTitle(r)}>
                 <td style={s.tdRank}>{r.rank}</td>
-                {columns.map(c => <td key={c.key} style={cellStyle(c)}>{c.render(r)}</td>)}
+                {shownColumns.map(c => <td key={c.key} style={cellStyle(c)}>{c.render(r)}</td>)}
               </tr>
             ))}
           </tbody>
@@ -73,6 +79,23 @@ export default function RankedTable({ columns, rows, onRow, rowTitle, fill = tru
       </div>
     </div>
   );
+}
+
+// the px a set of columns needs: the # column, each set width, NAME_MIN for the others
+function widthNeeded(columns) {
+  return columns.reduce((t, c) => t + (c.width || NAME_MIN), RANK_W);
+}
+
+// the columns that fit `width` (0 = not measured yet: all of them): optional ones dropped from the last while too wide
+function fitColumns(columns, width) {
+  let kept = columns;
+  if (!width) return kept;
+  const optional = columns.filter(c => c.optional).reverse();
+  for (const c of optional) {
+    if (widthNeeded(kept) <= width) break;
+    kept = kept.filter(k => k !== c);
+  }
+  return kept;
 }
 
 function widthOf(c) {

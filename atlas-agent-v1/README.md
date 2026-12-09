@@ -46,7 +46,7 @@ with a light theme (sun / moon in the top bar). Pages sit in a left sidebar that
 | | **Incidents** | Releases and incidents |
 | Peers | **Benchmarks** | BC drilling and completions vs anonymous peers: a saved dashboard, Overview, Ranking, every metric as box, histogram, cross-plot, history, wells; one well against the rest |
 | | **Shared** | Operators' files on their wells, facilities and pipelines, or tables over several wells (public or private), checked against a data contract and reviewed; Review > Dropped = the dead-letter queue |
-| Foot | **Exports** | Monthly, yearly, registers, completions, land; each file with a description of every column |
+| Foot | **Exports** | Monthly, yearly, registers, linked (every completed well's public data on province + licence), completions, land; each file with a description of every column; the large ones also as Parquet |
 | | **About the data** | Every source, its licence, freshness and update history |
 
 Operator logos (internal use; they are the companies' trademarks) are fetched by hand, not by the update:
@@ -78,8 +78,8 @@ failure's code and offers to email that error report (error details only, no tar
 | Source | What | Terms |
 |---|---|---|
 | Petrinex (AB, SK) | Reference lists, monthly volumes (operator, facility, well) since 2022-01, well infrastructure, facility operator history, business associates | Crown copyright, non-commercial, acknowledged |
-| AER | Well licences, releases, inactive wells, ST37 / ST102 / pipeline / release locations, frac water, proppant and every chemical | Internal, credited; outside Chirality needs AER's OK |
-| BC Energy Regulator | Production, wells, drilling, completions and frac stages, casings, formations, injection, flaring, facilities, pipelines, incidents, dormant wells, FracFocus water, proppant and every chemical | Internal, credited; outside needs the Province's OK |
+| AER | Well licences, releases, inactive wells, ST37 / ST102 / pipeline / release locations, frac water, proppant, every chemical and water sources | Internal, credited; outside Chirality needs AER's OK |
+| BC Energy Regulator | Production, wells, drilling, completions and frac stages, casings, formations, injection, flaring, facilities, pipelines, incidents, dormant wells, FracFocus water, proppant and every chemical, frac treatments per stage, workovers, tests and fluid analyses | Internal, credited; outside needs the Province's OK |
 | Saskatchewan | Well, incident and pipeline locations | Standard Unrestricted Use v2.0 |
 | Crown land sales (AB, SK, BC) | Parcels, bonus, buyer, outlines | AB non-commercial; SK open; BC internal use |
 | ECCC GHGRP, federal grants | Facility emissions; grants and contributions | OGL-Canada |

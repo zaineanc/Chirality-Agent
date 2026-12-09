@@ -1,4 +1,5 @@
 import React, { useCallback, useRef, useState } from "react";
+import useWidth from "../../hooks/useWidth";
 import Sparkline from "../data/Sparkline";
 import TimeSeriesChart, { monthLabel } from "../data/TimeSeriesChart";
 import InfoTip from "../common/InfoTip";
@@ -92,29 +93,37 @@ export function ProductionPanel({ data, wide }) {
   );
 }
 
+// a narrow panel (a laptop) leaves out the sparkline, then MoM, so the names keep their room (no sideways scroll)
+const SPARK_MIN_W = 480;
+const MOM_MIN_W = 400;
+
 export function TopPanel({ data, wide, onOperator }) {
+  const [boxRef, boxWidth] = useWidth();
+  const roomy = minWidth => !boxWidth || boxWidth >= minWidth;
+  const spark = roomy(SPARK_MIN_W);
+  const mom = roomy(MOM_MIN_W);
   return (
     <Panel title="Top operators" note={data.top.length} wide={wide} area="top"
       tip="Company groups, ranked by each province's latest month.">
-      <div style={styleIf(s.tableWrap, wide, s.scrollY)}>
+      <div ref={boxRef} style={styleIf(s.tableWrap, wide, s.scrollY)}>
         <table className="atlas-table" style={s.table}>
           <colgroup>
             <col style={{ width: 26 }} />
             <col />
-            <col style={{ width: 60 }} />
+            {spark && <col style={{ width: 60 }} />}
             <col style={{ width: 84 }} />
             <col style={{ width: 54 }} />
-            <col style={{ width: 66 }} />
+            {mom && <col style={{ width: 66 }} />}
             <col style={{ width: 66 }} />
           </colgroup>
           <thead>
             <tr>
               <th style={s.thNum}>#</th>
               <th style={s.th}>Operator</th>
-              <th style={s.th}>{data.months.length} mo</th>
+              {spark && <th style={s.th}>{data.months.length} mo</th>}
               <th style={s.thNum}>{data.unit}</th>
               <th style={s.thNum}>Share</th>
-              <th style={s.thNum}>MoM</th>
+              {mom && <th style={s.thNum}>MoM</th>}
               <th style={s.thNum}>YoY</th>
             </tr>
           </thead>
@@ -123,12 +132,14 @@ export function TopPanel({ data, wide, onOperator }) {
               <tr key={t.operator} style={s.row}>
                 <td style={s.tdRank}>{i + 1}</td>
                 <td style={s.tdName}><OperatorName name={t.operator} target={t.target} onOperator={onOperator} /></td>
-                <td style={s.tdSpark}>
-                  <Sparkline values={t.values} width={52} height={18} zero={false} />
-                </td>
+                {spark && (
+                  <td style={s.tdSpark}>
+                    <Sparkline values={t.values} width={52} height={18} zero={false} />
+                  </td>
+                )}
                 <td style={s.tdNum}>{whole(t.latest)}</td>
                 <td style={s.tdSoft}>{t.share.toFixed(1)}%</td>
-                <td style={s.tdNum}><Change pct={t.mom} /></td>
+                {mom && <td style={s.tdNum}><Change pct={t.mom} /></td>}
                 <td style={s.tdNum}><Change pct={t.yoy} /></td>
               </tr>
             ))}

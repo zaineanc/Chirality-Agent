@@ -32,6 +32,8 @@ SOURCES = [
     ("petrinex_well_infrastructure", "Petrinex well infrastructure", 14),
     ("aer_frac", "AER frac water and proppant", 45),
     ("bcer_frac", "BCER frac disclosures", 35),
+    ("bcer_well_detail", "BCER well detail", 14),
+    ("aer_frac_water", "AER frac water sources", 45),
     ("ab_land_sales", "Alberta land sales", 14),
     ("sk_land_sales", "Saskatchewan land sales", 60),
     ("bc_land_sales", "BC land sales", 60),
@@ -49,7 +51,7 @@ GROUPS = {"petrinex_volumetric": "volumetric", "petrinex_volumetric_sk": "volume
           "aer_well_licences": "aer", "aer_incidents": "aer", "aer_inactive_wells": "aer",
           **{k: "pipeline" for k in ("bcer", "bcer_registers", "aer_spatial", "sk_energy", "ghgrp",
                                      "federal_grants", "petrinex_operator_history", "petrinex_business_associates",
-                                     "petrinex_well_infrastructure", "aer_frac", "bcer_frac",
+                                     "petrinex_well_infrastructure", "aer_frac", "bcer_frac", "bcer_well_detail", "aer_frac_water",
                                      "ab_land_sales", "sk_land_sales", "bc_land_sales")}}
 UPDATE_NAMES = {"petrinex_reference": "petrinex", "petrinex_volumetric": "volumetric_ab", "petrinex_volumetric_sk": "volumetric_sk"}
 OVERDUE_FACTOR = 1.5

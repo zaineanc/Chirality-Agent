@@ -14,10 +14,11 @@ This file sets Atlas up from a fresh clone and hands it over. More detail:
 | [`atlas-agent-v1/backend/pipeline/README.md`](atlas-agent-v1/backend/pipeline/README.md) | What an update does, step by step |
 | [`atlas-agent-v1/business_context/README.md`](atlas-agent-v1/business_context/README.md) | Company profile and target list |
 | [`atlas-agent-v1/reference/README.md`](atlas-agent-v1/reference/README.md) | The company-links review file |
-| [`CLAUDE.md`](CLAUDE.md) | Rules, current state and recent changes; full history in `docs/history.md` |
+| [`atlas-agent-v1/deploy/README.md`](atlas-agent-v1/deploy/README.md) | Running Atlas on a server with Docker |
+| [`diagram.md`](diagram.md) | The data flow as a diagram |
 
-**With an AI coding agent** (e.g. Claude Code): open the repo and ask it to read `CLAUDE.md` and set Atlas up. It runs
-the steps below and never sends email or commits during setup.
+**With an AI coding agent** (e.g. Claude Code): ask it to follow sections 1–5 below. It should never send email,
+commit or change data sources during setup. (Agent instructions and working notes are kept out of git.)
 
 ## 1. Prerequisites
 
@@ -105,17 +106,20 @@ project README. A failed source keeps its previous data and is retried on the ne
 | "database is locked" (`E301`) | Close the other program that has the database open. |
 | "map cache not saved" during an update | Atlas was running and holds the file; the map rebuilds it on its next start. |
 | A new tab, view or column is missing after pulling code | Run menu **3** if the data changed, restart menu **2**, reload the tab. |
-| The AER well licence list times out (HTTP 504) | Known AER-side problem; the rest loads. See CLAUDE.md "Open items". |
+| The AER well licence list times out (HTTP 504) | Known AER-side problem; the rest loads. |
 
 ## 7. Handover
 
-**Where things stand (2026-12-05).**
+**Where things stand (2026-12-09).**
 - **Built and working:**
   - the map with layers, filters, Compare and well details (production, drilling, casing, frac chemicals, 3D);
   - Operators pages (summary, production, quarters, outlook, areas, water, flaring, activity, fracs);
   - industry views: Snapshot, Areas, Facilities, Well Rankings, Land Sales;
   - BC Benchmarks (with a saved dashboard per account), Transfers, Incidents;
-  - the Exports page (monthly, registers, completions, land);
+  - the Exports page (monthly, registers, linked completions data, completions, land), the large files also as
+    Parquet;
+  - data contracts for shared tables (Open Data Contract Standard YAML) and a dead-letter queue for rows that are
+    dropped or fail a check;
   - the front page, a sidebar with Ctrl K search and pinned operators, dark and light themes.
 - **Mock, not production:**
   - sign-in (demo accounts, no security);
@@ -124,7 +128,7 @@ project README. A failed source keeps its previous data and is retried on the ne
   - permission from the AER and the Province of BC to show their data outside Chirality;
   - real sign-in and hosting;
   - the Montney JIP's data dictionary and file types.
-- Every change and decision is in `CLAUDE.md` ("Recent changes", "Open items") and `docs/history.md`.
+- The change log and agent notes are kept on the project lead's machine, out of git.
 
 **Planned transfer to a non-profit (decided 2026-12-02).** Atlas's data-sharing platform is planned to move to a
 non-profit organization that unites Montney operators. The non-profit, not Chirality, will hold operators' data and act

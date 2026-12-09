@@ -11,6 +11,8 @@ from .petrinex_operator_history import FacilityOperatorHistorySource
 from .petrinex_business_associates import BusinessAssociatesSource
 from .petrinex_well_infrastructure import WellInfrastructureSource
 from .frac_fluids import AERFracSource, BCERFracSource
+from .bcer_well_detail import BCERWellDetailSource
+from .aer_frac_water import AERFracWaterSource
 from .land_sales import ABLandSaleSource, SKLandSaleSource, BCLandSaleSource
 
 # Pipeline sources, run in this order (grants queries the names GHGRP links, so GHGRP comes first; BCER comes before
@@ -28,6 +30,8 @@ SOURCES = [
     WellInfrastructureSource(),
     AERFracSource(),        # each well's frac water and proppant (Alberta, as reported)
     BCERFracSource(),       # the same for BC (proppant tonnes estimated from mass shares)
+    BCERWellDetailSource(), # BC completion / workover events, frac treatments, tests, analyses, as filed
+    AERFracWaterSource(),   # each Alberta frac job's water sources (licence from the AER disclosures, so after them)
     ABLandSaleSource(),     # Crown P&NG land sales: parcels, bonus, buyer, outlines (Alberta)
     SKLandSaleSource(),     # the same for Saskatchewan
     BCLandSaleSource(),     # and British Columbia (internal use)

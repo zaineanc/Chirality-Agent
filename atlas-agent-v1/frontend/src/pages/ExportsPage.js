@@ -12,7 +12,7 @@ import { ChevronDown, ChevronRight, Download } from "lucide-react";
 // Exports: every export the last update built, ready to download (GET /exports lists them; a download streams the stored
 // file, so nothing is computed when someone clicks). Grouped as the backend lists them; each with its grain, rows, size,
 // and its columns with what each holds.
-const GROUP_ORDER = ["Monthly", "Yearly", "Registers", "Completions", "Land", "Summaries", "Target list"];
+const GROUP_ORDER = ["Monthly", "Yearly", "Registers", "Linked", "Completions", "Land", "Summaries", "Target list"];
 // a file size in MB from 1 MB, else in KB (at least 1)
 const size = bytes => {
   if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
@@ -111,6 +111,10 @@ function ExportRow({ e, href, isOpen, onToggle }) {
   // a compressed download also gives the CSV's own size
   let sizeText = size(e.bytes);
   if (e.csv_bytes) sizeText = `${size(e.csv_bytes)} CSV (${size(e.bytes)} download)`;
+  if (e.parquet_bytes) sizeText = `${sizeText} · ${size(e.parquet_bytes)} Parquet`;
+  // the large exports are also built as Parquet (no address in the demo, as for the CSV)
+  let parquetHref = null;
+  if (e.parquet_bytes && href) parquetHref = `${href}.parquet`;
   let chevron = ChevronRight;
   if (isOpen) chevron = ChevronDown;
   return (
@@ -125,6 +129,11 @@ function ExportRow({ e, href, isOpen, onToggle }) {
           <button type="button" style={ui.linkBtn} aria-expanded={isOpen} onClick={onToggle}>
             <Icon as={chevron} />{e.columns.length} columns
           </button>
+          {parquetHref && (
+            <a href={parquetHref} style={{ ...ui.button, ...s.download }} download>
+              <Icon as={Download} />Parquet
+            </a>
+          )}
           <a href={href} style={{ ...ui.button, ...s.download }} download>
             <Icon as={Download} />Download
           </a>

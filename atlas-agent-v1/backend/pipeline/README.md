@@ -65,6 +65,8 @@ name two codes share is left out; nothing is guessed.
 | `petrinex_business_associates` (AB, SK) | Business Associate zips | `business_associates` |
 | `petrinex_well_infrastructure` (AB, SK) | Well Infrastructure zips | `well_infrastructure` |
 | `aer_frac`, `bcer_frac` | AER SummaryChemical-WaterUse.csv; BCER FracFocus export | `aer_frac_disclosures`, `bcer_frac_disclosures`, `frac_chemicals` (by province) |
+| `bcer_well_detail` | BCER drill_csv.zip (own copy) + IRIS hydraulic_fracture_csv.zip | 16 as-filed `bc_*` tables (`db/tables_well_detail.py` FILED): frac treatments, perforations, completion / workover events, status histories, tests, pay zones, cores, plugs, fluid analyses, logs |
+| `aer_frac_water` | AER WaterSourceData.csv | `aer_frac_water_sources` (licence by UWI from the AER disclosures) |
 | `ab_land_sales`, `sk_land_sales`, `bc_land_sales` | Alberta Energy notices + results; SK dispositions; BC shapefiles | `land_sale_parcels` |
 
 ## Gold rules worth knowing

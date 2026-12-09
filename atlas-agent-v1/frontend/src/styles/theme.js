@@ -59,7 +59,7 @@ export const R = { float: 10, panel: 10, control: 6, chip: 6 };
 export const ui = {
   page: { maxWidth: 1320, margin: "0 auto", padding: "28px 28px 48px", display: "flex", flexDirection: "column", gap: 20 },
   // a section: a panel, a hairline edge on the panel colour (the panel dashboard look, 2026-12-04)
-  card: { background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.panel, padding: "14px 16px" },
+  card: { background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.panel, padding: "var(--card-pad)" },
   cardHeader: {
     display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14
   },

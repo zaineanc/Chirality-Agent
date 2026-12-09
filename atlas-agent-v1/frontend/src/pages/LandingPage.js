@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
 import { ArrowUpRight, ChevronDown, ChevronLeft } from "lucide-react";
 import Icon from "../components/common/Icon";
@@ -6,6 +6,7 @@ import Logo from "../components/common/Logo";
 import ThemeToggle from "../components/common/ThemeToggle";
 import { useTheme } from "../hooks/useTheme";
 import DemoVideo from "../components/landing/DemoVideo";
+import { LandingBackdrop, ScrollProgress, useScrollMotion } from "../components/landing/LandingMotion";
 
 // The public front page, before signing in (2026-12-04, after barreltrace.ca's rhythm: a short two-beat headline, the
 // product itself in a window, then sections that each pair footage with a few plain words). Order: the hero (headline,
@@ -16,7 +17,8 @@ import DemoVideo from "../components/landing/DemoVideo";
 // footage is sample data on a real Canadian Natural well (the user's choice), said in one line under the videos.
 // Footer pages: About, Contact, Privacy, Terms are placeholders; Data sources lists the real credits. "Sign in" opens
 // the sign-in page (onSignIn), then the app's Map. Motion: the hero comes up once on load; each section fades up as it
-// comes into view (global.css .landing-*; none with reduced motion).
+// comes into view (global.css .landing-*; none with reduced motion). Since 2026-12-08 also a slow animated backdrop, a
+// scroll progress bar under the top bar and the hero video tilting flat as it scrolls up (components/landing/LandingMotion.js).
 const DISCLAIMER = "Demo footage. The shared file shown is sample data, not a file shared by Canadian Natural Resources.";
 const SOURCES = ["Petrinex", "Alberta Energy Regulator", "BC Energy Regulator", "Government of Saskatchewan",
                  "Crown land sales", "Government of Canada"];
@@ -119,6 +121,8 @@ function useReveal(page) {
 export default function LandingPage({ onSignIn }) {
   const { theme } = useTheme();
   const [page, setPage] = useState(null);  // a footer page's key, or null for the front page
+  const root = useRef(null);
+  useScrollMotion(root);
   useEffect(() => { window.scrollTo(0, 0); }, [page]);
   useReveal(page);
   // a footer link: open its page, or scroll to its section
@@ -135,7 +139,8 @@ export default function LandingPage({ onSignIn }) {
   if (page) body = <FooterPage page={PAGES[page]} onBack={() => setPage(null)} />;
   else body = <Front theme={theme} onSignIn={onSignIn} />;
   return (
-    <div style={s.page}>
+    <div ref={root} style={s.page} className="landing-page">
+      <LandingBackdrop />
       <header style={s.bar} className="nav-chrome">
         <button type="button" style={s.home} onClick={() => setPage(null)} aria-label="Atlas, front page">
           <Logo size={22} fontSize={22} byline="logo" />
@@ -146,6 +151,7 @@ export default function LandingPage({ onSignIn }) {
             Sign in
           </button>
         </span>
+        <ScrollProgress />
       </header>
       {body}
       <Footer onGo={go} />
@@ -173,8 +179,10 @@ function Front({ theme, onSignIn }) {
         </div>
       </section>
       <div style={s.heroVideo} className="landing-in landing-in-4">
-        <DemoVideo name="tour" title="Atlas"
-          label="Recording: a tour of Atlas from the map through Operators, Snapshot, Areas, Benchmarks and Shared" />
+        <div className="landing-tilt">
+          <DemoVideo name="tour" title="Atlas"
+            label="Recording: a tour of Atlas from the map through Operators, Snapshot, Areas, Benchmarks and Shared" />
+        </div>
         <p style={s.disclaimer}>{DISCLAIMER}</p>
       </div>
 

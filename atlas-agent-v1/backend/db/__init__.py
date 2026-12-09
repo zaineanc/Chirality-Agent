@@ -13,6 +13,10 @@ from .tables_sources import (ghgrp_emissions, ghgrp_sources, well_infrastructure
                              ab_release_locations, ab_pipelines, sk_well_locations, sk_incidents, sk_pipelines,
                              facility_operator_history, business_associates, federal_grants, aer_frac_disclosures,
                              bcer_frac_disclosures, frac_chemicals, land_sale_parcels)
+from .tables_well_detail import (bc_frac_treatments, bc_perforations, bc_completion_events, bc_well_status_history,
+                                 bc_zone_status_history, bc_aof_tests, bc_aof_rates, bc_pressure_surveys, bc_dsts,
+                                 bc_pay_zones, bc_cores, bc_abandonment_plugs, bc_water_analyses, bc_gas_analyses,
+                                 bc_oil_analyses, bc_logs_run, aer_frac_water_sources)
 from .tables_companies import (company_links, companies, company_identifiers)
 from .tables_conformed import (incident_events, well_locations, facility_locations, pipeline_segments,
                                inactive_well_events)

@@ -67,7 +67,7 @@ export default function TopNav({ overMap = false, bell = null, account = null, o
 
 const s = {
   bar: {
-    zIndex: 10, display: "flex", alignItems: "center", gap: 16, padding: "0 16px 0 0", minHeight: 56,
+    zIndex: 10, display: "flex", alignItems: "center", gap: 16, padding: "0 16px 0 0", minHeight: "var(--nav-min-h)",
     background: C.bg, borderBottom: `1px solid ${C.line}`
   },
   // over the map on Home: translucent, the map showing through

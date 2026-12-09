@@ -148,14 +148,14 @@ const s = {
           gap: 3, minWidth: 0 },
   label: { fontSize: 12, color: C.muted, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" },
   badge: { fontSize: 10, color: C.onInk, background: C.text, borderRadius: R.chip, padding: "0 6px", fontWeight: 600 },
-  value: { fontFamily: FONT_DISPLAY, fontSize: 26, fontWeight: 700, color: C.text, lineHeight: 1.1,
+  value: { fontFamily: FONT_DISPLAY, fontSize: "var(--figure-size)", fontWeight: 700, color: C.text, lineHeight: 1.1,
            fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   text: { fontSize: 16, lineHeight: 1.3, whiteSpace: "normal", overflowWrap: "anywhere" },
   arrow: { fontSize: 14, marginRight: 4, verticalAlign: "2px" },
   // segmented
   strip: { display: "flex", flexWrap: "wrap", gap: 1, background: C.line, border: `1px solid ${C.line}`,
            borderRadius: R.panel, overflow: "hidden" },
-  cell: { flex: "1 1 150px", minWidth: 0, display: "flex", flexDirection: "column", gap: 3, padding: "10px 14px",
+  cell: { flex: "1 1 150px", minWidth: 0, display: "flex", flexDirection: "column", gap: 3, padding: "var(--tile-pad)",
           background: C.surface },
   cellLabel: { color: C.textSoft, fontWeight: 600 },
   sub: { fontSize: 12, color: C.textSoft, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }

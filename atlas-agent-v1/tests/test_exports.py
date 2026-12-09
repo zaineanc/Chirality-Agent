@@ -159,3 +159,95 @@ def test_completion_and_land_exports(temp_companies, tmp_path):
     assert len(read("bc_frac_stages")) == 1 and read("bc_casings").iloc[0].casing_type == "PROD"
     land = read("land_sales")
     assert "geometry" not in land and land.iloc[0].buyer == "Northwind AB"
+
+
+def test_linked_exports_join_on_province_and_licence(temp_companies, tmp_path):
+    """The Linked group: every well with a completion record (an AB disclosure; a BC workover since 2000) in
+    linked_wells with how many rows each linked file holds for it; its incidents by well licence (leading zeros or not),
+    its production months, its inactive / dormant rows; every file carries province + licence."""
+    from backend import db
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step3_conformed import conformed
+    from backend.pipeline.step4_summaries import operator_summary as S
+    from backend.pipeline.step6_exports import exports as X
+    engine = company_ids.get_engine()
+    _data(engine)
+    _completion_data(engine)
+    with engine.begin() as conn:
+        conn.execute(insert(db.incidents), [
+            {"incident_number": "20251234", "incident_date": "2025-06-01", "ba_code": "T001", "licence_number": "123",
+             "licence_type": "Well Licence", "failure_type": "Equipment Failure"},
+            {"incident_number": "20259999", "incident_date": "2025-06-01", "ba_code": "T001", "licence_number": "123",
+             "licence_type": "Pipeline Licence", "failure_type": None}])
+        conn.execute(insert(db.inactive_wells), [
+            {"licence_number": "0000123", "ba_code": "T001", "inactive_date": "2026-01-01"}])
+        conn.execute(insert(db.bc_completion_events), [
+            {"wa_num": "05555", "seq": 1, "compltn_date": "2019-03-01", "compltn_sub_act": "CSQ"},
+            {"wa_num": "07777", "seq": 1, "compltn_date": "1978-12-09", "compltn_sub_act": "ACID"}])
+        put_rows(conn, db.well_production, [
+            {"well_id": "ABWI100010106001W500", "month": "2025-05", "province": "AB", "gas_e3m3": 900.0},
+            {"well_id": "ABWI100010106001W500", "month": "2025-06", "province": "AB", "gas_e3m3": 850.0}])
+    company_ids.build_companies(str(tmp_path / "no_review.csv"))
+    conformed.build_conformed()
+    with engine.begin() as conn:  # BC's rows are copied in by the conformed step: added after it
+        put_rows(conn, db.well_production, [
+            {"well_id": "05555-00", "month": "2025-06", "province": "BC", "oil_m3": 12.0}])
+    S.build_operator_summary()
+    folder = str(tmp_path / "latest")
+    keys = ["linked_wells", "linked_well_production", "linked_incidents", "linked_inactive", "bc_completion_events"]
+    index = X.build_exports(folder, keys=keys)
+    assert {index["exports"][k]["group"] for k in keys[:4]} == {"Linked"}
+
+    def read(key):
+        return pd.read_csv(os.path.join(folder, f"{key}.csv.gz"), dtype={"licence": str})
+    wells = read("linked_wells").set_index(["province", "licence"])
+    assert ("AB", "0000123") in wells.index and ("BC", "01234") in wells.index and ("BC", "05555") in wells.index
+    assert ("BC", "07777") not in wells.index, "a workover before 2000 alone doesn't make a well part of the set"
+    ab = wells.loc[("AB", "0000123")]
+    assert (ab.rows_incidents, ab.rows_frac_chemicals, ab.rows_production_months, ab.frac_jobs) == (1, 3, 2, 1)
+    assert wells.loc[("BC", "05555")].rows_bc_completion_events == 1
+    incidents = read("linked_incidents")
+    assert list(incidents.incident_number.astype(str)) == ["20251234"], "well licences only"
+    assert incidents.licence.iloc[0] == "0000123"
+    production = read("linked_well_production")
+    assert set(zip(production.province, production.licence)) == {("AB", "0000123"), ("BC", "05555")}
+    assert read("linked_inactive").licence.tolist() == ["0000123"]
+    events = read("bc_completion_events")
+    assert list(events.columns[:3]) == ["province", "licence", "wa_num"]
+
+
+def test_large_exports_are_also_parquet(temp_companies, tmp_path, monkeypatch):
+    """The large exports (X.PARQUET) are written as Parquet too, same rows; the index gives its size and the endpoint
+    streams it; when the Parquet write fails after a new CSV, the old Parquet is removed (never stale beside it)."""
+    from fastapi.testclient import TestClient
+    from backend.pipeline.step2_companies import company_ids
+    from backend.pipeline.step3_conformed import conformed
+    from backend.pipeline.step4_summaries import operator_summary as S
+    from backend.pipeline.step6_exports import exports as X
+    from backend.app import server
+    _data(company_ids.get_engine())
+    _completion_data(company_ids.get_engine())
+    company_ids.build_companies(str(tmp_path / "no_review.csv"))
+    conformed.build_conformed()
+    S.build_operator_summary()
+    assert "frac_chemicals" in X.PARQUET and "linked_well_production" in X.PARQUET
+    folder = str(tmp_path / "latest")
+    index = X.build_exports(folder, keys=["frac_chemicals", "frac_jobs"])
+    entry = index["exports"]["frac_chemicals"]
+    parquet = os.path.join(folder, "frac_chemicals.parquet")
+    assert entry["parquet_bytes"] == os.path.getsize(parquet)
+    assert len(pd.read_parquet(parquet)) == entry["rows"] == 4
+    assert "parquet_bytes" not in index["exports"]["frac_jobs"], "small exports: CSV only"
+    monkeypatch.setattr(X, "LATEST_DIR", folder)
+    client = TestClient(server.app)
+    res = client.get("/exports/frac_chemicals.parquet")
+    assert res.status_code == 200 and res.headers["content-type"] == "application/vnd.apache.parquet"
+    assert 'filename="frac_chemicals_' in res.headers["content-disposition"] and '.parquet"' in res.headers["content-disposition"]
+    assert client.get("/exports/frac_jobs.parquet").status_code == 404
+
+    def broken(df, path):
+        raise OSError("disk full")
+    monkeypatch.setattr(X, "_write_parquet", broken)
+    index = X.build_exports(folder, keys=["frac_chemicals"])
+    assert not os.path.exists(parquet), "a CSV newer than its Parquet: the Parquet goes, never served stale"
+    assert "parquet_bytes" not in index["exports"]["frac_chemicals"] and index["exports"]["frac_chemicals"]["rows"] == 4

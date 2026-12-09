@@ -75,8 +75,8 @@ function Body({ data, wide }) {
       render: p => money(p.bonus) },
     { key: "perha", label: "$/ha", num: true, width: 84, sort: p => p.per_ha, csv: p => p.per_ha, render: p => perHa(p.per_ha) },
     { key: "buyer", label: "Buyer", width: 240, csv: p => p.buyer, render: p => p.buyer || <span style={s.dash}>—</span> },
-    { key: "contract", label: "Type", width: 120, csv: p => p.contract, render: p => p.contract || "—" },
-    { key: "rights", label: "Rights", csv: p => p.rights, render: p => <span title={p.rights || ""}>{p.rights || "—"}</span> },
+    { key: "contract", optional: true, label: "Type", width: 120, csv: p => p.contract, render: p => p.contract || "—" },
+    { key: "rights", optional: true, label: "Rights", csv: p => p.rights, render: p => <span title={p.rights || ""}>{p.rights || "—"}</span> },
     { key: "lands", label: "Lands", csv: p => p.lands, render: p => <span title={p.lands || ""}>{p.lands || "—"}</span> }
   ];
   const save = () => saveTable(fileName("land-sale", data.province, data.key), columns, parcels);

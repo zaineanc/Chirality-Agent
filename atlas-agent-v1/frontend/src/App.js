@@ -166,7 +166,8 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   if (demo) dataVersion = `${warmup.version}|demo${demo.run}`;
   const status = statusState.status;
   const benchStatus = React.useMemo(() => scopeStatus(statusState.status, account), [statusState.status, account]);
-  // The Data overview and Sources fill the window and never scroll on a wide screen (their panels scroll inside); on a phone they scroll
+  // These pages fill the window on a wide screen (their panels scroll inside) and scroll down only when the window is
+  // shorter than --stage-min-h; on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
   const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents", "shared", "exports", "snapshot", "areas",
                  "facilities", "land-sales", "well-rankings"].includes(page) && !phone;
@@ -323,6 +324,9 @@ const s = {
   // the whole width
   main: { flex: 1, paddingLeft: "var(--side-w, 0px)", minWidth: 0 },
   footer: { paddingLeft: "var(--side-w, 0px)" },
-  fixed: { height: "100vh", overflow: "hidden" },
+  // a one-screen page: the window's height, but never shorter than --stage-min-h (or what a part asked for with
+  // useStageFit), so a short window scrolls the page instead of squashing its charts; clip (not hidden) keeps the top
+  // bar sticky and never scrolls sideways
+  fixed: { height: "max(100vh, var(--stage-min-h), var(--stage-fit-h, 0px))", overflow: "clip" },
   mainFixed: { minHeight: 0, display: "flex", flexDirection: "column" }
 };

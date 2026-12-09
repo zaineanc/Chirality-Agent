@@ -161,7 +161,16 @@ def bc_wells():
                "rr_to_frac", "boe_12", "boe_12_per_100m", "water_per_boe_12"]
     m[derived] = m[derived].astype(float).round(2)
     first = ["wa_num", "operator_ba", "operator_name"]
-    return m[first + [c for c in bc_well_metrics.c.keys() if c not in first] + derived].sort_values("wa_num")
+    m = m[first + [c for c in bc_well_metrics.c.keys() if c not in first] + derived].sort_values("wa_num")
+    return _bc_key(m)
+
+
+def _bc_key(df):
+    """A BC export with province and licence (the WA number) first, so it joins the Linked files the same way."""
+    df = df.copy()
+    df.insert(0, "licence", df.wa_num)
+    df.insert(0, "province", "BC")
+    return df
 
 
 def _table(table, order):
@@ -170,7 +179,7 @@ def _table(table, order):
             df = pd.read_sql(select(table), conn)
         if df.empty:
             return None
-        return df.sort_values(order)
+        return _bc_key(df.sort_values(order))
     return build
 
 

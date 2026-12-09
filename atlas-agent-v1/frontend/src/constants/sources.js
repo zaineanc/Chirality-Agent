@@ -103,6 +103,20 @@ export const SOURCES = [
     files: [{ label: "Summary chemical and water use (CSV)", url: "https://static.aer.ca/prd/documents/by-topic/hydraulic-fracturing/SummaryChemical-WaterUse.csv" }]
   },
   {
+    name: "AER hydraulic fracturing water sources",
+    short: "Frac water sources (AB)",
+    feeds: ["technology", "water"],
+    regions: ["Alberta"],
+    provider: "Alberta Energy Regulator",
+    site: "https://www.aer.ca/data-and-performance-reports/activity-and-data/lists-and-activities/hydraulic-fracture-fluid-data",
+    summary: "Where each frac job's water came from.",
+    contains: ["UWI, source type, location, supplier, zone, water well, facility, diversion licence, dates, rates, volume (m³), TDS"],
+    usedFor: "Exports: Frac water sources, Linked wells",
+    updates: "Pipe-delimited CSV (~14 MB), monthly",
+    notes: "As filed. Licence taken from the frac disclosures by UWI. Internal use with attribution; outside Chirality needs the AER's OK.",
+    files: [{ label: "Water source data (CSV)", url: "https://static.aer.ca/prd/documents/by-topic/hydraulic-fracturing/WaterSourceData.csv" }]
+  },
+  {
     name: "Alberta P&NG public offerings and results",
     short: "Land sales (AB)",
     feeds: ["acquisitions"],
@@ -284,6 +298,21 @@ export const SOURCES = [
     updates: "CSV (~40 MB, the whole history); new disclosures within 30 days of a completion",
     notes: "Proppant is published as a share of mass only: tonnes = water m³ × proppant % ÷ (total % − proppant %), an estimate. Internal use only, credited.",
     files: [{ label: "Complete FracFocus data (CSV)", url: "https://reports.bc-er.ca/ogc/f?p=200:2::CSV" }]
+  },
+  {
+    name: "BCER well tests, completion detail and analyses",
+    short: "Well detail (BC)",
+    feeds: ["technology"],
+    regions: ["British Columbia"],
+    provider: "BC Energy Regulator",
+    site: "https://www.bc-er.ca/data-reports/data-centre/",
+    summary: "Each well's completion and workover events, frac treatments, tests and analyses, as filed.",
+    contains: ["Frac treatment per stage (fluid, acid, pressures, rate, proppant), perforations, completion and workover events, status history, AOF tests, pressure surveys, DSTs, pay zones, cores, abandonment plugs, water / gas / oil analyses, logs run"],
+    usedFor: "Exports: Completions and Linked groups",
+    updates: "drill_csv.zip (weekly) and hydraulic_fracture_csv.zip (IRIS, ~14 MB)",
+    notes: "As filed, keyed by WA number. Internal use only, credited.",
+    files: [{ label: "Drilling data (ZIP)", url: "https://iris.bcogc.ca/download/drill_csv.zip" },
+            { label: "Hydraulic fracture data (ZIP)", url: "https://iris.bcogc.ca/download/hydraulic_fracture_csv.zip" }]
   },
   {
     name: "Alberta Township System (ATS v4.1)",

@@ -254,7 +254,7 @@ export default function TimeSeriesChart({ months, series, unit, formatValue, inc
           );
         })}
         <AxisTitles left={left} right={width - right} top={T} bottom={T + innerH} height={HEIGHT} x={xTitle} y={yName} />
-        <Marks marks={marks} x={x} top={T} bottom={T + innerH} right={width - right} />
+        <Marks marks={marks} x={x} top={T} bottom={T + innerH} />
         {hover !== null && (
           <line x1={x(hover)} x2={x(hover)} y1={T} y2={T + innerH} stroke={C.muted} strokeWidth={1} pointerEvents="none" />
         )}
@@ -368,45 +368,20 @@ const markColor = kind => {
 };
 
 // Marks on a chart: a dashed line from top to bottom on each marked month and a flag above the plot (hollow for a sale).
-// The largest few (by `size`, LABELLED at most) are named beside their flag with their `label`, unless that would
-// crowd another label (LABEL_GAP px); right of the line, or left of it near the plot's right end (`right`)
-const LABELLED = 3, LABEL_GAP = 150, LABEL_MAX = 26;
-export function Marks({ marks, x, top, bottom, right = Infinity }) {
-  const named = new Set();
-  const placed = [];
-  [...marks].filter(m => m.label).sort((a, b) => (b.size || 0) - (a.size || 0)).forEach(m => {
-    if (placed.length >= LABELLED || placed.some(px => Math.abs(px - x(m.i)) < LABEL_GAP)) return;
-    placed.push(x(m.i));
-    named.add(m);
-  });
+// No names on the plot (user, 2026-12-08: they cluttered it); the hover readout names each deal
+export function Marks({ marks, x, top, bottom }) {
   return marks.map((m, k) => {
     const cx = x(m.i), color = markColor(m.kind);
     let fill = color;
     if (m.kind === "sell") fill = "none";
-    let labelX = cx + 6, anchor = "start";
-    if (cx > right - LABEL_GAP) {
-      labelX = cx - 6;
-      anchor = "end";
-    }
     return (
       <g key={k} pointerEvents="none">
         <line x1={cx} x2={cx} y1={top} y2={bottom} stroke={color} strokeWidth={1} strokeDasharray="3 3" opacity={0.75} />
         <path d={`M${cx - 5},${top - 14} h10 v6 l-5,6 l-5,-6 Z`} fill={fill} stroke={color} strokeWidth={1.25} />
-        {named.has(m) && (
-          <text x={labelX} y={top + 12} textAnchor={anchor} style={markLabelStyle}>{shortLabel(m.label)}</text>
-        )}
       </g>
     );
   });
 }
-// a label cut to LABEL_MAX characters
-function shortLabel(text) {
-  if (text.length <= LABEL_MAX) return text;
-  return `${text.slice(0, LABEL_MAX - 1)}…`;
-}
-// the label on the plot: muted, with a halo in the panel colour so it reads over lines and fills
-const markLabelStyle = { fill: C.textSoft, fontSize: 11, fontWeight: 500, paintOrder: "stroke", stroke: C.surface,
-                         strokeWidth: 3, strokeLinejoin: "round" };
 
 // The hovered month's marks, listed under the tooltip's series (▽ for a sale, as its hollow flag)
 export function MarkLines({ marks, at }) {

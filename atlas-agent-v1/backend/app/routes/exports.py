@@ -65,6 +65,19 @@ def exports_index():
     return index
 
 
+@router.get("/exports/{key}.parquet")
+def exports_parquet(key: str):
+    """A large export's Parquet file as built at the last update."""
+    from fastapi.responses import FileResponse
+    from ...pipeline.step6_exports.exports import export_file, read_manifest
+    path = export_file(key, fmt="parquet")
+    if not path:
+        raise HTTPException(status_code=404, detail=f"No Parquet file for {key!r}.")
+    built = (read_manifest() or {}).get("exports", {}).get(key, {}).get("built_at", "")[:10].replace("-", "")
+    return FileResponse(path, media_type="application/vnd.apache.parquet",
+                        headers={"Content-Disposition": f'attachment; filename="{key}_{built}.parquet"'})
+
+
 @router.get("/exports/{key}")
 def exports_file(key: str):
     """One export's file as built at the last update, streamed as stored (gzipped; the browser saves a plain .csv)."""

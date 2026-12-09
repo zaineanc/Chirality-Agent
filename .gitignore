@@ -1,9 +1,13 @@
-# Planning documents (plans and design specs): kept on disk, not in git
-docs/superpowers/
+# Claude's working files: instructions, change log, agents, plans and design specs. Kept on disk, not in git.
+CLAUDE.md
+.claude/
+.superpowers/
+**/docs/superpowers/
+docs/history.md
 
-# CSV files and agent-written Markdown (briefs, designs, research, DECISIONS.md, TODO-VERIFY.md...): kept on disk, not
-# in git. README.md files stay in git. Files git already tracks (CLAUDE.md, docs/history.md, reference/*.csv...) stay
-# tracked: an ignore rule only applies to new files.
+# CSV files and other Markdown (briefs, research, decisions...): kept on disk, not in git. README.md files stay in
+# git. Files git already tracks (reference/*.csv, the _example_* files) stay tracked: an ignore rule only applies to
+# new files.
 *.csv
 *.md
 !README.md

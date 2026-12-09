@@ -14,6 +14,8 @@ from ...core.provinces import code_province
 from ..step4_summaries import operator_summary as S
 from ..step5_monthly import monthly as M
 from . import completions as C
+from . import linked as L
+from ...db.tables_well_detail import FILED, BC_FILED, column_name
 
 # The Exports page's files, built ready to download at the end of every update (and by menu 5), so a download only
 # streams a file: no query runs when someone clicks. Each export is one table at one grain, keys first, written gzipped to
@@ -22,6 +24,9 @@ from . import completions as C
 # dictionary the page shows). Built from the stored tables only, read-only; one failing export doesn't stop the others.
 
 LATEST_DIR = os.path.join(S.EXPORT_DIR, "latest")
+# Large exports are also written as Parquet (typed columns, a fraction of the CSV's size, read whole by pandas / Power
+# BI / DuckDB): <key>.parquet beside the CSV, from the same frame
+PARQUET = {"linked_well_production", "frac_chemicals", "bc_completion_events", "bc_frac_treatments"}
 MANIFEST = "manifest.json"
 DEAL_FACILITIES = 10
 
@@ -289,6 +294,71 @@ BC_WELL_DOCS = {
     "water_per_boe_12": "12-month water per boe, m3",
 }
 
+KEY_DOCS = {"province": "AB or BC", "licence": "Well key: AER licence (AB, 7 digits) or WA number (BC, 5 digits)",
+            "wa_num": "BC well authorization number", "seq": "Row's place among the well's rows in the regulator's file",
+            "uwi": "Unique well identifier as filed"}
+LINKED_DOCS = {
+    **KEY_DOCS, "well_name": "Well name", "surface_location": "Surface location", "latitude": "Surface latitude",
+    "longitude": "Surface longitude", "ba_code": "Today's licensee (operator code)",
+    "operator_name": "Today's licensee's name", "field_name": "Field", "pool_name": "Pool (AB)",
+    "status_fluid": "Status: fluid", "status_mode": "Status: mode", "status_type": "Status: type",
+    "status_date": "Status date", "spud_date": "Spud date", "drill_direction": "Drilling direction",
+    "horizontal": "Horizontal (BC, 1 = yes)", "rig_release_date": "Rig release (BC)", "td_m": "Total depth, m MD (BC)",
+    "reach_m": "Surface to bottom hole, m (BC)", "target_formation": "Frac stages' formation (BC)",
+    "frac_stages": "Frac stages (BC)", "treated_m": "Treated length, m (BC)",
+    "first_prod_month": "First producing month (BC)", "frac_jobs": "Frac disclosures (AB, BC)",
+    "first_job": "First frac disclosure date", "last_job": "Latest frac disclosure date",
+    "rows_production_months": "Months in linked_well_production",
+    "register": "AER inactive (Directive 013) or BCER dormant", "well_id": "Production well id (AB/SK Petrinex; BC WA-event)",
+    "month": "Production month, YYYY-MM", "oil_m3": "Oil, m3", "cond_m3": "Condensate, m3", "gas_e3m3": "Gas, 10³m3",
+    "water_m3": "Water produced, m3", "water_inj_m3": "Water injected, m3", "gas_inj_e3m3": "Gas injected, 10³m3",
+    "steam_inj_m3": "Steam injected, m3", "formation": "Formation code (BC)",
+}
+for _name in list(BC_FILED) + ["aer_frac_water_sources", "frac_chemicals", "incidents", "inactive", "bc_frac_stages",
+                                "bc_casings"]:
+    LINKED_DOCS[f"rows_{_name}"] = f"Rows in {_name} for the well"
+
+
+def _filed_docs(name):
+    """Each column of an as-filed table: the header it holds, as the regulator writes it."""
+    spec = FILED[name]
+    docs = dict(KEY_DOCS)
+    for header in spec["headers"]:
+        if header not in spec["skip"]:
+            docs.setdefault(column_name(spec, header), f"As filed: {header.strip()} ({spec['member']})")
+    if name == "aer_frac_water_sources":
+        docs["licence"] = "AER licence of the UWI (from the frac disclosures; empty when none)"
+    return docs
+
+
+FILED_TITLES = {
+    "bc_frac_treatments": ("BC frac treatments", "BC frac stage", "Each frac stage's treatment: fluid, gel, energizer, acid spearhead and type, pressures, rate, frac gradient, fluids, proppant types."),
+    "bc_perforations": ("BC perforations", "BC perforation stage", "Each perforation stage: charge type and size, shots per metre, phasing."),
+    "bc_completion_events": ("BC completion and workover events", "BC completion event row", "Every completion and workover event: frac, perf, acid, cement squeezes, bridge plugs, remedial work, with dates and summaries."),
+    "bc_well_status_history": ("BC well status history", "BC well status period", "Every status period of each well."),
+    "bc_zone_status_history": ("BC zone status history", "BC completion-event status period", "Every status period of each completion event."),
+    "bc_aof_tests": ("BC open flow tests", "BC AOF test", "Absolute open flow tests."),
+    "bc_aof_rates": ("BC open flow test rates", "BC AOF flow period", "Each flow period of the open flow tests."),
+    "bc_pressure_surveys": ("BC pressure surveys", "BC pressure survey", "Pressure surveys: type, shut-in, run depth, pressures, gradients."),
+    "bc_dsts": ("BC drill stem tests", "BC DST", "Drill stem tests: interval, pressures, times, recovery."),
+    "bc_pay_zones": ("BC pay zones", "BC pay zone", "Pay zones: depths, contacts, porosity, saturation, lithology."),
+    "bc_cores": ("BC cores", "BC core", "Cores cut: interval, formation, metres cut and recovered, analysis type."),
+    "bc_abandonment_plugs": ("BC abandonment plugs", "BC plug", "Abandonment plugs: type, interval, cement, bridge plug depth, date."),
+    "bc_water_analyses": ("BC water analyses", "BC water sample", "Water analyses: salinity, TDS, ions, H2S."),
+    "bc_gas_analyses": ("BC gas analyses", "BC gas sample", "Gas analyses: H2S, CO2, N2, C1-C10, heating value."),
+    "bc_oil_analyses": ("BC oil analyses", "BC oil sample", "Oil analyses: density, API, sulphur, BS&W, distillation."),
+    "bc_logs_run": ("BC logs run", "BC log run", "Logs run: type, date, interval, bottom-hole temperature."),
+    "aer_frac_water_sources": ("Frac water sources", "AB frac job x water source", "Where each Alberta frac job's water came from: type, location, supplier, licence, volume, TDS."),
+}
+
+
+def _filed_exports():
+    out = []
+    for name, (title, grain, about) in FILED_TITLES.items():
+        out.append(Export(name, title, "Completions", grain, about, L.filed_export(name), _filed_docs(name)))
+    return out
+
+
 EXPORTS = [
     Export("operators_monthly", "Every operator, monthly", "Monthly", "Operator code × month",
            "Each operator code's volumes, ratios and activity per month since January 2022, in its own province.",
@@ -351,6 +421,18 @@ EXPORTS = [
             "substance": "Substance carried", "status": "Licence status", "length_m": "Length, m",
             "diameter_mm": "Outside diameter, mm", "licensee": "Licensee today",
             "side": "Licensee today is the Buyer, the Seller or Other (by company group)"}),
+    Export("linked_wells", "Completed wells", "Linked", "One row per well (province + licence)",
+           "Every well with a completion record: its facts and how many rows each linked file holds for it. "
+           "Every Linked and Completions file joins on province + licence.", L.linked_wells, LINKED_DOCS),
+    Export("linked_well_production", "Completed wells' production", "Linked", "Well event × month",
+           "Every stored production month of the completed wells.", L.linked_well_production, LINKED_DOCS),
+    Export("linked_incidents", "Completed wells' incidents", "Linked", "AER incident on a well licence",
+           "AER incidents filed against a completed well's licence, as published.", L.linked_incidents, LINKED_DOCS),
+    Export("linked_inactive", "Completed wells' inactive and dormant status", "Linked", "Well × register",
+           "AER inactive (Directive 013) and BCER dormant rows for the completed wells.", L.linked_inactive, LINKED_DOCS),
+    Export("linked_transfers", "Completed wells' transfers", "Linked", "Well × facility transfer",
+           "The Transfers page's wells, for the completed wells: who held each well when.", L.linked_transfers,
+           LINKED_DOCS),
     Export("frac_jobs", "Frac jobs", "Completions", "One row per frac job (AB and BC disclosures)",
            "Each disclosed frac job: water, proppant, stages and its additives (share of the fluid, estimated mass, "
            "biocide), with today's licensee.", C.frac_jobs, FRAC_DOCS),
@@ -378,6 +460,7 @@ EXPORTS = [
             "shoe_md": "Shoe depth, m MD", "liner_top_md": "Liner top, m MD", "joints": "Joints run",
             "weight_kg_m": "Weight, kg/m", "set_date": "Date set",
             "cement": "Cement entries as filed (UNC = uncemented)"}),
+    *_filed_exports(),
     Export("land_sales", "Land sales", "Land", "One row per Crown land sale parcel",
            "Crown petroleum and natural gas land sales, AB, SK and BC (offered and sold), without the outline.",
            C.land_sales,
@@ -410,6 +493,28 @@ def _data_through():
         return conn.execute(select(volumes.c.production_month).order_by(volumes.c.production_month.desc()).limit(1)).scalar()
 
 
+def _write_parquet(df, path):
+    """`df` as a Parquet file (pyarrow), written to a temporary name first."""
+    df.to_parquet(path + ".tmp", index=False)
+    os.replace(path + ".tmp", path)
+
+
+def _parquet(export, df, folder):
+    """Write the export's Parquet file when it is a large one; its size, or None. A failed write removes the old file:
+    a Parquet older than the CSV beside it is never served."""
+    path = os.path.join(folder, f"{export.key}.parquet")
+    if export.key not in PARQUET:
+        return None
+    try:
+        _write_parquet(df, path)
+    except Exception as e:
+        print(f"[exports] {export.key}: Parquet failed, CSV only: {e}")
+        if os.path.exists(path):
+            os.remove(path)
+        return None
+    return os.path.getsize(path)
+
+
 def build_exports(folder=None, keys=None):
     """Write every export (or just `keys`) to `folder` (data/exports/latest), then its index. Returns the index."""
     folder = folder or LATEST_DIR
@@ -432,11 +537,14 @@ def build_exports(folder=None, keys=None):
         target = os.path.join(folder, f"{export.key}.csv.gz")
         df.to_csv(target + ".tmp", index=False, compression={"method": "gzip", "compresslevel": 6})
         os.replace(target + ".tmp", target)
+        parquet_bytes = _parquet(export, df, folder)
         index["exports"][export.key] = {
             "title": export.title, "group": export.group, "grain": export.grain, "description": export.description,
             "rows": int(len(df)), "bytes": os.path.getsize(target), "csv_bytes": _unpacked_size(target),
             "built_at": built_at,
             "columns": [{"name": c, "about": export.columns.get(c, COLUMN_DOCS.get(c, ""))} for c in df.columns]}
+        if parquet_bytes:
+            index["exports"][export.key]["parquet_bytes"] = parquet_bytes
         print(f"[exports] {export.key}: {len(df):,} rows, {os.path.getsize(target) / 1e6:.1f} MB in {time.time() - started:.0f} s")
     index["built_at"] = built_at
     index["data_through"] = _data_through()
@@ -465,9 +573,12 @@ def read_manifest(folder=None):
     return index
 
 
-def export_file(key, folder=None):
-    """The path of a built export's file, or None."""
-    path = os.path.join(folder or LATEST_DIR, f"{key}.csv.gz")
+def export_file(key, folder=None, fmt="csv"):
+    """The path of a built export's file (fmt "csv" or "parquet"), or None."""
+    name = f"{key}.csv.gz"
+    if fmt == "parquet":
+        name = f"{key}.parquet"
+    path = os.path.join(folder or LATEST_DIR, name)
     if key in EXPORTS_BY_KEY and os.path.isfile(path):
         return path
     return None

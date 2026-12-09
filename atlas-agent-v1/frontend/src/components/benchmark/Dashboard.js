@@ -6,6 +6,7 @@ import { LeagueTable } from "./Scorecard";
 import { BenchChart, chartsOf, xMetaOf } from "./benchChart";
 import { barButton } from "./BenchmarkControls";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";
+import useStageFit from "../../hooks/useStageFit";
 
 // The Benchmarks dashboard (docs/superpowers/specs/2026-12-02-benchmark-dashboard-design.md): up to MAX_TILES charts
 // the account picked, each following the page's bar (operator, formation, field, years, well). A tile is
@@ -25,6 +26,11 @@ export const DEFAULT_TILES = [
 // columns by the number of tiles shown: 4 as 2 x 2, 5-6 as 3 x 2
 const COLUMNS = [1, 1, 2, 3, 2, 3, 3];
 const PHONE_TILE = 300;   // a tile's chart height on a phone (tiles stacked)
+// A tile is never shorter than TILE_MIN: when the rows don't fit, the page grows and scrolls down (useStageFit).
+// Three tiles across need a stage THREE_ACROSS wide; a narrower one (a laptop) puts two across.
+const TILE_MIN = 280;
+const THREE_ACROSS = 1080;
+const ROW_GAP = 14;
 
 const replaceAt = (list, at, value) => list.map((item, i) => {
   if (i === at) return value;
@@ -39,7 +45,7 @@ const moveTo = (list, from, to) => {
 };
 
 // The tiles in a grid filling `height` (desktop), or stacked (phone)
-export default function Dashboard({ tiles, onChange, data, metrics, shown, league, hasLeague, phone, height, onOpen }) {
+export default function Dashboard({ tiles, onChange, data, metrics, shown, league, hasLeague, phone, height, width, onOpen }) {
   // moving a tile: dragged by its grip (desktop), or the grip's arrow keys / the phone's up and down buttons
   const [dragFrom, setDragFrom] = useState(null);   // the dragged tile's saved index
   const [dropAt, setDropAt] = useState(null);       // the tile it is over
@@ -62,7 +68,15 @@ export default function Dashboard({ tiles, onChange, data, metrics, shown, leagu
   if (tiles.length && !shownTiles.length) note = "No data for these charts in this group.";
   let cells = shownTiles.length;
   if (room) cells += 1;
-  let gridStyle = { ...s.grid, height, gridTemplateColumns: `repeat(${COLUMNS[Math.max(1, cells)]}, minmax(0, 1fr))`,
+  let columns = COLUMNS[Math.max(1, cells)];
+  if (width && width < THREE_ACROSS) columns = Math.min(columns, 2);
+  const rows = Math.ceil(Math.max(1, cells) / columns);
+  const needed = rows * TILE_MIN + (rows - 1) * ROW_GAP;
+  let fit = needed;
+  if (phone) fit = 0;   // a phone's page scrolls anyway
+  const gridRef = useRef(null);
+  useStageFit(gridRef, fit);
+  let gridStyle = { ...s.grid, height: Math.max(height, needed), gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
                     gridAutoRows: "minmax(0, 1fr)" };
   if (phone) gridStyle = s.gridPhone;
   // a step to the shown tile before (-1) or after (+1): hidden tiles keep their place in the saved list
@@ -79,7 +93,7 @@ export default function Dashboard({ tiles, onChange, data, metrics, shown, leagu
     endDrag();
   };
   return (
-    <div style={gridStyle}>
+    <div ref={gridRef} style={gridStyle}>
       {shownTiles.map(({ at, tile, meta, charts, title }, k) => (
         <Tile key={at} title={title} tile={tile} meta={meta} charts={charts} metrics={metrics} phone={phone}
           onOpen={() => onOpen(tile)} onRemove={() => onChange(tiles.filter((_, i) => i !== at))}
@@ -307,7 +321,7 @@ function AddPicker({ trigger, centred = false, tiles, onChange, data, metrics, h
 
 const s = {
   empty: { ...ui.statusLine, padding: "14px 0" },
-  grid: { display: "grid", gap: "14px 20px", minHeight: 0 },
+  grid: { display: "grid", gap: `${ROW_GAP}px 20px`, minHeight: 0 },
   gridPhone: { display: "flex", flexDirection: "column", gap: 16 },
   tile: { display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 },   // its edge and band: ViewFrame tile
   tileTarget: { outline: `2px dashed ${C.focus}`, outlineOffset: 4 },

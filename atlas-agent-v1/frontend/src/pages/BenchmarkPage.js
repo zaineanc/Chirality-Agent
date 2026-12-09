@@ -434,7 +434,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
     stageContent = null;
     if (tiles) {
       stageContent = <Dashboard tiles={tiles} onChange={saveTiles} data={data} metrics={metrics} shown={shown}
-        league={league} hasLeague={hasLeague} phone={phone} height={Math.max(360, canvas.height)} onOpen={openTile} />;
+        league={league} hasLeague={hasLeague} phone={phone} height={Math.max(360, canvas.height)} width={canvas.width} onOpen={openTile} />;
     }
   } else if (mode === LEAGUE) {
     let fill;   // desktop: the table fills the stage's height
