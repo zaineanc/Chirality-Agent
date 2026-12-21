@@ -8,7 +8,7 @@ import ast
 from pathlib import Path
 
 APP_ROOT = Path(__file__).resolve().parents[1]
-CHECKED = [APP_ROOT / "backend", APP_ROOT / "tests", APP_ROOT / "main.py"]
+CHECKED = [APP_ROOT / "backend", APP_ROOT / "tests", APP_ROOT / "tools", APP_ROOT / "main.py"]
 
 
 def python_files():

@@ -18,3 +18,7 @@ docs/history.md
 *.xlsx
 !docs/projects/jip/*.xlsx
 *.log
+
+# video toolkit work files (voice, takes, renders)
+atlas-agent-v1/tools/video/out/
+atlas-agent-v1/tools/video/serve.log
