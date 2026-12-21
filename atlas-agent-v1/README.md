@@ -35,7 +35,7 @@ with a light theme (sun / moon in the top bar). Pages sit in a left sidebar that
 
 | Group | Page | Shows |
 |---|---|---|
-| Research | **Map** | Wells, facilities, pipelines, incidents, land sales; filters (formation, field, rate, top wells, data kinds), area selection, Compare two operators or picked wells, a ruler; a well's details: production, drilling, casing, frac jobs and chemicals, shared files, 3D view and frac stages |
+| Research | **Map** | Wells, facilities, pipelines, incidents, land sales, mineral rights held (expiring within a year marked); filters (formation, field, rate, top wells, data kinds), area selection, Compare two operators or picked wells, a ruler; a well's details: production, drilling, casing, frac jobs and chemicals, shared files, 3D view and frac stages |
 | | **Operators** | One operator: Summary (history, this month, top assets, by area and location), Production, Quarters, Outlook (a decline forecast with P90 / P10 and new wells), Areas (or Facilities) with movers, Water, Flaring, Activity (spuds, rig releases), Fracs (each job opens its well) |
 | | **Snapshot** | The industry at a glance: province production, top operators, movers, latest transfers, next land sales |
 | | **Areas** | Every area ranked across operators, or operators ranked by the areas they produce in; an area opens its operators and facilities |
@@ -82,6 +82,7 @@ failure's code and offers to email that error report (error details only, no tar
 | BC Energy Regulator | Production, wells, drilling, completions and frac stages, casings, formations, injection, flaring, facilities, pipelines, incidents, dormant wells, FracFocus water, proppant and every chemical, frac treatments per stage, workovers, tests and fluid analyses | Internal, credited; outside needs the Province's OK |
 | Saskatchewan | Well, incident and pipeline locations | Standard Unrestricted Use v2.0 |
 | Crown land sales (AB, SK, BC) | Parcels, bonus, buyer, outlines | AB non-commercial; SK open; BC internal use |
+| Crown mineral rights held (AB, SK, BC) | Agreements / dispositions / titles: holders, zones, expiry, outlines | OGL-Alberta; SK open; OGL-BC |
 | ECCC GHGRP, federal grants | Facility emissions; grants and contributions | OGL-Canada |
 
 boe = (oil + condensate) m³ × 6.2898 + gas 10³m³ × 35.3147 ÷ 6. Not in the data: SK facility list and releases, BC

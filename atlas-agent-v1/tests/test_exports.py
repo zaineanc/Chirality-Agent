@@ -251,3 +251,22 @@ def test_large_exports_are_also_parquet(temp_companies, tmp_path, monkeypatch):
     index = X.build_exports(folder, keys=["frac_chemicals"])
     assert not os.path.exists(parquet), "a CSV newer than its Parquet: the Parquet goes, never served stale"
     assert "parquet_bytes" not in index["exports"]["frac_chemicals"] and index["exports"]["frac_chemicals"]["rows"] == 4
+
+
+def test_an_export_that_comes_back_empty_is_no_longer_served(tmp_path, monkeypatch):
+    """An export with no rows leaves the index and its old files go, so a direct link can't fetch stale data; a file
+    not in the index (left by an older build) is never served."""
+    from backend.pipeline.step6_exports import exports as X
+    folder = str(tmp_path / "latest")
+    big = X.Export("frac_chemicals", "T", "Completions", "row", "d", lambda: pd.DataFrame({"a": [1, 2]}))
+    monkeypatch.setattr(X, "EXPORTS", [big])
+    monkeypatch.setattr(X, "EXPORTS_BY_KEY", {"frac_chemicals": big})
+    X.build_exports(folder)
+    assert X.export_file("frac_chemicals", folder) and X.export_file("frac_chemicals", folder, "parquet")
+    big.build = lambda: pd.DataFrame()
+    X.build_exports(folder)
+    assert X.export_file("frac_chemicals", folder) is None
+    assert X.export_file("frac_chemicals", folder, "parquet") is None
+    assert not any(f.startswith("frac_chemicals") for f in os.listdir(folder))
+    open(os.path.join(folder, "frac_chemicals.csv.gz"), "wb").write(b"old")
+    assert X.export_file("frac_chemicals", folder) is None, "a file the index doesn't list is not served"

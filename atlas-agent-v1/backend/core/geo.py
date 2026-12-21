@@ -155,3 +155,138 @@ def bc_albers_to_lonlat(x, y):
         if abs(step) < 1e-12:
             break
     return p["lon0"] + math.degrees(theta / _BC_N), math.degrees(phi)
+
+
+# ---------- the land grid: BC's tenure registry describes a title's land in NTS units or DLS sections ----------
+
+NTS_BLOCK = re.compile(r"0?(\d{2,3})([A-P])(\d{2})([A-L])")    # the registry's "094H11G": series, letter, sheet, block
+TOWNSHIP = re.compile(r"(\d{3})(\d{2})")                        # "08317": township 083, range 17 (west of the 6th)
+# A cell as the registry writes it: a number or a range, optionally "F" (fractional: only part of it, which part not
+# given) and a part of a section: a half (N, S, E, W) or a quarter (NE, NW, SE, SW). Sections are drawn in quarters, so
+# whole, half and quarter sections share edges exactly.
+CELL = re.compile(r"(\d+)(?:-(\d+))?(F?)(NE|NW|SE|SW|N|S|E|W)?")
+QUARTERS = {None: ("NE", "NW", "SE", "SW"), "N": ("NE", "NW"), "S": ("SE", "SW"), "E": ("NE", "SE"), "W": ("NW", "SW"),
+            "NE": ("NE",), "NW": ("NW",), "SE": ("SE",), "SW": ("SW",)}
+
+
+def tract_cells(text):
+    """A tract description's cells, in order, each once: [(number, part or None, fractional)]: "22NE 29FSW 71-72 99F" ->
+    [(22, "NE", False), (29, "SW", True), (71, None, False), (72, None, False), (99, None, True)]."""
+    out = []
+    for token in str(text or "").replace(",", " ").upper().split():
+        m = CELL.fullmatch(token)
+        if not m:
+            continue
+        last = int(m[1])
+        if m[2]:
+            last = int(m[2])
+        for n in range(int(m[1]), last + 1):
+            cell = (n, m[4], m[3] == "F")
+            if cell not in out:
+                out.append(cell)
+    return out
+
+
+def nts_unit_box(block_text, unit):
+    """(west, south, east, north) in degrees (west negative) of unit 1-100 of a registry NTS block ("094H11G"); None."""
+    m = NTS_BLOCK.fullmatch(str(block_text or "").strip().upper())
+    if not m:
+        return None
+    corner = _unit_corner(int(m[1]), m[2], int(m[3]), m[4], unit)
+    if not corner:
+        return None
+    lat, west = corner
+    return (round(-(west + UNIT_WIDTH), 7), round(lat, 7), round(-west, 7), round(lat + UNIT_HEIGHT, 7))
+
+
+# DLS (Peace River Block, west of the 6th meridian) to degrees: a straight fit of BC wells' surveyed coordinates on their
+# nominal position in miles north of the baseline and west of the meridian (fitted 2026-10-21 to 5,931 wells: median
+# 0.41 km), plus each township's median offset where it has wells (median 0.14 km). The road allowances and correction
+# lines that a textbook formula ignores (4.8 km off) are in the fit.
+DLS_FIT = {"a": 49.04950, "b": 0.014454, "c": -117.99684, "e": -0.014633, "offsets": {}}
+MIN_FIT_WELLS = 50       # fewer wells than this: the stored fit
+MIN_TOWNSHIP_WELLS = 3   # wells in a township before its own offset is used
+
+
+def _section_cell(section):
+    """(row from the south, column from the east) of section 1-36: 1-6 run west along the south row, 7-12 east..."""
+    return _from_east(section - 1, 6, True)
+
+
+def _nominal(lsd, section, township, rng):
+    """(miles north of the baseline, miles west of the meridian) of an LSD's centre, nominal (no road allowances)."""
+    srow, scol = _section_cell(section)
+    lrow, lcol = _from_east(lsd - 1, 4, True)
+    return (township - 1) * 6 + srow + (lrow + 0.5) / 4, (rng - 1) * 6 + scol + (lcol + 0.5) / 4
+
+
+def fit_dls(wells):
+    """A DLS model from wells [(lsd, section, township, range, latitude, longitude)]: the straight fit and each
+    township's median offset; the stored fit (DLS_FIT) when there are too few wells."""
+    import numpy as np
+    rows = [w for w in wells if all(v is not None for v in w)]
+    if len(rows) < MIN_FIT_WELLS:
+        return dict(DLS_FIT)
+    nom = np.array([_nominal(*w[:4]) for w in rows])
+    lat, lon = np.array([w[4] for w in rows], dtype=float), np.array([w[5] for w in rows], dtype=float)
+    (a, b), *_ = np.linalg.lstsq(np.c_[np.ones(len(rows)), nom[:, 0]], lat, rcond=None)
+    lat_hat = a + b * nom[:, 0]
+    (c, e), *_ = np.linalg.lstsq(np.c_[np.ones(len(rows)), nom[:, 1] / np.cos(np.radians(lat_hat))], lon, rcond=None)
+    lon_hat = c + e * nom[:, 1] / np.cos(np.radians(lat_hat))
+    groups = {}
+    for w, dlat, dlon in zip(rows, lat - lat_hat, lon - lon_hat):
+        groups.setdefault((w[2], w[3]), []).append((dlat, dlon))
+    offsets = {key: (float(np.median([r[0] for r in rs])), float(np.median([r[1] for r in rs])))
+               for key, rs in groups.items() if len(rs) >= MIN_TOWNSHIP_WELLS}
+    return {"a": float(a), "b": float(b), "c": float(c), "e": float(e), "offsets": offsets}
+
+
+def dls_section_box(model, township_text, section):
+    """(west, south, east, north) of section 1-36 of a registry township ("08317" = township 83, range 17), from a DLS
+    model (fit_dls); None. One township's sections share their edges exactly (one latitude for its longitudes)."""
+    m = TOWNSHIP.fullmatch(str(township_text or "").strip())
+    if not m or not 1 <= section <= 36:
+        return None
+    township, rng = int(m[1]), int(m[2])
+    srow, scol = _section_cell(section)
+    off_lat, off_lon = model.get("offsets", {}).get((township, rng), (0.0, 0.0))
+
+    def lat(north):
+        return model["a"] + model["b"] * north + off_lat
+
+    cos = math.cos(math.radians(lat((township - 1) * 6 + 3)))   # the township's middle
+
+    def lon(west):
+        return model["c"] + model["e"] * west / cos + off_lon
+
+    n0, w0 = (township - 1) * 6 + srow, (rng - 1) * 6 + scol
+    return (round(lon(w0 + 1), 7), round(lat(n0), 7), round(lon(w0), 7), round(lat(n0 + 1), 7))
+
+
+def dls_quarter_box(model, township_text, section, quarter):
+    """(west, south, east, north) of one quarter (NE, NW, SE, SW) of a section, as dls_section_box draws it; None. The
+    quarters' inner edges are the section's midlines, so neighbouring quarters (in one section or the next) share edges."""
+    box = dls_section_box(model, township_text, section)
+    if box is None or quarter not in ("NE", "NW", "SE", "SW"):
+        return None
+    w, s, e, n = box
+    mid_lon, mid_lat = round((w + e) / 2, 7), round((s + n) / 2, 7)
+    south, north = s, mid_lat
+    if quarter[0] == "N":
+        south, north = mid_lat, n
+    west, east = w, mid_lon
+    if quarter[1] == "E":
+        west, east = mid_lon, e
+    return (west, south, east, north)
+
+
+def merge_boxes(boxes):
+    """Grid boxes [(west, south, east, north)] with neighbours in one row joined: fewer, longer boxes for the map."""
+    rows = {}
+    for w, s, e, n in sorted(set(boxes), key=lambda b: (b[1], b[3], b[0])):
+        row = rows.setdefault((s, n), [])
+        if row and abs(row[-1][2] - w) < 1e-7:
+            row[-1] = (row[-1][0], s, e, n)
+        else:
+            row.append((w, s, e, n))
+    return [b for row in rows.values() for b in row]

@@ -289,9 +289,29 @@ def map_land_sales(request: Request, province: str):
     return Response(gzip.decompress(body), media_type="application/json")
 
 
+@router.get("/map/rights/provinces")
+def map_right_provinces():
+    """{province: rights} for the provinces with Crown mineral rights (the layer is offered only there)."""
+    from ..pages.mineral_rights import provinces
+    return provinces()
+
+
+@router.get("/map/rights")
+def map_rights(request: Request, province: str):
+    """A province's Crown mineral rights held today as GeoJSON (each right's id and expiry)."""
+    from ..pages.mineral_rights import geojson_gzip
+    try:
+        body = geojson_gzip(province)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        return Response(body, media_type="application/json", headers={"Content-Encoding": "gzip"})
+    return Response(gzip.decompress(body), media_type="application/json")
+
+
 @router.get("/map/detail")
 def map_detail(kind: str, id: str):
-    """One map point's details and history (kind: well, facility, incident, pipeline or land_sale)."""
+    """One map point's details and history (kind: well, facility, incident, pipeline, land_sale or right)."""
     from ..pages.map_data import detail
     found = detail(kind, id)
     if found is None:

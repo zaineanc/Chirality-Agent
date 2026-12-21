@@ -122,7 +122,7 @@ operator_summary = Table(
     Column("active_injection_disposal", Integer),
     Column("active_water_source", Integer),
     Column("water_facilities", Integer),         # injection/disposal + water source, any status
-    # AER Well Licence List, by licence status
+    # AER well licences (ST37), by licence status
     Column("well_licences", Integer),
     Column("licences_issued", Integer),
     Column("licences_amended", Integer),

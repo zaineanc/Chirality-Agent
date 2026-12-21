@@ -14,6 +14,7 @@ from .frac_fluids import AERFracSource, BCERFracSource
 from .bcer_well_detail import BCERWellDetailSource
 from .aer_frac_water import AERFracWaterSource
 from .land_sales import ABLandSaleSource, SKLandSaleSource, BCLandSaleSource
+from .mineral_rights import ABRightsSource, SKRightsSource, BCRightsSource
 
 # Pipeline sources, run in this order (grants queries the names GHGRP links, so GHGRP comes first; BCER comes before
 # both because their name linking (companies.ba_code_index) includes BC volume names, which BCER writes).
@@ -35,4 +36,7 @@ SOURCES = [
     ABLandSaleSource(),     # Crown P&NG land sales: parcels, bonus, buyer, outlines (Alberta)
     SKLandSaleSource(),     # the same for Saskatchewan
     BCLandSaleSource(),     # and British Columbia (internal use)
+    ABRightsSource(),       # Crown mineral rights held today: agreements, holders, zones, expiry (Alberta)
+    SKRightsSource(),       # the same for Saskatchewan (no expiry dates)
+    BCRightsSource(),       # and BC's tenure registry, drawn on the NTS / DLS grid (needs BCER's well locations)
 ]

@@ -11,6 +11,7 @@ flowchart LR
         BC["BC Energy Regulator<br/><small>production, wells, completions, frac, tests</small>"]
         SK["Saskatchewan<br/><small>well, incident, pipeline maps</small>"]
         LAND["Crown land sales<br/><small>AB, SK, BC</small>"]
+        RIGHTS["Crown mineral rights<br/><small>AB, SK, BC</small>"]
         FED["ECCC GHGRP, federal grants"]
     end
 
@@ -37,7 +38,7 @@ flowchart LR
     WEB["Atlas in the browser<br/><small>Map, Operators, industry views, Benchmarks, Shared, Transfers, Incidents, Exports</small>"]
     XDB[("Export database<br/><small>monthly series (menu 8)</small>")]
 
-    P & AER & BC & SK & LAND & FED -- "unchanged files skipped" --> S1
+    P & AER & BC & SK & LAND & RIGHTS & FED -- "unchanged files skipped" --> S1
     S1 -- "raw files" --> BR
     S1 -- "tables" --> DB
     S1 -- "volumes" --> LAKE

@@ -11,7 +11,7 @@ import {
   SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION, SATELLITE_TILES,
   SATELLITE_MAX_ZOOM, SATELLITE_ATTRIBUTION, RELATED_COLOUR, GRID_COLOUR, ATS_DETAIL_TILES, ATS_DETAIL_FROM, ALBERTA_BOUNDS,
   GRID_ATTRIBUTION,
-  BORDER_COLOUR, LAND_SALE_BANDS, LAND_SALE_OFFERED, LAND_SALE_UNSOLD } from "../../constants/map";
+  BORDER_COLOUR, LAND_SALE_BANDS, LAND_SALE_OFFERED, LAND_SALE_UNSOLD, RIGHTS_COLOUR, RIGHTS_EXPIRING } from "../../constants/map";
 
 // The map (MapLibre GL, drawn on the graphics card): one GeoJSON source per layer, built once per data load; colour,
 // filters, the selection outline and drawn shapes change paint properties and filters only, never the data.
@@ -30,8 +30,12 @@ const namePaint = { "text-color": "#d3dbe4", "text-halo-color": "#0b0f14", "text
                     "text-opacity": ["interpolate", ["linear"], ["zoom"], OPERATOR_LABELS_FROM, 0, OPERATOR_LABELS_FROM + 0.5, 0.9] };
 const CLICKABLE = [["incidents", "incident"], ["facilities", "facility"], ["moves", "facility"],
                    ["wells", "well"], ["wells-alt", "well"], ["dormant", "well"], ["pipelines", "pipeline"], ["pipelines-old", "pipeline"],
-                   ["land-sales-fill", "land_sale"]];  // last: a parcel's area gives way to anything drawn on it
+                   ["land-sales-fill", "land_sale"], ["rights-fill", "right"]];  // last: areas give way to anything drawn on them
 const LAND_LAYERS = ["land-sales-fill", "land-sales-line", "land-sales-offered", "land-sales-picked"];
+const RIGHTS_LAYERS = ["rights-fill", "rights-line", "rights-picked"];
+// a right's colour: pink when it expires between soon[0] (today) and soon[1] (a year out), else the earth hue
+const rightsColour = soon => ["case", ["all", ["has", "x"], [">=", ["get", "x"], soon[0]], ["<=", ["get", "x"], soon[1]]],
+                              RIGHTS_EXPIRING, RIGHTS_COLOUR];
 const OFFERED = ["==", ["get", "s"], "Offered"];
 // a sold parcel's fill by its $/ha band; any other status a faint grey (offered ones are near-clear: outline only)
 const LAND_FILL = ["case", ["==", ["get", "s"], "Sold"],
@@ -301,7 +305,8 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                                   visible = true, fitPadding = FIT_PADDING, basemap = "dark",
                                   related = [], pickedPipe = null, links = null, rate = "day",
                                   names = { wells: true, facilities: true, pipelines: true }, altCodes = null, measure = null,
-                                  landSales = null, landFilter = null, pickedLand = null }) {
+                                  landSales = null, landFilter = null, pickedLand = null,
+                                  rights = null, rightsSoon = null, pickedRight = null }) {
   const box = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
@@ -382,6 +387,14 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                              "text-size": ["interpolate", ["linear"], ["zoom"], 8.5, 10, 12, 13] },
                    paint: { "text-color": GRID_COLOUR, "text-halo-color": "#0b0f14", "text-halo-width": 1.4,
                             "text-opacity": 0.85 } });
+      // Crown mineral rights held today over the grid, under land sales, the selection and every point
+      m.addSource("rights", { type: "geojson", data: empty });
+      m.addLayer({ id: "rights-fill", type: "fill", source: "rights", layout: { visibility: "none" },
+                   paint: { "fill-color": RIGHTS_COLOUR, "fill-opacity": 0.22 } });
+      m.addLayer({ id: "rights-line", type: "line", source: "rights", layout: { visibility: "none" },
+                   paint: { "line-color": RIGHTS_COLOUR, "line-width": r(0.3, 1), "line-opacity": 0.8 } });
+      m.addLayer({ id: "rights-picked", type: "line", source: "rights", filter: ["==", ["get", "_id"], ""],
+                   layout: { visibility: "none" }, paint: { "line-color": SELECTION_COLOUR, "line-width": r(2, 3.5) } });
       // Crown land sale parcels over the grid, under the selection and every point
       m.addSource("land-sales", { type: "geojson", data: empty });
       m.addLayer({ id: "land-sales-fill", type: "fill", source: "land-sales", layout: { visibility: "none" },
@@ -665,6 +678,9 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
         line = `${p.date || ""} · ${p.product || "Incident"}`;
       } else if (hit.kind === "land_sale") {
         line = `${p.s} · ${p.d || ""}${perHa(p.h)}`;
+      } else if (hit.kind === "right") {
+        line = "Mineral right";  // a date still ahead only: BC's first term has long ended for most titles
+        if (p.x && p.x >= new Date().toISOString().slice(0, 10)) line += ` · expires ${p.x}`;
       } else if (hit.f.layer.id === "moves") {
         line = `${p.month}: ${p.from} → ${p.to}`;
       } else if (hit.kind === "facility") {
@@ -777,6 +793,14 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
   }), [landFilter]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => whenReady(m => m.setFilter("land-sales-picked", ["==", ["get", "_id"], pickedLand || ""])),
             [pickedLand]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => whenReady(m => {
+    m.getSource("rights").setData(rights || empty);
+    if (!rightsSoon) return;
+    m.setPaintProperty("rights-fill", "fill-color", rightsColour(rightsSoon));
+    m.setPaintProperty("rights-line", "line-color", rightsColour(rightsSoon));
+  }), [rights]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => whenReady(m => m.setFilter("rights-picked", ["==", ["get", "_id"], pickedRight || ""])),
+            [pickedRight]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
     SOURCES.forEach(id => m.setLayoutProperty(id, "visibility", visibility(show[id])));
@@ -786,6 +810,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     ["survey-grid", "survey-grid-labels", "ats-detail"]
       .forEach(id => m.setLayoutProperty(id, "visibility", visibility(show.grid)));
     LAND_LAYERS.forEach(id => m.setLayoutProperty(id, "visibility", visibility(show.land_sales)));
+    RIGHTS_LAYERS.forEach(id => m.setLayoutProperty(id, "visibility", visibility(show.rights)));
     ["borders-province", "borders-country"]
       .forEach(id => m.getLayer(id) && m.setLayoutProperty(id, "visibility", visibility(show.borders)));
     m.setLayoutProperty("selected", "visibility", visibility(show.wells));

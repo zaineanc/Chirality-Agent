@@ -178,3 +178,26 @@ def test_the_cleanings_blanks_become_dead_letters_and_the_tables_stay_the_same()
     bcer_tables(("\n".join(rows) + "\n").encode("cp1252"), bc)
     shares = [l for l in bc.dead if l["check_name"] == "proppant share out of range"]
     assert len(shares) == 1 and "00999" in shares[0]["row_json"], "90% proppant is out of range; no proppant isn't"
+
+
+def test_a_bc_job_filed_twice_keeps_one_copy_of_each_ingredient():
+    """BCER's file has no filing id: a job filed twice on one date repeats every row. One copy is kept (the other
+    reported as dead letters), so its shares and masses aren't doubled; a row a single filing repeats is kept."""
+    one = [bc_row("1234", "18-OCT-2026", "Carrier", "water", "79", cas="7732-18-5"),
+           bc_row("1234", "18-OCT-2026", "Biocide", "glutaraldehyde", "0.02", cas="111-30-8")]
+    alone = [bc_row("777", "02-FEB-2025", "Carrier", "water", "80", water="500", cas="7732-18-5"),
+             bc_row("777", "02-FEB-2025", "Surfactant", "methanol", "0.1", water="500", cas="67-56-1"),
+             bc_row("777", "02-FEB-2025", "Surfactant", "methanol", "0.1", water="500", cas="67-56-1")]
+    source = FracSourceStub()
+    _, chemicals = bcer_tables(("\n".join([BC_COLUMNS] + one + one + alone) + "\n").encode("cp1252"), source)
+    twice = chemicals[chemicals.licence == "01234"]
+    assert sorted(twice.ingredient) == ["glutaraldehyde", "water"] and list(twice.seq) == [1, 2]
+    assert len(chemicals[chemicals.licence == "00777"]) == 3, "not every row repeated: one filing, kept as filed"
+    assert sum(1 for l in source.dead if l["check_name"] == "repeated_filing") == 2
+
+
+class FracSourceStub:
+    key = "bcer_frac"
+
+    def __init__(self):
+        self.dead = []

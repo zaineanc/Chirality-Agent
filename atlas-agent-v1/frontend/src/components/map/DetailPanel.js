@@ -31,6 +31,7 @@ export default function DetailPanel({ detail, loading, error, onOpen, onClose, o
   if (detail.kind === "facility") return <Facility d={detail} onOpen={onOpen} onClose={onClose} onMore={onMore} />;
   if (detail.kind === "pipeline") return <Pipeline d={detail} onClose={onClose} />;
   if (detail.kind === "land_sale") return <LandSale d={detail} onClose={onClose} onSelectArea={onSelectArea} />;
+  if (detail.kind === "right") return <Right d={detail} onClose={onClose} onSelectArea={onSelectArea} />;
   return <Incident d={detail} onClose={onClose} />;
 }
 
@@ -226,7 +227,7 @@ const dollars = v => {
   if (v == null) return null;
   return `$${num(v)}`;
 };
-const PROVINCE_NAME = { AB: "Alberta", SK: "Saskatchewan" };
+const PROVINCE_NAME = { AB: "Alberta", SK: "Saskatchewan", BC: "British Columbia" };
 
 function LandSale({ d, onClose, onSelectArea }) {
   // Saskatchewan names who holds the disposition now (it may have changed hands since); Alberta the sale's bidder
@@ -256,6 +257,29 @@ function LandSale({ d, onClose, onSelectArea }) {
       <Rows rows={[["Status", d.status], [holderLabel, d.buyer], ["Bonus", dollars(d.bonus)], ["Bonus/ha", perHa],
                    ["Area", hectares], ["Type", d.contract_type], ["Rights", d.rights], ["Lands", lands],
                    ["Region", d.region]]} />
+    </Panel>
+  );
+}
+
+// a Crown mineral right held today (AB agreement tract, SK disposition, BC title)
+function Right({ d, onClose, onSelectArea }) {
+  let hectares = null;
+  if (d.hectares != null) hectares = `${num(d.hectares, 1)} ha`;
+  const canSelect = onSelectArea && d.rings?.length > 0;
+  let expiryLabel = "Expiry";  // BC gives the first term's end: long past for a continued title
+  if (d.province === "BC") expiryLabel = "1st term";
+  return (
+    <Panel title={`Right ${d.agreement}`} sub={`Issued ${d.issued || "–"} · ${PROVINCE_NAME[d.province] || d.province}`}
+      onClose={onClose}>
+      {canSelect && (
+        <div style={s.actions}>
+          <button type="button" style={s.more} onClick={() => onSelectArea(d.rings)}>
+            <Icon as={SquareDashedMousePointer} />Wells inside
+          </button>
+        </div>
+      )}
+      <Rows rows={[["Holder", d.holder], ["Type", d.type], ["Term", d.status], [expiryLabel, d.expiry], ["Area", hectares],
+                   ["Rights", d.rights]]} />
     </Panel>
   );
 }

@@ -74,6 +74,7 @@ def test_only_the_shared_table_writers_declare_provinces():
                         "petrinex_business_associates": ("AB", "SK"), "bcer": ("BC",),
                         "ab_land_sales": ("AB",), "sk_land_sales": ("SK",),
                         "bc_land_sales": ("BC",),  # land_sale_parcels, one province each
+                        "ab_rights": ("AB",), "sk_rights": ("SK",), "bc_rights": ("BC",),  # mineral_rights
                         "aer_frac": ("AB",), "bcer_frac": ("BC",)}  # frac_chemicals, one province each
 
 

@@ -116,38 +116,63 @@ def test_real_stored_data_is_consistent():
 
 # ---------- AER (temp database, fake downloader) ----------
 
-LICENCES_CSV = (b"01.Licence Number,02.Company Name,03.Latitude,04.Longitude,05.Surface Location,"
-                b"06.Energy Development Category Type,07.Rating Level,08.Licence Status,09.Licence Status Date,"
-                b"10.Non-Routine Licence (Y or N),11.Non-Routine Status\n"
-                b"W 0000001,Test Energy Ltd.(T001),55,-118,x,140,J,Issued,01 Sep 2026,N,\n"
-                b"W 0000002,Test Energy Ltd.(T001),55,-118,x,140,J,Abandoned,30 Jan 2015,N,\n"
-                b"W 0000003,Other Corp.(T002),55,-118,x,140,J,Issued,01 Jan 2020,N,\n")
+ST37_HEADER = ("Well_Licence_Number", "Licensee_BA_ID", "Licensee", "Licence_Status", "Licence_Status_Date",
+               "Ground_Elevation", "Spud_Date", "Most_Recent_Final_Drill_Date", "Energy_Devlpmt_Category_Type",
+               "Licence_Surface_Location_Label", "SH_Actual_Latitude", "SH_Actual_Longitude")
 
 
-def test_parse_well_licences():
+def _st37_zip(rows):
+    """ST37's zip (V2/ST37_SH.xlsx, the surface-hole sheet as AER publishes it) holding these rows."""
+    import io
+    import zipfile
+    import openpyxl
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.append(ST37_HEADER)
+    for licence, ba, status, day in rows:
+        sheet.append((licence, ba, "Some Co.", status, day, 700.0, "20200101", "20200201", "x", "08-09-051-25W4", 55.0, -118.0))
+    xlsx = io.BytesIO()
+    book.save(xlsx)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("V2/ST37_SH.xlsx", xlsx.getvalue())
+    return out.getvalue()
+
+
+LICENCES = _st37_zip([("0000001", "T001", "Issued", "09/01/2026"), ("0000002", "T001", "Abandoned", "01/30/2015"),
+                      ("0000003", "T002", "Issued", "01/01/2020")])
+
+
+def test_parse_well_licences_from_st37():
     from backend.pipeline.step1_sources.aer import parse_well_licences
-    rows = parse_well_licences(LICENCES_CSV)
+    rows = parse_well_licences(LICENCES)
     assert rows["ba_code"].tolist() == ["T001", "T001", "T002"]
-    assert rows["licence_status_date"].tolist() == ["2026-09-01", "2015-01-30", "2020-01-01"]
-    assert rows["licence_number"].iloc[0] == "W 0000001"
+    assert rows["licence_status_date"].tolist() == ["2026-09-01", "2015-01-30", "2020-01-01"], "month first"
+    assert rows["licence_number"].iloc[0] == "0000001" and rows["licence_status"].iloc[1] == "Abandoned"
 
 
 def test_aer_update_flow(temp_aer, monkeypatch):
     aer = temp_aer
     key = "aer_well_licences"
-    state = {"content": LICENCES_CSV}
+    state = {"content": LICENCES}
     monkeypatch.setattr(aer, "fetch", lambda url, since=None: state["content"])
     monkeypatch.setattr(aer, "DATASETS", {key: aer.DATASETS[key][:5] + (2,)})  # tiny test file: 2 rows minimum
     assert aer.update_dataset(key) == "new" and aer.load_record(key)["rows"] == 3
     assert aer.update_dataset(key) == "unchanged"                  # same bytes: fingerprint matches
     state["content"] = None
     assert aer.update_dataset(key) == "unchanged"                  # server said "not modified"
-    state["content"] = LICENCES_CSV.split(b"\n")[0] + b"\n"  # header only: too few rows
+    state["content"] = _st37_zip([])  # header only: too few rows
     with pytest.raises(ValueError, match="too few|usable rows"):
         aer.update_dataset(key)
     monkeypatch.setattr(aer, "fetch", lambda url, since=None: (_ for _ in ()).throw(RuntimeError("network down")))
     assert aer.update_aer([key]) == [key]
     assert aer.load_record(key)["rows"] == 3 and len(aer.operator_rows(key, {"T001"})) == 2, "old snapshot kept"
+    # a new address for the dataset: downloaded whatever the old file's date (no "not modified" from the old load)
+    asked = []
+    monkeypatch.setattr(aer, "fetch", lambda url, since=None: asked.append(since) or LICENCES)
+    monkeypatch.setattr(aer, "DATASETS", {key: (aer.DATASETS[key][0], "https://example.org/moved.zip") + aer.DATASETS[key][2:]})
+    assert aer.update_dataset(key) == "updated" and asked == [None]
+    assert aer.update_dataset(key) == "unchanged" and asked[-1] is not None, "then dated requests again"
 
 
 # The AER release file's real header: 53 columns, then the substance columns repeated for up to 4 substances

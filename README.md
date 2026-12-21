@@ -106,7 +106,6 @@ project README. A failed source keeps its previous data and is retried on the ne
 | "database is locked" (`E301`) | Close the other program that has the database open. |
 | "map cache not saved" during an update | Atlas was running and holds the file; the map rebuilds it on its next start. |
 | A new tab, view or column is missing after pulling code | Run menu **3** if the data changed, restart menu **2**, reload the tab. |
-| The AER well licence list times out (HTTP 504) | Known AER-side problem; the rest loads. |
 
 ## 7. Handover
 

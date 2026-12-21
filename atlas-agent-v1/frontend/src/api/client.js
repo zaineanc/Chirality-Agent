@@ -10,7 +10,7 @@ export const API = api;
 
 // What each call loads, as the progress bar names it; calls not listed (polls: status, warm-up, jobs) aren't shown
 const LABELS = [
-  ["/map/layers", "map"], ["/map/view", "map"], ["/map/pipelines", "pipelines"], ["/map/detail", "details"],
+  ["/map/layers", "map"], ["/map/view", "map"], ["/map/pipelines", "pipelines"], ["/map/rights?", "mineral rights"], ["/map/detail", "details"],
   ["/map/selection/details", "more details"], ["/map/selection", "selection"], ["/map/export", "selection export"],
   ["/data/production", "production"], ["/data/breakdowns", "production splits"], ["/data/bc-benchmark", "benchmark"], ["/data/incidents", "incident log"],
   ["/data/acquisitions", "transfers"], ["/industry/snapshot", "snapshot"], ["/industry/areas", "areas"],
@@ -79,6 +79,8 @@ export const getMapGrid = () => request("/map/grid");
 // Crown land sales: which provinces have them ({ AB: parcels, SK: parcels }), and one province's parcels as GeoJSON
 export const getLandSaleProvinces = () => request("/map/land-sales/provinces");
 export const getLandSales = province => request(`/map/land-sales?province=${encodeURIComponent(province)}`);
+export const getRightProvinces = () => request("/map/rights/provinces");
+export const getRights = province => request(`/map/rights?province=${encodeURIComponent(province)}`);
 // The points in a view: { wells, facilities, incidents, dormant, moves } compact, or `grids` of counts when a layer has too
 // many; bbox = [west, south, east, north]
 // `target` (the map's operators: a name or a list) goes as repeated parameters (names may hold commas); other lists

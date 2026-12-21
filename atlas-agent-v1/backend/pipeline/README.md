@@ -68,6 +68,7 @@ name two codes share is left out; nothing is guessed.
 | `bcer_well_detail` | BCER drill_csv.zip (own copy) + IRIS hydraulic_fracture_csv.zip | 16 as-filed `bc_*` tables (`db/tables_well_detail.py` FILED): frac treatments, perforations, completion / workover events, status histories, tests, pay zones, cores, plugs, fluid analyses, logs |
 | `aer_frac_water` | AER WaterSourceData.csv | `aer_frac_water_sources` (licence by UWI from the AER disclosures) |
 | `ab_land_sales`, `sk_land_sales`, `bc_land_sales` | Alberta Energy notices + results; SK dispositions; BC shapefiles | `land_sale_parcels` |
+| `ab_rights`, `sk_rights`, `bc_rights` | AB P&NG agreement layer; every SK disposition; BC tenure registry extract (drawn on the NTS / DLS grid, after `bcer`) | `mineral_rights` (by province) |
 
 ## Gold rules worth knowing
 

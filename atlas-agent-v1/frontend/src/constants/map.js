@@ -95,6 +95,12 @@ export const LAND_SALE_UNSOLD = "#8a94a0";
 // which sales the layer shows: the next ones (offered), the latest sale month, the last 12 months, everything
 export const LAND_SALE_PERIODS = [["next", "Next"], ["month", "Month"], ["year", "Year"], ["all", "All"]];
 
+// Crown mineral rights held today (Home's "Rights" layer; AB, SK, BC): one earth hue, and pink for what expires within
+// a year (AB's current expiry, BC's first term; SK gives none)
+export const RIGHTS_COLOUR = "#b08d57";
+export const RIGHTS_EXPIRING = "#f05fa0";
+export const RIGHTS_EXPIRING_DAYS = 365;
+
 export const FACILITY_COLOUR = "#FFD757";   // gold squares (a different shape from wells)
 export const INCIDENT_COLOUR = "#e66767";
 export const DORMANT_COLOUR = "#c98500";     // a ring around the well

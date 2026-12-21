@@ -11,3 +11,8 @@ docs/history.md
 *.csv
 *.md
 !README.md
+
+# Client workbooks (confidential) and stray logs
+*.xlsx
+!docs/projects/jip/*.xlsx
+*.log

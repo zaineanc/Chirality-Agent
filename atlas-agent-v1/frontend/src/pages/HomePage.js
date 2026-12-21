@@ -15,8 +15,8 @@ import AboutPanel from "../components/home/AboutPanel";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { namedRows } from "../utils/rows";
-import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapGrid, getLandSaleProvinces, getLandSales, getMapStep, postMapSelection, postMapCompareArea, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
-import { STATUS, OPERATOR_COLOURS, OPERATOR_SHAPES, FACILITY_STATUS, PIPELINE_STATUS, LAND_SALE_PERIODS } from "../constants/map";
+import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapGrid, getLandSaleProvinces, getLandSales, getRightProvinces, getRights, getMapStep, postMapSelection, postMapCompareArea, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
+import { STATUS, OPERATOR_COLOURS, OPERATOR_SHAPES, FACILITY_STATUS, PIPELINE_STATUS, LAND_SALE_PERIODS, RIGHTS_EXPIRING_DAYS } from "../constants/map";
 import { C, ui, styleIf } from "../styles/theme";
 import { DarkZone } from "../components/map/darkZone";
 import { BookOpen, Database, GitCompareArrows, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
@@ -37,7 +37,7 @@ import InfoTip from "../components/common/InfoTip";
 // PROTOTYPE: the 3D well view (three.js) loads only when opened, so the map page doesn't carry it
 // loaded on demand; reloads the page once if this tab predates a rebuild (the file was renamed)
 const Well3DView = lazyWithReload(() => import("../components/map/Well3DView"));
-const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "borders", "grid", "land_sales"];
+const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "borders", "grid", "land_sales", "rights"];
 // Land sales: the period chips' filters on a parcel's status (s) and sale date (d); "all" = no filter
 const SOLD_OR_NOT = ["!=", ["get", "s"], "Offered"];
 // the ISO date n months before today
@@ -131,7 +131,7 @@ const demoLegs = ({ lat, lon }) => [[lon, lat], [lon + 0.036, lat], [lon + 0.036
 const demoBox = ({ lat, lon }) => [[lon - DEMO_BOX.lon, lat - DEMO_BOX.lat], [lon + DEMO_BOX.lon, lat - DEMO_BOX.lat],
                                    [lon + DEMO_BOX.lon, lat + DEMO_BOX.lat], [lon - DEMO_BOX.lon, lat + DEMO_BOX.lat]];
 const FIRST_SHOW = { wells: true, facilities: FIRST_TYPE !== "wells", incidents: false, dormant: false, moves: false,
-                     pipelines: false, borders: true, grid: false, land_sales: false };
+                     pipelines: false, borders: true, grid: false, land_sales: false, rights: false };
 
 // demo: the guided demo's run, current step (steps.js), the operator it runs as and the WA number of that operator's well
 // it follows ({ run, step, operator, well }), null outside it; onDemo starts it
@@ -183,6 +183,8 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
   const [grid, setGrid] = useState(null);                            // the township grid, asked for once when switched on
   const [landProvinces, setLandProvinces] = useState(null);         // { AB: parcels, SK: parcels }: where land sales are
   const [landData, setLandData] = useState({});                      // each province's parcels, asked for when shown
+  const [rightProvinces, setRightProvinces] = useState(null);       // { AB: rights, ... }: where mineral rights are
+  const [rightData, setRightData] = useState({});                    // each province's rights, asked for when shown
   const [landPeriod, setLandPeriod] = useRemembered("atlas.map.landPeriod", "year");
   const [landBuyer, setLandBuyer] = useState("");                    // the Buyer filter's text ("" = every buyer)
   const [colourBy, setColourBy] = useState("status");
@@ -327,6 +329,34 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
   }, [landShown, landData, landPeriod, landBuyer]);
   let landCount = null;  // the layer row's count, once its parcels are in
   if (land.loaded) landCount = land.count;
+
+  useEffect(() => {
+    let current = true;
+    getRightProvinces().then(d => { if (current) setRightProvinces(d); }).catch(() => { if (current) setRightProvinces({}); });
+    return () => { current = false; };
+  }, []);
+  // the mineral rights provinces the map shows, loaded when the layer is on
+  const rightShown = useMemo(() => Object.keys(rightProvinces || {}).filter(p => !mapProvince || p === mapProvince),
+                             [rightProvinces, mapProvince]);
+  useEffect(() => {
+    if (!show.rights) return;
+    let current = true;
+    rightShown.filter(p => !rightData[p]).forEach(p => getRights(p)
+      .then(d => { if (current) setRightData(all => ({ ...all, [p]: d })); })
+      .catch(e => { if (current) setError(e.message); }));
+    return () => { current = false; };
+  }, [show.rights, rightShown]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // the rights shown and the expiry window (today to a year out) the map marks
+  const rights = useMemo(() => {
+    const parts = rightShown.map(p => rightData[p]).filter(Boolean);
+    const features = parts.flatMap(d => d.features);
+    const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+    const soon = [day(0), day(RIGHTS_EXPIRING_DAYS)];
+    const expiring = features.filter(f => f.properties.x && f.properties.x >= soon[0] && f.properties.x <= soon[1]).length;
+    let count = null;
+    if (parts.length) count = features.length;
+    return { geojson: { type: "FeatureCollection", features }, soon, expiring, count };
+  }, [rightShown, rightData]);
 
   useEffect(() => {
     if (!show.grid || grid) return;
@@ -622,8 +652,9 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
     return SHOWN_LAYERS.filter(k => raw[k] == null || raw[k] + (summary.unplaced?.[k] || 0) > 0);
   }, [summary, pickedTargets.length]);
   // land sales only where a province shown has them
-  const layersShown = useMemo(() => shownLayers.filter(k => k !== "land_sales" || landShown.length > 0),
-                              [shownLayers, landShown]);
+  const layersShown = useMemo(() => shownLayers.filter(k => (k !== "land_sales" || landShown.length > 0)
+                                                        && (k !== "rights" || rightShown.length > 0)),
+                              [shownLayers, landShown, rightShown]);
   // Compare: while two operators are picked, each one's wells as the map shows them (the same filters and layers)
   const comparing = pickedTargets.length === 2 && operators.length === 2;
   const compareQuery = { target: pickedTargets, statuses: [...statuses], province: mapProvince, formation, field, rate: rateRange, top, has: dataKinds,
@@ -706,7 +737,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
   }, [picked, related, places]);
   // the picked point's place: from the map's layers, else from its details (a point outside the view)
   let focus = null;
-  if (picked && picked.kind !== "land_sale") {  // a parcel is outlined instead
+  if (picked && picked.kind !== "land_sale" && picked.kind !== "right") {  // a parcel or right is outlined instead
     const place = places.get(`${picked.kind}:${picked.id}`);
     if (place) focus = place;
     else if (detail.data?.kind === picked.kind && detail.data.lat != null) {
@@ -961,13 +992,13 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
     );
   }
   const layers = (
-    <LayerRail layers={layersShown} counts={{ ...counts, land_sales: landCount }} show={show} onShow={setShow} colourBy={colourBy}
+    <LayerRail layers={layersShown} counts={{ ...counts, land_sales: landCount, rights: rights.count }} show={show} onShow={setShow} colourBy={colourBy}
       onColourBy={c => { autoColour.current = false; setColourBy(c); }} statuses={statuses} onStatuses={setStatuses} operators={operators}
       basemap={basemap} onBasemap={setBasemap} floating facilityStatuses={facilityStatuses}
       onFacilityStatuses={setFacilityStatuses} pipelineStatuses={pipelineStatuses} onPipelineStatuses={setPipelineStatuses}
       firstStatuses={[...FIRST_STATUSES]} onReset={resetLayers} atDefault={layersAtDefault} rate={rate} onRate={setRate}
       names={names || FIRST_NAMES} onNames={setNames} landPeriod={land.period} onLandPeriod={setLandPeriod}
-      landPeriods={land.periods} landBuyer={landBuyer} onLandBuyer={setLandBuyer} landBuyers={land.buyers} />
+      landPeriods={land.periods} landBuyer={landBuyer} onLandBuyer={setLandBuyer} landBuyers={land.buyers} rightsExpiring={rights.expiring} />
   );
   let mapPipelines = null;
   if (show.pipelines) mapPipelines = pipes.data;
@@ -984,6 +1015,8 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
   if (picked?.kind === "pipeline") pickedPipe = picked.id;
   let pickedLand = null;  // the land sale parcel picked: outlined on the map
   if (picked?.kind === "land_sale") pickedLand = picked.id;
+  let pickedRight = null;  // the mineral right picked: outlined on the map
+  if (picked?.kind === "right") pickedRight = picked.id;
   // the map frames its points clear of the side panel and the table drawer (on a phone: an even margin)
   let fitPadding = 24;
   if (!phone) {
@@ -1004,7 +1037,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
         flyTo={flyTo} focus={focus} onPick={pick} onShape={onShape}
         onDrawCancel={onDrawCancel} visible={visible} basemap={basemap} related={related}
         pickedPipe={pickedPipe} links={links} fitPadding={fitPadding} landSales={land.geojson} landFilter={land.filter}
-        pickedLand={pickedLand} />
+        pickedLand={pickedLand} rights={rights.geojson} rightsSoon={rights.soon} pickedRight={pickedRight} />
       {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{noDataWhere}</div>}
       {show.pipelines && pipes.data?.partial && (
         <div className="home-note">Longest {pipes.data.features.length.toLocaleString()} of {pipes.data.total.toLocaleString()} pipelines · zoom in for all</div>

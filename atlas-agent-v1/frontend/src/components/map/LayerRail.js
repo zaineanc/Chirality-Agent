@@ -3,7 +3,8 @@ import { BOE_D } from "../../utils/rate";
 import { markStyle } from "../../constants/map";
 import { Check, ChevronDown, ChevronRight, EyeOff, RotateCcw } from "lucide-react";
 import { STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR, PIPELINE_COLOUR, GRID_COLOUR, BORDER_COLOUR,
-         FACILITY_STATUS, PIPELINE_STATUS, LAND_SALE_BANDS, LAND_SALE_OFFERED, LAND_SALE_UNSOLD } from "../../constants/map";
+         FACILITY_STATUS, PIPELINE_STATUS, LAND_SALE_BANDS, LAND_SALE_OFFERED, LAND_SALE_UNSOLD, RIGHTS_COLOUR,
+         RIGHTS_EXPIRING } from "../../constants/map";
 import { C, R, ui, styleIf } from "../../styles/theme";
 import Icon from "../common/Icon";
 import useRemembered from "../../hooks/useRemembered";
@@ -29,13 +30,14 @@ const LAYERS = [
   ["borders", "Borders", { height: 2, background: BORDER_COLOUR, alignSelf: "center", width: 14 }],
   ["grid", "Grid", { border: `1px solid ${GRID_COLOUR}`, background: `linear-gradient(${GRID_COLOUR}, ${GRID_COLOUR}) center / 1px 100% no-repeat` }],
   ["land_sales", "Land sales", { background: LAND_SALE_BANDS[3][2], border: `1px solid ${LAND_SALE_BANDS[1][2]}`,
-                                 boxSizing: "border-box" }]
+                                 boxSizing: "border-box" }],
+  ["rights", "Rights", { background: RIGHTS_COLOUR, opacity: 0.7, border: `1px solid ${RIGHTS_COLOUR}`, boxSizing: "border-box" }]
 ];
 const GROUPS = [["points", "Wells/fac.", ["wells", "facilities"]],
                 ["activity", "Activity", ["incidents", "dormant", "moves"]],
                 ["lines", "Lines", ["pipelines", "borders", "grid"]],
-                ["land", "Land", ["land_sales"]]];
-const WITH_OPTIONS = ["wells", "facilities", "pipelines", "land_sales"];
+                ["land", "Land", ["land_sales", "rights"]]];
+const WITH_OPTIONS = ["wells", "facilities", "pipelines", "land_sales", "rights"];
 const NAME_LAYERS = [["wells", "Wells"], ["facilities", "Facilities"], ["pipelines", "Pipelines"]];
 const COLOUR_BY = [["status", "Status"], ["production", "Production"], ["operator", "Operator"]];
 // no light base map: the map page is dark in both themes (user, 2026-12-04)
@@ -113,7 +115,7 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
                                    floating = false, basemap = "satellite", onBasemap, facilityStatuses,
                                    onFacilityStatuses, pipelineStatuses, onPipelineStatuses, firstStatuses, onReset, atDefault = true,
                                    rate = "day", onRate, names, onNames, landPeriod = "year", onLandPeriod,
-                                   landPeriods = [], landBuyer = "", onLandBuyer, landBuyers = [] }) {
+                                   landPeriods = [], landBuyer = "", onLandBuyer, landBuyers = [], rightsExpiring = 0 }) {
   const [folded, setFolded] = useRemembered("atlas.map.layerGroupsFolded", []);   // groups folded away
   const [opened, setOpened] = useRemembered("atlas.map.layerOptions", ["wells"]);  // layers whose options are open
   const [kindsOpen, setKindsOpen] = useState(false);                                // the facility marker key
@@ -208,6 +210,21 @@ export default function LayerRail({ layers, counts, show, onShow, colourBy, onCo
         </>
       );
     }
+    if (key === "rights") return (
+      <div style={s.ticks}>
+        <div style={s.keyRow}>
+          <span style={{ ...s.landSwatch, background: RIGHTS_COLOUR }} aria-hidden="true" />
+          <span style={s.name}>Held</span>
+        </div>
+        {rightsExpiring > 0 && (
+          <div style={s.keyRow}>
+            <span style={{ ...s.landSwatch, background: RIGHTS_EXPIRING }} aria-hidden="true" />
+            <span style={s.name}>Expiry &lt; 12-mo</span>
+            <span style={s.unit}>{rightsExpiring.toLocaleString()}</span>
+          </div>
+        )}
+      </div>
+    );
     if (key === "land_sales") return (
       <>
         {landPeriods.length > 1 && <Segmented label="Sales shown" options={landPeriods} value={landPeriod}

@@ -108,8 +108,25 @@ PROPPANT_SHARE = (0.001, 0.6)  # proppant's share of a disclosure's mass that gi
 def bcer_tables(content, source=None):
     """BCER's file's two silver tables from one read: (disclosures, chemicals); with `source`, blanks kept as dead
     letters."""
-    rows = _bcer_frame(content)
+    rows = _repeated_filings(_bcer_frame(content), source)
     return _bcer_disclosures(rows, source), _bcer_chemicals(rows, source)
+
+
+def _repeated_filings(rows, source=None):
+    """BCER's file has no filing id, and some jobs were filed two (or more) times on one date: every row repeated the
+    same number of times. Keep one copy (the others go to the dead-letter queue), so the job's shares and masses aren't
+    multiplied. A job where only some rows repeat is one filing listing a row twice, kept as filed."""
+    filed = list(rows.columns)
+    counts = rows.assign(_n=1).groupby(filed, dropna=False)["_n"].transform("size")
+    job = [rows.wa_num, rows.frac_date]
+    repeated = (counts.groupby(job).transform("min") >= 2) & (counts.groupby(job).transform("max") ==
+                                                               counts.groupby(job).transform("min"))
+    extra = repeated & rows.duplicated(filed, keep="first")
+    if source is None:
+        return rows[~extra].reset_index(drop=True)
+    kept = dead.drop(source, rows, extra, "repeated_filing", "frac_chemicals",
+                     "the job's every row is filed again on the same date: one copy kept")
+    return kept.reset_index(drop=True)
 
 
 def bcer_disclosures(content):
@@ -330,7 +347,7 @@ class AERFracSource(PipelineSource):
 class BCERFracSource(PipelineSource):
     key = "bcer_frac"
     name = "BCER hydraulic fracturing disclosures and chemicals"
-    rules_version = 5  # 2: frac_chemicals; 3: no mass from a negative share; 4: implausible additive shares; 5: dead letters
+    rules_version = 6  # 2: frac_chemicals; 3: no mass from a negative share; 4: implausible additive shares; 5: dead letters; 6: repeated filings once
     provinces = ("BC",)  # frac_chemicals is shared with the AER's disclosures (each replaces its own province)
 
     def fetch(self, previous):

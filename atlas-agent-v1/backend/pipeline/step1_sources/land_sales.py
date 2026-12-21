@@ -3,7 +3,7 @@ import json
 import re
 import zipfile
 import xml.etree.ElementTree as ET
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import pandas as pd
 from ...db import land_sale_parcels
 from ...core.geo import bc_albers_to_lonlat
@@ -39,6 +39,7 @@ SECTIONS_PER_QUERY = 150
 SK_URL = "https://gis.saskatchewan.ca/arcgis/rest/services/Economy/Petroleum/MapServer/7/query"
 SK_FILE = "dispositions.json"
 SK_PAGE = 1000
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 SIMPLIFY = 0.0002  # degrees (~20 m): outlines for a map, not a survey
 NO_LINKS = link(pd.DataFrame({"published_name": pd.Series([], dtype="string")}), {})
 COLUMNS = [c.name for c in land_sale_parcels.columns]
@@ -336,9 +337,10 @@ def _rights_word(word):
 
 
 def _sk_date(ms):
+    """Milliseconds since 1970 (negative before it) as a date; added to the epoch, as Windows can't convert negatives."""
     if ms is None:
         return None
-    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
+    return (EPOCH + timedelta(milliseconds=ms)).strftime("%Y-%m-%d")
 
 
 def sk_parcels(content):

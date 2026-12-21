@@ -1,6 +1,7 @@
 import pandas as pd
 from sqlalchemy import select
-from ...db import frac_chemicals
+from ...db import frac_chemicals, well_transfers
+from ...pipeline.step6_exports.linked import licence_key
 from ...pipeline.step6_exports.completions import _jobs, additives
 from . import map_data
 
@@ -10,7 +11,8 @@ from . import map_data
 # licensee today, through the company group's codes, as everywhere else in Atlas. Read-only.
 
 JOB_FIELDS = ["id", "name", "province", "licence", "uwi", "date", "end", "days", "month", "stages", "water_m3",
-              "proppant_t", "estimated", "products", "additive_pct", "additive_kg", "biocide_kg", "biocides"]
+              "proppant_t", "estimated", "products", "additive_pct", "additive_kg", "biocide_kg", "biocides",
+              "held_by"]
 PRODUCT_FIELDS = ["month", "province", "purpose", "trade", "supplier", "jobs", "kg"]
 
 
@@ -26,6 +28,40 @@ def _held_wells(codes):
     held = wells[wells.operator.isin(list(codes))]
     return pd.DataFrame({"province": held.province.values, "licence": held.licence_number.values,
                          "id": held.id.values, "well_name": held.well_name.values, "label": held.label.values})
+
+
+def _held_by(jobs, conn, codes):
+    """Who held each job's well when it was fracked, when that wasn't today's holder: the seller of the well's first
+    move (Transfers' wells, stored by the update) after the job's month, else None. Regulators file every job under
+    today's licensee, so a move after the job is the only sign that a previous operator did it. Moves between the
+    holder's own codes (`codes`, its company group) don't count."""
+    t = well_transfers.c
+    moves = pd.read_sql(select(t.province, t.licence_number, t.month, t.from_ba, t.from_name), conn)
+    moves = moves[~moves.from_ba.isin(list(codes))]
+    if moves.empty:
+        return pd.Series([None] * len(jobs), index=jobs.index, dtype=object)
+    moves["licence"] = None
+    for province in moves.province.dropna().unique():
+        here = moves.province == province
+        moves.loc[here, "licence"] = licence_key(moves.loc[here, "licence_number"], province)
+    keys = pd.Series([None] * len(jobs), index=jobs.index, dtype=object)
+    for province in jobs.province.dropna().unique():
+        here = jobs.province == province
+        keys[here] = licence_key(jobs.loc[here, "licence"], province)
+    wanted = set(zip(jobs.province, keys))
+    moves = moves[[pair in wanted for pair in zip(moves.province, moves.licence)]].sort_values("month")
+    by_well = {}
+    for province, licence, month, seller in zip(moves.province, moves.licence, moves.month, moves.from_name):
+        by_well.setdefault((province, licence), []).append((month, seller))
+    held = []
+    for province, licence, month in zip(jobs.province, keys, jobs.date.str[:7]):
+        name = None
+        for moved, seller in by_well.get((province, licence), []):
+            if moved > month:
+                name = seller
+                break
+        held.append(name)
+    return pd.Series(held, index=jobs.index, dtype=object)
 
 
 def operator_fracs(codes):
@@ -65,6 +101,8 @@ def operator_fracs(codes):
     jobs["stages"] = pd.to_numeric(jobs.stages, errors="coerce")
     jobs["additive_pct"] = jobs.additive_pct.round(4)
     jobs[["additive_kg", "biocide_kg"]] = jobs[["additive_kg", "biocide_kg"]].round(1)
+    with map_data.get_engine().connect() as conn:
+        jobs["held_by"] = _held_by(jobs, conn, codes)
     jobs = jobs.sort_values(["date", "province", "licence"])
 
     # products (the additives: base fluid, proppant and energizer left out, as in the additives figures): a product's

@@ -136,6 +136,10 @@ export function fracs(ctx) {
     { key: "biocide_kg", label: "Biocide (est. kg)", value: j => j.biocide_kg, format: whole },
     { key: "biocides", label: "Biocides", value: j => j.biocides }
   ];
+  // a job done before the well moved to today's holder: who held it then (only when some job has one)
+  if (jobs.some(j => j.held_by)) {
+    jobColumns.splice(2, 0, { key: "held_by", label: "Prev. op.", value: j => j.held_by });
+  }
   const productColumns = [
     { key: "purpose", label: "Purpose", value: p => p.purpose },
     { key: "trade", label: "Product", value: p => p.trade },

@@ -532,7 +532,11 @@ def build_exports(folder=None, keys=None):
             print(f"[exports] {export.key} failed, keeping the previous file: {e}")
             continue
         if df is None or df.empty:
+            # nothing to export now: drop it from the index and remove its old files, so no link serves stale data
             index["exports"].pop(export.key, None)
+            for name in (f"{export.key}.csv.gz", f"{export.key}.parquet"):
+                if os.path.exists(os.path.join(folder, name)):
+                    os.remove(os.path.join(folder, name))
             continue
         target = os.path.join(folder, f"{export.key}.csv.gz")
         df.to_csv(target + ".tmp", index=False, compression={"method": "gzip", "compresslevel": 6})
@@ -574,11 +578,18 @@ def read_manifest(folder=None):
 
 
 def export_file(key, folder=None, fmt="csv"):
-    """The path of a built export's file (fmt "csv" or "parquet"), or None."""
+    """The path of a built export's file (fmt "csv" or "parquet"), or None. Only what the index lists is served: a file
+    an older build left behind (an export since emptied or taken off the Parquet list) never is."""
+    folder = folder or LATEST_DIR
+    entry = (read_manifest(folder) or {"exports": {}})["exports"].get(key)
+    if key not in EXPORTS_BY_KEY or entry is None:
+        return None
     name = f"{key}.csv.gz"
     if fmt == "parquet":
+        if not entry.get("parquet_bytes"):
+            return None
         name = f"{key}.parquet"
-    path = os.path.join(folder or LATEST_DIR, name)
-    if key in EXPORTS_BY_KEY and os.path.isfile(path):
+    path = os.path.join(folder, name)
+    if os.path.isfile(path):
         return path
     return None

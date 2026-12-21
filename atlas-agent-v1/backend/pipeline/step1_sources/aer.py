@@ -25,14 +25,34 @@ def _strip(series):
     return series.astype("string").str.strip()
 
 
+# The well licence list comes from ST37 (List of Wells in Alberta, monthly): its surface-hole sheet has every licence with
+# its licensee's BA code, status and status date (MM/DD/YYYY). It replaced the Tableau export
+# (COM-WellLicenceAllList/WellLicenceAllAB.csv) on 2026-12-21: that export kept timing out (HTTP 504). ST37 writes
+# licences as "0000001" where the export wrote "W 0000001"; only the operator summary reads them (counts by status).
+ST37_SHEET = "ST37_SH.xlsx"
+ST37_LICENCE_COLUMNS = ["Well_Licence_Number", "Licensee_BA_ID", "Licence_Status", "Licence_Status_Date"]
+
+
 def parse_well_licences(content):
-    df = pd.read_csv(io.BytesIO(content), dtype=str)
-    company = _strip(df["02.Company Name"])  # "Cenovus Energy Inc.(A5D4)"
+    """well_licences rows from ST37's zip (the surface-hole sheet, read as rows in openpyxl's read-only mode)."""
+    import zipfile
+    import openpyxl
+    from ..common import shapefile
+    zf = zipfile.ZipFile(io.BytesIO(content))
+    workbook = openpyxl.load_workbook(io.BytesIO(zf.read(shapefile.find(zf, ST37_SHEET))), read_only=True)
+    rows = workbook[workbook.sheetnames[0]].iter_rows(values_only=True)
+    header = list(next(rows))
+    missing = [c for c in ST37_LICENCE_COLUMNS if c not in header]
+    if missing:
+        raise ValueError(f"ST37 surface holes: missing columns {missing}")
+    at = [header.index(c) for c in ST37_LICENCE_COLUMNS]
+    df = pd.DataFrame([[r[i] for i in at] for r in rows], columns=ST37_LICENCE_COLUMNS, dtype=object)
+    workbook.close()
     return pd.DataFrame({
-        "licence_number": _strip(df["01.Licence Number"]),
-        "ba_code": company.str.extract(r"\((\w{4})\)$")[0],
-        "licence_status": _strip(df["08.Licence Status"]),
-        "licence_status_date": _date(df["09.Licence Status Date"], "%d %b %Y"),
+        "licence_number": _strip(df["Well_Licence_Number"]),
+        "ba_code": _strip(df["Licensee_BA_ID"]),
+        "licence_status": _strip(df["Licence_Status"]),
+        "licence_status_date": _date(_strip(df["Licence_Status_Date"]), "%m/%d/%Y"),
     })
 
 
@@ -110,9 +130,9 @@ def parse_inactive_wells(content):
 # key: (name, URL, landing page to cite, table, parser, minimum rows for the file to count as complete)
 DATASETS = {
     "aer_well_licences": (
-        "AER Well Licence List (all Alberta)",
-        "https://www2.aer.ca/t/Production/views/COM-WellLicenceAllList/WellLicenceAllAB.csv",
-        "https://www.aer.ca/data-and-performance-reports/activity-and-data/licence-reports",
+        "AER well licences (ST37 List of Wells in Alberta)",
+        "https://static.aer.ca/prd/documents/sts/st37/ST_37_Excel.zip",
+        "https://www.aer.ca/data-and-performance-reports/statistical-reports/st37",
         well_licences, parse_well_licences, 400_000,
     ),
     "aer_incidents": (
@@ -174,13 +194,17 @@ def update_dataset(key):
     name, url, _, table, parse, min_rows = DATASETS[key]
     previous = load_record(key)
     rebuild = columns_changed(table)  # new columns in backend/db: load the file again even if it didn't change
-    since = None  # never loaded, or rebuilding: download the file whatever its date
-    if previous and not rebuild:
+    # the fingerprint starts with the address's own hash, so a dataset moved to a new address is downloaded whatever
+    # the old file's date (ST37 replaced the Tableau licence list on 2026-12-21)
+    address = hashlib.sha256(url.encode()).hexdigest()[:12]
+    moved = not (previous.get("fingerprint") or "").startswith(address + ":")
+    since = None  # never loaded, moved or rebuilding: download the file whatever its date
+    if previous and not rebuild and not moved:
         since = datetime.fromisoformat(previous["loaded_at"]).astimezone()
     content = fetch(url, since=since)
     if content is None:
         return "unchanged"
-    fingerprint = hashlib.sha256(content).hexdigest()
+    fingerprint = f"{address}:{hashlib.sha256(content).hexdigest()}"
     if previous.get("fingerprint") == fingerprint and not rebuild:
         return "unchanged"
 

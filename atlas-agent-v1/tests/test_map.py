@@ -989,6 +989,29 @@ def test_operator_fracs_are_its_wells_jobs(map_db):
     assert operator_fracs(["NOBODY"])["jobs"]["rows"] == []
 
 
+def test_a_frac_job_before_the_well_changed_hands_names_who_held_it(map_db):
+    """A job on a well that moved to its current holder after the job's month was done by the seller (or earlier):
+    the job carries the seller's name (the first move after the job). A job after the last move carries none."""
+    from sqlalchemy import insert
+    from backend import db
+    from backend.app.pages.operator_fracs import operator_fracs
+    with map_db.get_engine().begin() as conn:
+        conn.execute(insert(db.bcer_frac_disclosures), [
+            dict(wa_num="00001", frac_date=d, operator="NW", water_m3=1.0, proppant_pct=None, total_pct=None,
+                 proppant_t=None) for d in ("2023-06-01", "2025-03-01")])
+        move = dict(from_ba="BC00011", to_ba="BC00010", province="BC", licence_number="00001")
+        conn.execute(insert(db.well_transfers), [
+            {**move, "month": "2024-05", "from_name": "SELLER CO"},
+            {**move, "month": "2022-01", "from_ba": "BC00099", "from_name": "FIRST CO", "to_ba": "BC00011"},
+            # a move between the holder's own codes after the second job: not another operator
+            {**move, "month": "2025-06", "from_ba": "BC00012", "from_name": "OWN CODE", "to_ba": "BC00010"}])
+    map_db._cache.clear()
+    out = operator_fracs(["BC00010", "BC00012"])
+    jobs = {r[out["jobs"]["fields"].index("date")]: dict(zip(out["jobs"]["fields"], r)) for r in out["jobs"]["rows"]}
+    assert jobs["2023-06-01"]["held_by"] == "SELLER CO"
+    assert jobs["2025-03-01"]["held_by"] is None
+
+
 def test_selection_lists_its_inactive_and_dormant_wells(map_db):
     """A selection's More details carries its liability: the inactive / dormant wells inside it, how long they have
     been, and who holds them (the dormant well 00002 here)."""

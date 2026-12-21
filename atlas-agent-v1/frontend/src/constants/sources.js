@@ -45,19 +45,19 @@ export const SOURCES = [
     files: [{ label: "Learning aid: conventional volumetrics (PDF)", url: LEARNING_AID.url }]
   },
   {
-    name: "AER Well Licence List",
+    name: "AER ST37 List of Wells in Alberta (licences)",
     short: "Well licences",
     feeds: ["wells"],
     fresh: "AER data",
     regions: ["Alberta"],
     provider: "Alberta Energy Regulator",
-    site: "https://www.aer.ca/data-and-performance-reports/activity-and-data/licence-reports",
+    site: "https://www.aer.ca/data-and-performance-reports/statistical-reports/st37",
     summary: "Every AB well Lic., licensee and status.",
     contains: ["Lic. number, licensee (BA), Lic. status (Issued, Amended, Suspension, Abandoned, RecCertified...) and date"],
     usedFor: "Wells by Lic. status; new licences, last 12-mo",
-    updates: "CSV (~60 MB), daily",
-    notes: "Licences, not producing wells: some were never drilled or no longer produce.",
-    files: []
+    updates: "Excel in a zip (~200 MB), monthly; downloaded only when changed",
+    notes: "Licences, not producing wells: some were never drilled or no longer produce. ST37's surface-hole sheet; replaced the Tableau licence list (kept timing out) on 2026-12-21.",
+    files: [{ label: "ST37 (zip)", url: "https://static.aer.ca/prd/documents/sts/st37/ST_37_Excel.zip" }]
   },
   {
     name: "AER FIS Incident Release Report",
@@ -160,6 +160,48 @@ export const SOURCES = [
     updates: "Shapefiles and reports per sale, about every two months",
     notes: "Internal use, credited; outside Chirality needs the Province's permission. Earlier years' unsold parcels aren't drawn.",
     files: []
+  },
+  {
+    name: "Alberta Crown P&NG agreements",
+    short: "Rights (AB)",
+    feeds: ["acquisitions"],
+    regions: ["Alberta"],
+    provider: "Government of Alberta (Alberta Energy and Minerals)",
+    site: "https://geospatial.alberta.ca/titan/rest/services/energy/mineral_agreement/MapServer/8",
+    summary: "Every active Crown P&NG lease and licence: who holds it, which zones, when it expires.",
+    contains: ["Each agreement tract: number, lease or licence, term, holders and shares, zones, area, term date, expiry, outline"],
+    usedFor: "Home's Rights layer (Alberta), a right's Details",
+    updates: "Map service, every two months",
+    notes: "Crown rights only; freehold is in no open file. Land posted for sale is in Land sales. Open Government Licence – Alberta.",
+    files: []
+  },
+  {
+    name: "Saskatchewan petroleum dispositions (all)",
+    short: "Rights (SK)",
+    feeds: ["acquisitions"],
+    regions: ["Saskatchewan"],
+    provider: "Government of Saskatchewan",
+    site: "https://gis.saskatchewan.ca/arcgis/rest/services/Economy/Petroleum/MapServer/7",
+    summary: "Every Crown disposition in force, not only those from recent sales.",
+    contains: ["Each disposition: type, status, issue date, holders and shares, strata rights, hectares, outline"],
+    usedFor: "Home's Rights layer (Saskatchewan)",
+    updates: "Map service, after each sale",
+    notes: "No expiry dates. Standard Unrestricted Use Data Licence v2.0.",
+    files: []
+  },
+  {
+    name: "BC Oil and Gas Tenure Registry Extract",
+    short: "Rights (BC)",
+    feeds: ["acquisitions"],
+    regions: ["British Columbia"],
+    provider: "Government of British Columbia (Ministry of Energy and Climate Solutions)",
+    site: "https://catalogue.data.gov.bc.ca/dataset/300c0980-b5e3-4202-b0da-d816f14fadad",
+    summary: "Every active P&NG title: holders and shares, zones, first-term expiry.",
+    contains: ["Titles, holders and shares, tract locations (NTS units, DLS sections), tract rights"],
+    usedFor: "Home's Rights layer (BC), a title's Details",
+    updates: "Zip of pipe-separated files (~40 MB), monthly",
+    notes: "The Province's title outlines aren't open, so Atlas draws each title from its NTS units and DLS quarter sections; a fractional cell is drawn whole. Open Government Licence – BC.",
+    files: [{ label: "Registry extract (zip)", url: "https://catalogue.data.gov.bc.ca/dataset/300c0980-b5e3-4202-b0da-d816f14fadad/resource/c212a8a7-c625-4464-b9c8-4527c843f52f/download/ips_extract.zip" }]
   },
   {
     name: "Petrinex Business Associates",

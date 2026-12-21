@@ -532,3 +532,23 @@ land_sale_parcels = Table(
     PrimaryKeyConstraint("province", "parcel_id"),
     Index("ix_land_sale_parcels_date", "province", "sale_date"),
 )
+
+# Silver: Crown mineral rights held today (ab_rights: Alberta's P&NG agreements, one row per tract; sk_rights:
+# Saskatchewan's dispositions; bc_rights: BC's active tenure registry titles, drawn on the NTS / DLS grid)
+mineral_rights = Table(
+    "mineral_rights", metadata,
+    Column("province", String(2), nullable=False),
+    Column("right_id", String(40), nullable=False),      # AB "<type>-<number>-<tract>"; SK DISPID; BC the title number
+    Column("agreement", String(40)),                     # as the province shows it
+    Column("kind", String(80)),                          # Lease, Licence, Drilling licence; SK the disposition type
+    Column("status", String(60)),                        # AB the term (Primary, Continued term...); SK after "Active - "
+    Column("holder", String(600)),                       # the holders, a share only when split, largest first in BC
+    Column("issued", String(10)),
+    Column("expiry", String(10)),                        # AB the current expiry, BC the first term's; none for SK
+    Column("hectares", Float),
+    Column("rights", String(600)),                       # the zones held
+    Column("geometry", Text),                            # JSON: a list of rings, each [[lon, lat], ...]
+    Column("lat", Float),
+    Column("lon", Float),
+    PrimaryKeyConstraint("province", "right_id"),
+)
