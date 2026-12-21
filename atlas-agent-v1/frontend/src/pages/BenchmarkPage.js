@@ -58,7 +58,8 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const all = useMemo(() => status?.target_operators || [], [status]);
   const targets = useMemo(() => all.filter(t => (t.provinces || []).includes("BC")), [all]);
   const [target, setTarget] = useRemembered("atlas.data.operator", "");
-  const [metric, setMetric] = useRemembered("atlas.bench.view", DASHBOARD);
+  // every visit opens on the Dashboard (user, 2026-12-21), not the last view
+  const [metric, setMetric] = useState(DASHBOARD);
   const [tiles, setTiles] = useState(null);         // the account's dashboard (null while it loads)
   const [chart, setChart] = useRemembered("atlas.bench.chart", "box");
   const [xKey, setXKey] = useRemembered("atlas.bench.x", "treated_m");

@@ -13,7 +13,7 @@ const LABELS = [
   ["/map/layers", "map"], ["/map/view", "map"], ["/map/pipelines", "pipelines"], ["/map/rights?", "mineral rights"], ["/map/detail", "details"],
   ["/map/selection/details", "more details"], ["/map/selection", "selection"], ["/map/export", "selection export"],
   ["/data/production", "production"], ["/data/breakdowns", "production splits"], ["/data/bc-benchmark", "benchmark"], ["/data/incidents", "incident log"],
-  ["/data/acquisitions", "transfers"], ["/industry/snapshot", "snapshot"], ["/industry/areas", "areas"],
+  ["/data/acquisitions", "transfers"], ["/industry/snapshot", "snapshot"], ["/compare", "comparison"], ["/industry/areas", "areas"],
   ["/industry/area", "area"], ["/industry/facilities", "facilities"], ["/industry/facility", "facility"], ["/industry/land-sales", "land sales"], ["/industry/land-sale", "land sale"], ["/industry/well-rankings", "well rankings"], ["/exports", "exports"], ["/updates", "update history"], ["/export/", "export"]
 ];
 const labelFor = path => LABELS.find(([prefix]) => path.startsWith(prefix))?.[1];
@@ -321,6 +321,13 @@ export const downloadMonthly = target => download(`/export/target_monthly${targe
 // The cross-operator pages (Snapshot, Areas, Facilities: backend routes/snapshot_page.py, areas_page.py,
 // facilities_page.py); each takes an object of query parameters (unset ones left out)
 export const getSnapshot = (params = {}) => request(`/industry/snapshot?${query(params)}`);
+// Compare (backend/app/pages/compare.py): every company group for the picker, the starter pairs, and 2-4 groups side by
+// side (names go as repeated `op` parameters: a name may hold any character)
+export const getCompareOperators = () => request("/compare/operators");
+export const getCompareStarters = () => request("/compare/starters");
+export const getCompare = names => request(`/compare?${real(names).map(n => `op=${encodeURIComponent(n)}`).join("&")}`);
+// The confirmed listed companies, { group name: { ticker, exchange, listed_name } } (reference/public_companies.csv)
+export const getPublicCompanies = () => request("/companies/public");
 export const getIndustryAreas = (params = {}) => request(`/industry/areas?${query(params)}`);
 export const getIndustryArea = (params = {}) => request(`/industry/area?${query(params)}`);
 export const getIndustryFacilities = (params = {}) => request(`/industry/facilities?${query(params)}`);

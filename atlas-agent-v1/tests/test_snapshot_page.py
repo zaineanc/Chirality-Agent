@@ -21,6 +21,8 @@ def client(industry_data, monkeypatch):  # noqa: F811
     from backend.core import targets
     monkeypatch.setattr(targets, "load_target_operators", lambda: [{"name": "Northwind", "ba_code": ""}])
     monkeypatch.setattr(snapshot_page, "_transfer_moves", lambda: pd.DataFrame())
+    # new wells, drilling, incidents and rights read the map cache and other tables: tested on their own below
+    monkeypatch.setattr(snapshot_page, "_extras", lambda scope, window, end: {"new_wells": [], "drilling": [], "incidents": [], "rights": []})
     snapshot_page._cache.clear()
     yield TestClient(server.app)
     snapshot_page._cache.clear()
@@ -46,7 +48,7 @@ def test_snapshot_figures_and_top_operators(client, industry_data):  # noqa: F81
     assert top[0]["operator"] == group and top[0]["target"] == "Northwind", "a target links to the Operators page"
     assert top[1]["target"] is None, "not on the target list: plain text"
     assert len(top[0]["values"]) == 2 and top[0]["values"][1] == pytest.approx(2 * top[0]["values"][0], rel=1e-3)
-    assert data["gains"] == [] and data["declines"] == [], "no year-ago month: no movers"
+    assert data["rising"] == [] and data["declining"] == [], "no year-ago months: no movers"
     assert data["transfers"] == [] and data["land_sales"] == []
 
 
@@ -108,6 +110,7 @@ def synthetic(monkeypatch):
                  "facilities"])
     monkeypatch.setattr(snapshot_page, "_transfer_moves", lambda: moves)
     monkeypatch.setattr(snapshot_page, "_land_sales", lambda: [])
+    monkeypatch.setattr(snapshot_page, "_extras", lambda scope, window, end: {"new_wells": [], "drilling": [], "incidents": [], "rights": []})
     snapshot_page._cache.clear()
     yield snapshot_page
     snapshot_page._cache.clear()
@@ -132,10 +135,7 @@ def test_movers_and_targets(synthetic):
     grower = data["top"][0]
     assert grower["operator"] == "GROWER" and grower["target"] == "Grower Target", "any code of the group on the list"
     assert grower["latest"] == pytest.approx(1600)
-    assert [g["operator"] for g in data["gains"]] == ["GROWER", "NEWCO"]
-    assert data["gains"][0]["delta"] == pytest.approx(500) and data["gains"][1]["yoy"] is None, "new: none a year ago"
-    assert [d["operator"] for d in data["declines"]] == ["SHRINKER"]
-    assert data["declines"][0]["delta"] == pytest.approx(-300)
+    assert data["rising"] == [] and data["declining"] == [], "14 months: no full window a year earlier"
     bc = synthetic.snapshot("BC", "month")
     assert [f["province"] for f in bc["figures"]] == ["BC"] and [t["operator"] for t in bc["top"]] == ["GROWER"]
 
@@ -149,3 +149,138 @@ def test_latest_transfers_deals_first(synthetic):
     assert moves[2]["seller"] == "X1", "else the code"
     assert moves[2]["buyer_target"] == "Grower Target" and moves[0]["buyer_target"] is None
     assert [m["province"] for m in synthetic.snapshot("BC", "month")["transfers"]] == ["BC"]
+
+
+# ---- activity (pages/snapshot_activity.py): the chosen window against the same months a year earlier, and the lists
+# the filters narrow ----
+
+def _months(first, last):
+    from backend.app.pages.snapshot_page import shift
+    out, m = [], first
+    while m <= last:
+        out.append(m)
+        m = shift(m, 1)
+    return out
+
+
+@pytest.fixture
+def long_run(monkeypatch):
+    """26 Alberta months (2024-01 to 2026-02): GROWER steps up and SHRINKER down from 2026-01, NEWCO starts in 2026-02,
+    OLDCO stops after 2025-11, LATECO after 2026-01."""
+    from backend.app.pages import industry, snapshot_page
+    rows = []
+    for month in _months("2024-01", "2026-02"):
+        rows.append(("AB", month, "GROWER", "G1", 1000.0 + (month >= "2026-01") * 500))
+        rows.append(("AB", month, "SHRINKER", "S1", 800.0 - (month >= "2026-01") * 300))
+        if month <= "2025-11":
+            rows.append(("AB", month, "OLDCO", "O1", 70.0))
+        if month <= "2026-01":
+            rows.append(("AB", month, "LATECO", "L1", 60.0))
+    rows.append(("AB", "2026-02", "NEWCO", "N1", 50.0))
+    monkeypatch.setattr(industry, "production", lambda: _frame(rows))
+    monkeypatch.setattr(industry, "targets_by_code", lambda: {})
+    monkeypatch.setattr(snapshot_page, "_transfer_moves", lambda: pd.DataFrame())
+    monkeypatch.setattr(snapshot_page, "_land_sales", lambda: [])
+    monkeypatch.setattr(snapshot_page, "_extras", lambda scope, window, end: {"new_wells": [], "drilling": [], "incidents": [], "rights": []})
+    snapshot_page._cache.clear()
+    yield snapshot_page
+    snapshot_page._cache.clear()
+
+
+def test_movers_window_against_the_same_months_a_year_earlier(long_run):
+    data = long_run.snapshot("All", "month", window=3)
+    rising = {r["operator"]: r for r in data["rising"]}
+    assert list(rising) == ["GROWER", "NEWCO"]
+    assert rising["GROWER"]["delta"] == pytest.approx((1000 + 1500 + 1500) / 3 - 1000, abs=0.1)
+    assert rising["NEWCO"]["change"] is None, "nothing a year earlier"
+    assert [d["operator"] for d in data["declining"]][0] == "SHRINKER"
+    assert data["declining"][0]["delta"] == pytest.approx((800 + 500 + 500) / 3 - 800, abs=0.1)
+    year = long_run.snapshot("All", "month", window=12)
+    assert year["rising"][0]["operator"] == "GROWER", "a 12-month window has its year-earlier months in 26 months"
+
+
+def test_activity_window_longer_than_data(synthetic):
+    data = synthetic.snapshot("All", "month", window=12)
+    assert data["rising"] == [] and data["declining"] == [] and data["flaring"] == []
+
+
+def test_entrants_and_exits(long_run):
+    data = long_run.snapshot("All", "month", window=3)
+    assert [e["operator"] for e in data["entrants"]] == ["NEWCO"]
+    assert [e["operator"] for e in data["exits"]] == ["OLDCO"], "quiet 3 months, last report in the window before"
+    assert data["exits"][0]["month"] == "2025-11"
+
+
+def test_buyers_and_sellers_in_the_window(synthetic):
+    data = synthetic.snapshot("All", "month", window=3)
+    assert [(b["operator"], b["facilities"]) for b in data["buyers"]][:2] == [("NEWCO LTD", 40), ("GROWER", 3)], \
+        "internal moves left out; the group, else the name; both of GROWER's purchases"
+    assert data["sellers"][0] == {**data["sellers"][0], "operator": "SHRINKER", "facilities": 42}
+
+
+def test_filters_narrow_lists_not_totals(synthetic, monkeypatch):
+    from backend.app.pages import snapshot_page
+    whole = synthetic.snapshot("All", "month")
+    grown = synthetic.snapshot("All", "month", q="grow")
+    assert [t["operator"] for t in grown["top"]] == ["GROWER"]
+    assert grown["figures"] == whole["figures"] and grown["series"] == whole["series"], "totals stay industry-wide"
+    assert [b["operator"] for b in grown["buyers"]] == ["GROWER"]
+    assert synthetic.snapshot("All", "month", size="large")["top"] == [], "every seeded operator is small"
+    assert len(synthetic.snapshot("All", "month", size="small")["top"]) == len(whole["top"])
+    monkeypatch.setattr(snapshot_page, "_public_names", lambda: {"SHRINKER"})
+    assert [t["operator"] for t in synthetic.snapshot("All", "month", kind="public")["top"]] == ["SHRINKER"]
+    assert "SHRINKER" not in [t["operator"] for t in synthetic.snapshot("All", "month", kind="private")["top"]]
+
+
+def test_filter_values_are_checked(client):
+    for params in ({"window": 5}, {"size": "huge"}, {"kind": "listed"}):
+        assert client.get("/industry/snapshot", params=params).status_code == 400, params
+
+
+def test_new_wells_first_producing_in_the_window():
+    """From the map cache's shape: wells with a first producing month inside the window and 3+ producing months, by
+    avg boe/d over their producing months; older wells and too-new ones left out."""
+    import numpy as np
+    from backend.app.pages import snapshot_activity as A
+    months = _months("2025-01", "2025-12")
+    matrix = np.zeros((4, 12))
+    matrix[0, 9:] = [3100.0, 2800.0, 3100.0]          # starts Oct: in a 3-month window, 3 months
+    matrix[1, 0:] = 500.0                              # producing all year: not new
+    matrix[2, 11] = 9000.0                             # starts Dec: only 1 month
+    matrix[3, 9:] = [310.0, 280.0, 310.0]              # new but smaller
+    wells = pd.DataFrame({"province": ["AB", "AB", "AB", "SK"], "prow": [0, 1, 2, 3], "operator": ["G1", "G1", "S1", "X9"],
+                          "id": ["AB-1", "AB-2", "AB-3", "SK-4"], "label": ["W1", "W2", "W3", "W4"]})
+    d = {"wells": wells, "months": months, "days": [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], "latest": "2025-12",
+         "matrix": matrix}
+    rows = A.new_wells(d, ["AB", "SK"], 3, {"G1": "GROWER"}, {"X9": "X NINE LTD"})
+    assert [r["id"] for r in rows] == ["AB-1", "SK-4"]
+    assert rows[0]["operator"] == "GROWER" and rows[1]["operator"] == "X NINE LTD", "the group, else the map's name"
+    assert rows[0]["boe_d"] == pytest.approx(9000 / 92, abs=0.1) and rows[0]["first"] == "2025-10"
+    assert A.new_wells(d, ["AB"], 3, {}, {})[0]["id"] == "AB-1"
+
+
+def test_transfers_narrowed_before_the_cut(synthetic, monkeypatch):
+    from backend.app.pages import snapshot_page
+    monkeypatch.setattr(snapshot_page, "TRANSFERS_SHOWN", 1)
+    assert [m["facilities"] for m in synthetic.snapshot("All", "month")["transfers"]] == [40]
+    found = synthetic.snapshot("All", "month", q="x1")["transfers"]
+    assert [m["seller"] for m in found] == ["X1"], "a search finds an older move, not only those in the first cut"
+
+
+def test_drilling_counts_wells_not_events_in_the_window():
+    from sqlalchemy import create_engine, insert
+    from backend import db
+    from backend.app.pages import snapshot_activity as A
+    engine = create_engine("sqlite://")
+    db.well_infrastructure.create(engine)
+
+    def well(well_id, spud, code="A1"):
+        return {"well_id": well_id, "province": "AB", "licensee_ba": code, "spud_date": spud}
+    with engine.begin() as conn:
+        conn.execute(insert(db.well_infrastructure), [
+            well("ABWI100010100101W400", "2026-05-03"), well("ABWI100010100101W402", "2026-05-03"),  # one bore, 2 events
+            well("ABWI100020100101W400", "2026-06-10"),
+            well("ABWI100030100101W400", "2026-09-02"),   # after the window's last month
+            well("ABWI100040100101W400", "2026-02-27")])  # before its first
+        got = A.drilling(conn, ["AB"], "2026-04", "2026-08", {"A1": "ALPHA"})
+    assert got == [{"operator": "ALPHA", "wells": 2}]

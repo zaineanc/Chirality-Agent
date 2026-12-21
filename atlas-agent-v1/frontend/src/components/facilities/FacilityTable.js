@@ -4,6 +4,7 @@ import { saveCsv } from "../data/DataTable";
 import OperatorLogo from "../common/OperatorLogo";
 import useWidth from "../../hooks/useWidth";
 import { C, R, tint } from "../../styles/theme";
+import PublicTag from "../common/PublicTag";
 import { whole, signedPct, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "../data/units";
 
 // The Facilities page's ranked table: the rows /industry/facilities sent (largest latest month first), sortable by any
@@ -142,6 +143,7 @@ export function Operator({ row, onOperator, style }) {
         <OperatorLogo name={row.operator} size={16} />
         <button type="button" style={{ ...s.link, ...style }} title={row.operator}
           onClick={e => { e.stopPropagation(); onOperator(row.target); }}>{row.operator}</button>
+        <PublicTag name={row.operator} />
       </span>
     );
   }
@@ -149,6 +151,7 @@ export function Operator({ row, onOperator, style }) {
     <span style={s.opRow}>
       <OperatorLogo name={row.operator} size={16} />
       <span style={{ ...s.plain, ...style }} title={row.operator}>{row.operator}</span>
+      <PublicTag name={row.operator} />
     </span>
   );
 }

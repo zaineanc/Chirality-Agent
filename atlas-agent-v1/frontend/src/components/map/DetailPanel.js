@@ -7,6 +7,7 @@ import Icon from "../common/Icon";
 import WellFiles, { useWellFiles } from "./WellFiles";
 import SubNav from "../layout/SubNav";
 import { briefRows } from "../../utils/wellFacts";
+import PublicTag from "../common/PublicTag";
 import { monthAtRate, rateUnit } from "../../utils/rate";
 
 // The right-hand panel for one clicked point: a well, a facility, a pipeline, an incident or a Crown land sale parcel
@@ -37,13 +38,14 @@ export default function DetailPanel({ detail, loading, error, onOpen, onClose, o
 
 // onMore: a "More details" button under the title (opens the large details window); on3d: a "3D well view" button
 // beside it (a well with client data: the prototype 3D view)
-export function Panel({ title, sub, onClose, onMore, on3d, children }) {
+// tag: the operator whose ticker follows the line under the title, when it is listed
+export function Panel({ title, sub, tag, onClose, onMore, on3d, children }) {
   return (
     <section style={s.panel} aria-label={title || "Details"}>
       <div style={s.head}>
         <div style={{ minWidth: 0 }}>
           {title && <h2 style={s.title}>{title}</h2>}
-          {sub && <div style={ui.muted}>{sub}</div>}
+          {sub && <div style={ui.muted}>{sub} <PublicTag name={tag} /></div>}
         </div>
         {onClose && <button type="button" style={s.close} onClick={onClose} aria-label="Close"><Icon as={X} size={18} /></button>}
       </div>
@@ -56,6 +58,12 @@ export function Panel({ title, sub, onClose, onMore, on3d, children }) {
       {children}
     </section>
   );
+}
+
+// a rights holder with its ticker when listed; nothing when the right names no holder (Rows leaves the line out)
+function holderCell(holder) {
+  if (!holder) return null;
+  return <>{holder} <PublicTag name={holder} /></>;
 }
 
 function Rows({ rows }) {
@@ -116,7 +124,7 @@ function Well({ d, siblings, onOpen, onClose, onMore, on3d, rate }) {
   let shownTab = "details";
   if (tab === "files" && files.length) shownTab = "files";
   return (
-    <Panel title={d.name || `Well ${d.licence || d.id}`} sub={`${wellLabel(d)} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore} on3d={on3d}>
+    <Panel title={d.name || `Well ${d.licence || d.id}`} sub={`${wellLabel(d)} · ${d.operator_name || d.operator || "No operator"}`} tag={d.operator_name} onClose={onClose} onMore={onMore} on3d={on3d}>
       {files.length > 0 && (
         <SubNav items={[["details", "Details"], ["files", `Files (${files.length})`]]} value={shownTab} onChange={setTab}
           label="Well" />
@@ -173,7 +181,7 @@ function Facility({ d, onOpen, onClose, onMore }) {
     if (PRECISION[d.precision]) location += `, ${PRECISION[d.precision]}`;
   }
   return (
-    <Panel title={d.name || d.id} sub={`${d.id} · ${d.operator_name || d.operator || "No operator"}`} onClose={onClose} onMore={onMore}>
+    <Panel title={d.name || d.id} sub={`${d.id} · ${d.operator_name || d.operator || "No operator"}`} tag={d.operator_name} onClose={onClose} onMore={onMore}>
       <Rows rows={[["Type", d.type], ["Status", d.status],
                    ["Location", location]]} />
       <Trend title="Gas" months={p.months} values={gas} unit="10³m³/mo" />
@@ -211,7 +219,7 @@ function Pipeline({ d, onClose }) {
   let regulator = REGULATOR[d.province];
   if (d.authority === "CER") regulator = "CER";
   return (
-    <Panel title={title} sub={`${d.licence || d.id} · ${d.operator_name || d.operator || ""}`} onClose={onClose}>
+    <Panel title={title} sub={`${d.licence || d.id} · ${d.operator_name || d.operator || ""}`} tag={d.operator_name} onClose={onClose}>
       <Rows rows={[["Name", d.name], ["Substance", d.substance], ["Status", d.status],
                    ["Length", length],
                    ["Diameter", diameter], ["Material", d.material],
@@ -278,7 +286,7 @@ function Right({ d, onClose, onSelectArea }) {
           </button>
         </div>
       )}
-      <Rows rows={[["Holder", d.holder], ["Type", d.type], ["Term", d.status], [expiryLabel, d.expiry], ["Area", hectares],
+      <Rows rows={[["Holder", holderCell(d.holder)], ["Type", d.type], ["Term", d.status], [expiryLabel, d.expiry], ["Area", hectares],
                    ["Rights", d.rights]]} />
     </Panel>
   );

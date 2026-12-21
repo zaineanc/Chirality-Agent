@@ -18,6 +18,7 @@ import AreasPage from "./pages/AreasPage";
 import FacilitiesPage from "./pages/FacilitiesPage";
 import WellRankingsPage from "./pages/WellRankingsPage";
 import LandSalesPage from "./pages/LandSalesPage";
+import ComparePage from "./pages/ComparePage";
 import usePage from "./hooks/usePage";
 import useStatus from "./hooks/useStatus";
 import useJob from "./hooks/useJob";
@@ -70,7 +71,15 @@ function Gate() {
   const [account, setAccountState] = useState(null);
   const [demoAs, setDemoAs] = useState(null);
   const [signingIn, setSigningIn] = useState(false);  // past the front page, on the sign-in page
-  const signIn = a => { setAccount(a.id); setAccountState(a); window.location.hash = "#/"; };
+  // a shared Compare link (#/compare?op=...) opened before signing in still opens after it; anything else lands on Home
+  const [arrivedAt] = useState(() => window.location.hash);
+  const signIn = a => {
+    setAccount(a.id);
+    setAccountState(a);
+    let next = "#/";
+    if (arrivedAt.startsWith("#/compare?")) next = arrivedAt;
+    window.location.hash = next;
+  };
   const signOut = () => {
     setAccount(null); setDemoAs(null); setAccountState(null); setSigningIn(false); window.location.hash = "#/";
   };
@@ -169,7 +178,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   // These pages fill the window on a wide screen (their panels scroll inside) and scroll down only when the window is
   // shorter than --stage-min-h; on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
-  const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents", "shared", "exports", "snapshot", "areas",
+  const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents", "shared", "exports", "areas",
                  "facilities", "land-sales", "well-rankings"].includes(page) && !phone;
   // The update log: reloaded when an update job finishes here (and every two minutes, for updates run in the terminal);
   // a newer update than the one the app opened with shows a toast; the bell's dot until the user looks
@@ -259,6 +268,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
             {page === "shared" && <SharedPage account={account} operators={status?.target_operators} onShowOnMap={showOnMap} />}
             {page === "benchmarks" && <BenchmarkPage status={benchStatus} dataVersion={dataVersion} account={account} onShowOnMap={showOnMap}
               tour={benchTour} />}
+            {page === "compare" && <ComparePage status={status} dataVersion={dataVersion} onOperator={openOperator} />}
             {page === "incidents" && <IncidentsPage status={status} dataVersion={dataVersion} />}
             {page === "acquisitions" && <AcquisitionsPage status={status} dataVersion={dataVersion} />}
             {page === "exports" && <ExportsPage dataVersion={dataVersion} />}

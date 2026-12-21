@@ -3,6 +3,7 @@ import { C, styleIf, tint } from "../../styles/theme";
 import { signedPct, changeColor, changeGlyph } from "../data/units";
 import { saveCsv } from "../data/DataTable";
 import useWidth from "../../hooks/useWidth";
+import PublicTag from "../common/PublicTag";
 import OperatorLogo from "../common/OperatorLogo";
 
 // The Areas page's tables (the Operators page's Areas board as the model): rows in their given order (largest first)
@@ -156,7 +157,11 @@ export function ShareBar({ share, top }) {
 export function OperatorName({ name, target, onOperator, note }) {
   const text = <>{name}{note && <span style={s.note}>{note}</span>}</>;
   if (!target || !onOperator) {
-    return <span style={s.opRow}><OperatorLogo name={name} /><span style={s.opName} title={name}>{text}</span></span>;
+    return (
+      <span style={s.opRow}>
+        <OperatorLogo name={name} /><span style={s.opName} title={name}>{text}</span><PublicTag name={name} />
+      </span>
+    );
   }
   const open = e => {
     e.stopPropagation();  // not the row's own click
@@ -166,6 +171,7 @@ export function OperatorName({ name, target, onOperator, note }) {
     <span style={s.opRow}>
       <OperatorLogo name={name} />
       <button type="button" style={s.opLink} onClick={open} title={`Open ${target} on Operators`}>{text}</button>
+      <PublicTag name={name} />
     </span>
   );
 }

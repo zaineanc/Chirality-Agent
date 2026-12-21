@@ -231,11 +231,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* Printing the report page (or saving it as PDF): no navigation bars or buttons, dark text on white, the sources
    list as it is on screen */
 @media print {
-  .topnav, .no-print { display: none !important; }
+  .topnav, .side-bar, .no-print { display: none !important; }
   *, *::before, *::after {
     background: #fff !important; color: #000 !important; box-shadow: none !important; border-color: #bbb !important;
   }
+  /* colour keys that carry meaning (Compare's operators, its mix bars) keep their colour: set as --swatch inline */
+  .print-keep { background: var(--swatch) !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .compare-print-head { display: block !important; font-size: 12px; margin-bottom: 8px; }
 }
+/* Compare's printed header (date and operators): only on paper */
+.compare-print-head { display: none; }
 
 /* The data tables (components/data/DataTable.js): striped rows that highlight under the pointer, and the first
    column kept in view while scrolling sideways (it takes its row's background, with a hairline on its right) */

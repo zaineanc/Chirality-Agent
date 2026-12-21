@@ -114,7 +114,9 @@ project README. A failed source keeps its previous data and is retried on the ne
   - the map with layers, filters, Compare and well details (production, drilling, casing, frac chemicals, 3D);
   - Operators pages (summary, production, quarters, outlook, areas, water, flaring, activity, fracs);
   - industry views: Snapshot, Areas, Facilities, Well Rankings, Land Sales;
-  - BC Benchmarks (with a saved dashboard per account), Transfers, Incidents;
+  - BC Benchmarks (with a saved dashboard per account), Transfers, Compare (operators side by side), Incidents;
+  - a listed company's ticker after its name across the app (public = the company itself is listed; reviewed rows in
+    `reference/public_companies.csv`);
   - the Exports page (monthly, registers, linked completions data, completions, land), the large files also as
     Parquet;
   - data contracts for shared tables (Open Data Contract Standard YAML) and a dead-letter queue for rows that are

@@ -9,6 +9,8 @@ docs/history.md
 # git. Files git already tracks (reference/*.csv, the _example_* files) stay tracked: an ignore rule only applies to
 # new files.
 *.csv
+# the reviewed list of listed companies (public / private) is reference data the app reads: tracked like company_review.csv
+!atlas-agent-v1/reference/public_companies.csv
 *.md
 !README.md
 

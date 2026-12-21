@@ -4,8 +4,10 @@ import Sparkline from "../data/Sparkline";
 import TimeSeriesChart, { monthLabel } from "../data/TimeSeriesChart";
 import InfoTip from "../common/InfoTip";
 import OperatorLogo from "../common/OperatorLogo";
+import PublicTag from "../common/PublicTag";
 import { PROVINCES } from "../data/views";
 import { C, R, styleIf } from "../../styles/theme";
+import { BOE_D } from "../../utils/rate";
 import { whole, compact, signed, signedPct, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "../data/units";
 
 // The Snapshot page's panels (pages/SnapshotPage.js), from GET /industry/snapshot: production by province, the top
@@ -26,10 +28,15 @@ export function OperatorName({ name, target, onOperator }) {
         <button type="button" style={s.nameLink} title={name} onClick={e => { e.stopPropagation(); onOperator(target); }}>
           {name}
         </button>
+        <PublicTag name={name} />
       </span>
     );
   }
-  return <span style={s.nameRow}><OperatorLogo name={name} size={16} /><span style={s.name} title={name}>{name}</span></span>;
+  return (
+    <span style={s.nameRow}>
+      <OperatorLogo name={name} size={16} /><span style={s.name} title={name}>{name}</span><PublicTag name={name} />
+    </span>
+  );
 }
 
 export function Change({ pct, missing = "—" }) {
@@ -42,9 +49,9 @@ export function Change({ pct, missing = "—" }) {
   );
 }
 
-function Panel({ title, note, link, tip, wide, area, children }) {
+function Panel({ title, note, link, tip, wide, span, children }) {
   return (
-    <section style={styleIf(s.panel, wide, { ...s.panelWide, gridArea: area })} aria-label={title}>
+    <section style={styleIf(s.panel, wide, { ...s.panelWide, gridColumn: `span ${span}` })} aria-label={title}>
       <div style={s.head}>
         <h3 style={s.title}>{title}</h3>
         {tip && <InfoTip label={`About ${title.toLowerCase()}`}>{tip}</InfoTip>}
@@ -71,13 +78,13 @@ function Fill({ fixed, draw }) {
   return <div ref={ref} style={s.fill}>{boxHeight > 100 && draw(boxHeight)}</div>;
 }
 
-export function ProductionPanel({ data, wide }) {
+export function ProductionPanel({ data, wide, span }) {
   const series = data.series.map(x => ({
     key: x.province, label: PROVINCES[x.province] || x.province, color: PROVINCE_COLOURS[x.province] || OTHER_COLOUR,
     values: x.values
   }));
   return (
-    <Panel title="Production" note={`${data.months.length} mo`} wide={wide} area="chart">
+    <Panel title="Production" note={`${data.months.length} mo`} wide={wide} span={span}>
       {series.length > 1 && (
         <div style={s.legend}>
           {series.map(x => (
@@ -97,13 +104,13 @@ export function ProductionPanel({ data, wide }) {
 const SPARK_MIN_W = 480;
 const MOM_MIN_W = 400;
 
-export function TopPanel({ data, wide, onOperator }) {
+export function TopPanel({ data, wide, span, onOperator }) {
   const [boxRef, boxWidth] = useWidth();
   const roomy = minWidth => !boxWidth || boxWidth >= minWidth;
   const spark = roomy(SPARK_MIN_W);
   const mom = roomy(MOM_MIN_W);
   return (
-    <Panel title="Top operators" note={data.top.length} wide={wide} area="top"
+    <Panel title="Top operators" note={data.top.length} wide={wide} span={span}
       tip="Company groups, ranked by each province's latest month.">
       <div ref={boxRef} style={styleIf(s.tableWrap, wide, s.scrollY)}>
         <table className="atlas-table" style={s.table}>
@@ -150,17 +157,25 @@ export function TopPanel({ data, wide, onOperator }) {
   );
 }
 
-// The year's largest gains and declines by operator (their latest month against the same month a year before)
-export function MoversPanel({ data, wide, onOperator }) {
+// The window's largest rises or falls by operator: the window's rate against the same months a year earlier
+export function MoverPanel({ title, items, data, wide, span, onOperator }) {
   return (
-    <Panel title="Movers" wide={wide} area="movers" tip={`YoY change in ${data.unit}: each province's latest month against the same month a year earlier.`}>
+    <Panel title={title} wide={wide} span={span}
+      tip={`${data.window}-mo ${data.unit} against the same months a year earlier.`}>
       <div style={styleIf({}, wide, s.moversScroll)}>
-        {/* one table for both lists, so the number columns line up and size to their widest value (a monthly rate
-            or ">+999%" is wider than a fixed column); the name column takes what is left and is cut with "…" */}
+        {/* the number columns size to their widest value; the name column takes what is left and is cut with "…" */}
         <table style={s.moverTable}>
           <tbody>
-            <MoverRows label="Gains" items={data.gains} first onOperator={onOperator} />
-            <MoverRows label="Declines" items={data.declines} onOperator={onOperator} />
+            {items.map(a => {
+              const color = changeColor(a.delta, true);
+              return (
+                <tr key={a.operator} style={s.row}>
+                  <td style={s.moverName}><OperatorName name={a.operator} target={a.target} onOperator={onOperator} /></td>
+                  <td style={{ ...s.moverDelta, ...(color && { color }) }}>{signed(a.delta)}</td>
+                  <td style={s.moverPct}><Change pct={a.change} missing="new" /></td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -168,30 +183,110 @@ export function MoversPanel({ data, wide, onOperator }) {
   );
 }
 
-function MoverRows({ label, items, first, onOperator }) {
-  if (!items.length) return null;
+// A list of operators (or wells) with a few number columns: `columns` = [{ head, num, width, cell(row) }]
+export function ListPanel({ title, tip, link, rows, columns, rowKey, wide, span }) {
   return (
-    <>
-      <tr><th colSpan={3} style={styleIf(s.subHead, !first, s.subHeadGap)}>{label}</th></tr>
-      {items.map(a => {
-        const color = changeColor(a.delta, true);
-        return (
-          <tr key={a.operator} style={s.row}>
-            <td style={s.moverName}><OperatorName name={a.operator} target={a.target} onOperator={onOperator} /></td>
-            <td style={{ ...s.moverDelta, ...(color && { color }) }}>{signed(a.delta)}</td>
-            <td style={s.moverPct}><Change pct={a.yoy} missing="new" /></td>
-          </tr>
-        );
-      })}
-    </>
+    <Panel title={title} tip={tip} link={link} wide={wide} span={span}>
+      <div style={styleIf(s.tableWrap, wide, s.scrollY)}>
+        <table className="atlas-table" style={s.table}>
+          <colgroup>
+            {columns.map(c => <col key={c.head} style={styleIf({}, c.width, { width: c.width })} />)}
+          </colgroup>
+          <thead>
+            <tr>{columns.map(c => <th key={c.head} style={styleIf(s.th, c.num, s.thNum)}>{c.head}</th>)}</tr>
+          </thead>
+          <tbody>
+            {rows.map(r => (
+              <tr key={rowKey(r)} style={s.row}>
+                {columns.map(c => <td key={c.head} style={cellStyle(c)}>{c.cell(r)}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
   );
+}
+
+function cellStyle(column) {
+  if (column.num) return s.tdNum;
+  if (column.soft) return s.tdSoftLeft;
+  return s.tdName;
+}
+
+// "—" for an unknown number
+const maybe = v => {
+  if (v == null) return <span style={s.dash}>—</span>;
+  return whole(v);
+};
+
+// The activity lists' panels: key = the response's list, with its title, tip and columns
+export function activityPanels(data, onOperator) {
+  const operator = { head: "Operator", cell: r => <OperatorName name={r.operator} target={r.target} onOperator={onOperator} /> };
+  const w = `${data.window}-mo`;
+  return {
+    new_wells: {
+      title: "New wells", tip: `First producing in the last ${w}, 3+ producing months; avg boe/d over them.`,
+      rowKey: r => r.id,
+      columns: [
+        { head: "Well", cell: r => <span title={r.label}>{r.label}</span> },
+        operator,
+        { head: "First", num: true, width: 64, cell: r => monthLabel(r.first) },
+        { head: BOE_D, num: true, width: 84, cell: r => whole(r.boe_d) }
+      ]
+    },
+    buyers: {
+      title: "Buyers", tip: `Facilities taken over in the last ${w}; avg boe/d they produced before the move.`,
+      link: { href: "#/acquisitions", text: "All ›" }, rowKey: r => r.operator,
+      columns: [operator, { head: "Fac.", num: true, width: 48, cell: r => whole(r.facilities) },
+                { head: BOE_D, num: true, width: 84, cell: r => maybe(r.boe_d) }]
+    },
+    sellers: {
+      title: "Sellers", tip: `Facilities handed over in the last ${w}; avg boe/d they produced before the move.`,
+      link: { href: "#/acquisitions", text: "All ›" }, rowKey: r => r.operator,
+      columns: [operator, { head: "Fac.", num: true, width: 48, cell: r => whole(r.facilities) },
+                { head: BOE_D, num: true, width: 84, cell: r => maybe(r.boe_d) }]
+    },
+    entrants: {
+      title: "Entrants", tip: `First producing month in the last ${w}; boe that month.`, rowKey: r => r.operator,
+      columns: [operator, { head: "First", num: true, width: 64, cell: r => monthLabel(r.month) },
+                { head: "boe", num: true, width: 70, cell: r => whole(r.boe) }]
+    },
+    exits: {
+      title: "Exits", tip: "Last producing month in the window, nothing reported for 3+ months since; boe that month.",
+      rowKey: r => r.operator,
+      columns: [operator, { head: "Last", num: true, width: 64, cell: r => monthLabel(r.month) },
+                { head: "boe", num: true, width: 70, cell: r => whole(r.boe) }]
+    },
+    drilling: {
+      title: "Drilling", tip: `Wells spudded in the last ${w}.`, rowKey: r => r.operator,
+      columns: [operator, { head: "Spuds", num: true, width: 56, cell: r => whole(r.wells) }]
+    },
+    flaring: {
+      title: "Flaring", tip: `Flared + vented gas, 10³m³/mo: the last ${w} against the same months a year earlier.`,
+      rowKey: r => r.operator,
+      columns: [operator, { head: "10³m³", num: true, width: 64, cell: r => whole(r.latest) },
+                { head: "Δ", num: true, width: 60, cell: r => signed(r.delta) },
+                { head: "Chg", num: true, width: 64, cell: r => <Change pct={r.change} missing="new" /> }]
+    },
+    incidents: {
+      title: "Incidents", tip: `Releases and incidents reported in the last ${w}.`,
+      link: { href: "#/incidents", text: "All ›" }, rowKey: r => r.operator,
+      columns: [operator, { head: "Count", num: true, width: 56, cell: r => whole(r.incidents) }]
+    },
+    rights: {
+      title: "Rights", tip: "Mineral rights expiring within a year, by holder.", rowKey: r => r.operator,
+      columns: [operator, { head: "Tracts", num: true, width: 56, cell: r => whole(r.tracts) },
+                { head: "ha", num: true, width: 72, cell: r => whole(r.hectares) }]
+    }
+  };
 }
 
 const KIND_LABELS = { merger: "Merger", "asset transfer": "Transfer" };
 
-export function TransfersPanel({ data, wide, onOperator }) {
+export function TransfersPanel({ data, wide, span, onOperator }) {
   return (
-    <Panel title="Transfers" wide={wide} area="transfers" link={{ href: "#/acquisitions", text: "All ›" }}
+    <Panel title="Transfers" wide={wide} span={span} link={{ href: "#/acquisitions", text: "All ›" }}
       tip="The last three months' operator changes; deals (10+ facilities) first.">
       <div style={styleIf(s.list, wide, s.scrollY)}>
         {data.transfers.map(m => (
@@ -214,9 +309,9 @@ export function TransfersPanel({ data, wide, onOperator }) {
 
 const dayLabel = date => new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-export function LandPanel({ data, wide }) {
+export function LandPanel({ data, wide, span }) {
   return (
-    <Panel title="Land sales" wide={wide} area="land" link={{ href: "#/land-sales", text: "All ›" }}
+    <Panel title="Land sales" wide={wide} span={span} link={{ href: "#/land-sales", text: "All ›" }}
       tip="Crown P&NG parcels offered at the next sales.">
       <div style={styleIf(s.tableWrap, wide, s.scrollY)}>
         <table className="atlas-table" style={s.table}>
@@ -283,8 +378,6 @@ const s = {
   change: { fontWeight: 500 },
   glyph: { fontSize: 9, marginRight: 2 },
   dash: { color: C.muted },
-  subHead: { textAlign: "left", fontSize: 12, fontWeight: 600, color: C.textSoft, padding: "2px 0 4px" },
-  subHeadGap: { textAlign: "left", fontSize: 12, fontWeight: 600, color: C.textSoft, padding: "12px 0 4px" },
   moverTable: { width: "100%", borderCollapse: "collapse", fontSize: 12.5, fontVariantNumeric: "tabular-nums" },
   // width 100% + max-width 0: the name column takes the room the numbers leave, never more
   moverName: { width: "100%", maxWidth: 0, padding: "4px 8px 4px 0", overflow: "hidden", whiteSpace: "nowrap",

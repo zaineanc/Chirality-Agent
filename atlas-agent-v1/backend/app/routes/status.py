@@ -79,6 +79,10 @@ def _warm_pages(version=None):
             warm_facilities()  # and the Facilities page's ranked board (~3 s)
             from ..pages.areas_page import warm as warm_areas
             warm_areas()  # and the Areas page's grouping (~1-2 s)
+            from ..pages.compare import _data as warm_compare
+            warm_compare()  # and the Compare page's groups (summary, rights: ~1 s)
+            from ..pages.snapshot_page import snapshot as warm_snapshot
+            warm_snapshot()  # and Snapshot's first view: All, avg boe/d, 12 months (activity lists, new wells: ~7 s)
         except Exception as e:
             print(f"[web] Industry production not prepared: {e}")
         try:   # then, unseen, the Home table's spud dates and directions (~12 s), so its first sort doesn't wait

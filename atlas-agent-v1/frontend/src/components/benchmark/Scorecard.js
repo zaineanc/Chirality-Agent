@@ -1,5 +1,6 @@
 import React from "react";
 import { C, R, tint } from "../../styles/theme";
+import PublicTag from "../common/PublicTag";
 import { QUARTILES } from "./quartiles";
 
 // The Benchmarks overview (the metrics table) and the ranking table, in the page's one ranking language
@@ -135,7 +136,7 @@ function LeagueRow({ r, groups, columns, phone, name, grow }) {
     <div role="row" style={rowStyle}>
       <span role="cell" style={{ ...s.num, ...s.figure }}>{r.rank}</span>
       <span role="cell" style={{ ...s.metric, fontWeight, overflow: "hidden", textOverflow: "ellipsis",
-                                 whiteSpace: "nowrap" }} title={r.operator}>{shownName}</span>
+                                 whiteSpace: "nowrap" }} title={r.operator}>{shownName} <PublicTag name={shownName} /></span>
       {!phone && <span role="cell" style={{ ...s.num, color: C.textSoft }}>{r.wells.toLocaleString()}</span>}
       {!phone && r.scores.map((v, k) => {
         // a dash where the operator has no score in that group

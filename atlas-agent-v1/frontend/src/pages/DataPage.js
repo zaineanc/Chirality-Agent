@@ -22,6 +22,7 @@ import { ChartArea, ChartColumnStacked, ChartLine, ChevronLeft, ChevronRight, Ma
          PanelLeftOpen, Table2, X } from "lucide-react";
 import Icon from "../components/common/Icon";
 import { FrameBand, ViewFrame, ViewsPanel } from "../components/layout/Frame";
+import PublicTag from "../components/common/PublicTag";
 import InfoTip from "../components/common/InfoTip";
 
 // Data overview: a target operator's monthly production and activity for its whole company group (as in the reports
@@ -425,6 +426,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
     <div className="data-filters" style={barStyle} role="region" aria-label="Filters">
       <div style={barInnerStyle}>
         <OperatorSelect targets={targets} value={target} onChange={setTarget} labelClassName="filter-label" />
+        <PublicTag name={data?.group_name} />
         <div style={s.control}>
           <span className="filter-label" style={ui.label}>Search</span>
           <div style={s.search}>

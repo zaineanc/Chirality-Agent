@@ -19,6 +19,10 @@ import useMediaQuery from "../hooks/useMediaQuery";
 import { Download, Layers3 } from "lucide-react";
 import { toast } from "sonner";
 import Icon from "../components/common/Icon";
+import usePublicCompanies from "../hooks/usePublicCompanies";
+import useRemembered from "../hooks/useRemembered";
+import { kindMatches } from "../components/common/PublicTag";
+import { Chips } from "../components/benchmark/BenchmarkControls";
 import { ui } from "../styles/theme";
 
 // Acquisitions: every operator move in Petrinex Facility Operator History (month × seller × buyer: asset transfers,
@@ -37,17 +41,20 @@ const wellRate = v => {
 };
 
 const col = (key, label, format, digits) => ({ key, label, value: r => r.get(key), format, digits });
+// a company column: its ticker after the name when listed
+const company = (key, label) => ({ ...col(key, label), tag: true });
 // The page's sections, in its sub navigation: the timeline, the moves, every move's wells, facilities and pipelines
 // (each a table with a CSV of every row) and the buyers; a section the operator has nothing for is left out
 const TABS = [["timeline", "Timeline"], ["moves", "Moves"], ["wells", "Wells"], ["facilities", "Facilities"],
               ["pipelines", "Pipelines"], ["buyers", "Buyers"]];
 const ASSET_TABS = ["wells", "facilities", "pipelines"];
+const TYPES = [["all", "All"], ["public", "Public"], ["private", "Private"]];
 const moveKey = (month, from, to) => `${month}|${from}|${to}`;
 // one row per well event (UWI) and move: licence, UWI, surface and bottom-hole location, its production in the 12
 // months before and after the move month and the latest month, and how many Alberta pipelines start or end at its site
 // (one value per cell: the lines themselves are the Pipelines tab's rows, matched by site = the surface location)
 const WELL_COLUMNS = [
-  col("month", "Month", monthLabel), col("from_name", "Seller"), col("to_name", "Buyer"), col("province", "Prov."),
+  col("month", "Month", monthLabel), company("from_name", "Seller"), company("to_name", "Buyer"), col("province", "Prov."),
   col("licence_number", "Licence"), col("uwi", "UWI"), col("surface_location", "Surface location"),
   col("bh_location", "BH location"),
   col("boe_d_before", `Before (${BOE_D})`, wellRate, 1), col("boe_d_after", `After (${BOE_D})`, wellRate, 1),
@@ -55,12 +62,12 @@ const WELL_COLUMNS = [
   col("pipe_count", "Pipelines", whole, 0), col("licensee", "Licensee now"), col("side", "Now")];
 // one row per facility and move: what it is, where, how many of the move's wells report to it, who operates it today
 const FACILITY_COLUMNS = [
-  col("month", "Month", monthLabel), col("from_name", "Seller"), col("to_name", "Buyer"), col("province", "Prov."),
+  col("month", "Month", monthLabel), company("from_name", "Seller"), company("to_name", "Buyer"), col("province", "Prov."),
   col("facility_id", "Facility"), col("facility_name", "Name"), col("subtype", "Type"), col("location", "Location"),
   col("wells", "Wells", whole, 0), col("operator_now", "Operator now"), col("side", "Now")];
 // one row per Alberta pipeline and move: a line starting or ending at one of the move's well sites
 const PIPELINE_COLUMNS = [
-  col("month", "Month", monthLabel), col("from_name", "Seller"), col("to_name", "Buyer"),
+  col("month", "Month", monthLabel), company("from_name", "Seller"), company("to_name", "Buyer"),
   col("licence_line", "Licence-line"), col("from_location", "Pipeline from"), col("to_location", "Pipeline to"),
   col("site", "Well site"), col("substance", "Substance"), col("status", "Status"),
   col("length_m", "Length (m)", whole, 0), col("diameter_mm", "OD (mm)", undefined, 1),
@@ -84,10 +91,10 @@ const MOVE_COLUMNS = grouped([
     col("side", "Side"),
     { key: "province", label: "Province", value: r => PROVINCES[r.get("province")] || r.get("province") }]],
   ["Seller", [
-    col("from_name", "Seller"),
+    company("from_name", "Seller"),
     col("from_ba", "BA")]],
   ["Buyer", [
-    col("to_name", "Buyer"),
+    company("to_name", "Buyer"),
     col("to_ba", "BA"),
     col("to_group", "Group")]],
   ["Facilities", [
@@ -98,7 +105,7 @@ const MOVE_COLUMNS = grouped([
 ]);
 const BUYER_COLUMNS = grouped([
   ["Buyer", [
-    col("buyer", "Buyer")]],
+    company("buyer", "Buyer")]],
   ["Activity", [
     col("moves", "Moves", whole, 0),
     col("facilities", "Facilities", whole, 0),
@@ -133,8 +140,16 @@ function figureItems(sum, target) {
 export default function AcquisitionsPage({ status, dataVersion }) {
   const { targets, target, setTarget, data, loading, error } = useTargetPage(status, "atlas.acquisitions.operator",
                                                                             getAcquisitions, dataVersion);
-  const moves = useMemo(() => namedRows(data?.moves), [data]);
-  const buyers = useMemo(() => namedRows(data?.buyers), [data]);
+  // Type: once a listed company is known (no data, no option); a move stays when either side is of the kind
+  const listed = usePublicCompanies();
+  const hasListed = Object.keys(listed).length > 0;
+  const [savedKind, setKind] = useRemembered("atlas.acquisitions.kind", "all");
+  let kind = "all";
+  if (hasListed && TYPES.some(([k]) => k === savedKind)) kind = savedKind;
+  const moves = useMemo(() => namedRows(data?.moves).filter(r => kindMatches(listed, r.get("from_name"), kind)
+    || kindMatches(listed, r.get("to_name"), kind)), [data, listed, kind]);
+  const buyers = useMemo(() => namedRows(data?.buyers).filter(r => kindMatches(listed, r.get("buyer"), kind)),
+    [data, listed, kind]);
   const [production, setProduction] = useState(null);  // the target group's monthly rows, all provinces
   useEffect(() => {
     if (!target) return setProduction(null);
@@ -269,6 +284,7 @@ export default function AcquisitionsPage({ status, dataVersion }) {
     <ViewFrame full style={pageStyle}>
       <PageHeader band title="Transfers" sub={`Petrinex${compared}`}>
         <OperatorSelect targets={targets} value={target} onChange={setTarget} all inline />
+        {hasListed && <Chips label="Type" options={TYPES} value={kind} onChange={setKind} />}
       </PageHeader>
 
       {error && <div style={ui.alert}>{error}</div>}

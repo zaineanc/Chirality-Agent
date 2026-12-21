@@ -7,6 +7,7 @@ import { saveBlob } from "../../utils/saveFile";
 import { C, R, ui, tint } from "../../styles/theme";
 import { changeColor } from "./units";
 import { Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, Eye, ListFilter, Table2, X } from "lucide-react";
+import PublicTag from "../common/PublicTag";
 import Icon from "../common/Icon";
 
 // "Show as table" under a chart or panel of the Data overview, or a page's main table: the rows with a search box,
@@ -53,6 +54,7 @@ function CellValue({ c, v, top }) {
   let color;
   if (c.change && typeof v === "number") color = changeColor(v, c.upIsGood !== false);
   const look = color && { color, fontWeight: 600 };
+  if (c.tag) return <span style={s.tagged}>{text}<PublicTag name={v} /></span>;  // a company name: its ticker when listed
   if (!c.bar || !top || typeof v !== "number") return <span style={look || undefined}>{text}</span>;
   const width = `${Math.min(100, (Math.abs(v) / top) * 100).toFixed(1)}%`;
   return (
@@ -387,6 +389,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
 }
 
 const s = {
+  tagged: { display: "inline-flex", alignItems: "center", gap: 6 },
   bar: { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "10px 24px", flexWrap: "wrap", marginTop: 10 },
   // the toolbar, and its Filter / Columns popups floating under it (over the rows, which stay where they are)
   tools: { position: "relative" },

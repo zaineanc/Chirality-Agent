@@ -2,7 +2,8 @@
 read once from the stored facility volumes (~3 s for the whole lake) and kept until the next data build.
 
 production(): one row per facility x month: month, province, facility_id, operator_ba, operator (its company group's
-name, else the BA code), oil_m3, condensate_m3, gas_e3m3, water_m3, boe (in the month, not per day).
+name, else the BA code), oil_m3, condensate_m3, gas_e3m3, water_m3, flared_e3m3, vented_e3m3, boe (in the month, not
+per day).
 facilities(): one row per facility that produced: facility_id, province, label (its name, as on the Operators page),
 subtype, asset_type (monthly.asset_class), area (Petrinex field / SK pool / BC area, else its township), location
 (township and range, else its area), wells (linked wells: AB / SK; None for none).
@@ -19,7 +20,9 @@ from ...pipeline.step5_monthly import monthly as M
 from .incident_log import _group_names
 
 # the products kept: (activity, product) pairs of these monthly metrics, under these column names
-KEPT = {"oil_m3": "oil_m3", "condensate_m3": "condensate_m3", "gas_e3m3": "gas_e3m3", "water_produced_m3": "water_m3"}
+KEPT = {"oil_m3": "oil_m3", "condensate_m3": "condensate_m3", "gas_e3m3": "gas_e3m3", "water_produced_m3": "water_m3",
+        # Snapshot's Flaring list (2026-12-21); not part of boe. Only producing facilities' rows are kept (boe > 0)
+        "flared_e3m3": "flared_e3m3", "vented_e3m3": "vented_e3m3"}
 VOLUMES = list(KEPT.values())
 
 _cache = {}

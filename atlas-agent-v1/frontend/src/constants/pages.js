@@ -3,12 +3,13 @@
 //   research — the map, one operator, then the whole industry (Snapshot), the areas and facilities across operators
 //              (user: Map first, then Operators, then the rest);
 //   activity — what the industry is doing across operators (Land Sales; Drilling, Flaring, Water... planned);
-//   analysis — transfers, incidents;
+//   analysis — transfers, Compare (2-4 operators side by side), incidents;
 //   peers    — the operator against its peers (Benchmarks) and the data operators share for it (Shared);
 //   foot     — at the sidebar's foot: Exports and About the data (the Sources page).
 // `path` is the part after "#/" in the address ("" = Home, labelled Map, the page the app opens on); `icon` the glyph
 // before the label (lucide-react).
-import { ArrowLeftRight, Building2, ChartColumn, Database, Download, Factory, Landmark, LayoutDashboard, Map, MapPinned, Share2,
+import { ArrowLeftRight, Building2, ChartColumn, Database, Download, Factory, GitCompareArrows, Landmark, LayoutDashboard, Map,
+         MapPinned, Share2,
          TriangleAlert, Trophy } from "lucide-react";
 
 export const PAGES = [
@@ -20,6 +21,7 @@ export const PAGES = [
   { key: "well-rankings", label: "Well Rankings", path: "well-rankings", group: "research", icon: Trophy },
   { key: "land-sales", label: "Land Sales", path: "land-sales", group: "activity", icon: Landmark },
   { key: "acquisitions", label: "Transfers", path: "acquisitions", group: "analysis", icon: ArrowLeftRight },
+  { key: "compare", label: "Compare", path: "compare", group: "analysis", icon: GitCompareArrows },
   { key: "incidents", label: "Incidents", path: "incidents", group: "analysis", icon: TriangleAlert },
   { key: "benchmarks", label: "Benchmarks", path: "benchmarks", group: "peers", icon: ChartColumn },
   { key: "shared", label: "Shared", path: "shared", group: "peers", icon: Share2 },

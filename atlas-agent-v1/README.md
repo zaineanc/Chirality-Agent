@@ -37,12 +37,13 @@ with a light theme (sun / moon in the top bar). Pages sit in a left sidebar that
 |---|---|---|
 | Research | **Map** | Wells, facilities, pipelines, incidents, land sales, mineral rights held (expiring within a year marked); filters (formation, field, rate, top wells, data kinds), area selection, Compare two operators or picked wells, a ruler; a well's details: production, drilling, casing, frac jobs and chemicals, shared files, 3D view and frac stages |
 | | **Operators** | One operator: Summary (history, this month, top assets, by area and location), Production, Quarters, Outlook (a decline forecast with P90 / P10 and new wells), Areas (or Facilities) with movers, Water, Flaring, Activity (spuds, rig releases), Fracs (each job opens its well) |
-| | **Snapshot** | The industry at a glance: province production, top operators, movers, latest transfers, next land sales |
+| | **Snapshot** | The industry at a glance and its last 3, 6 or 12 months: province production, top operators, rising and declining, new wells, buyers and sellers, transfers, entrants and exits, drilling, flaring, incidents, rights expiring, next land sales; Size, Type (public / private) and a search narrow the lists, not the totals; panels can be hidden |
 | | **Areas** | Every area ranked across operators, or operators ranked by the areas they produce in; an area opens its operators and facilities |
 | | **Facilities** | Every facility ranked, by asset type; a facility opens its production and facts |
-| | **Well Rankings** | Producing wells ranked by their 12-month rate, by province, formation and field |
+| | **Well Rankings** | Producing wells ranked by their 12-month rate, by province, formation, field and Type (public / private) |
 | Activity | **Land Sales** | Crown sales by month, buyers (joint bids split), each sale's parcels on the map |
-| Analysis | **Transfers** | Facility operator changes and each move's wells, facilities and pipelines |
+| Analysis | **Transfers** | Facility operator changes and each move's wells, facilities and pipelines; Type (public / private) |
+| | **Compare** | Two to four operators side by side: production, mix, provinces, figures, wells, deals, incidents, emissions, rights; starter comparisons, a link or PDF to share, recent comparisons kept in the browser only |
 | | **Incidents** | Releases and incidents |
 | Peers | **Benchmarks** | BC drilling and completions vs anonymous peers: a saved dashboard, Overview, Ranking, every metric as box, histogram, cross-plot, history, wells; one well against the rest |
 | | **Shared** | Operators' files on their wells, facilities and pipelines, or tables over several wells (public or private), checked against a data contract and reviewed; Review > Dropped = the dead-letter queue |

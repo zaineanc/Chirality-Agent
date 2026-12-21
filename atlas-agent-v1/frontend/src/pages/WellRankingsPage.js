@@ -15,6 +15,8 @@ import useMediaQuery from "../hooks/useMediaQuery";
 import useRemembered from "../hooks/useRemembered";
 import { RATES, rateUnit, daysIn } from "../utils/rate";
 import { getWellRankings } from "../api/client";
+import usePublicCompanies from "../hooks/usePublicCompanies";
+import { kindMatches } from "../components/common/PublicTag";
 import { C, R, ui, styleIf, tint } from "../styles/theme";
 
 // Well Rankings (user, 2026-12-04): every producing well across operators ranked by its 12-month average rate (the
@@ -25,6 +27,8 @@ const SEARCH_WAIT_MS = 300;    // the search waits for a pause in typing
 const PROVINCE_ORDER = ["AB", "BC", "SK"];
 const ALL = "";                // the Formation / Field "every one" choice
 
+const KINDS = [["all", "All"], ["public", "Public"], ["private", "Private"]];
+
 export default function WellRankingsPage({ status, dataVersion, onOperator, onShowOnMap }) {
   const phone = useMediaQuery("(max-width: 860px)");
   const wide = !phone;
@@ -33,6 +37,8 @@ export default function WellRankingsPage({ status, dataVersion, onOperator, onSh
   const [formation, setFormation] = useState(ALL);
   const [field, setField] = useState(ALL);
   const [query, setQuery] = useState("");
+  const [savedKind, setKind] = useRemembered("atlas.wellRank.kind", "all");
+  const listed = usePublicCompanies();
   const [words, setWords] = useState("");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -82,12 +88,19 @@ export default function WellRankingsPage({ status, dataVersion, onOperator, onSh
     setField(ALL);
   };
 
+  // Type: only once a listed company is known (no data, no option); the ranked rows narrowed by their operator
+  const hasListed = Object.keys(listed).length > 0;
+  let kind = "all";
+  if (hasListed && KINDS.some(([k]) => k === savedKind)) kind = savedKind;
+  let shown = data;
+  if (data && kind !== "all") shown = { ...data, rows: data.rows.filter(r => kindMatches(listed, r.operator, kind)) };
+
   let content = <div style={ui.muted}>Loading…</div>;
   if (error) content = <div style={ui.alert}>{error}</div>;
   else if (data && !data.figures.wells) content = <div style={ui.muted}>No producing wells.</div>;
   else if (data) {
     content = (
-      <Board data={data} rate={rate} wide={wide} both={province === "All" && provinces.length > 1} loading={loading}
+      <Board data={shown} rate={rate} wide={wide} both={province === "All" && provinces.length > 1} loading={loading}
         province={province} onOperator={onOperator} onShowOnMap={onShowOnMap} />
     );
   }
@@ -115,6 +128,7 @@ export default function WellRankingsPage({ status, dataVersion, onOperator, onSh
             Injection wells (gas storage) are left out.
           </InfoTip>
         </div>
+        {hasListed && <Chips label="Type" options={KINDS} value={kind} onChange={setKind} />}
         <label style={s.search}>
           <Icon as={Search} size={14} />
           <input style={s.searchInput} value={query} onChange={e => setQuery(e.target.value)}

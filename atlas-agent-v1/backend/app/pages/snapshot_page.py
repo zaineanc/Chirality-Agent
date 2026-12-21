@@ -4,7 +4,11 @@ facility and month (pages/industry.py), for every province or one, as a daily or
 - Each province uses its own latest month (they can lag one another); "All" adds the provinces up, each at its own
   latest month (and its own month before / a year before for MoM / YoY).
 - Daily = a month's boe / its days ("avg boe/d"); Monthly = the month's boe ("boe/mo"). All adds each province's rate.
-- A MoM / YoY needs its earlier month inside the data (else None); the movers need the year-ago month.
+- A MoM / YoY needs its earlier month inside the data (else None).
+- Activity (pages/snapshot_activity.py, 2026-12-21): rising / declining, buyers / sellers, new wells, drilling,
+  entrants / exits, flaring, incidents and rights over the chosen window (3, 6 or 12 months).
+- Filters: size (by the latest month's avg boe/d), kind (public / private: core/public_companies.py) and q (a name's
+  part) narrow the operator lists only; the figures and the production chart stay industry-wide (user's choice).
 - Operators are company groups (industry.production().operator); `target` is the target list's name when any code of
   the group is on it (industry.targets_by_code()), so the page links only those to the Operators page.
 - Transfers: the Transfers page's moves (acquisitions), internal ones left out, from the last TRANSFER_MONTHS months,
@@ -12,7 +16,7 @@ facility and month (pages/industry.py), for every province or one, as a daily or
 - Land sales: the next Offered sales per province (land_sale_parcels), parcels and hectares per sale date.
 
 The province x month x operator sums are made once per production frame (one data build); a request's answer is kept
-per (province, rate) for the same frame (< 0.1 s warm)."""
+per (province, rate, window) for the same frame (< 0.1 s warm); the filters apply to a kept answer."""
 import calendar
 import datetime
 import threading
@@ -20,16 +24,21 @@ import threading
 import pandas as pd
 from sqlalchemy import func, select
 
-from ...db import land_sale_parcels
+from ...core import public_companies
+from ...db import company_summary, land_sale_parcels
 from ...pipeline.step4_summaries.transfers import DEAL_FACILITIES
 from ...pipeline.step5_monthly import monthly as M
 from . import industry
+from . import snapshot_activity as A
 
 PROVINCE_ORDER = ["AB", "SK", "BC"]
 RATES = {"day": "avg boe/d", "month": "boe/mo"}
 CHART_MONTHS = 24
 TOP_OPERATORS = 10
-MOVERS = 5
+WINDOWS = (3, 6, 12)
+# Size by the latest month's avg boe/d: Large >= 10,000, Mid 1,000-10,000, Small < 1,000
+SIZES = {"all": (0, float("inf")), "large": (10_000, float("inf")), "mid": (1_000, 10_000), "small": (0, 1_000)}
+KINDS = ("all", "public", "private")
 TRANSFER_MONTHS = 3     # the latest transfers: moves from the last 3 months of the data
 TRANSFERS_SHOWN = 8
 SALES_PER_PROVINCE = 3
@@ -64,7 +73,11 @@ def _round(v):
 def _base(frame):
     """The production summed per province x month x operator, each province's first and latest month, and each
     operator's BA codes."""
-    sums = frame.groupby(["province", "month", "operator"], sort=False).boe.sum().reset_index()
+    columns = ["boe"]
+    if "flared_e3m3" in frame.columns:
+        frame = frame.assign(flared_vented=frame.flared_e3m3 + frame.vented_e3m3)
+        columns.append("flared_vented")
+    sums = frame.groupby(["province", "month", "operator"], sort=False)[columns].sum().reset_index()
     codes = frame[["operator", "operator_ba"]].drop_duplicates()
     first = frame.groupby("province").month.min().to_dict()
     latest = frame.groupby("province").month.max().to_dict()
@@ -128,7 +141,7 @@ def _transfers(moves, scope, targets):
         return []
     m = m[m.month >= shift(m.month.max(), 1 - TRANSFER_MONTHS)].copy()
     m["deal"] = m.facilities >= DEAL_FACILITIES
-    m = m.sort_values(["deal", "month", "facilities"], ascending=False).head(TRANSFERS_SHOWN)
+    m = m.sort_values(["deal", "month", "facilities"], ascending=False)  # all of them: the filters narrow, then cut
     out = []
     for r in m.itertuples(index=False):
         out.append({"month": r.month, "province": r.province, "kind": r.kind,
@@ -138,7 +151,7 @@ def _transfers(moves, scope, targets):
     return out
 
 
-def _compute(base, province, rate, targets):
+def _compute(base, province, rate, window, targets):
     scope = base["provinces"]
     if province != "All":
         scope = [province]
@@ -213,13 +226,14 @@ def _compute(base, province, rate, targets):
                 values.append(_round(by_province.get((p, month), 0.0)))
         series.append({"province": p, "values": values})
 
-    # top operators by their latest value, each with its months for a sparkline
+    # every operator by its latest value, each with its months for a sparkline (the filters keep the first
+    # TOP_OPERATORS of those they leave)
     names = _targets_of_operators(base["codes"], targets)
     grand = total(now) or 0.0
-    top_names = list(now.sort_values(ascending=False).head(TOP_OPERATORS).index)
-    per_month = chart[chart.operator.isin(top_names)].groupby(["operator", "month"]).v.sum()
+    ranked = list(now[now > 0].sort_values(ascending=False).index)
+    per_month = chart[chart.operator.isin(ranked)].groupby(["operator", "month"]).v.sum()
     top = []
-    for name in top_names:
+    for name in ranked:
         value = float(now[name])
         share = 0.0
         if grand > 0:
@@ -232,31 +246,116 @@ def _compute(base, province, rate, targets):
         top.append({"operator": name, "target": names.get(name), "latest": _round(value), "share": share,
                     "mom": mom, "yoy": yoy, "values": [_round(per_month.get((name, m), 0.0)) for m in months]})
 
-    # the largest changes over a year, by operator
-    gains, declines = [], []
-    if year_ago is not None:
-        both = pd.DataFrame({"now": now, "old": year_ago}).fillna(0.0)
-        both["delta"] = both.now - both.old
-
-        def mover(name, r):
-            return {"operator": name, "target": names.get(name), "latest": _round(r.now), "delta": _round(r.delta),
-                    "yoy": _pct(r.now, r.old)}
-        up = both[both.delta > 0].sort_values("delta", ascending=False).head(MOVERS)
-        down = both[both.delta < 0].sort_values("delta").head(MOVERS)
-        gains = [mover(name, r) for name, r in up.iterrows()]
-        declines = [mover(name, r) for name, r in down.iterrows()]
-
-    return {"province": province, "rate": rate, "unit": RATES[rate], "provinces": base["provinces"],
+    # the activity over the window (pages/snapshot_activity.py)
+    rising, declining = A.movers(base["sums"], scope, first, latest, window, rate, _days)
+    for row in rising + declining:
+        row["target"] = names.get(row["operator"])
+    entrants, exits = A.entrants_exits(base["sums"], scope, latest, window)
+    buyers, sellers = A.deals(_transfer_moves(), scope, end, window)
+    # each operator's latest-month avg boe/d, whatever the rate: the Size filter's measure
+    size = {}
+    for p in scope:
+        rows = base["sums"][(base["sums"].province == p) & (base["sums"].month == latest[p])]
+        for name, boe in rows.groupby("operator").boe.sum().items():
+            size[name] = size.get(name, 0.0) + boe / _days(latest[p])
+    return {"province": province, "rate": rate, "unit": RATES[rate], "window": window, "provinces": base["provinces"],
             "latest": {p: latest[p] for p in scope}, "figures": figures, "months": months, "series": series,
-            "top": top, "gains": gains, "declines": declines,
-            "transfers": _transfers(_transfer_moves(), scope, targets)}
+            "top": top, "rising": rising, "declining": declining, "buyers": buyers, "sellers": sellers,
+            "entrants": entrants, "exits": exits,
+            "flaring": A.flaring(base["sums"], scope, first, latest, window, _days),
+            "transfers": _transfers(_transfer_moves(), scope, targets), "_size": size,
+            **_extras(scope, window, end)}
 
 
-def snapshot(province="All", rate="day"):
-    """The page's data (see the module's docstring). Raises ValueError for an unknown rate and LookupError for a
-    province without data."""
+def _extras(scope, window, end):
+    """The lists read from other stores than production: new wells (the map cache), drilling, incidents and rights
+    (the database). Each empty when its store isn't there yet (a fresh build)."""
+    from .incident_log import _full_log, _group_names
+    from . import map_data
+    start = A.shift(end, 1 - window)
+    out = {"new_wells": [], "drilling": [], "incidents": [], "rights": []}
+    with M.get_engine().connect() as conn:
+        groups = _group_names(conn)
+        out["drilling"] = A.drilling(conn, scope, start, end, groups)
+        out["rights"] = A.rights_expiring(conn, scope, groups)
+    out["incidents"] = A.incidents(_full_log(), scope, start, end)
+    try:
+        d = map_data._data()
+    except Exception as e:  # no map cache yet: no new wells to show
+        print(f"[snapshot] New wells left out: {e}")
+        return out
+    names = {c: v[0] for c, v in d["operators"].items()}
+    out["new_wells"] = A.new_wells(d, scope, window, groups, names)
+    return out
+
+
+def _public_names():
+    """The company groups whose own BA code is a confirmed listed company (core/public_companies.py)."""
+    listed = public_companies.load()
+    if not listed:
+        return set()
+    c = company_summary.c
+    with M.get_engine().connect() as conn:
+        rows = conn.execute(select(c.group_name).where(c.main_ba_code.in_(list(listed)))).all()
+    return {name for (name,) in rows}
+
+
+# the lists the filters narrow, and how many each keeps
+LISTS = {"top": TOP_OPERATORS, "rising": A.TOP, "declining": A.TOP, "buyers": A.TOP, "sellers": A.TOP,
+         "entrants": A.TOP, "exits": A.TOP, "flaring": A.TOP, "drilling": A.TOP, "incidents": A.TOP, "rights": A.TOP,
+         "new_wells": A.NEW_WELLS}
+
+
+def _narrowed(answer, size, kind, q):
+    """The answer with every operator list narrowed by size, kind and q, then cut to its length (LISTS); transfers
+    kept when either side matches. Figures, the chart and land sales untouched."""
+    low, high = SIZES[size]
+    public = set()
+    if kind != "all":
+        public = _public_names()
+    words = q.lower().split()
+    sizes = answer["_size"]
+
+    def keep(name):
+        if not isinstance(name, str):
+            return False
+        if size != "all" and not low <= sizes.get(name, 0.0) < high:
+            return False
+        if kind == "public" and name not in public:
+            return False
+        if kind == "private" and name in public:
+            return False
+        return all(w in name.lower() for w in words)
+
+    out = {k: v for k, v in answer.items() if k != "_size"}
+    for key, length in LISTS.items():
+        out[key] = [row for row in answer[key] if keep(row["operator"])][:length]
+    moves = answer["transfers"]
+    if size != "all" or kind != "all" or words:
+        moves = [t for t in moves if keep(t["buyer"]) or keep(t["seller"])]
+    out["transfers"] = moves[:TRANSFERS_SHOWN]
+    return out
+
+
+def _empty(province, rate, window):
+    out = {"province": province, "rate": rate, "unit": RATES[rate], "window": window, "provinces": [], "latest": {},
+           "figures": [], "months": [], "series": [], "transfers": [], "land_sales": []}
+    for key in LISTS:
+        out[key] = []
+    return out
+
+
+def snapshot(province="All", rate="day", window=12, size="all", kind="all", q=""):
+    """The page's data (see the module's docstring). Raises ValueError for an unknown rate, window, size or kind and
+    LookupError for a province without data."""
     if rate not in RATES:
         raise ValueError(f"Unknown rate {rate!r}")
+    if window not in WINDOWS:
+        raise ValueError(f"Window must be one of {WINDOWS}")
+    if size not in SIZES:
+        raise ValueError(f"Unknown size {size!r}")
+    if kind not in KINDS:
+        raise ValueError(f"Unknown kind {kind!r}")
     frame = industry.production()
     with _lock:
         if _cache.get("frame") is not frame:
@@ -266,16 +365,14 @@ def snapshot(province="All", rate="day"):
     if province != "All" and province not in base["latest"]:
         raise LookupError(f"No production for {province!r}")
     if base["sums"].empty:
-        return {"province": province, "rate": rate, "unit": RATES[rate], "provinces": [], "latest": {}, "figures": [],
-                "months": [], "series": [], "top": [], "gains": [], "declines": [], "transfers": [],
-                "land_sales": []}
+        return _empty(province, rate, window)
     targets = industry.targets_by_code()
-    key = (province, rate, tuple(sorted(targets.items())))
+    key = (province, rate, window, tuple(sorted(targets.items())))
     answer = _cache["answers"].get(key)
     if answer is None:
-        answer = _compute(base, province, rate, targets)
+        answer = _compute(base, province, rate, window, targets)
         _cache["answers"][key] = answer
     sales = _land_sales()
     if province != "All":
         sales = [s for s in sales if s["province"] == province]
-    return {**answer, "land_sales": sales}
+    return {**_narrowed(answer, size, kind, q or ""), "land_sales": sales}
