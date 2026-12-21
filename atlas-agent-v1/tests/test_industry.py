@@ -17,6 +17,9 @@ def seed_facilities(temp_companies):
                                    ("ABBT0000009", "T002", "OIL", 40.0)):
             volumes.append({"production_month": month, "facility_id": fac, "operator_ba_id": op, "activity_id": "PROD",
                             "product_id": prod, "province": "AB", "volume": vol * scale})
+        # a site that flares and produces nothing (left out of production(), kept in flaring_only())
+        volumes.append({"production_month": month, "facility_id": "ABGS0000010", "operator_ba_id": "T002",
+                        "activity_id": "FLARE", "product_id": "GAS", "province": "AB", "volume": 25.0 * scale})
     with company_ids.get_engine().begin() as conn:
         put_rows(conn, db.facility_volumes, volumes)
         conn.execute(insert(db.volume_facilities), [
@@ -54,6 +57,15 @@ def test_every_operators_production_by_facility_and_month(industry_data):
     assert abs(aug.loc["ABBT0000001", "boe"] - 200.0 * M.BBL_PER_M3) < 0.1, "boe in the month"
     assert aug.loc["ABGP0000003", "operator"] == aug.loc["ABBT0000001", "operator"], "one company group"
     assert aug.loc["ABBT0000009", "operator"] != aug.loc["ABBT0000001", "operator"]
+
+
+def test_flaring_where_nothing_is_produced(industry_data):
+    prod = industry_data.production()
+    assert "ABGS0000010" not in set(prod.facility_id), "production() keeps producing facilities only"
+    only = industry_data.flaring_only()
+    aug = only[only.month == "2026-08"].set_index("facility_id")
+    assert list(aug.index) == ["ABGS0000010"] and aug.loc["ABGS0000010", "flared_e3m3"] == 50.0
+    assert aug.loc["ABGS0000010", "operator"] == prod[prod.operator_ba == "T002"].operator.iloc[0]
 
 
 def test_each_facilitys_facts(industry_data):

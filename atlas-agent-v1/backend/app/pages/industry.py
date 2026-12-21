@@ -21,9 +21,11 @@ from .incident_log import _group_names
 
 # the products kept: (activity, product) pairs of these monthly metrics, under these column names
 KEPT = {"oil_m3": "oil_m3", "condensate_m3": "condensate_m3", "gas_e3m3": "gas_e3m3", "water_produced_m3": "water_m3",
-        # Snapshot's Flaring list (2026-12-21); not part of boe. Only producing facilities' rows are kept (boe > 0)
+        # Snapshot's Flaring list (2026-12-21); not part of boe. production() keeps producing facilities' rows only
+        # (boe > 0); the rows of sites that flare or vent and produce nothing are kept apart (flaring_only())
         "flared_e3m3": "flared_e3m3", "vented_e3m3": "vented_e3m3"}
 VOLUMES = list(KEPT.values())
+FLARING_COLUMNS = ["month", "province", "facility_id", "operator_ba", "operator", "flared_e3m3", "vented_e3m3"]
 
 _cache = {}
 _lock = threading.Lock()
@@ -54,7 +56,8 @@ def _read():
             groups = _group_names(conn)
     if rows.empty:
         return pd.DataFrame(columns=["month", "province", "facility_id", "operator_ba", "operator", *VOLUMES, "boe"]), \
-            pd.DataFrame(columns=["facility_id", "province", "label", "subtype", "asset_type", "area", "location", "wells"])
+            pd.DataFrame(columns=["facility_id", "province", "label", "subtype", "asset_type", "area", "location", "wells"]), \
+            pd.DataFrame(columns=FLARING_COLUMNS)
     rows["metric"] = [pairs.get(k) for k in zip(rows.activity_id, rows.product_id)]
     rows = rows.dropna(subset=["metric"])
     keys = ["production_month", "province", "facility_id", "operator_ba_id"]
@@ -63,6 +66,7 @@ def _read():
     table = table.rename(columns={"production_month": "month", "operator_ba_id": "operator_ba"})
     table["operator"] = table.operator_ba.map(groups).fillna(table.operator_ba)
     table["boe"] = ((table.oil_m3 + table.condensate_m3) * M.BBL_PER_M3 + table.gas_e3m3 * M.BOE_PER_10E3M3_GAS).round(1)
+    flares = table[(table.boe <= 0) & (table.flared_e3m3 + table.vented_e3m3 > 0)][FLARING_COLUMNS].reset_index(drop=True)
     table = table[table.boe > 0].reset_index(drop=True)
 
     produced = table.drop_duplicates("facility_id")[["facility_id", "province"]]
@@ -80,22 +84,28 @@ def _read():
     # whole numbers, None for none (object, so pandas doesn't turn them into floats and NaN)
     facts["wells"] = pd.Series([linked.get(f) for f in facts.facility_id], index=facts.index, dtype=object)
     facts = facts[["facility_id", "province", "label", "subtype", "asset_type", "area", "location", "wells"]]
-    return table, facts.reset_index(drop=True)
+    return table, facts.reset_index(drop=True), flares
 
 
 def _data():
     key = _build_key()
     with _lock:
         if _cache.get("key") != key or "production" not in _cache:
-            production_rows, facts = _read()
+            production_rows, facts, flares = _read()
             _cache.clear()
-            _cache.update(key=key, production=production_rows, facilities=facts)
+            _cache.update(key=key, production=production_rows, facilities=facts, flaring_only=flares)
         return _cache
 
 
 def production():
     """Every facility's production per month (see the module's docstring). Don't modify the frame returned."""
     return _data()["production"]
+
+
+def flaring_only():
+    """The facility-months that flared or vented and produced nothing (gas plants, compressor stations...): month,
+    province, facility_id, operator_ba, operator, flared_e3m3, vented_e3m3. Don't modify the frame returned."""
+    return _data()["flaring_only"]
 
 
 def facilities():

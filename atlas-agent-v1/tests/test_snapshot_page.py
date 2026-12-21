@@ -99,6 +99,7 @@ def synthetic(monkeypatch):
             rows.append(("BC", month, "GROWER", "BC00001", 100.0))
     rows.append(("AB", "2026-02", "NEWCO", "N1", 50.0))
     monkeypatch.setattr(industry, "production", lambda: _frame(rows))
+    monkeypatch.setattr(industry, "flaring_only", lambda: pd.DataFrame())
     monkeypatch.setattr(industry, "targets_by_code", lambda: {"BC00001": "Grower Target"})
     moves = pd.DataFrame([
         # month, province, kind, from_ba, from_name, from_group, to_ba, to_name, to_group, facilities
@@ -178,6 +179,7 @@ def long_run(monkeypatch):
             rows.append(("AB", month, "LATECO", "L1", 60.0))
     rows.append(("AB", "2026-02", "NEWCO", "N1", 50.0))
     monkeypatch.setattr(industry, "production", lambda: _frame(rows))
+    monkeypatch.setattr(industry, "flaring_only", lambda: pd.DataFrame())
     monkeypatch.setattr(industry, "targets_by_code", lambda: {})
     monkeypatch.setattr(snapshot_page, "_transfer_moves", lambda: pd.DataFrame())
     monkeypatch.setattr(snapshot_page, "_land_sales", lambda: [])
@@ -284,3 +286,13 @@ def test_drilling_counts_wells_not_events_in_the_window():
             well("ABWI100040100101W400", "2026-02-27")])  # before its first
         got = A.drilling(conn, ["AB"], "2026-04", "2026-08", {"A1": "ALPHA"})
     assert got == [{"operator": "ALPHA", "wells": 2}]
+
+
+def test_flaring_counts_sites_that_produce_nothing(long_run, monkeypatch):
+    from backend.app.pages import industry
+    rows = [{"month": m, "province": "AB", "facility_id": "ABGS1", "operator_ba": "S1", "operator": "SHRINKER",
+             "flared_e3m3": 10.0 + (m >= "2026-01") * 30, "vented_e3m3": 0.0} for m in _months("2024-01", "2026-02")]
+    monkeypatch.setattr(industry, "flaring_only", lambda: pd.DataFrame(rows))
+    long_run._cache.clear()
+    flaring = long_run.snapshot("All", "month", window=3)["flaring"]
+    assert [f["operator"] for f in flaring] == ["SHRINKER"] and flaring[0]["delta"] > 0

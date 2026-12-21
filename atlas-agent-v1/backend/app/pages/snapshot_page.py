@@ -70,19 +70,26 @@ def _round(v):
     return round(float(v), 1)
 
 
-def _base(frame):
-    """The production summed per province x month x operator, each province's first and latest month, and each
-    operator's BA codes."""
-    columns = ["boe"]
-    if "flared_e3m3" in frame.columns:
-        frame = frame.assign(flared_vented=frame.flared_e3m3 + frame.vented_e3m3)
-        columns.append("flared_vented")
-    sums = frame.groupby(["province", "month", "operator"], sort=False)[columns].sum().reset_index()
+def _base(frame, flares):
+    """The production summed per province x month x operator, each province's first and latest month, each
+    operator's BA codes, and the flared + vented gas per province x month x operator (producing facilities' and
+    `flares`: the sites that flare and produce nothing)."""
+    sums = frame.groupby(["province", "month", "operator"], sort=False)[["boe"]].sum().reset_index()
+    parts = []
+    for part in (frame, flares):
+        if len(part) and "flared_e3m3" in part.columns:
+            parts.append(part.assign(flared_vented=part.flared_e3m3 + part.vented_e3m3)
+                         [["province", "month", "operator", "flared_vented"]])
+    flare_sums = pd.DataFrame(columns=["province", "month", "operator", "flared_vented"])
+    if parts:
+        flare_sums = pd.concat(parts).groupby(["province", "month", "operator"], sort=False).flared_vented.sum() \
+            .reset_index()
     codes = frame[["operator", "operator_ba"]].drop_duplicates()
     first = frame.groupby("province").month.min().to_dict()
     latest = frame.groupby("province").month.max().to_dict()
     provinces = [p for p in PROVINCE_ORDER if p in latest] + sorted(p for p in latest if p not in PROVINCE_ORDER)
-    return {"sums": sums, "codes": codes, "first": first, "latest": latest, "provinces": provinces}
+    return {"sums": sums, "codes": codes, "first": first, "latest": latest, "provinces": provinces,
+            "flare_sums": flare_sums}
 
 
 def _transfer_moves():
@@ -262,7 +269,7 @@ def _compute(base, province, rate, window, targets):
             "latest": {p: latest[p] for p in scope}, "figures": figures, "months": months, "series": series,
             "top": top, "rising": rising, "declining": declining, "buyers": buyers, "sellers": sellers,
             "entrants": entrants, "exits": exits,
-            "flaring": A.flaring(base["sums"], scope, first, latest, window, _days),
+            "flaring": A.flaring(base["flare_sums"], scope, first, latest, window, _days),
             "transfers": _transfers(_transfer_moves(), scope, targets), "_size": size,
             **_extras(scope, window, end)}
 
@@ -360,7 +367,7 @@ def snapshot(province="All", rate="day", window=12, size="all", kind="all", q=""
     with _lock:
         if _cache.get("frame") is not frame:
             _cache.clear()
-            _cache.update(frame=frame, base=_base(frame), answers={})
+            _cache.update(frame=frame, base=_base(frame, industry.flaring_only()), answers={})
         base = _cache["base"]
     if province != "All" and province not in base["latest"]:
         raise LookupError(f"No production for {province!r}")

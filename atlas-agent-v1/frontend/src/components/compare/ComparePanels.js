@@ -52,12 +52,19 @@ function Panel({ title, area, wide, children }) {
   );
 }
 
-function Legend({ names }) {
+// The chart's key: each operator in its colour; one on the target list opens the Operators page
+function Legend({ operators, onOperator }) {
   return (
     <div style={s.legend}>
-      {names.map((name, i) => (
-        <span key={name} style={s.legendItem}><span {...swatch(s.swatch, COLOURS[i])} />{name}<PublicTag name={name} /></span>
-      ))}
+      {operators.map((o, i) => {
+        let name = o.name;
+        if (o.target && onOperator) {
+          name = <button type="button" style={s.nameLink} onClick={() => onOperator(o.target)}>{o.name}</button>;
+        }
+        return (
+          <span key={o.name} style={s.legendItem}><span {...swatch(s.swatch, COLOURS[i])} />{name}<PublicTag name={o.name} /></span>
+        );
+      })}
     </div>
   );
 }
@@ -100,7 +107,7 @@ function SectionTable({ names, rows, extra = [] }) {
   );
 }
 
-export default function ComparePanels({ data, wide }) {
+export default function ComparePanels({ data, wide, onOperator }) {
   const names = data.operators.map(o => o.name);
   const byKey = Object.fromEntries(data.table.map(r => [r.key, r]));
   const panels = [];
@@ -109,7 +116,7 @@ export default function ComparePanels({ data, wide }) {
   if (series.some(x => x.values.some(v => v != null))) {
     panels.push(
       <Panel key="chart" title="Production" area="chart" wide={wide}>
-        <Legend names={names} />
+        <Legend operators={data.operators} onOperator={onOperator} />
         <TimeSeriesChart months={data.production.months} series={series} unit="avg boe/d" formatValue={whole}
           formatEnd={compact} xTitle="Month" yTitle="avg boe/d" height={260} />
       </Panel>
@@ -187,6 +194,7 @@ function MixBar({ shares }) {
 }
 
 const s = {
+  nameLink: { padding: 0, border: "none", background: "none", color: C.link, font: "inherit", cursor: "pointer" },
   board: { display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", gap: 12 },
   boardPhone: { display: "flex", flexDirection: "column", gap: 12 },
   panel: { display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", background: C.surface,

@@ -6,11 +6,12 @@ import Icon from "../components/common/Icon";
 import { ViewFrame } from "../components/layout/Frame";
 import { monthLabel } from "../components/data/TimeSeriesChart";
 import OperatorPicker from "../components/compare/OperatorPicker";
-import ComparePanels, { COLOURS } from "../components/compare/ComparePanels";
+import ComparePanels, { COLOURS, swatch } from "../components/compare/ComparePanels";
 import { barButton } from "../components/benchmark/BenchmarkControls";
 import useCompareHistory, { hashFor, opsFromHash } from "../hooks/useCompareHistory";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { getCompare, getCompareOperators, getCompareStarters } from "../api/client";
+import { demoOn } from "../demo/anonymize";
 import { C, R, ui } from "../styles/theme";
 
 // Compare (user, 2026-12-21; design docs/superpowers/specs/2026-12-21-compare-snapshot-public-design.md): 2-4 operators
@@ -20,14 +21,18 @@ import { C, R, ui } from "../styles/theme";
 // comparison and Back / a pasted link reopen it; "PDF" prints the page (print styles in global.css) as of today.
 const MAX = 4;
 
-export default function ComparePage({ status, dataVersion }) {
+export default function ComparePage({ status, dataVersion, onOperator }) {
   const [operators, setOperators] = useState([]);
   const [starters, setStarters] = useState([]);
   const [picked, setPicked] = useState(opsFromHash);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const { history, remember } = useCompareHistory();
+  const { history: saved, remember } = useCompareHistory();
+  // the guided demo shows made-up names: this browser's real comparisons stay out of sight and out of reach
+  const demo = demoOn();
+  let history = saved;
+  if (demo) history = [];
   const phone = useMediaQuery("(max-width: 860px)");
 
   // a pasted link or Back while on the page
@@ -57,18 +62,19 @@ export default function ComparePage({ status, dataVersion }) {
     }
     let live = true;
     setLoading(true);
+    setError("");
     getCompare(picked)
       .then(d => {
         if (!live) return;
         setData(d);
-        setError("");
-        remember(picked);
+        if (!demoOn()) remember(picked);
       })
       .catch(e => {
         if (!live) return;
         const message = e.message || String(e);
-        // a link naming an operator that no longer exists (after an update): drop it, keep the rest
-        const gone = picked.filter(name => message.startsWith("Not found") && message.includes(name));
+        // a link naming an operator that no longer exists (after an update): drop exactly those, keep the rest
+        const unknown = e.detail?.unknown || [];
+        const gone = picked.filter(name => unknown.includes(name));
         if (gone.length) {
           toast.error(message);
           choose(picked.filter(name => !gone.includes(name)));
@@ -93,7 +99,7 @@ export default function ComparePage({ status, dataVersion }) {
   } else {
     let opacity = 1;
     if (loading) opacity = 0.5;
-    body = <div style={{ opacity }}><ComparePanels data={data} wide={!phone} /></div>;
+    body = <div style={{ opacity }}><ComparePanels data={data} wide={!phone} onOperator={onOperator} /></div>;
   }
 
   let sub = "";
@@ -111,8 +117,12 @@ export default function ComparePage({ status, dataVersion }) {
         {picked.length >= 2 && starters.length > 0 && <StarterChips starters={starters} onPick={choose} />}
       </div>
       {body}
+      {/* on paper only: the date and each operator with its colour (the tables' columns are keyed by colour) */}
       <div className="compare-print-head" aria-hidden="true">
-        Atlas · Compare · {new Date().toLocaleDateString()} · {picked.join(" · ")}
+        Atlas · Compare · {new Date().toLocaleDateString()}
+        {picked.map((name, i) => (
+          <span key={name} style={s.printName}><span {...swatch(s.printSwatch, COLOURS[i])} />{name}</span>
+        ))}
       </div>
     </ViewFrame>
   );
@@ -228,6 +238,8 @@ const menu = { position: "absolute", top: "calc(100% + 4px)", zIndex: 30, displa
 const s = {
   page: { display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
   tools: { display: "inline-flex", gap: 6 },
+  printName: { display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 14 },
+  printSwatch: { width: 10, height: 10, borderRadius: 2, display: "inline-block" },
   pick: { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
   chips: { display: "flex", flexWrap: "wrap", gap: 6 },
   chip: { ...ui.chip, padding: "3px 10px", fontSize: 12.5 },

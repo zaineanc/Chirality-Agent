@@ -33,10 +33,18 @@ def compare_starters(request: Request):
 @router.get("/compare")
 def compare_operators_side_by_side(op: list[str] = Query(default=[])):
     """2-4 company groups side by side: ?op=<name>&op=<name> (repeated: a name may hold any character)."""
-    from ..pages import compare
+    from ..pages import compare, industry
     try:
-        return compare.compare(op)
+        answer = compare.compare(op)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    except LookupError as e:
-        raise HTTPException(404, str(e))
+    except compare.UnknownOperators as e:
+        raise HTTPException(404, {"message": str(e), "unknown": e.names})
+    # each group's name on the target list (via any of its codes) links it to the Operators page; the cached answer
+    # stays as it is
+    targets = industry.targets_by_code()
+    operators = []
+    for o in answer["operators"]:
+        target = next((targets[c] for c in compare.member_codes(o["name"]) if c in targets), None)
+        operators.append({**o, "target": target})
+    return {**answer, "operators": operators}

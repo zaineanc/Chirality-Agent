@@ -90,8 +90,47 @@ def test_compare_needs_two_to_four(client, industry_data):  # noqa: F811
 
 def test_compare_unknown_name_is_404(client, industry_data):  # noqa: F811
     north, _ = _names(industry_data)
-    r = client.get("/compare", params=_ops(north, "NOPE ENERGY"))
-    assert r.status_code == 404 and "NOPE ENERGY" in r.json()["detail"]
+    r = client.get("/compare", params=_ops(north, "NOPE ENERGY", north[:4]))
+    assert r.status_code == 404
+    detail = r.json()["detail"]
+    assert detail["unknown"] == ["NOPE ENERGY", north[:4]] and "NOPE ENERGY" in detail["message"], \
+        "the unknown names listed exactly (the page drops those, not every name they contain)"
+
+
+def test_compare_without_production(client, industry_data, monkeypatch):  # noqa: F811
+    """A database with no production yet: the picker lists the summary's groups and a comparison still answers."""
+    from backend.app.pages import compare, industry
+    empty = industry_data.production().iloc[0:0]
+    monkeypatch.setattr(industry, "production", lambda: empty)
+    compare._cache.clear()
+    ops = client.get("/compare/operators")
+    assert ops.status_code == 200 and ops.json() and all(o["boe_d"] is None for o in ops.json())
+    names = [o["name"] for o in ops.json()][:2]
+    assert client.get("/compare", params=_ops(*names)).status_code == 200
+    assert client.get("/compare/starters").status_code == 200
+
+
+def test_operators_link_to_the_target_list(client, industry_data, monkeypatch):  # noqa: F811
+    from backend.app.pages import industry
+    north, blue = _names(industry_data)
+    monkeypatch.setattr(industry, "targets_by_code", lambda: {"T004": "Northwind Target"})
+    d = client.get("/compare", params=_ops(north, blue)).json()
+    assert [o["target"] for o in d["operators"]] == ["Northwind Target", None], "a member's code on the list links it"
+
+
+def test_picker_names_each_group_once(client, industry_data):  # noqa: F811
+    """The summary's name wins over production's for the same codes; two groups sharing a name are told apart by code."""
+    from backend import db
+    from backend.pipeline.step4_summaries import operator_summary as S
+    north, blue = _names(industry_data)
+    _set("group_name", {"T002": "BLUEFIELD GROUP"})
+    with S.get_engine().begin() as conn:
+        conn.execute(insert(db.company_summary).values(group_id=998, group_name=north, main_ba_code="Z100",
+                                                         built_at="2026-09-30T00:00:00"))
+    names = [o["name"] for o in client.get("/compare/operators").json()]
+    assert blue not in names and names.count("BLUEFIELD GROUP") == 1
+    assert next(o for o in client.get("/compare/operators").json() if o["name"] == "BLUEFIELD GROUP")["boe_d"]
+    assert names.count(north) == 1 and f"{north} (Z100)" in names
 
 
 def test_compare_operator_missing_from_one_source(client, industry_data):  # noqa: F811

@@ -493,8 +493,27 @@ def _data_through():
         return conn.execute(select(volumes.c.production_month).order_by(volumes.c.production_month.desc()).limit(1)).scalar()
 
 
+def _blank(v):
+    return v is None or (isinstance(v, float) and pd.isna(v))
+
+
+def _as_text(v):
+    """A value as text; a blank stays blank."""
+    if _blank(v):
+        return None
+    return str(v)
+
+
 def _write_parquet(df, path):
-    """`df` as a Parquet file (pyarrow), written to a temporary name first."""
+    """`df` as a Parquet file (pyarrow), written to a temporary name first. A text column that also holds numbers
+    (filed labels: BC stages 1, 2, "1INJ") is written as text, as the CSV has it; Parquet needs one type a column."""
+    mixed = {}
+    for column in df.columns[df.dtypes == object]:
+        kinds = {type(v) for v in df[column] if not _blank(v)}
+        if len(kinds) > 1:
+            mixed[column] = df[column].map(_as_text)
+    if mixed:
+        df = df.assign(**mixed)
     df.to_parquet(path + ".tmp", index=False)
     os.replace(path + ".tmp", path)
 

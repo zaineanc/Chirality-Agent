@@ -10,24 +10,20 @@ operators(): the picker's list. starters(own_group): ready-made pairs. compare(n
 Everything is kept per data build (the production frame and the summary's build time)."""
 import calendar
 import datetime
-import re
 import threading
 
 import pandas as pd
 from sqlalchemy import select
 
 from ...core import public_companies
+from ...core.metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS
 from ...db import company_links, company_summary, mineral_rights
 from . import industry, map_data
+from .snapshot_activity import EXPIRING_DAYS, RIGHTS_SOURCES, SHARE, shift as _shift
 
 MIN_OPS, MAX_OPS = 2, 4
 CHART_MONTHS = 24
 MIX_MONTHS = 12
-EXPIRING_DAYS = 365
-RIGHTS_SOURCES = ("ab_rights", "sk_rights", "bc_rights")
-OIL_BOE = 6.2898          # boe per m3 of oil or condensate (core.metrics)
-GAS_BOE = 35.3147 / 6     # boe per e3m3 of gas
-SHARE = re.compile(r"\s*\([\d.]+%\)\s*$")
 
 # The side-by-side table: (key, label, where the value comes from). The best value is marked only where better is
 # clear: LOWER_BETTER lowest, HIGHER_BETTER highest; every other row unmarked.
@@ -52,11 +48,6 @@ HIGHER_BETTER = {"boe_d", "wells_producing"}
 
 _cache = {}
 _lock = threading.Lock()
-
-
-def _shift(month, k):
-    y, m = divmod(int(month[:4]) * 12 + int(month[5:7]) - 1 + k, 12)
-    return f"{y:04d}-{m + 1:02d}"
 
 
 def _days(month):
@@ -110,15 +101,27 @@ def _rights_by_group(conn, group_of_code):
     return out
 
 
+class UnknownOperators(LookupError):
+    """Names compare() doesn't know (after an update a shared link may name a group that is gone)."""
+    def __init__(self, names):
+        super().__init__(f"Not found: {', '.join(names)}")
+        self.names = names
+
+
+def _unique_names(summary):
+    """The summary with every group named once: a later group sharing a name gets its main BA code after it."""
+    summary = summary.sort_values("group_id").copy()
+    taken = summary.group_name.duplicated()
+    summary.loc[taken, "group_name"] = summary.group_name[taken] + " (" + summary.main_ba_code[taken] + ")"
+    return summary
+
+
 def _build(frame):
     """Everything the page needs once per data build: production sums per group, each province's months, the summary
-    rows by group and the rights by group."""
-    sums = frame.groupby(["operator", "province", "month"], sort=False)[
-        ["oil_m3", "condensate_m3", "gas_e3m3", "boe"]].sum().reset_index()
-    first = frame.groupby("province").month.min().to_dict()
-    latest = frame.groupby("province").month.max().to_dict()
+    rows by group and the rights by group. A BA code is named as its summary group names it (production's name only for
+    codes the summary doesn't have), so the picker lists each group once."""
     with map_data.get_engine().connect() as conn:
-        summary = pd.read_sql(select(company_summary), conn)
+        summary = _unique_names(pd.read_sql(select(company_summary), conn))
         group_of_code = {}
         for g in summary.itertuples():
             for code in str(g.member_ba_codes or g.main_ba_code).split("; "):
@@ -126,7 +129,15 @@ def _build(frame):
         for code, name in frame[["operator_ba", "operator"]].drop_duplicates().itertuples(index=False):
             group_of_code.setdefault(code, name)
         rights = _rights_by_group(conn, group_of_code)
-    summary = summary.drop_duplicates("group_name").set_index("group_name")
+    summary = summary.set_index("group_name")
+    frame = frame.assign(operator=frame.operator_ba.map(group_of_code).fillna(frame.operator))
+    sums = frame.groupby(["operator", "province", "month"], sort=False)[
+        ["oil_m3", "condensate_m3", "gas_e3m3", "boe"]].sum().reset_index()
+    first = frame.groupby("province").month.min().to_dict()
+    latest = frame.groupby("province").month.max().to_dict()
+    codes_of = {}
+    for code, name in group_of_code.items():
+        codes_of.setdefault(name, []).append(code)
 
     def rate_at(offset):
         """Each group's avg boe/d at each province's latest month + offset, summed over provinces; None when that month
@@ -138,6 +149,8 @@ def _build(frame):
                 return None
             rows = sums[(sums.province == p) & (sums.month == at)]
             parts.append(rows.groupby("operator").boe.sum() / _days(at))
+        if not parts:  # no production at all (a fresh build)
+            return pd.Series(dtype=float)
         return pd.concat(parts).groupby(level=0).sum()
 
     now, year_ago = rate_at(0), rate_at(-12)
@@ -145,19 +158,27 @@ def _build(frame):
     for p, month in latest.items():
         rows = sums[(sums.province == p) & (sums.month == month)]
         by_province[p] = rows.groupby("operator").boe.sum() / _days(month)
-    return {"frame": frame, "sums": sums, "first": first, "latest": latest, "summary": summary, "rights": rights,
-            "now": now, "year_ago": year_ago, "by_province": by_province}
+    return {"sums": sums, "first": first, "latest": latest, "summary": summary, "rights": rights,
+            "now": now, "year_ago": year_ago, "by_province": by_province, "codes_of": codes_of}
 
 
 def _data():
+    """The built data for the current production frame; a new build replaces the dict (never cleared in place, so a
+    request still reading the old one finishes on it)."""
+    global _cache
     frame = industry.production()
     key = industry._build_key()
     with _lock:
         if _cache.get("frame") is not frame or _cache.get("key") != key:
             built = _build(frame)
-            _cache.clear()
-            _cache.update(built, key=key, answers={})
+            built.update(frame=frame, key=key, answers={})
+            _cache = built
         return _cache
+
+
+def member_codes(name):
+    """A group's BA codes (the route links a group to the Operators page by them)."""
+    return list(_data()["codes_of"].get(name, []))
 
 
 def _known(d):
@@ -240,7 +261,7 @@ def compare(names):
     d = _data()
     unknown = [n for n in names if n not in _known(d)]
     if unknown:
-        raise LookupError(f"Not found: {', '.join(unknown)}")
+        raise UnknownOperators(unknown)
     key = tuple(names)
     if key not in d["answers"]:
         d["answers"][key] = _compute(d, names)
@@ -251,17 +272,19 @@ def _compute(d, names):
     sums = d["sums"]
     picked = sums[sums.operator.isin(names)]
 
-    # the chart's months: up to the earliest latest month of the provinces the picked groups produce in
-    provinces = sorted(picked.province.unique())
-    end = max(d["latest"].values())
-    if provinces:
-        end = min(d["latest"][p] for p in provinces)
-    start = max(_shift(end, 1 - CHART_MONTHS), min(d["first"].values()))
+    # the chart's months: up to the earliest latest month of the provinces the picked groups produce in (none at all
+    # before the first production is loaded)
     months = []
-    month = start
-    while month <= end:
-        months.append(month)
-        month = _shift(month, 1)
+    end = ""
+    if d["latest"]:
+        provinces = sorted(picked.province.unique())
+        end = max(d["latest"].values())
+        if provinces:
+            end = min(d["latest"][p] for p in provinces)
+        month = max(_shift(end, 1 - CHART_MONTHS), min(d["first"].values()))
+        while month <= end:
+            months.append(month)
+            month = _shift(month, 1)
     monthly = picked.groupby(["operator", "month"]).boe.sum()
     series = []
     for name in names:
@@ -278,7 +301,9 @@ def _compute(d, names):
         series.append({"name": name, "values": values})
 
     figures, mix, by_province, operators_out = [], [], [], []
-    mix_from = _shift(end, 1 - MIX_MONTHS)
+    mix_from = end
+    if end:
+        mix_from = _shift(end, 1 - MIX_MONTHS)
     for name in names:
         boe_d, yoy = None, None
         if name in d["now"].index:
@@ -291,8 +316,9 @@ def _compute(d, names):
                         **{k: _summary_value(d, name, k) for k in ("liquids_share", "wells_producing", "well_licences",
                                                                    "incidents_5y", "ghgrp_co2e_t")}})
         recent = picked[(picked.operator == name) & (picked.month >= mix_from)]
-        parts = {"oil": float(recent.oil_m3.sum()) * OIL_BOE, "condensate": float(recent.condensate_m3.sum()) * OIL_BOE,
-                 "gas": float(recent.gas_e3m3.sum()) * GAS_BOE}
+        parts = {"oil": float(recent.oil_m3.sum()) * BBL_PER_M3,
+                 "condensate": float(recent.condensate_m3.sum()) * BBL_PER_M3,
+                 "gas": float(recent.gas_e3m3.sum()) * BOE_PER_10E3M3_GAS}
         total = sum(parts.values())
         shares = None
         if total > 0:

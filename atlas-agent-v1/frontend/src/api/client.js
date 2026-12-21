@@ -30,8 +30,18 @@ const withAccount = options => {
 async function call(path, options) {
   const res = await fetch(`${API}${path}`, withAccount(options));
   const data = await res.json();
-  if (!res.ok) throw new Error(data.detail || `backend returned ${res.status}`);
+  if (!res.ok) throw backendError(data.detail, res.status);
   return anonymize(data);
+}
+// A failed call's error: the backend's message (its detail, or detail.message when the detail carries more, e.g.
+// Compare's unknown names), with the detail kept on the error as `detail`
+function backendError(detail, status) {
+  let message = `backend returned ${status}`;
+  if (typeof detail === "string" && detail) message = detail;
+  else if (detail?.message) message = detail.message;
+  const error = new Error(message);
+  error.detail = detail;
+  return error;
 }
 // a POST body: the map's operators go back as their real names
 const json = body => {

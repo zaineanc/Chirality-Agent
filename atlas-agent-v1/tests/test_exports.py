@@ -270,3 +270,14 @@ def test_an_export_that_comes_back_empty_is_no_longer_served(tmp_path, monkeypat
     assert not any(f.startswith("frac_chemicals") for f in os.listdir(folder))
     open(os.path.join(folder, "frac_chemicals.csv.gz"), "wb").write(b"old")
     assert X.export_file("frac_chemicals", folder) is None, "a file the index doesn't list is not served"
+
+
+def test_parquet_takes_columns_of_mixed_text_and_numbers(tmp_path):
+    """A filed column that holds numbers and text (BC stage labels: 1, 2, "1INJ") is written as text, as the CSV has it."""
+    import pandas as pd
+    from backend.pipeline.step6_exports import exports as X
+    path = str(tmp_path / "x.parquet")
+    X._write_parquet(pd.DataFrame({"stage": [1, 2, "1INJ", None], "volume": [1.0, 2.0, 3.0, 4.0]}), path)
+    back = pd.read_parquet(path)
+    assert back.stage.tolist()[:3] == ["1", "2", "1INJ"] and pd.isna(back.stage[3]), "a blank stays blank"
+    assert back.volume.tolist() == [1.0, 2.0, 3.0, 4.0]

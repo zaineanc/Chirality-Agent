@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { demoOn } from "../demo/anonymize";
 import { getPublicCompanies } from "../api/client";
 
 // The confirmed listed companies, { group name: { ticker, exchange, listed_name } } (GET /companies/public), loaded once
@@ -18,5 +19,9 @@ export default function usePublicCompanies() {
     pending.then(d => { if (live) setListed(d); });
     return () => { live = false; };
   }, []);
+  // the guided demo makes names up: no ticker or Type filter may tell which made-up name is a listed company
+  if (demoOn()) return NONE;
   return listed;
 }
+
+const NONE = {};
