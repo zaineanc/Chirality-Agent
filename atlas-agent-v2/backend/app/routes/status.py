@@ -68,10 +68,10 @@ def _warm_pages(version=None):
     reset_warmup(version)
 
     def warm():
-        from ..pages.incident_log import incident_log
+        from ..pages.incident_log import warm as incidents
         from ..pages.acquisitions import acquisitions
         from ..pages.map_data import layers
-        run_warmup({"layers": layers, "incidents": incident_log, "acquisitions": acquisitions})
+        run_warmup({"layers": layers, "incidents": incidents, "acquisitions": acquisitions})
         try:   # then, unseen, every operator's production by facility (~5 s: Snapshot, Areas, Facilities)
             from ..pages.industry import warm as warm_industry
             warm_industry()

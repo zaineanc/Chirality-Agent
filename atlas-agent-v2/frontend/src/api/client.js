@@ -234,9 +234,28 @@ export const getFracs = target => request(`/data/fracs?target=${encodeURICompone
 export const getDrilling = target => request(`/data/drilling?target=${encodeURIComponent(real(target))}`);
 export const getOutlook = target => request(`/data/outlook?target=${encodeURIComponent(real(target))}`);
 
-// AER releases for the Incidents page: every operator, or one target's company group (target = its name).
-// { fields, rows (arrays in the order of fields, oldest first), retrieved_at, detailed, group_name }
+// AER releases for the Incidents page: every operator, or one target's company group (target = its name). The summary:
+// { fields, kinds (each column's filter choices), figures, retrieved_at, detailed, group_name }; the rows come a page
+// at a time for the table's query (DataTable's server mode): { fields, rows, page, matched, total }
 export const getIncidents = target => request(`/data/incidents${targetQuery(real(target))}`);
+// the table's query as the backend reads it: in the demo, company names typed or picked go back as the real ones
+const realQuery = query => ({
+  ...query, target: real(query.target) || null, search: real(query.search || ""),
+  filters: (query.filters || []).map(f => ({ ...f, values: real(f.values), text: real(f.text) }))
+});
+export const postIncidentRows = query => request("/data/incidents/rows", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(realQuery(query))
+});
+// Every row the query keeps (all pages) as a CSV file named `name`; export: [{ key, label, digits }]
+export const downloadIncidents = (query, export_, name) => track(labelFor("/export/"), saveIncidents(query, export_, name));
+async function saveIncidents(query, export_, name) {
+  const res = await fetch(`${API}/data/incidents/csv`, withAccount({
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...realQuery(query), export: export_ })
+  }));
+  if (!res.ok) throw new Error(`backend returned ${res.status}`);
+  saveBlob(name, await res.blob());
+}
 
 // Acquisitions page: every operator move (or one target's company group's), with production before / after vs typical.
 // { moves, buyers (each { fields, rows }), summary, range, group_name }

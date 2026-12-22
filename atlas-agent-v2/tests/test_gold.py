@@ -504,17 +504,42 @@ def test_incident_log_for_all_operators_and_one_target(temp_companies, monkeypat
     monkeypatch.setattr(targets, "load_target_operators", lambda: TARGETS)
     client = TestClient(server.app)
 
-    every = client.get("/data/incidents").json()
+    incident_log._cache.clear()  # another test's log
+    every = client.get("/data/incidents").json()  # the summary: no rows
     assert every["retrieved_at"] == "2026-10-19" and every["detailed"] and every["target"] is None
-    rows = [dict(zip(every["fields"], r)) for r in every["rows"]]
-    assert [r["incident_number"] for r in rows] == ["X1", "X3", "X2"], "every operator's releases, oldest first"
-    x2 = rows[2]
-    assert (x2["location"], x2["injuries"], x2["volume_released"], x2["volume_unit"]) == ("06-28-001-06W4", 1, 2.5, "m3")
+    assert "rows" not in every and every["figures"]["releases"] == 3 and every["figures"]["latest"] == "2026-08-20"
+    assert every["kinds"]["released_m3"]["kind"] == "number" and every["kinds"]["incident_date"]["kind"] == "date"
+    assert {"value": "Crude Oil", "label": "Crude Oil", "count": 1} in every["kinds"]["substance"]["options"]
+
+    def page(**query):
+        answer = client.post("/data/incidents/rows", json=query).json()
+        return answer, [dict(zip(answer["fields"], r)) for r in answer["rows"]]
+    answer, rows = page()
+    assert [r["incident_number"] for r in rows] == ["X2", "X3", "X1"], "newest first"
+    assert (answer["matched"], answer["total"]) == (3, 3)
+    x2 = rows[0]
+    assert (x2["location"], x2["injuries"], x2["released_m3"], x2["released_e3m3"]) == ("06-28-001-06W4", 1, 2.5, None)
     assert x2["group_name"] and rows[1]["group_name"] is None, "a code outside our company links has no group"
+    _, rows = page(sort={"key": "released_m3", "dir": "asc"})
+    assert [r["incident_number"] for r in rows] == ["X2", "X1", "X3"], "blanks last, in the log's order (oldest first)"
+    _, rows = page(sort={"key": "licensee_name", "dir": "desc"})
+    assert [r["licensee_name"] for r in rows] == ["Northwind", "Nobody Ltd.", "Bluefield"], "Z–A, case ignored"
+    answer, rows = page(search="NORTH", filters=[{"key": "incident_date", "op": "dates", "a": "2020-01-01", "b": ""}])
+    assert [r["incident_number"] for r in rows] == ["X2"] and (answer["matched"], answer["total"]) == (1, 3)
+    _, rows = page(filters=[{"key": "released_m3", "op": "gte", "a": 3}])
+    assert rows == [], "at least 3 m³: none"
+    _, rows = page(filters=[{"key": "licensee_name", "op": "in", "values": ["Bluefield", "Nobody Ltd."]}])
+    assert [r["incident_number"] for r in rows] == ["X3", "X1"]
+    csv = client.post("/data/incidents/csv", json={"export": [
+        {"key": "incident_number", "label": "Incident"}, {"key": "released_m3", "label": "Released (m³)", "digits": 2}]})
+    assert csv.text.splitlines() == ["Incident,Released (m³)", "X2,2.5", "X3,", "X1,"], "every match, all pages"
 
     one = client.get("/data/incidents", params={"target": "Northwind Resources Ltd."}).json()
-    assert [r[one["fields"].index("incident_number")] for r in one["rows"]] == ["X2"] and "T001" in one["ba_codes"]
+    assert one["figures"]["releases"] == 1 and "T001" in one["ba_codes"]
+    _, rows = page(target="Northwind Resources Ltd.")
+    assert [r["incident_number"] for r in rows] == ["X2"]
     assert client.get("/data/incidents", params={"target": "Someone Else"}).status_code == 404
+    assert client.post("/data/incidents/rows", json={"target": "Someone Else"}).status_code == 404
 
 
 # ---------- Acquisitions page: moves and production before / after ----------

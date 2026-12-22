@@ -25,7 +25,13 @@ import Icon from "../common/Icon";
 //   rows: oldest / largest first (the CSV's order); newestFirst shows the table the other way round
 //   file: the CSV's name without ".csv"; actions: more buttons beside the export (optional)
 //   collapsible: false = always shown, with no "Show as table" toggle (a page that is the table); height: its max height
+//   server: the rows live on the backend (a log too large to send whole: Incidents). The table keeps its search,
+//     filters, sort, columns and pages, reports them with onQuery({ search, filters, sort, page, columns }) and shows
+//     the page it is given: { kinds (each column's filter choices, TableFilters.js), rows (this page), page, matched,
+//     total, onQuery, onExport(query, [{ key, label, digits }]) }. `rows` is not used then.
 const PAGE_SIZE = 100;
+const NO_KIND = { kind: "values", options: [] };  // a column the server sent no filter choices for
+const NO_ROWS = [];
 
 // Saves rows (header first) as a CSV file; text with a comma, quote or line break is quoted
 export function saveCsv(name, rows) {
@@ -89,8 +95,8 @@ function stickyClass(index) {
 }
 
 // simple: no search box or Filter button (the page filters the rows itself; Columns and the CSV stay)
-export default function DataTable({ columns, rows, file, newestFirst = false, actions = null, collapsible = true,
-                                    height = 360, simple = false }) {
+export default function DataTable({ columns, rows = NO_ROWS, file, newestFirst = false, actions = null, collapsible = true,
+                                    height = 360, simple = false, server = null }) {
   const [opened, setOpen] = useState(false);
   const open = opened || !collapsible;
   const [search, setSearch] = useState("");
@@ -103,14 +109,21 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
   const tableColumns = columns.filter(c => !c.csvOnly);
   const groups = [...new Set(tableColumns.map(c => c.group).filter(Boolean))];
   const shown = tableColumns.filter(c => !hidden.includes(c.key));
-  const kinds = useMemo(() => columnKinds(tableColumns, rows), [rows, columns]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const localKinds = useMemo(() => {
+    if (server) return {};
+    return columnKinds(tableColumns, rows);
+  }, [rows, columns, server?.kinds]);  // eslint-disable-line react-hooks/exhaustive-deps
+  let kinds = localKinds;
+  if (server) kinds = Object.fromEntries(tableColumns.map(c => [c.key, server.kinds[c.key] || NO_KIND]));
   const numeric = Object.fromEntries(tableColumns.map(c => [c.key, kinds[c.key].kind === "number"]));
   // A filter on a column the table no longer has (another measure picked) is dropped
   const live = filters.filter(f => tableColumns.some(c => c.key === f.key));
   const sortColumn = sort && tableColumns.find(c => c.key === sort.key);
 
-  // Rows matching the search (any column shown: its text, or its raw value) and every filter, then sorted
+  // Rows matching the search (any column shown: its text, or its raw value) and every filter, then sorted; on a server
+  // table, the page it sent
   const kept = useMemo(() => {
+    if (server) return server.rows;
     const tests = live.map(f => filterTest(f, tableColumns.find(c => c.key === f.key), display));
     const needle = search.trim().toLowerCase();
     if (needle) {
@@ -121,17 +134,32 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
     }
     if (!tests.length) return rows;
     return rows.filter(r => tests.every(t => t(r)));
-  }, [rows, columns, filters, search, hidden]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows, columns, filters, search, hidden, server?.rows]);  // eslint-disable-line react-hooks/exhaustive-deps
   const ordered = useMemo(() => {
+    if (server) return kept;
     if (sortColumn) return sortRows(kept, sortColumn, sort.dir);
     if (newestFirst) return [...kept].reverse();
     return kept;
-  }, [kept, sortColumn, sort, newestFirst]);
+  }, [kept, sortColumn, sort, newestFirst]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pages = Math.max(1, Math.ceil(ordered.length / PAGE_SIZE));
+  // how many rows in all, and how many the search and filters keep (a server table counts them on the backend)
+  let total = rows.length, matched = ordered.length;
+  if (server) {
+    total = server.total;
+    matched = server.matched;
+  }
+  const pages = Math.max(1, Math.ceil(matched / PAGE_SIZE));
   const current = Math.min(page, pages - 1);  // the rows can shrink under a page (a filter, a shorter range)
-  const pageRows = ordered.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
+  let pageRows = ordered.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
+  if (server) pageRows = server.rows;
   const narrowed = live.length > 0 || search.trim() !== "";
+
+  // A server table asks for its rows again whenever its search, filters, sort, page or shown columns change
+  const query = { search, filters: live, sort, page: current, columns: shown.map(c => c.key) };
+  const queryKey = JSON.stringify(query);
+  useEffect(() => {
+    if (server) server.onQuery(query);
+  }, [queryKey]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // An edited filter replaces itself; a new one is added with the next id
   const save = f => {
@@ -209,6 +237,10 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
 
   const exportCsv = () => {
     const out = columns.filter(c => !c.tableOnly && (c.csvOnly || !hidden.includes(c.key)));
+    if (server) {
+      server.onExport(query, out.map(c => ({ key: c.key, label: c.label, digits: c.digits ?? 1 })));
+      return;
+    }
     // Numbers rounded to the column's decimals; text as is
     const raw = (c, v) => {
       if (typeof v === "number") return Number(v.toFixed(c.digits ?? 1));
@@ -250,8 +282,8 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
   };
   let toggleLabel = "Table";
   if (open) toggleLabel = "Hide table";
-  let rowCount = `${rows.length.toLocaleString()} rows`;
-  if (narrowed) rowCount = `${kept.length.toLocaleString()} of ${rows.length.toLocaleString()} rows`;
+  let rowCount = `${total.toLocaleString()} rows`;
+  if (narrowed) rowCount = `${matched.toLocaleString()} of ${total.toLocaleString()} rows`;
 
   return (
     <>
@@ -369,7 +401,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
                 {pageButton(<><Icon as={ChevronLeft} />Prev</>, current - 1, current === 0, "Previous page")}
                 <span style={s.pageText}>
                   {(current * PAGE_SIZE + 1).toLocaleString()}–{(current * PAGE_SIZE + pageRows.length).toLocaleString()} of{" "}
-                  {ordered.length.toLocaleString()} · page {current + 1} of {pages}
+                  {matched.toLocaleString()} · page {current + 1} of {pages}
                 </span>
                 {pageButton(<>Next<Icon as={ChevronRight} /></>, current + 1, current === pages - 1, "Next page")}
                 {pageButton(<Icon as={ChevronsRight} />, pages - 1, current === pages - 1, "Last page")}
@@ -377,7 +409,7 @@ export default function DataTable({ columns, rows, file, newestFirst = false, ac
             )}
             <span style={s.actions}>
               {actions}
-              <Button variant="secondary" style={s.exportButton} disabled={!kept.length} onClick={exportCsv}>
+              <Button variant="secondary" style={s.exportButton} disabled={!matched} onClick={exportCsv}>
                 <DownloadIcon />Export table (CSV)
               </Button>
             </span>

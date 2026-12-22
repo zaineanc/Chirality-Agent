@@ -36,7 +36,8 @@ function exampleWord(text) {
 
 // The kind of filter each column gets, from its values: number (with examples: the median, the 25th and 75th
 // percentiles), month (options = the months), date (min and max), or values (options = each value with how many rows
-// have it, and the most common one as an example; any text column)
+// have it, and the most common one as an example; any text column; a server table sends options null for a column
+// with too many values to list, which then filters by "contains" only)
 export function columnKinds(columns, rows) {
   return Object.fromEntries(columns.map(c => {
     const values = rows.map(r => c.value(r)).filter(v => v != null && v !== "");
@@ -117,6 +118,7 @@ function fresh(column, kind) {
   if (kind.kind === "number") return { key: column.key, op: "gte", a: "", b: "" };
   if (kind.kind === "month") return { key: column.key, op: "months", a: kind.options[0], b: kind.options[kind.options.length - 1] };
   if (kind.kind === "date") return { key: column.key, op: "dates", a: "", b: "" };
+  if (!kind.options) return { key: column.key, op: "contains", values: [], text: "" };  // too many values to list
   return { key: column.key, op: "in", values: [], text: "" };
 }
 
@@ -323,12 +325,12 @@ export function FilterEditor({ columns, kinds, initial, onApply, onRemove, onCan
 
         {!picking && kind.kind === "values" && (
           <div style={s.values}>
-            <div style={s.modes} role="group" aria-label="Match">
+            {kind.options && <div style={s.modes} role="group" aria-label="Match">
               {[["in", "Is one of"], ["contains", "Contains"]].map(([op, label]) => (
                 <button key={op} type="button" aria-pressed={draft.op === op} onClick={() => set({ op })}
                   style={{ ...ui.chip, padding: "4px 11px", ...(draft.op === op && ui.chipOn) }}>{label}</button>
               ))}
-            </div>
+            </div>}
             {draft.op === "in" && (
               <PickList options={kind.options} multi selected={draft.values} onToggle={toggle} onSetMany={setMany} autoFocus
                 limit={VALUES_SHOWN} height={VALUES_SHOWN * 34}
