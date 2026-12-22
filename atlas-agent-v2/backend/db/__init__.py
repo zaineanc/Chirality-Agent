@@ -2,8 +2,8 @@ from functools import lru_cache
 from .connection import make_engine
 
 # The structured data store: every table, one file per layer (tables_*.py), re-exported here so code imports
-# them from backend.db. Only portable SQL is used, so the same code runs on SQLite locally or on SQL Server /
-# Azure SQL (connection.py). get_engine() creates missing tables and brings old ones up to date (migrate.py).
+# them from backend.db. Only portable SQL is used, so the same code runs on SQLite locally or on PostgreSQL, SQL
+# Server or Azure SQL (connection.py). get_engine() creates missing tables and brings old ones up to date (migrate.py).
 from .metadata import metadata
 from .tables_downloaded import (volumes, petrinex_ba, petrinex_facilities, well_licences, incidents, inactive_wells,
                                 well_production, facility_volumes, volume_facilities)
@@ -29,16 +29,18 @@ from .migrate import ADDED_COLUMNS, _add_missing_columns, _add_missing_keys, _re
 
 
 def optimize(engine=None):
-    """Refresh SQLite's query-planner statistics (sampled: ~7 s for the whole 2 GB database, measured on a copy), so
-    queries choose the right index. The update's last step. Other databases keep their own statistics: nothing to do.
-    Returns the seconds it took."""
+    """Refresh the query planner's statistics, so queries choose the right index: SQLite's sampled ANALYZE (~7 s for
+    the whole 2 GB database, measured on a copy), or PostgreSQL's ANALYZE (autovacuum does it too, but only after
+    enough rows change; an update replaces whole tables at once). SQL Server keeps its own statistics: nothing to do.
+    The update's last step. Returns the seconds it took."""
     import time
     engine = engine or get_engine()
-    if engine.dialect.name != "sqlite":
+    if engine.dialect.name not in ("sqlite", "postgresql"):
         return 0.0
     started = time.monotonic()
     with engine.connect() as conn:
-        conn.exec_driver_sql("PRAGMA analysis_limit = 1000")
+        if engine.dialect.name == "sqlite":
+            conn.exec_driver_sql("PRAGMA analysis_limit = 1000")
         conn.exec_driver_sql("ANALYZE")
         conn.commit()
     return time.monotonic() - started
@@ -47,9 +49,9 @@ def optimize(engine=None):
 @lru_cache(maxsize=None)
 def get_engine(url=None):
     """The database connection, with any missing tables created on first use: the database chosen in .env
-    (backend/db/connection.py: local SQLite by default, or SQL Server / Azure SQL), or `url` if given. The per-well
-    and per-facility volumes are created here only when the database keeps them (volume_store.py); with the Parquet
-    store they live in files."""
+    (backend/db/connection.py: local SQLite by default, or PostgreSQL, SQL Server or Azure SQL), or `url` if given.
+    The per-well and per-facility volumes are created here only when the database keeps them (volume_store.py); with
+    the Parquet store they live in files."""
     from .volume_store import LAKE_TABLES, store_kind
     engine = make_engine(url)
     parquet = store_kind(engine) == "parquet"

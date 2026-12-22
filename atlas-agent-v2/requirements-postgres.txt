@@ -1,0 +1,3 @@
+# Only needed to use PostgreSQL instead of the local SQLite file (DB_TYPE=postgres in .env). The Docker image has it.
+# The binary build brings its own libpq: nothing else to install.
+psycopg[binary]==3.3.10

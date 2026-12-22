@@ -109,7 +109,7 @@ def test_a_failed_load_adds_a_load_letter_and_keeps_the_row_letters(temp_pipelin
     bad = _Source(pd.DataFrame({"name": ["a"], "value": [1.0]}), fail=True)
     bad.rules_version = 2
     monkeypatch.setattr(step1_sources, "SOURCES", [bad])
-    monkeypatch.setattr(runner.alerts, "record", lambda key, e: type("A", (), {"code": "E201"})())
+    monkeypatch.setattr("backend.core.alerts.record", lambda key, e: type("A", (), {"code": "E201"})())
     assert runner.run_pipeline_sources() == ["fake"]
     kinds = sorted(r["kind"] for r in Q.listing(lambda r: True)["rows"])
     assert kinds == ["load", "row"], "the load letter joins the old row letter"

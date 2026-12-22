@@ -11,29 +11,29 @@ from ..db import get_engine, loads, bronze_files, update_runs, update_log  # noq
 # the run recorded a failure for it. Logging never breaks an update: any error here is printed and skipped.
 # No heavy imports: the web server reads it.
 
-# Each source in the update's order: (loads source key, label, the days it usually goes without changing). The rhythm is
+# Each source in the update's order (run_update._plan; the Data sources page lists them so): (loads source key, label, the days it usually goes without changing). The rhythm is
 # a judgement from how each publisher releases (Petrinex nightly lists, monthly volumes, ECCC's yearly GHGRP...); a source
 # is "overdue" past 1.5 × its rhythm.
 SOURCES = [
     ("petrinex_reference", "Petrinex reference lists", 7),
     ("petrinex_volumetric", "Petrinex volumes, Alberta", 35),
     ("petrinex_volumetric_sk", "Petrinex volumes, Saskatchewan", 35),
+    ("petrinex_business_associates", "Petrinex business associates", 30),
+    ("petrinex_operator_history", "Petrinex facility operator history", 14),
+    ("petrinex_well_infrastructure", "Petrinex well infrastructure", 14),
     ("aer_well_licences", "AER well licences", 14),
     ("aer_incidents", "AER releases", 45),
     ("aer_inactive_wells", "AER inactive wells", 45),
+    ("aer_spatial", "AER well, facility, release and pipeline locations", 35),
+    ("aer_frac", "AER frac water and proppant", 45),
+    ("aer_frac_water", "AER frac water sources", 45),
+    ("sk_energy", "Saskatchewan wells, incidents and pipelines", 14),
     ("bcer", "BC Energy Regulator", 35),
     ("bcer_registers", "BC incidents, dormant wells and pipelines", 35),
-    ("aer_spatial", "AER well, facility, release and pipeline locations", 35),
-    ("sk_energy", "Saskatchewan wells, incidents and pipelines", 14),
-    ("ghgrp", "GHGRP emissions", 400),
-    ("federal_grants", "Federal grants", 120),
-    ("petrinex_operator_history", "Petrinex facility operator history", 14),
-    ("petrinex_business_associates", "Petrinex business associates", 30),
-    ("petrinex_well_infrastructure", "Petrinex well infrastructure", 14),
-    ("aer_frac", "AER frac water and proppant", 45),
     ("bcer_frac", "BCER frac disclosures", 35),
     ("bcer_well_detail", "BCER well detail", 14),
-    ("aer_frac_water", "AER frac water sources", 45),
+    ("ghgrp", "GHGRP emissions", 400),
+    ("federal_grants", "Federal grants", 120),
     ("ab_land_sales", "Alberta land sales", 14),
     ("sk_land_sales", "Saskatchewan land sales", 60),
     ("bc_land_sales", "BC land sales", 60),
@@ -42,21 +42,10 @@ SOURCES = [
     ("bc_rights", "BC mineral rights", 35),
 ]
 LABELS = {key: label for key, label, _ in SOURCES}
-# The update's later steps, as alerts name their failures
-STEPS = {"companies": "Company groups", "conformed": "Conformed tables", "operator_summary": "Operator and company summaries",
-         "target_monthly": "Monthly series", "exports": "Exports", "map_cache": "Map", "db_statistics": "Database statistics",
-         "company_candidates": "Company link suggestions"}
-# Failure keys that name a source differently from its loads key
-ALIASES = {"volumetric": "petrinex_volumetric", "volumetric_sk": "petrinex_volumetric_sk", "petrinex": "petrinex_reference"}
-# An update can run some sources only: by these names, by a group ("volumetric", "aer", "pipeline"), or under the name
-# the update itself uses (UPDATE_NAMES; the rest are the same)
-GROUPS = {"petrinex_volumetric": "volumetric", "petrinex_volumetric_sk": "volumetric",
-          "aer_well_licences": "aer", "aer_incidents": "aer", "aer_inactive_wells": "aer",
-          **{k: "pipeline" for k in ("bcer", "bcer_registers", "aer_spatial", "sk_energy", "ghgrp",
-                                     "federal_grants", "petrinex_operator_history", "petrinex_business_associates",
-                                     "petrinex_well_infrastructure", "aer_frac", "bcer_frac", "bcer_well_detail", "aer_frac_water",
-                                     "ab_land_sales", "sk_land_sales", "bc_land_sales", "ab_rights", "sk_rights", "bc_rights")}}
-UPDATE_NAMES = {"petrinex_reference": "petrinex", "petrinex_volumetric": "volumetric_ab", "petrinex_volumetric_sk": "volumetric_sk"}
+# The update's later steps, as their log lines and failures name them
+STEPS = {"companies": "Company groups", "company_candidates": "Company link suggestions", "conformed": "Conformed tables",
+         "operator_summary": "Operator and company summaries", "target_monthly": "Monthly series",
+         "db_statistics": "Database statistics", "exports": "Exports", "map_cache": "Map", "db_health": "Database health"}
 OVERDUE_FACTOR = 1.5
 
 
@@ -65,8 +54,7 @@ def covered(keys):
     if not keys:
         return {key for key, _, _ in SOURCES}
     keys = set(keys)
-    return {key for key, _, _ in SOURCES
-            if key in keys or UPDATE_NAMES.get(key) in keys or GROUPS.get(key) in keys}
+    return {key for key, _, _ in SOURCES if key in keys}
 MONTH = re.compile(r"\d{4}-\d{2}$")
 
 
@@ -92,7 +80,7 @@ def start(engine, now=None, sources=None):
         with engine.connect() as conn:
             return {"run_id": _now(now), "before": _snapshot(conn), "covered": covered(sources)}
     except Exception as e:
-        print(f"[update log] Not recording this update: {e}")
+        print(f"  update_log: not recording this update: {e}")
         return None
 
 
@@ -121,7 +109,7 @@ def _entries(before, after, failures, ran=None):
     failed = {}
     for f in failures:
         key = f.source.split()[0]
-        failed.setdefault(ALIASES.get(key, key), f.code)
+        failed.setdefault(key, f.code)
     rows = []
     for key, _, _ in SOURCES:
         if ran is not None and key not in ran and key not in failed:
@@ -170,7 +158,7 @@ def finish(engine, run, failures, now=None):
                 failed=sum(r["result"] == "failed" for r in rows) + len(steps), lines=json.dumps(lines)))
             conn.execute(insert(update_log), [{"run_id": run["run_id"], **r} for r in rows])
     except Exception as e:
-        print(f"[update log] Could not record this update: {e}")
+        print(f"  update_log: could not record this update: {e}")
 
 
 def history(engine, limit=20):

@@ -19,9 +19,9 @@ flowchart LR
 
     subgraph UPD["Update: menu 3 (manual, one at a time)"]
         direction TB
-        S1["Sources: download, clean, check"] --> S2["Company groups"] --> S3["Conformed tables"]
-        S3 --> S4["Transfers, summaries"] --> S5["Monthly series"] --> S6["Exports"]
-        S6 --> S7["Map cache"] --> S8["Statistics, health check"]
+        S1["Sources: Petrinex, Alberta, Saskatchewan, BC, federal, land"] --> S2["Company groups, link suggestions"]
+        S2 --> S3["Conformed tables"] --> S4["Transfers, summaries"] --> S5["Monthly series"] --> S6["Statistics"]
+        S6 --> S7["Exports, map cache"] --> S8["Health check"]
     end
 
     subgraph DISK["Stored on disk (data/)"]
@@ -36,7 +36,7 @@ flowchart LR
 
     BE["Atlas backend<br/><small>FastAPI :8000, every number computed in Python</small>"]
     WEB["Atlas in the browser<br/><small>Map, Operators, industry views, Benchmarks, Shared, Transfers, Incidents, Exports</small>"]
-    XDB[("Export database<br/><small>monthly series (menu 8)</small>")]
+    XDB[("Export database<br/><small>monthly series (menu 6)</small>")]
 
     P & AER & BC & SK & LAND & RIGHTS & FED -- "unchanged files skipped" --> S1
     S1 -- "raw files" --> BR
@@ -73,5 +73,5 @@ flowchart LR
 ## With a company database
 
 Setting `DB_TYPE` to SQL Server or Azure SQL moves the SQLite tables, the volume tables included, to the server. Raw
-downloads, shared files, the map cache and exports stay as files on the machine running Atlas. Menu 13 copies existing
-Parquet files into the server's database.
+downloads, shared files, the map cache and exports stay as files on the machine running Atlas. An update (menu 3)
+loads the volumes into the server's database.

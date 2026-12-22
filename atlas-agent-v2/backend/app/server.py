@@ -57,9 +57,9 @@ app.add_middleware(ErrorsAsJson)  # added before CORS, so CORS wraps it and adds
 
 
 def cors_origins(extra):
-    """The addresses whose pages may call this backend: React's dev server (menu 11), plus `extra`, the
+    """The addresses whose pages may call this backend: React's dev server (menu 2), plus `extra`, the
     ATLAS_CORS_ORIGINS setting (comma-separated: e.g. a Vercel front end). The built app served by this backend itself
-    (menu 2, the Docker image) is the same address and needs none."""
+    (menu 1, the Docker image) is the same address and needs none."""
     origins = ["http://localhost:3000"]
     for origin in (extra or "").split(","):
         origin = origin.strip().rstrip("/")
@@ -82,7 +82,7 @@ for routes in (status, actions, exports, map, wells, auth, sharing, operators, i
     app.include_router(routes.router)
 
 
-# ---------- the built app (menu 2) ----------
+# ---------- the built app (menu 1) ----------
 
 def mount_frontend(app, build_dir):
     """Serve the built frontend (npm run build) at / next to the endpoints above, which are matched first: one address

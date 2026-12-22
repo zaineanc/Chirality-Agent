@@ -36,7 +36,7 @@ export default function LoadingScreen({ phase, warmup, waited, first }) {
   let body;
   if (phase === "starting") {
     let message = "Starting…";
-    if (waited > SLOW_START) message = "No backend on :8000. Run python main.py, option 2.";
+    if (waited > SLOW_START) message = "No backend on :8000. Run python main.py, option 1.";
     body = <div style={s.line}>{message}</div>;
   } else {
     body = <ul style={s.steps}>{steps.map(step => <StepRow key={step.key} step={step} />)}</ul>;

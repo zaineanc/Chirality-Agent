@@ -9,15 +9,17 @@ from ..core.config import DATA_DIR
 #   sqlite     the local file data/atlas.db (the default: nothing to set)
 #   sqlserver  SQL Server on a company server (the kind of database you open in SSMS)
 #   azure_sql  Azure SQL Database or Azure SQL Managed Instance
+#   postgres   PostgreSQL (e.g. the postgres service in docker-compose.yml, or a company server)
 # DATABASE_URL, if set, overrides all of it with a full SQLAlchemy URL.
 # Connections to SQL Server are always encrypted, and the server's certificate is checked unless
 # DB_TRUST_SERVER_CERTIFICATE=yes. Passwords and secrets come only from .env (never committed) and are never printed.
-# Check a connection without changing anything: menu option 6 (check_connection below).
+# Check a connection without changing anything: menu option 8 (check_connection below).
 
 LOCAL_SQLITE_URL = "sqlite:///" + os.path.join(DATA_DIR, "atlas.db").replace("\\", "/")
 DEFAULT_DRIVER = "ODBC Driver 18 for SQL Server"
 DRIVER_DOWNLOAD = "https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server"
-TYPES = {"sqlite": "Local SQLite file", "sqlserver": "SQL Server", "azure_sql": "Azure SQL Database"}
+TYPES = {"sqlite": "Local SQLite file", "sqlserver": "SQL Server", "azure_sql": "Azure SQL Database",
+         "postgres": "PostgreSQL"}
 BOTH = ("sqlserver", "azure_sql")
 
 # DB_AUTH → (the same choice's name in SSMS's Authentication list, ODBC keywords, .env settings it needs, where it works).
@@ -81,6 +83,10 @@ def problems(s):
     for key, value in (("DB_SERVER", s.server), ("DB_NAME", s.database)):
         if not value:
             found.append(f"{key} is not set")
+    if s.port and not s.port.isdigit():
+        found.append(f"DB_PORT={s.port!r} is not a number")
+    if s.type == "postgres":
+        return found + _postgres_problems(s)
     if s.auth not in AUTH_MODES:
         return found + [f"DB_AUTH={s.auth!r} is not one of: {', '.join(AUTH_MODES)}"]
     label, _, needs, works_with = AUTH_MODES[s.auth]
@@ -92,9 +98,25 @@ def problems(s):
         found.append(f"DB_PASSWORD is set but DB_AUTH={s.auth} doesn't use one: remove it from .env")
     if s.type == "azure_sql" and s.trust_server_certificate:
         found.append("DB_TRUST_SERVER_CERTIFICATE=yes isn't needed for Azure SQL (its certificate is valid): remove it")
-    if s.port and not s.port.isdigit():
-        found.append(f"DB_PORT={s.port!r} is not a number")
     return found
+
+
+def _postgres_problems(s):
+    """PostgreSQL signs in with a user name and password (DB_AUTH is SQL Server's list: not used)."""
+    found = []
+    for key, value in (("DB_USER", s.user), ("DB_PASSWORD", s.password)):
+        if not value:
+            found.append(f"{key} is not set (PostgreSQL signs in with a user and password)")
+    return found
+
+
+def postgres_url(s):
+    """The SQLAlchemy URL for PostgreSQL through psycopg 3 (includes the password: never print it)."""
+    port = None
+    if s.port:
+        port = int(s.port)
+    return URL.create("postgresql+psycopg", username=s.user, password=s.password, host=s.server, port=port,
+                      database=s.database, query={"connect_timeout": str(s.timeout)})
 
 
 def _odbc_value(value):
@@ -141,6 +163,8 @@ def database_url(s):
         return s.url
     if s.type == "sqlite":
         return LOCAL_SQLITE_URL
+    if s.type == "postgres":
+        return postgres_url(s)
     return URL.create("mssql+pyodbc", query={"odbc_connect": odbc_connection_string(s)})
 
 
@@ -156,6 +180,9 @@ def engine_options(url, s=None):
                 timeout = s.timeout
             options.update(fast_executemany=True, connect_args={"timeout": timeout})
         return options
+    if str(url).startswith("postgresql"):
+        # pool_pre_ping: a server restarted (or a laptop woken from sleep) leaves dead connections in the pool
+        return {"pool_pre_ping": True, "pool_recycle": 1800}
     return {}
 
 
@@ -170,6 +197,11 @@ def make_engine(url=None, settings=None):
             import pyodbc  # noqa: F401
         except ImportError:
             raise RuntimeError("SQL Server needs the pyodbc package: pip install -r requirements-sqlserver.txt") from None
+    if str(url).startswith("postgresql"):
+        try:
+            import psycopg  # noqa: F401
+        except ImportError:
+            raise RuntimeError("PostgreSQL needs the psycopg package: pip install -r requirements-postgres.txt") from None
     engine = create_engine(url, **engine_options(url, s))
     if str(url).startswith("sqlite"):
         event.listen(engine, "connect", _sqlite_settings)
@@ -201,20 +233,42 @@ def describe(s=None):
         return "DATABASE_URL " + re.sub(r"(?i)((?:pwd|password)(?:=|%3D))[^;&]*", r"\1***", shown)
     if s.type == "sqlite":
         return f"{TYPES['sqlite']} {LOCAL_SQLITE_URL[len('sqlite:///'):]}"
+    port = ""
+    if s.port:
+        port = f":{s.port}"
+    if s.type == "postgres":
+        return f"{TYPES['postgres']} {s.server}{port} / {s.database} (as {s.user})"
     label = s.auth
     if s.auth in AUTH_MODES:
         label = AUTH_MODES[s.auth][0]
     who = ""
     if s.user and s.auth != "windows":  # Windows sign-in uses the logged-in account, not DB_USER
         who = f" as {s.user}"
-    port = ""
-    if s.port:
-        port = f":{s.port}"
     return f"{TYPES.get(s.type, s.type)} {s.server}{port} / {s.database} ({label}{who})"
 
 
+def _postgres_ready(conn):
+    """The PostgreSQL part of the connection check: who, which server, the encoding, and whether Atlas can create its
+    tables in the public schema (it creates and replaces its own tables)."""
+    version, name, login, encoding, can_create = conn.execute(text(
+        "SELECT version(), current_database(), current_user, pg_encoding_to_char(encoding), "
+        "has_schema_privilege('public', 'CREATE') FROM pg_database WHERE datname = current_database()")).one()
+    print(f"  [ok] Connected to {name} as {login}: {version.split(',')[0]}")
+    if encoding != "UTF8":
+        print(f"  [!] Encoding {encoding}: names with characters outside it could fail to save. Create the database "
+              "with ENCODING 'UTF8' (the postgres image's default).")
+    else:
+        print("  [ok] Encoding UTF8")
+    if not can_create:
+        print("  [x] This user can't create tables in the public schema. Atlas creates and replaces its own tables: "
+              "make the user the database's owner (or GRANT CREATE ON SCHEMA public).")
+        return False
+    print("  [ok] Can create, read and write tables")
+    return True
+
+
 def check_connection(settings=None):
-    """Menu option 6: check the settings, the driver and the connection, and report the database's collation,
+    """Menu option 8: check the settings, the driver and the connection, and report the database's collation,
     permissions and which Atlas tables exist. Changes nothing. Returns True if Atlas can use the database."""
     from . import metadata
     s = settings or DatabaseSettings.from_env()
@@ -227,6 +281,13 @@ def check_connection(settings=None):
         return False
     url = database_url(s)
     mssql = str(url).startswith("mssql")
+    postgres = str(url).startswith("postgresql")
+    if postgres:
+        try:
+            import psycopg  # noqa: F401
+        except ImportError:
+            print("  [x] The psycopg package isn't installed: pip install -r requirements-postgres.txt")
+            return False
     if mssql:
         try:
             import pyodbc
@@ -261,6 +322,9 @@ def check_connection(settings=None):
                           "db_ddladmin, db_datareader and db_datawriter (see README, 'Company database').")
                     return False
                 print("  [ok] Can create, read and write tables")
+            elif postgres:
+                if not _postgres_ready(conn):
+                    return False
             else:
                 conn.execute(text("SELECT 1"))
                 print("  [ok] Connected")

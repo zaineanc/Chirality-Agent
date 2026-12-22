@@ -52,7 +52,7 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
 
   return (
     <div style={s.panel}>
-      {statusError && <div style={{ ...ui.alert, marginTop: 0 }}>Backend unreachable ({statusError}). Run menu 2, then refresh.</div>}
+      {statusError && <div style={{ ...ui.alert, marginTop: 0 }}>Backend unreachable ({statusError}). Run menu 1, then refresh.</div>}
       <div style={s.figures}>
         <Figure label="Data" value={dataValue} note={dataNote} dot={dataDot} />
         <Figure label="Operators" value={operatorsValue} />

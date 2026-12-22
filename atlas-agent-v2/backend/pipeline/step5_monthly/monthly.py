@@ -13,10 +13,11 @@ from ...core.provinces import PROVINCES, code_province
 from ...core import geo
 from ..step4_summaries.operator_summary import (EXPORT_DIR, VOLUME_METRICS, EMISSION_METRICS, BBL_PER_M3, BOE_PER_10E3M3_GAS,
                                target_summaries, summary_csv)
+from ..step_log import say
 
 # Monthly series for each target operator, for time-series analysis: one row per month and province, from the
 # stored data. Stored as the gold table target_monthly at the end of every update (for the target list at that
-# time) and copied to an external database by menu 8/9; the CSV exports (menu 5, web panel) compute it afresh, so
+# time) and copied to an external database by menu 6 / 7; the CSV exports (menu 5, web panel) compute it afresh, so
 # they follow the current target list. A target covers its whole company group (as in the report and the company summary), merged companies pro forma.
 #   province "All" = the group's total; "AB" / "SK" / "BC" = each province the group reports volumes in.
 #   Volumes use the same definitions as the summaries and the report (VOLUME_METRICS, EMISSION_METRICS).
@@ -544,12 +545,12 @@ def build_target_monthly(targets=None):
     with engine.begin() as conn:
         conn.execute(delete(loads).where(loads.c.source == "target_monthly"))
         conn.execute(insert(loads), [{"source": "target_monthly", "unit": "table", "rows": count, "loaded_at": built_at}])
-    print(f"[monthly] Saved {count:,} rows for {df.target_name.nunique()} targets in target_monthly")
+    say("target_monthly", f"built, {count:,} rows for {df.target_name.nunique()} targets")
     return count
 
 
 def stored_monthly():
-    """The target_monthly table as the last update (or menu 8) built it."""
+    """The target_monthly table as the last update (or menu 6) built it."""
     with get_engine().connect() as conn:
         return pd.read_sql(select(target_monthly).order_by(target_monthly.c.target_name, target_monthly.c.month,
                                                            target_monthly.c.province), conn)
@@ -570,7 +571,7 @@ def export_settings(env=None):
 
 def check_export_settings(settings=None):
     """(settings, url) of the external database, or AtlasError E401 naming the .env setting to fix. Opens no
-    connection (menu 9 checks this before its update)."""
+    connection (menu 7 checks this before its update)."""
     from ...core.alerts import AtlasError
     from ...db.connection import make_engine, database_url, problems
     s = settings or export_settings()
@@ -590,7 +591,7 @@ def check_export_settings(settings=None):
 
 
 def export_monthly_to_db(settings=None, rebuild=True):
-    """Menu 8 (and the end of menu 9): write the target list's monthly series to the external database in .env
+    """Menu 6 (and the end of menu 7): write the target list's monthly series to the external database in .env
     (EXPORT_DB_*), replacing its target_monthly table in one transaction (only that table is touched). `rebuild`:
     recompute it for the current target list first (and store it in Atlas's own database too). Returns the rows
     written."""

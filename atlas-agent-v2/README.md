@@ -7,22 +7,22 @@ queries. (The LLM operator report and the FAISS vector search were removed on 20
 
 ## Menu (`python main.py`)
 
-Each choice says what it will do and asks `Continue? [y/n]` (pipe it: `printf '7\ny\n' | python main.py`). Actions that
-change data take a shared lock (`data/atlas.lock`): one at a time across the terminal and the app. Options 1 and 4 (the
-report) are gone; the rest keep their numbers.
+Each choice says what it will do and asks `Continue? [y/n]` (pipe it: `printf '9\ny\n' | python main.py`). Actions that
+change data take a shared lock (`data/atlas.lock`): one at a time across the terminal and the app. Numbered 1-10 in four groups (App, Data, Export
+database, Database); `q` quits.
 
 | # | Does |
 |---|---|
-| 2 | The app at http://localhost:8000 (rebuilds `frontend/build` when the code changed) |
-| 3 | Update every data source (~5 min routinely, roughly 30+ min the first time). The log outlines the steps, prints each one's start and finish ("[n/N] ...: finished in m:ss"), and ends at "==== Update finished ... ====" |
+| 1 | The app at http://localhost:8000 (rebuilds `frontend/build` when the code changed) |
+| 2 | Developer mode: backend :8000 with reload + React dev server :3000 |
+| 3 | Update every data source (~5 min routinely, roughly 30+ min the first time). The log outlines the steps; each step opens with "---- [n/N] label ----", every line inside it starts with the source's or step's name ("  bcer: updated, 1,234 rows, 31 s"), and it ends with "[n/N] label: done in m:ss". The run ends at "==== Update finished ... ====" |
+| 4 | Update only the sources that failed or were never checked (not a source whose cleaning rules changed: use 3) |
 | 5 | CSV exports to `data/exports/`: summaries, the target-list cuts, monthly series, and the Exports page's files (the update builds those too) |
-| 6 | Check the database connection (changes nothing) |
-| 7 | List the tables: rows, last update, purpose |
-| 8 | Write each target's monthly series to the export database (`EXPORT_DB_*`) |
-| 9 | 3, then 8 |
-| 10 | Update only the sources that failed or were never checked (not a source whose cleaning rules changed: use 3) |
-| 11 | Developer mode: backend :8000 with reload + React dev server :3000 |
-| 14 | Database health: integrity, space, tables, Parquet files, stored months, company codes, summary totals, overdue sources (also the update's last step) |
+| 6 | Write each target's monthly series to the export database (`EXPORT_DB_*`) |
+| 7 | 3, then 6 |
+| 8 | Check the database connection (changes nothing) |
+| 9 | List the tables: rows, last update, purpose |
+| 10 | Database health: integrity, space, tables, Parquet files, stored months, company codes, summary totals, overdue sources (also the update's last step) |
 
 ## The app
 
@@ -65,7 +65,7 @@ failure's code and offers to email that error report (error details only, no tar
 | E201 | Quality checks failed: new data not used | If it repeats, the source changed its files |
 | E202 | File format changed | Needs a code fix |
 | E301 | Database busy | Close the other program using it |
-| E302 | Database error (also a failed health check) | Check the file and free disk (menu 6, 14) |
+| E302 | Database error (also a failed health check) | Check the file and free disk (menu 8, 10) |
 | E303 | File or disk error | Free disk; close programs holding data files |
 | E401 | Setting missing | Add it to `.env` |
 | E601 | Email not sent | Check `SENDER_EMAIL` / `GMAIL_APP_PASSWORD` |
@@ -103,7 +103,7 @@ members (ratios never averaged). Monthly series per target: `target_monthly` and
 
 ## Storage
 
-- **SQLite** `data/atlas.db` (WAL), tables defined in `backend/db/` by layer.
+- **SQLite** `data/atlas.db` (WAL), tables defined in `backend/db/` by layer; or PostgreSQL (below).
 - **Parquet** `data/lake/`: `well_production` and `facility_volumes`, one file per table × province × month, read with
   DuckDB. Only through `backend/db/volume_store.py`. `LAKE_DIR` moves the folder.
 - **Map cache** `data/cache/map.pkl` + `.npy`, built by the update.
@@ -116,6 +116,22 @@ members (ratios never averaged). Monthly series per target: `target_monthly` and
   `dead_letter_decisions`). Who reviews what: `backend/sharing/roles.py` (admin, intermediary, reviewer, member).
 - **Beside the database too:** `dashboards.json` (each account's Benchmarks dashboard) and `logos/` (operator logos
   with `index.json`).
+
+### PostgreSQL
+
+The tables move to PostgreSQL; the volumes stay Parquet files in `data/lake` (PostgreSQL reads them as SQLite does).
+Install `requirements-postgres.txt` (the Docker image has it). On a server, the `postgres` service in
+`docker-compose.yml` is the database (`deploy/README.md`); anywhere else, an empty UTF-8 database whose owner is
+Atlas's user. Then:
+
+1. `.env`: `DB_TYPE=postgres`, `DB_SERVER`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` (and `DB_PORT` if not 5432).
+2. Menu **8** checks the connection, the encoding and that the user can create tables (changes nothing).
+3. `python -m backend.db.copy_database` copies every table from `data/atlas.db` (asks first; each table replaced in
+   its own transaction and its row count checked; rerun safely; takes the run lock). Or skip it and run menu **3**.
+4. Start Atlas. Remove the `DB_` lines to go back to SQLite (the file is untouched by the copy).
+
+`tests/test_postgres.py` runs against a real server when `ATLAS_TEST_POSTGRES_URL` names one (CI's PostgreSQL job does);
+that database is emptied.
 
 ### Company database (SQL Server / Azure SQL)
 
@@ -131,7 +147,7 @@ ALTER ROLE db_datawriter ADD MEMBER [you@chiralityresearch.com];
 
 Then in `.env`: `DB_TYPE` (`sqlserver` / `azure_sql`), `DB_SERVER`, `DB_NAME`, `DB_AUTH` (SSMS's choices: `sql`,
 `windows`, `entra_mfa`, `entra_integrated`, `entra_managed_identity`, `entra_service_principal`), and `DB_USER` /
-`DB_PASSWORD` only if needed (prefer Entra: no password stored). Run menu **6**, then **3** (it loads the
+`DB_PASSWORD` only if needed (prefer Entra: no password stored). Run menu **8**, then **3** (it loads the
 volumes into the server). Connections are encrypted and certificates checked. Only tables move: bronze files, logs, exports, `business_context/` and `reference/` stay local; `operator_numbers` restart unless copied. Remove
 the `DB_` lines to go back to SQLite.
 
@@ -139,7 +155,7 @@ the `DB_` lines to go back to SQLite.
 
 `python -m pytest tests` (one file per area; fixtures in `conftest.py`, made-up data in `helpers.py`). Tests never send
 email or write to `data/` / `business_context/` (they check), so never run them during an update.
-Tests use made-up data only; the checks on the real data are in the health check (menu 14). Checks on a **copy** of the
+Tests use made-up data only; the checks on the real data are in the health check (menu 10). Checks on a **copy** of the
 database (`DATABASE_URL=sqlite:///<copy>/atlas.db`, ports 3001 / 8001) fail one test by design: the export-database test. Frontend: `CI=true npx react-scripts build` with no warnings.
 
 ## Layout
@@ -147,7 +163,7 @@ database (`DATABASE_URL=sqlite:///<copy>/atlas.db`, ports 3001 / 8001) fail one 
 ```
 main.py                 the menu
 backend/core/           config, provinces, metrics (boe and every volume metric), geo, alerts, run lock, targets
-backend/db/             tables by layer, connection, migrate, catalog (menu 7), volume_store, health (menu 14)
+backend/db/             tables by layer, connection, migrate, catalog (menu 9), volume_store, health (menu 10)
 backend/pipeline/       the update: step1_sources/ … step6_exports/, common/ (the source contract), update_log
 backend/app/            server, routes/, pages/ (the computations behind each page), jobs, launcher
 frontend/src/           React: pages/, components/ by feature, api/client.js, constants/, styles/ (tokens.css, theme.js)

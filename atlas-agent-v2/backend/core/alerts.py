@@ -24,7 +24,7 @@ CODES = {
     "E202": ("The file's format changed", "Atlas couldn't read the file (columns, layout or zip). Needs a code fix."),
     "E301": ("Database busy", "Another program was writing to the database at the same time (Atlas itself runs one "
                               "action at a time). Close it and try again."),
-    "E302": ("Database error", "Check the database file and the free disk space (menu 6 checks the connection)."),
+    "E302": ("Database error", "Check the database file and the free disk space (menu 8 checks the connection)."),
     "E303": ("File or disk error", "Check the free disk space and that no other program has the data files open."),
     "E401": ("A setting is missing", "Add the setting named in the message to .env (see .env.example)."),
     "E601": ("The email could not be sent", "Check SENDER_EMAIL and GMAIL_APP_PASSWORD in .env."),
@@ -82,7 +82,7 @@ class Failure:
     at: str
 
     def line(self):
-        return f"[{self.code}] {self.source}: {self.title}. {self.message}"
+        return f"{self.source}: FAILED [{self.code}] {self.title}. {self.message}"  # the update log's layout
 
 
 _failures = []

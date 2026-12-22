@@ -1,6 +1,7 @@
 # Atlas on a web server: the app container and Caddy in front of it for HTTPS (a certificate from Let's Encrypt for
 # ATLAS_DOMAIN). Settings come from .env next to this file (the same file as for local use). See deploy/README.md.
-#   docker compose up -d --build
+#   docker compose up -d --build                        # the tables in SQLite (data/atlas.db)
+#   docker compose --profile postgres up -d --build     # the tables in the postgres service (DB_TYPE=postgres in .env)
 services:
   atlas:
     build: .
@@ -11,6 +12,29 @@ services:
       - ./business_context:/app/business_context:ro      # confidential: company profile, target list, demo accounts
     expose:
       - "8000"                                          # reached only through Caddy, never straight from the internet
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false                                 # only when the postgres profile is on
+    restart: unless-stopped
+
+  # PostgreSQL for the tables (the volumes stay Parquet files in data/lake). Off unless the postgres profile is on.
+  # Reached only by the app over compose's own network: no port is published. Backups: deploy/backup.sh (pg_dump).
+  postgres:
+    image: postgres:17
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_DB: ${DB_NAME:-atlas}
+      POSTGRES_USER: ${DB_USER:-atlas}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}                # set in .env; the server won't start without one
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    shm_size: 256mb                                     # Docker's default 64 MB is too small for large sorts
     restart: unless-stopped
 
   caddy:
@@ -34,3 +58,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  pgdata:                                               # the PostgreSQL database files

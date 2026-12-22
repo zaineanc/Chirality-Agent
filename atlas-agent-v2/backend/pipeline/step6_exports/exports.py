@@ -16,6 +16,7 @@ from ..step5_monthly import monthly as M
 from . import completions as C
 from . import linked as L
 from ...db.tables_well_detail import FILED, BC_FILED, column_name
+from ..step_log import say
 
 # The Exports page's files, built ready to download at the end of every update (and by menu 5), so a download only
 # streams a file: no query runs when someone clicks. Each export is one table at one grain, keys first, written gzipped to
@@ -527,7 +528,7 @@ def _parquet(export, df, folder):
     try:
         _write_parquet(df, path)
     except Exception as e:
-        print(f"[exports] {export.key}: Parquet failed, CSV only: {e}")
+        say("exports", f"{export.key}: Parquet failed, CSV only: {e}")
         if os.path.exists(path):
             os.remove(path)
         return None
@@ -548,7 +549,7 @@ def build_exports(folder=None, keys=None):
         try:
             df = export.build()
         except Exception as e:
-            print(f"[exports] {export.key} failed, keeping the previous file: {e}")
+            say("exports", f"{export.key}: FAILED, kept the previous file: {e}")
             continue
         if df is None or df.empty:
             # nothing to export now: drop it from the index and remove its old files, so no link serves stale data
@@ -568,7 +569,8 @@ def build_exports(folder=None, keys=None):
             "columns": [{"name": c, "about": export.columns.get(c, COLUMN_DOCS.get(c, ""))} for c in df.columns]}
         if parquet_bytes:
             index["exports"][export.key]["parquet_bytes"] = parquet_bytes
-        print(f"[exports] {export.key}: {len(df):,} rows, {os.path.getsize(target) / 1e6:.1f} MB in {time.time() - started:.0f} s")
+        say("exports", f"{export.key}: built, {len(df):,} rows, {os.path.getsize(target) / 1e6:.1f} MB, "
+                       f"{time.time() - started:.0f} s")
     index["built_at"] = built_at
     index["data_through"] = _data_through()
     with open(path + ".tmp", "w", encoding="utf-8") as fh:

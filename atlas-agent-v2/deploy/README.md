@@ -1,7 +1,7 @@
 # Deploying Atlas with Docker
 
 One Linux server runs two containers: **Atlas** (the FastAPI backend serving the built React pages and the API, as menu
-2 does) and **Caddy** in front of it for HTTPS. All data stays on the server's disk in `data/`; nothing confidential is
+1 does) and **Caddy** in front of it for HTTPS. All data stays on the server's disk in `data/`; nothing confidential is
 in the image.
 
 ```
@@ -17,7 +17,8 @@ replaces the password.
 
 ## 1. The server
 
-- Linux (Ubuntu 24.04), **8 GB RAM**, a **50 GB** data disk, in a Canadian region (e.g. an Azure VM in Canada Central).
+- Any Linux machine (e.g. Ubuntu 24.04) with **8 GB RAM** and **50 GB** free for `data/`: a company server, a laptop
+  that stays on, or a cloud VM in a Canadian region.
 - Docker Engine with the compose plugin (Docker's own install guide for Ubuntu).
 - A domain name pointing at the server, and ports **80** and **443** open (Caddy needs both for the certificate).
   Everything else closed; SSH from known addresses only.
@@ -49,6 +50,21 @@ docker compose logs -f atlas     # the first start warms the map cache: a few mi
 
 Open `https://<ATLAS_DOMAIN>`: the browser asks for the site password, then Atlas's front page.
 
+### With PostgreSQL (optional)
+
+The tables in a `postgres` container instead of `data/atlas.db`; the volumes stay in `data/lake`. Needs Docker Compose
+2.20 or newer. In `.env`: `DB_TYPE=postgres`, `DB_SERVER=postgres`, `DB_NAME=atlas`, `DB_USER=atlas` and a long random
+`DB_PASSWORD` (the container creates that database and user on its first start). Then:
+
+```bash
+docker compose --profile postgres up -d --build
+docker compose exec atlas sh -c "printf '8\ny\n' | python main.py"           # the connection check
+docker compose exec atlas python -m backend.db.copy_database --yes            # the tables from data/atlas.db, if it exists
+```
+
+Without an `atlas.db` to copy, step 4's update fills the tables. The database lives in the `pgdata` volume; no port is
+published, so only the app reaches it. Every later `docker compose` command takes `--profile postgres` too.
+
 ## 4. Data
 
 - No data yet: `docker compose exec atlas sh -c "printf '3\ny\n' | python main.py"` (roughly 30+ min the first time). It is finished at the `==== Update finished ... ====` line.
@@ -56,10 +72,11 @@ Open `https://<ATLAS_DOMAIN>`: the browser asks for the site password, then Atla
 
 ## 5. Backups
 
-Schedule `deploy/backup.sh` nightly with cron: an online copy of the database plus the volumes, uploads and raw files
-in one dated archive in `backups/` (the last 7 kept). **Copy `backups/` off the server** (e.g. `azcopy sync` to Azure
-Blob Storage in Canada East). Restore once to check it: stop Atlas, unpack an archive into `data/` (rename
-`atlas_backup.db` to `atlas.db`), start Atlas.
+Schedule `deploy/backup.sh` nightly with cron: an online copy of the database (a `pg_dump` when the postgres service
+runs) plus the volumes, uploads and raw files in one dated archive in `backups/` (the last 7 kept). **Copy `backups/` off the machine** (another server, a NAS or an
+external drive, e.g. with `rsync`; cloud storage in Canada if one is used). Restore once to check it: stop Atlas, unpack an archive into `data/` (rename
+`atlas_backup.db` to `atlas.db`; with PostgreSQL, `pg_restore` the `atlas_backup.dump` as the script's header shows),
+start Atlas.
 
 ## 6. Updating the code
 

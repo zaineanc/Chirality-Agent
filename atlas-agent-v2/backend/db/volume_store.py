@@ -2,13 +2,14 @@
 (`well_production`, ~11.5M rows) and the per-facility monthly volumes (`facility_volumes`, ~5M rows).
 
 Two stores behind one interface:
-- **parquet** (SQLite installs): one Parquet file per table × province × month in a lake folder,
+- **parquet** (SQLite and PostgreSQL installs): one Parquet file per table × province × month in a lake folder,
   `<lake>/<table>/province=<XX>/<month>.parquet`, every column in each file, rows sorted by the table's primary key,
   read with DuckDB. About a sixth of the space the tables took in SQLite, and bulk reads ~3× faster (measured on a copy
   of the real database, 2026-11-05).
 - **database** (SQL Server / Azure SQL, or `VOLUME_STORE=database`): the tables in the database, through SQLAlchemy.
 
-Which one (`store_kind`): `.env` VOLUME_STORE if set; SQL Server / Azure SQL → database; SQLite → parquet when the
+Which one (`store_kind`): `.env` VOLUME_STORE if set; SQL Server / Azure SQL → database; PostgreSQL → parquet (the
+lake stays where it is when the rest moves: `copy_database.py`); SQLite → parquet when the
 database holds no rows in either table (every install since 2026-11-05), otherwise database (an older install keeps
 working on SQLite; the menu that moved it to Parquet was removed on 2026-12-22). Where the lake is (`lake_dir`):
 LAKE_DIR if set, else beside the SQLite file (`data/lake` for Atlas's own database, its own folder for a copy or a test
@@ -45,9 +46,12 @@ _kinds, _lock, _duck = {}, threading.Lock(), {}
 # ── Which store, and where the lake is ──────────────────────────────────────────────────────────────────────────
 
 def kind_for_url(url):
-    """The store a database URL always uses ("database" for SQL Server / Azure SQL), or None when it depends."""
+    """The store a database URL always uses ("database" for SQL Server / Azure SQL, "parquet" for PostgreSQL), or None
+    when it depends."""
     if str(url).startswith("mssql"):
         return "database"
+    if str(url).startswith("postgresql"):
+        return "parquet"
     return None
 
 
@@ -73,7 +77,7 @@ def store_kind(engine):
         return setting
     fixed = kind_for_url(engine.url)
     if not fixed and engine.dialect.name != "sqlite":
-        fixed = "database"  # only SQLite can keep the volumes in Parquet files
+        fixed = "database"  # any other database keeps them in its tables
     if fixed:
         return fixed
     from .metadata import metadata

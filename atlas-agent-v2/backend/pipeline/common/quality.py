@@ -2,6 +2,7 @@ from collections import namedtuple
 from datetime import datetime
 from sqlalchemy import insert
 from ...db import get_engine, quality_checks
+from ..step_log import say
 
 # Quality checks on a source's silver tables, run on every build. Every result is recorded in quality_checks;
 # a "fail" stops the build, so the previous silver data is kept; a "warn" is printed and recorded only.
@@ -75,10 +76,10 @@ def record(source, checks):
                                                    "status": c.status, "value": str(c.value)[:100],
                                                    "detail": str(c.detail)[:300]} for c in checks])
     counts = {s: sum(c.status == s for c in checks) for s in ("pass", "warn", "fail")}
-    print(f"[{source}] quality: {counts['pass']} passed, {counts['warn']} warnings, {counts['fail']} failed")
+    say(source, f"checks {counts['pass']} passed, {counts['warn']} warned, {counts['fail']} failed")
     for c in checks:
         if c.status != "pass":
-            print(f"[{source}]   {c.status}: {c.name} = {c.value} ({c.detail})")
+            say(source, f"  {c.status}  {c.name} = {c.value} ({c.detail})")
     failed = [c.name for c in checks if c.status == "fail"]
     if failed:
         raise QualityError(f"quality checks failed: {', '.join(failed)}")

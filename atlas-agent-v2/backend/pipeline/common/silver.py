@@ -5,6 +5,7 @@ from sqlalchemy import select, delete, insert, inspect
 from ...db import get_engine, loads, company_links, data_columns, unique_rows, dead_queue
 from ...db.rows import split_unique
 from ...db import volume_store as VS
+from ..step_log import say
 
 # Silver: one cleaned table per source, replaced whole in one transaction together with the source's company
 # links and its `loads` record (fingerprint = the bronze files + rules it was built from). Shared cleaning
@@ -79,7 +80,7 @@ def replace(source, tables, links, fingerprint, provinces=None, dead=None):
             if _columns_changed(conn, table):
                 if scoped:
                     raise ValueError(f"{table.name} columns changed: rebuild every source that writes it")
-                print(f"[{source}] {table.name}: columns changed in backend/db, recreating the table")
+                say(source, f"{table.name}: columns changed in backend/db, recreating the table")
                 table.drop(conn)
                 table.create(conn)
             if len(df):

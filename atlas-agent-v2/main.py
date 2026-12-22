@@ -6,33 +6,57 @@ sys.path.insert(0, PROJECT_ROOT)
 os.chdir(PROJECT_ROOT)
 
 # Each option: (its line in the menu, a short note shown before asking to confirm). Option 3's name is the one other
-# messages point to ("run 'Update data sources' (menu 3)"). Options 1 and 4 (the LLM report) were removed on 2026-11-30,
-# 12 and 13 (moving the volumes between the database and Parquet files) on 2026-12-22; the others keep their numbers,
-# which the docs and the app refer to.
+# messages point to ("run 'Update data sources' (menu 3)"). Numbered 1-10 in the menu's groups since 2026-12-22 (3 and
+# 5 kept their numbers).
 OPTIONS = {
-    "2": ("Open Atlas (localhost:8000)", "Builds the app if its code changed (~1 min). Ctrl+C stops it."),
+    "1": ("Open Atlas (localhost:8000)", "Builds the app if its code changed (~1 min). Ctrl+C stops it."),
+    "2": ("Developer mode (:8000 + :3000)", "Backend with reload and React's dev server. Ctrl+C stops them."),
     "3": ("Update data sources", "~5 min (~30 the first time)."),
+    "4": ("Update failed / unchecked sources", "Only the sources that failed or were never checked."),
     "5": ("Export CSVs (data/exports/)", "Summaries, target list and monthly series. The database isn't changed."),
-    "6": ("Check the database connection", "Read only."),
-    "7": ("List the tables", "Read only."),
-    "8": ("Monthly series to the export database", "Replaces target_monthly there (EXPORT_DB_* in .env)."),
-    "9": ("Update data, then monthly series to the export database", "~5 min, then replaces target_monthly there."),
-    "10": ("Update failed / unchecked sources", "Only the sources that failed or were never checked."),
-    "11": ("Developer mode (:8000 + :3000)", "Backend with reload and React's dev server. Ctrl+C stops them."),
-    "14": ("Database health check", "Read only."),
+    "6": ("Monthly series to the export database", "Replaces target_monthly there (EXPORT_DB_* in .env)."),
+    "7": ("Update data, then monthly series to the export database", "~5 min, then replaces target_monthly there."),
+    "8": ("Check the database connection", "Read only."),
+    "9": ("List the tables", "Read only."),
+    "10": ("Database health check", "Read only."),
 }
-# the numbers right-aligned, so the options line up past 9
-MENU = "\nAtlas by Chirality\n" + "".join(f"  {k:>2}  {label}\n" for k, (label, _) in OPTIONS.items())
+GROUPS = [("App", ["1", "2"]), ("Data", ["3", "4", "5"]), ("Export database", ["6", "7"]),
+          ("Database", ["8", "9", "10"])]
+QUIT = "q"
+
+
+def menu_text():
+    lines = ["", "Atlas by Chirality"]
+    for title, keys in GROUPS:
+        lines.append(f"  {title}")
+        lines += [f"    {k:>2}  {OPTIONS[k][0]}" for k in keys]  # right-aligned, so 10 lines up with 1-9
+    lines.append(f"    {QUIT:>2}  Quit")
+    return "\n".join(lines) + "\n"
 
 
 # Options that change the data: they hold the shared run lock (backend/core/run_lock.py), so only one runs at a time
 # across this terminal and the web panel
-LOCKED = {"3", "8", "9", "10"}
+LOCKED = {"3", "4", "6", "7"}
 
 # Menu actions whose failures are summarized at the end, with the option to email the error report
-RUN_LABELS = {"3": "update (menu 3)", "5": "export (menu 5)",
-              "8": "monthly to export database (menu 8)", "9": "update + monthly to export database (menu 9)",
-              "10": "update of failed and unchecked sources (menu 10)"}
+RUN_LABELS = {"3": "update (menu 3)", "4": "update of failed and unchecked sources (menu 4)",
+              "5": "export (menu 5)", "6": "monthly to export database (menu 6)",
+              "7": "update + monthly to export database (menu 7)"}
+
+
+def choose(ask=None):
+    """The option typed, asked again until it is one of the menu's; None to quit (q, or no more input)."""
+    ask = ask or input
+    while True:
+        try:
+            choice = ask("What would you like to do? ").strip().lower()
+        except EOFError:
+            return None
+        if choice == QUIT:
+            return None
+        if choice in OPTIONS:
+            return choice
+        print(f"Type a number from the menu, or {QUIT} to quit.")
 
 
 def confirm(choice, ask=None):
@@ -55,12 +79,9 @@ def confirm(choice, ask=None):
 
 
 def main():
-    print(MENU)
-    choice = input("What would you like to do? ").strip()
-    if choice not in OPTIONS:
-        print("Not a valid input.")
-        return
-    if not confirm(choice):
+    print(menu_text())
+    choice = choose()
+    if choice is None or not confirm(choice):
         return
     lock = None
     if choice in LOCKED:
@@ -89,15 +110,25 @@ def main():
 def run(choice):
     # Imports are inside each branch, so each option loads only what it needs
     match choice:
-        case "2":
+        case "1":
             from backend.app.launcher import start_app
             start_app()
-        case "11":
+        case "2":
             from backend.app.launcher import startup_frontend_and_backend
             startup_frontend_and_backend()
         case "3":
             from backend.pipeline.run_update import update_all_sources
             update_all_sources()
+        case "4":
+            from backend.pipeline import update_log
+            from backend.db import get_engine
+            sources = update_log.retry_sources(get_engine())
+            if not sources:
+                print("Nothing to update: no source failed in its last update and every source has been checked.")
+                return
+            print("Updating: " + ", ".join(update_log.LABELS[k] for k in sources))
+            from backend.pipeline.run_update import update_all_sources
+            update_all_sources(sources)
         case "5":
             from backend.pipeline.step4_summaries.operator_summary import export_csv, export_target_csv
             from backend.pipeline.step5_monthly.monthly import export_monthly, export_operator_monthly
@@ -122,31 +153,21 @@ def run(choice):
                 print(f"The Exports page's files: {LATEST_DIR}")
                 steps.advance()
         case "6":
-            from backend.db.connection import check_connection
-            check_connection()
-        case "7":
-            from backend.db.catalog import list_tables
-            list_tables()
-        case "8":
             from backend.pipeline.step5_monthly.monthly import export_monthly_to_db
             export_monthly_to_db()
-        case "9":
+        case "7":
             from backend.pipeline.step5_monthly.monthly import export_monthly_to_db, check_export_settings
             check_export_settings()  # first, so a wrong setting doesn't cost a whole update
             from backend.pipeline.run_update import update_all_sources
             update_all_sources()
             export_monthly_to_db(rebuild=False)  # the update just stored it
+        case "8":
+            from backend.db.connection import check_connection
+            check_connection()
+        case "9":
+            from backend.db.catalog import list_tables
+            list_tables()
         case "10":
-            from backend.pipeline import update_log
-            from backend.db import get_engine
-            sources = update_log.retry_sources(get_engine())
-            if not sources:
-                print("Nothing to update: no source failed in its last update and every source has been checked.")
-                return
-            print("Updating: " + ", ".join(update_log.LABELS[k] for k in sources))
-            from backend.pipeline.run_update import update_all_sources
-            update_all_sources(sources)
-        case "14":
             from backend.db.health import print_health
             print_health()
         case _:

@@ -334,7 +334,7 @@ def test_monthly_series_stored_and_copied_to_an_export_database(temp_companies, 
     import pytest as _pytest
     from backend import db
     from backend.core.alerts import AtlasError
-    from backend.db.connection import DatabaseSettings, LOCAL_SQLITE_URL
+    from backend.db.connection import DatabaseSettings, make_engine
     from backend.pipeline.step5_monthly import monthly as M
     assert M.build_target_monthly(TARGETS) == len(M.compute_monthly(TARGETS))
     stored = M.stored_monthly()
@@ -365,7 +365,7 @@ def test_monthly_series_stored_and_copied_to_an_export_database(temp_companies, 
                               "DB_TYPE": "sqlserver"}).type == "azure_sql", "EXPORT_ names only"
     assert M.export_settings({"DB_TYPE": "sqlserver"}) is None
     for bad, message in ((None, "No export database"), (DatabaseSettings(type="sqlite"), "Atlas's own"),
-                         (DatabaseSettings(type="sqlserver"), "DB_SERVER"), (DatabaseSettings(url=LOCAL_SQLITE_URL), "own database")):
+                         (DatabaseSettings(type="sqlserver"), "DB_SERVER"), (DatabaseSettings(url=str(make_engine().url)), "own database")):  # Atlas's database, wherever it is
         monkeypatch.setattr(M, "export_settings", lambda: None)
         with _pytest.raises(AtlasError) as e:
             M.check_export_settings(bad)

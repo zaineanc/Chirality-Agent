@@ -111,7 +111,6 @@ def test_partial_update_logs_its_sources_and_retry_lists_failed_and_unchecked(te
     with temp_pipeline.begin() as conn:
         from backend import db
         conn.execute(db.update_log.delete().where(db.update_log.c.source == "sk_energy"))
-    assert U.retry_sources(temp_pipeline) == ["bcer", "sk_energy"], "failed, then never checked, in the update's order"
-    assert U.covered(["volumetric"]) == {"petrinex_volumetric", "petrinex_volumetric_sk"}
-    assert U.covered(["aer", "sk_energy"]) == {"aer_well_licences", "aer_incidents", "aer_inactive_wells", "sk_energy"}
+    assert U.retry_sources(temp_pipeline) == ["sk_energy", "bcer"], "the failed and the never checked, in the update's order"
+    assert U.covered(["petrinex_volumetric_sk", "sk_energy"]) == {"petrinex_volumetric_sk", "sk_energy"}
     assert U.covered(None) == {key for key, _, _ in U.SOURCES}

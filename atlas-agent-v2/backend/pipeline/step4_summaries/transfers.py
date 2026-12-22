@@ -3,6 +3,7 @@ from datetime import datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert
 from ...db import get_engine, loads, facility_operator_history, facility_transfers, companies, petrinex_ba
+from ..step_log import say
 
 # Facilities moving from one operator to another, per month, from Petrinex Facility Operator History. Many facilities
 # moving from one operator to another in the same month is a deal. Each move is labelled:
@@ -106,5 +107,5 @@ def build_transfers():
         conn.execute(insert(loads).values(source=SOURCE, unit="table", rows=len(records), fingerprint=None,
                                           loaded_at=datetime.now().isoformat(timespec="seconds")))
     deals = df[(df.kind != "internal") & (df.facilities >= DEAL_FACILITIES)]
-    print(f"[transfers] {len(df):,} operator moves, {len(deals):,} deals of {DEAL_FACILITIES}+ facilities")
+    say("transfers", f"built, {len(df):,} operator moves, {len(deals):,} deals of {DEAL_FACILITIES}+ facilities")
     return len(df)

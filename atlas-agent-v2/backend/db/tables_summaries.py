@@ -206,7 +206,7 @@ company_summary = Table(
 )
 
 # Each target's monthly series (gold, backend/pipeline/step5_monthly/monthly.py), rebuilt at the end of every update for the
-# target list at that time; menu 8/9 copy this table to an external database. One row per target × month ×
+# target list at that time; menu 6 / 7 copy this table to an external database. One row per target × month ×
 # province ("All", "AB", "SK", "BC"). Volumes as in VOLUME_METRICS / EMISSION_METRICS; releases are Alberta only (NULL on SK, BC).
 target_monthly = Table(
     "target_monthly", metadata,

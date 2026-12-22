@@ -1,4 +1,4 @@
-"""The database health check (backend/db/health.py), run after every update and by menu 14: integrity, space, journal,
+"""The database health check (backend/db/health.py), run after every update and by menu 10: integrity, space, journal,
 disk, missing / empty / leftover tables, tables that shrank since the last check, the Parquet lake, overdue sources."""
 import pytest
 from sqlalchemy import insert, delete, text, select
@@ -91,7 +91,7 @@ def test_little_free_disk_warns_then_fails(engine, monkeypatch):
 def test_summary_lines_lead_with_the_verdict(engine):
     from backend.db.health import check_database, summary_lines
     lines = summary_lines(check_database(engine, store=False))
-    assert lines[0].startswith("[health] Database")
+    assert lines[0].startswith("healthy")
     assert any("empty" in line for line in lines)
 
 

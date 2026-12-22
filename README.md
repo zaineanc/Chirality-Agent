@@ -58,7 +58,7 @@ Keep the sender and `ALERT_EMAIL` lines as given (the error report goes there); 
 ## 4. First data build
 
 ```bash
-printf '6\ny\n' | python main.py     # shows the local SQLite file; changes nothing
+printf '8\ny\n' | python main.py     # shows the local SQLite file; changes nothing
 printf '3\ny\n' | python main.py     # roughly 30+ min the first time; safe to stop and rerun
 ```
 
@@ -83,15 +83,17 @@ project README. A failed source keeps its previous data and is retried on the ne
 ## 5. Check and use
 
 - `python -m pytest tests`: all pass and 2 skip with the real target list (a few fail with only the example list).
-  Menu **14** checks the real data (stored months, company codes, summary totals). Never run tests during an update.
-- `python main.py` → **2** opens Atlas at http://localhost:8000 (**11** = developer mode on :3000).
-- Menu **5** builds the Exports page's files; **7** lists the tables.
+  Menu **10** checks the real data (stored months, company codes, summary totals). Never run tests during an update.
+- GitHub Actions (`.github/workflows/ci.yml`) runs the tests, the frontend build and (on `main`) the Docker build on
+  every push and pull request, with made-up data only.
+- `python main.py` → **1** opens Atlas at http://localhost:8000 (**2** = developer mode on :3000).
+- Menu **5** builds the Exports page's files; **9** lists the tables.
 - Once, for operator logos: `python -m backend.app.pages.logos` (fetches each listed company's site icon into
   `data/logos/`; without it names show initials).
-- Updates are manual: menu **3**, or **10** for failed / never-checked sources only. Petrinex and the AER's frac file
+- Updates are manual: menu **3**, or **4** for failed / never-checked sources only. Petrinex and the AER's frac file
   are monthly, BCER every few weeks: weekly is plenty.
-- After pulling new code that changes how a source is cleaned (its `rules_version`), run menu **3** (menu 10 skips
-  sources that already loaded), then restart menu **2** and reload the tab.
+- After pulling new code that changes how a source is cleaned (its `rules_version`), run menu **3** (menu 4 skips
+  sources that already loaded), then restart menu **1** and reload the tab.
 
 ## 6. Troubleshooting
 
@@ -104,7 +106,7 @@ project README. A failed source keeps its previous data and is retried on the ne
 | An update is slow on one source with the CPU idle | IPv6 not answering: make sure `ATLAS_IPV6` isn't 1. |
 | "database is locked" (`E301`) | Close the other program that has the database open. |
 | "map cache not saved" during an update | Atlas was running and holds the file; the map rebuilds it on its next start. |
-| A new tab, view or column is missing after pulling code | Run menu **3** if the data changed, restart menu **2**, reload the tab. |
+| A new tab, view or column is missing after pulling code | Run menu **3** if the data changed, restart menu **1**, reload the tab. |
 
 ## 7. Handover
 

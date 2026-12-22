@@ -599,7 +599,7 @@ def _save(cache):
                     pass
         return _mapped(rest)
     except Exception as e:
-        print(f"[map] cache not saved (built again next start): {e}")
+        print(f"  map_cache: not saved (built again next start): {e}")
         return cache
 
 

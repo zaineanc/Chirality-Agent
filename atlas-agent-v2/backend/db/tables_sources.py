@@ -524,7 +524,7 @@ land_sale_parcels = Table(
     Column("bonus", Float),                              # $ in all
     Column("per_ha", Float),                             # $ per hectare
     Column("buyer", String(300)),                        # the winning bidder(s) (often a land broker), shares when split
-    Column("rights", String(400)),                       # the zones the rights cover
+    Column("rights", Text),                              # the zones the rights cover (up to ~1,850 characters)
     Column("lands", Text),                               # AB its sections ("W4 R10 T008: 20, 29"); SK its area
     Column("geometry", Text),                            # JSON: a list of rings, each [[lon, lat], ...]
     Column("lat", Float),

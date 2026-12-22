@@ -564,11 +564,19 @@ def test_group_with_three_provinces(temp_companies):
     assert pd_isna(bc.releases) and pd_isna(sk.releases) and all_row.releases == 1
 
 
-def test_bcer_runs_before_the_sources_that_link_names():
-    """GHGRP and grants link names through ba_code_index, which includes BC volume names (BCER writes them)."""
+def test_sources_run_after_what_they_read():
+    """BCER before every source linking names through ba_code_index (it includes BC volume names, which BCER writes)
+    and before BC rights (drawn on BCER's well locations); GHGRP before grants; AER frac before its water sources. The
+    update log lists the sources in the same order."""
     from backend.pipeline.step1_sources import SOURCES
+    from backend.pipeline import update_log
     keys = [s.key for s in SOURCES]
-    assert keys.index("bcer") < keys.index("ghgrp") < keys.index("federal_grants")
+    for later in ("bcer_registers", "ghgrp", "federal_grants", "ab_rights", "sk_rights", "bc_rights"):
+        assert keys.index("bcer") < keys.index(later), later
+    assert keys.index("ghgrp") < keys.index("federal_grants")
+    assert keys.index("aer_frac") < keys.index("aer_frac_water")
+    logged = [k for k, _, _ in update_log.SOURCES]
+    assert [k for k in logged if k in keys] == keys
 
 
 def test_data_line_names_bc_months_and_warns_when_they_lag(monkeypatch):

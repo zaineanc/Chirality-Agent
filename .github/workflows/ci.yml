@@ -1,0 +1,126 @@
+# Atlas's checks on every push and pull request: the backend tests, the frontend build (its lint rules, no-ternary
+# among them, fail it), and on main the Docker image builds (never pushed from here). No secrets, no data: the tests use
+# made-up data only, the business context is the committed _example_ files, and the database is a throwaway file.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**/*.md", "docs/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# a newer push to the same branch cancels the run still going
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: atlas-agent-v2
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # a throwaway database outside data/: the tests' guard fails any test that writes into data/
+      DATABASE_URL: sqlite:///${{ github.workspace }}/ci-db/atlas.db
+      ATLAS_PROGRESS: "0"       # no terminal progress bars in the log
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"   # the Docker image's version (Dockerfile)
+          cache: pip
+          cache-dependency-path: |
+            atlas-agent-v2/requirements.txt
+            atlas-agent-v2/requirements-dev.txt
+      - name: Install
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Database folder
+        run: mkdir -p "${{ github.workspace }}/ci-db"
+      - name: Tests
+        run: python -m pytest tests -q
+
+  postgres:
+    name: PostgreSQL
+    # every Atlas table created on PostgreSQL, and the SQLite -> PostgreSQL copy (tests/test_postgres.py)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17       # docker-compose.yml's version
+        env:
+          POSTGRES_DB: atlas_test
+          POSTGRES_USER: atlas
+          POSTGRES_PASSWORD: atlas   # a throwaway server for this job only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U atlas -d atlas_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: sqlite:///${{ github.workspace }}/ci-db/atlas.db
+      ATLAS_TEST_POSTGRES_URL: postgresql+psycopg://atlas:atlas@localhost:5432/atlas_test
+      ATLAS_PROGRESS: "0"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            atlas-agent-v2/requirements.txt
+            atlas-agent-v2/requirements-dev.txt
+            atlas-agent-v2/requirements-postgres.txt
+      - name: Install
+        run: pip install -r requirements.txt -r requirements-dev.txt -r requirements-postgres.txt
+      - name: Database folder
+        run: mkdir -p "${{ github.workspace }}/ci-db"
+      - name: Tests
+        run: python -m pytest tests/test_postgres.py -q -rs
+
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: atlas-agent-v2/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"       # the Docker image's version (Dockerfile)
+          cache: npm
+          cache-dependency-path: atlas-agent-v2/frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Build (a lint warning fails it)
+        run: npm run build
+        env:
+          CI: "true"
+
+  image:
+    name: Docker image
+    # the slowest job: on main (and by hand) only, after both checks pass
+    if: github.event_name != 'pull_request'
+    needs: [backend, postgres, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build (not pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: atlas-agent-v2
+          push: false
+          tags: atlas:ci-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -5,6 +5,7 @@ working them out when it starts, and they sit in the database beside the rest of
 from datetime import datetime
 from sqlalchemy import delete, insert
 from ...db import get_engine, loads, well_transfers, transfer_pipelines
+from ..step_log import say
 
 SOURCE = "transfer_assets"  # its `loads` record: the app trusts the tables only when this is newer than facility_transfers'
 CHUNK = 20_000              # rows per insert (the real database has ~600k well rows)
@@ -47,5 +48,5 @@ def build_transfer_assets():
         conn.execute(delete(loads).where(loads.c.source == SOURCE))
         conn.execute(insert(loads).values(source=SOURCE, unit="table", rows=len(well_rows), fingerprint=None,
                                           loaded_at=datetime.now().isoformat(timespec="seconds")))
-    print(f"[transfers] stored {len(well_rows):,} well rows and {len(pipe_rows):,} pipeline rows")
+    say("transfers", f"built, {len(well_rows):,} well rows, {len(pipe_rows):,} pipeline rows")
     return len(well_rows), len(pipe_rows)

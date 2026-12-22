@@ -6,12 +6,12 @@
 from datetime import datetime
 import pandas as pd
 from sqlalchemy import delete, insert, select
-from ...core import alerts
 from ...db import volume_store as VS
 from ...db import (get_engine, incidents, incident_events, loads, bc_incidents, company_links, well_locations,
                   facility_locations, pipeline_segments, inactive_well_events, well_production)
 from . import conformed_map as M
 from ..common.silver import records
+from ..step_log import result, failure
 
 SOURCE = "conformed"  # the `loads` record of the rebuild
 
@@ -85,7 +85,7 @@ def build_conformed(engine=None):
         conn.execute(delete(loads).where(loads.c.source == SOURCE))
         conn.execute(insert(loads).values(source=SOURCE, unit="conformed", rows=rows,
                                           loaded_at=datetime.now().isoformat(timespec="seconds")))
-    print(f"[conformed] {rows:,} rows rebuilt")
+    result(SOURCE, "built", rows)
     return rows
 
 
@@ -95,5 +95,5 @@ def build_conformed_safely():
         build_conformed()
         return True
     except Exception as e:
-        print(f"[conformed] Rebuild failed [{alerts.record(SOURCE, e).code}], keeping the previous tables: {e}")
+        failure(SOURCE, e, "kept the previous tables")
         return False

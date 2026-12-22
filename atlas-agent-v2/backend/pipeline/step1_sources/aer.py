@@ -1,10 +1,11 @@
 import io
+import time
 import hashlib
 from datetime import datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert, inspect
 from ...db import get_engine, loads, well_licences, incidents, inactive_wells, unique_rows
-from ...core import alerts
+from ..step_log import say, result, failure
 from ..common.bronze import fetch
 
 # Alberta Energy Regulator (AER) public data. Each dataset is a snapshot of the whole province that AER
@@ -180,7 +181,7 @@ def save_snapshot(key, table, rows, fingerprint):
         # would take effect at once instead of being undone when the load fails
         conn.execute(delete(table))
         if _stored_columns(conn, table) != {c.name for c in table.columns}:
-            print(f"[aer] {table.name}: columns changed in backend/db, recreating the table")
+            say(key, f"{table.name}: columns changed in backend/db, recreating the table")
             table.drop(conn)
             table.create(conn)
         conn.execute(insert(table), records)
@@ -225,16 +226,16 @@ def update_aer(keys=None):
     failed = []
     todo = list(keys or DATASETS)
     with progress("AER datasets", total=len(todo)) as bar:
-        for n, key in enumerate(todo, 1):
-            bar.item(DATASETS[key][0])
-            place = f"[aer] {n}/{len(todo)} {DATASETS[key][0]}"
+        for key in todo:
+            bar.item(key)
+            started = time.time()
             try:
-                result = update_dataset(key)
-                rows = load_record(key).get("rows", 0)
-                print(f"{place}: finished, {result} ({rows:,} rows)")
+                outcome = update_dataset(key)
             except Exception as e:
-                print(f"{place}: FAILED [{alerts.record(key, e).code}], keeping the previous data: {e}")
+                failure(key, e)
                 failed.append(key)
+            else:
+                result(key, outcome, load_record(key).get("rows"), time.time() - started)
             bar.advance()
     return failed
 

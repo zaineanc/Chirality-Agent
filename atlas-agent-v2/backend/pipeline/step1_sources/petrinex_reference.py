@@ -5,6 +5,7 @@ from sqlalchemy import delete, insert
 from ...core.targets import normalize  # wrapped rows onto one line, upper-cased
 from ...db import get_engine, loads, petrinex_ba, petrinex_facilities
 from ..common.bronze import fetch
+from ..step_log import say
 
 BASE_URL = "https://www.petrinex.gov.ab.ca/bbreports/"
 NAME = "Petrinex public reference data (Alberta)"
@@ -75,9 +76,8 @@ def update():
     chunks = []
     for report in REPORTS:
         url = BASE_URL + report["file"]
-        print(f"  Downloading {report['file']}...")
         pages = _pdf_pages(url)
-        print(f"  {report['file']}: {len(pages)} pages")
+        say(TABLES_SOURCE, f"{report['file']}: {len(pages)} pages")
         record_start = re.compile(report["record_start"])
         lines = [(line, n + 1) for n, text in enumerate(pages) for line in _table_lines(text, report["header"])]
         for text, page in split_records(lines, lambda line: bool(record_start.search(line))):
@@ -181,4 +181,4 @@ def save_reference_tables(chunks, retrieved_at=None):
         conn.execute(delete(loads).where(loads.c.source == TABLES_SOURCE))
         conn.execute(insert(loads).values(source=TABLES_SOURCE, unit="snapshot", rows=len(ba) + len(facilities),
                                           loaded_at=f"{retrieved_at}T00:00:00"[:19], fingerprint=None))
-    print(f"[petrinex] Saved {len(ba):,} BA rows and {len(facilities):,} facility rows to the database")
+    say(TABLES_SOURCE, f"saved {len(ba):,} business associate rows and {len(facilities):,} facility rows")

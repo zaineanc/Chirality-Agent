@@ -7,6 +7,7 @@ import pandas as pd
 from sqlalchemy import select, delete, insert
 from ...db import get_engine, volumes, loads, facility_volumes, volume_facilities, well_production
 from ...db import volume_store as VS
+from ..step_log import say
 from ...core import alerts
 from ...core.progress import progress
 
@@ -244,9 +245,7 @@ def update_volumetric(today=None, province="AB"):
     manifest = load_manifest(province)
     facility_months = _months_with_files(province)
     this_month = (today or date.today()).strftime("%Y-%m")
-    label = "petrinex volumetric"
-    if province != "AB":
-        label += f" {province}"
+    label = source_key(province)  # the update log's name for this province's volumes, on every line
 
     stored = sorted(manifest)
     missing = [m for m in _months(FIRST_MONTH, this_month) if m not in stored]
@@ -257,8 +256,8 @@ def update_volumetric(today=None, province="AB"):
     backfilling = ""
     if backfill:
         backfilling = f"{len(backfill)} for their facility and well totals, "
-    print(f"[{label}] {len(stored)} months stored; downloading {len(missing)} missing, {backfilling}"
-          f"refreshing the last {len(refresh)}...")
+    say(label, f"{len(stored)} months stored; downloading {len(missing)} missing, {backfilling}"
+               f"refreshing the last {len(refresh)}")
 
     new, updated, unchanged, unpublished, failed = [], [], [], [], []
     todo = missing + backfill + refresh
@@ -272,13 +271,12 @@ def update_volumetric(today=None, province="AB"):
     stored_span = ""
     if stored:
         stored_span = f", {stored[0]} to {stored[-1]}"
-    print(f"[{label}] Done: {len(new)} new, {len(updated)} updated, {len(unchanged)} unchanged, "
-          f"{len(failed)} failed{failed_months}. "
-          f"Stored: {len(stored)} months{stored_span}")
+    say(label, f"{len(new)} new, {len(updated)} updated, {len(unchanged)} unchanged, {len(failed)} failed"
+               f"{failed_months}; {len(stored)} months stored{stored_span}")
     # Only the current month (or last month, early in the month) is normally unpublished; older gaps are worth knowing
     gaps = [m for m in unpublished if stored and m < stored[-1]]
     if gaps:
-        print(f"[{label}] Not available on Petrinex: {', '.join(gaps)}")
+        say(label, f"not published on Petrinex: {', '.join(gaps)}")
     return failed
 
 
@@ -303,14 +301,16 @@ def _download_months(todo, province, label, manifest, facility_months, bar, new,
             # per month: an interrupted update keeps its work
             save_month(month, summary, sha, province=province, facilities=facilities, details=details, wells=wells)
             if month in manifest:
+                outcome = "updated"
                 updated.append(month)
             else:
+                outcome = "new"
                 new.append(month)
-            print(f"[{label}] {month}: {len(summary):,} totals, {len(facilities):,} facility totals, "
-                  f"{len(wells):,} wells saved")
+            say(label, f"{month} {outcome}, {len(summary):,} operator totals, {len(facilities):,} facility totals, "
+                       f"{len(wells):,} wells")
         except Exception as e:
-            print(f"[{label}] {month} failed [{alerts.record(f'{source_key(province)} {month}', e).code}], "
-                  f"keeping what was stored before: {e}")
+            code = alerts.record(f"{label} {month}", e).code
+            say(label, f"{month} FAILED [{code}], kept the stored month: {e}")
             failed.append(month)
         finally:
             bar.advance()  # every month counts, whatever happened to it

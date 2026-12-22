@@ -4,7 +4,7 @@ from . import metadata, loads
 from .connection import make_engine, database_url, DatabaseSettings, describe
 from . import volume_store as VS
 
-# Menu option 7: every table in the database, by layer, with its rows, when it was last updated and what it holds.
+# Menu option 9: every table in the database, by layer, with its rows, when it was last updated and what it holds.
 # Opens the database without creating anything (make_engine, not db.get_engine) and only reads.
 
 LAYERS = ["Downloaded data", "Silver (cleaned sources)", "Companies", "Conformed (one table per kind)",
@@ -105,7 +105,7 @@ TABLES = {
     "operator_summary": ("Gold (built for use)", ["operator_summary"], "The dataset: one row per BA code (menu 5)"),
     "company_summary": ("Gold (built for use)", ["company_summary"], "The dataset: one row per company group (menu 5)"),
     "target_monthly": ("Gold (built for use)", ["target_monthly"],
-                       "Each target's monthly series, month x province (menu 8/9 copy it to the export database)"),
+                       "Each target's monthly series, month x province (menu 6 / 7 copy it to the export database)"),
     "operator_numbers": ("Gold (built for use)", [], "Our permanent operator_id per BA code (never rebuilt)"),
     "loads": ("Bookkeeping", [], "When each source, month and table was last loaded"),
     "update_runs": ("Bookkeeping", [], "Every Update data run: when, sources changed, failures, its \"what's new\" lines"),
@@ -134,7 +134,7 @@ def _size(path):
 
 
 def _table_order(name):
-    """Sort key for menu 7: the table's layer in LAYERS order (tables backend/db doesn't describe last), then name."""
+    """Sort key for menu 9: the table's layer in LAYERS order (tables backend/db doesn't describe last), then name."""
     if name in TABLES:
         return LAYERS.index(TABLES[name][0]), name
     return 99, name
@@ -175,7 +175,7 @@ def table_rows(engine):
 
 
 def list_tables(settings=None):
-    """Menu option 7: print every table by layer. Changes nothing."""
+    """Menu option 9: print every table by layer. Changes nothing."""
     s = settings or DatabaseSettings.from_env()
     engine = make_engine(database_url(s), s)
     path = _sqlite_path(engine)

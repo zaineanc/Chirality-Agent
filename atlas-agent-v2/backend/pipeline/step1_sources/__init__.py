@@ -1,6 +1,6 @@
 """Step 1 of Update data: download and clean every source, one module per source. The pipeline sources below follow
 the bronze → silver contract (common/base.py); Petrinex volumes and reference lists and the AER snapshots load their
-own way (run_update.py runs them first)."""
+own way (run_update.py runs them first, and the AER snapshots at the start of the Alberta step)."""
 from .bcer import BCERSource
 from .bcer_registers import BCERRegistersSource
 from .aer_spatial import AERSpatialSource
@@ -16,27 +16,49 @@ from .aer_frac_water import AERFracWaterSource
 from .land_sales import ABLandSaleSource, SKLandSaleSource, BCLandSaleSource
 from .mineral_rights import ABRightsSource, SKRightsSource, BCRightsSource
 
-# Pipeline sources, run in this order (grants queries the names GHGRP links, so GHGRP comes first; BCER comes before
-# both because their name linking (companies.ba_code_index) includes BC volume names, which BCER writes).
-# To add a source: a module here with a PipelineSource subclass, its silver tables in backend/db/, a line below.
-SOURCES = [
-    BCERSource(),
-    BCERRegistersSource(),  # links its names through BC volume names too, so after BCER
-    AERSpatialSource(),     # Alberta's map: well, facility, release and pipeline locations
-    SKEnergySource(),       # Saskatchewan's map: wells, incidents, pipelines
-    GHGRPSource(),
-    FederalGrantsSource(),
-    FacilityOperatorHistorySource(),
-    BusinessAssociatesSource(),
-    WellInfrastructureSource(),
-    AERFracSource(),        # each well's frac water and proppant (Alberta, as reported)
-    BCERFracSource(),       # the same for BC (proppant tonnes estimated from mass shares)
-    BCERWellDetailSource(), # BC completion / workover events, frac treatments, tests, analyses, as filed
-    AERFracWaterSource(),   # each Alberta frac job's water sources (licence from the AER disclosures, so after them)
-    ABLandSaleSource(),     # Crown P&NG land sales: parcels, bonus, buyer, outlines (Alberta)
-    SKLandSaleSource(),     # the same for Saskatchewan
-    BCLandSaleSource(),     # and British Columbia (internal use)
-    ABRightsSource(),       # Crown mineral rights held today: agreements, holders, zones, expiry (Alberta)
-    SKRightsSource(),       # the same for Saskatchewan (no expiry dates)
-    BCRightsSource(),       # and BC's tenure registry, drawn on the NTS / DLS grid (needs BCER's well locations)
+ALBERTA = "Alberta (AER)"  # the step that also runs the AER snapshots (aer.py) before its pipeline sources
+
+# The update's source steps after the Petrinex lists and volumes, in order: (step label, its pipeline sources). The
+# order follows the data: Petrinex's own lists first, then each province's regulator (Alberta, Saskatchewan, British
+# Columbia), then the federal sources and land. What has to come before what:
+#   - BCER before every source that links names through companies.ba_code_index (BC registers, GHGRP, grants, mineral
+#     rights): the index includes BC volume names, which BCER writes;
+#   - GHGRP before grants (grants queries the names GHGRP links);
+#   - AER frac before AER frac water (its licences come from the disclosures);
+#   - BCER before BC mineral rights (drawn on the grid fitted to BCER's well locations).
+# To add a source: a module here with a PipelineSource subclass, its silver tables in backend/db/, a line below, and a
+# line in update_log.SOURCES (same place in the order).
+SOURCE_STEPS = [
+    ("Petrinex lists", [
+        BusinessAssociatesSource(),       # every business associate and its amalgamations (AB, SK)
+        FacilityOperatorHistorySource(),  # who operated each facility, month by month (AB, SK)
+        WellInfrastructureSource(),       # each well's licence, status and facility links (AB, SK)
+    ]),
+    (ALBERTA, [
+        AERSpatialSource(),       # Alberta's map: well, facility, release and pipeline locations
+        AERFracSource(),          # each well's frac water, proppant and chemicals, as reported
+        AERFracWaterSource(),     # each frac job's water sources
+    ]),
+    ("Saskatchewan", [
+        SKEnergySource(),         # Saskatchewan's map: wells, incidents, pipelines
+    ]),
+    ("British Columbia (BCER)", [
+        BCERSource(),             # BC operators, wells, volumes, drilling, completions, facilities, pipelines
+        BCERRegistersSource(),    # incidents, dormant wells, pipeline incidents
+        BCERFracSource(),         # frac disclosures (proppant tonnes estimated from mass shares)
+        BCERWellDetailSource(),   # completion / workover events, frac treatments, tests, analyses, as filed
+    ]),
+    ("Federal (GHGRP, grants)", [
+        GHGRPSource(),
+        FederalGrantsSource(),
+    ]),
+    ("Land (sales, mineral rights)", [
+        ABLandSaleSource(),       # Crown P&NG land sales: parcels, bonus, buyer, outlines
+        SKLandSaleSource(),
+        BCLandSaleSource(),       # internal use
+        ABRightsSource(),         # Crown mineral rights held today: agreements, holders, zones, expiry
+        SKRightsSource(),         # no expiry dates
+        BCRightsSource(),         # the tenure registry, drawn on the NTS / DLS grid
+    ]),
 ]
+SOURCES = [source for _, sources in SOURCE_STEPS for source in sources]

@@ -1,5 +1,5 @@
 # Atlas as one image: the React pages built in a Node stage, then the FastAPI backend (Python) serving them and the API
-# on port 8000, as menu 2 does. Data, secrets and the confidential business context are NOT in the image: data/ and
+# on port 8000, as menu 1 does. Data, secrets and the confidential business context are NOT in the image: data/ and
 # business_context/ are mounted volumes and the settings come from the environment (docker-compose.yml,
 # deploy/README.md).
 #   docker build -t atlas .        (from atlas-agent-v2/)
@@ -21,8 +21,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     ATLAS_PROGRESS=0
 WORKDIR /app
 
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+# PostgreSQL's driver too, so the same image runs on SQLite or on the postgres service (docker-compose.yml)
+COPY requirements.txt requirements-postgres.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-postgres.txt
 
 COPY main.py ./
 COPY backend/ backend/

@@ -7,7 +7,7 @@ from . import volume_store as VS
 from .catalog import table_rows
 from ..core.config import DATA_DIR
 
-# The database's health check: run at the end of every update (pipeline/run_update.py) and by menu 14. It reads only,
+# The database's health check: run at the end of every update (pipeline/run_update.py) and by menu 10. It reads only,
 # then (store=True, the update) keeps its results in quality_checks under the source "db_health", with every table's
 # rows ("rows:<table>"), so the next check can tell a table that shrank. Each check: pass, warn or fail.
 #   integrity  SQLite's quick_check (broken pages or indexes)
@@ -315,22 +315,26 @@ def check_database(engine=None, store=True, now=None):
 
 
 def summary_lines(report):
-    """The check's printout: its verdict, then a line per warning or failure."""
+    """The check's printout, in the update log's layout: its verdict, then a line per warning or failure."""
     checks = report.get("checks", [])
     n = {s: sum(c["status"] == s for c in checks) for s in ORDER}
     verdict = {"pass": "healthy", "warn": "healthy, with warnings", "fail": "NEEDS ATTENTION"}[report["status"]]
-    lines = [f"[health] Database {verdict}: {n['pass']} passed, {n['warn']} warning(s), {n['fail']} failed"]
+    lines = [f"{verdict}: checks {n['pass']} passed, {n['warn']} warned, {n['fail']} failed"]
     for c in checks:
         if c["status"] != "pass":
-            line = f"[health]   {c['status']}: {c['check']} ({c['value']})"
-            if c["detail"]:
-                line += ": " + c["detail"]
-            lines.append(line)
+            lines.append(_check_line(c))
     return lines
 
 
+def _check_line(c):
+    line = f"  {c['status']}  {c['check']} ({c['value']})"
+    if c["detail"]:
+        line += ": " + c["detail"]
+    return line
+
+
 def print_health(settings=None):
-    """Menu option 14: run every check and print the results. Changes nothing."""
+    """Menu option 10: run every check and print the results. Changes nothing."""
     from .connection import make_engine, database_url, DatabaseSettings, describe
     s = settings or DatabaseSettings.from_env()
     engine = make_engine(database_url(s), s)
@@ -341,8 +345,8 @@ def print_health(settings=None):
         return None
     report = check_database(engine, store=False)
     for line in summary_lines(report):
-        print(line)
+        print(f"  db_health: {line}")
     for c in report["checks"]:
         if c["status"] == "pass":
-            print(f"[health]   pass: {c['check']} ({c['value']})")
+            print(f"  db_health: {_check_line(c)}")
     return report

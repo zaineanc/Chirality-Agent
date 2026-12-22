@@ -2,8 +2,8 @@ import { saveBlob } from "../utils/saveFile";
 import { track } from "../utils/loading";
 import { anonymize, demoOn, learn, real } from "../demo/anonymize";
 
-// Calls to the backend (backend/web/server.py). The built app (menu 2) is served by the backend itself, so it calls the
-// address it was loaded from; the development server (menu 11, port 3000) calls the backend on port 8000.
+// Calls to the backend (backend/web/server.py). The built app (menu 1) is served by the backend itself, so it calls the
+// address it was loaded from; the development server (menu 2, port 3000) calls the backend on port 8000.
 let api = "http://localhost:8000";
 if (process.env.NODE_ENV === "production") api = "";
 export const API = api;

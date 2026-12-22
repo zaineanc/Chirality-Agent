@@ -190,6 +190,7 @@ def test_store_kind_rules(tmp_path, monkeypatch):
     assert V.store_kind(old) == "database"                        # the setting wins
     monkeypatch.delenv("VOLUME_STORE")
     assert V.kind_for_url("mssql+pyodbc://server/db") == "database"
+    assert V.kind_for_url("postgresql+psycopg://u@h/db") == "parquet", "PostgreSQL keeps the lake"
 
 
 # ── The engine and the store (Task 2) ───────────────────────────────────────────────────────────────────────────

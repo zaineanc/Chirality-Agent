@@ -8,6 +8,7 @@ from ...db import (get_engine, loads, volumes, petrinex_ba, company_links, compa
 from ..common import quality
 from ..common.companies import _ba_row
 from ..common.silver import records, match_key
+from ..step_log import say
 
 # Our own company IDs. Every BA code in the data is a company ("CO-" + the code); a company collects its BA
 # codes, published names and Business Numbers, and can have a parent: a subsidiary's parent, or the buyer of a
@@ -268,6 +269,6 @@ def build_companies(review_path=REVIEW_FILE):
         conn.execute(delete(loads).where(loads.c.source == SOURCE))
         conn.execute(insert(loads).values(source=SOURCE, unit="table", rows=len(df), fingerprint=None,
                                           loaded_at=datetime.now().isoformat(timespec="seconds")))
-    print(f"[companies] {len(df):,} companies ({(df.parent_company_id.notna()).sum()} with a parent), "
-          f"{len(identifiers):,} identifiers")
+    say("companies", f"built, {len(df):,} companies ({(df.parent_company_id.notna()).sum()} with a parent), "
+                     f"{len(identifiers):,} identifiers")
     return len(df)

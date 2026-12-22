@@ -12,6 +12,7 @@ from ...db import (get_engine, loads, operator_summary, volumes, petrinex_ba, pe
                  incident_events, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants,
                  companies, company_identifiers, company_summary, operator_numbers, facility_transfers,
                  well_infrastructure, bc_facilities)
+from ..step_log import say
 
 # The operator dataset: one row per operator (BA code), with totals from every table in the database.
 # The source tables hold many rows per operator at different grains (months, facilities, wells, incidents), so
@@ -528,7 +529,7 @@ def build_operator_summary(today=None):
     `loads` records, in one transaction. Returns the number of operators."""
     df = compute_summary(today)
     if df.empty:
-        print("[operator summary] No Petrinex volumetric data yet, so there is nothing to summarize.")
+        say(SOURCE, "skipped, no Petrinex volumes yet")
         return 0
     if assign_operator_ids(df):  # new operators get the next numbers, then the numbers are read back
         df = _attach_ids(df)
@@ -539,7 +540,7 @@ def build_operator_summary(today=None):
         if not _schema_current(engine, table):  # gold is rebuilt whole anyway, so recreating it loses nothing
             table.drop(engine, checkfirst=True)
             table.create(engine)
-            print(f"[operator summary] Recreated {table.name} with its current columns")
+            say(SOURCE, f"{table.name}: columns changed in backend/db, recreating the table")
     with engine.begin() as conn:
         for table, source, frame in ((operator_summary, SOURCE, df), (company_summary, COMPANY_SOURCE, groups)):
             conn.execute(delete(table))
@@ -547,7 +548,7 @@ def build_operator_summary(today=None):
             conn.execute(delete(loads).where(loads.c.source == source))
             conn.execute(insert(loads).values(source=source, unit="snapshot", rows=len(frame), loaded_at=built_at,
                                               fingerprint=None))
-    print(f"[operator summary] Saved {len(df):,} operators in {len(groups):,} company groups")
+    say(SOURCE, f"built, {len(df):,} operators in {len(groups):,} company groups")
     return len(df)
 
 

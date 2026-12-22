@@ -1,10 +1,10 @@
-"""Running Atlas: the terminal menu, the web panel's API and jobs, menu 2's launcher, the shared run
+"""Running Atlas: the terminal menu, the web panel's API and jobs, menu 1's launcher, the shared run
 lock, error codes and the error-report email, the database connection and the table listing."""
 import pytest
 from helpers import PROJECT
 
 
-# ---------- database tables (menu 7) ----------
+# ---------- database tables (menu 9) ----------
 
 def test_list_tables_reads_only_and_flags_leftover_and_missing_tables(tmp_path):
     import sqlite3
@@ -36,8 +36,10 @@ def test_list_tables_reads_only_and_flags_leftover_and_missing_tables(tmp_path):
 def test_api_status(monkeypatch):
     from fastapi.testclient import TestClient
     from backend.app import server
+    from backend.core.targets import load_target_operators
     data = TestClient(server.app).get("/status").json()
-    assert data["data_note"].startswith("Data: ") and len(data["target_operators"]) >= 30
+    assert data["data_note"].startswith("Data: ")
+    assert len(data["target_operators"]) == len(load_target_operators()), "the target list as it is (none in CI)"
     assert "requests" not in data and "report_operators" not in data, "no LLM report since 2026-11-30"
 
 
@@ -102,7 +104,7 @@ def test_api_failed_job_reports_error(monkeypatch):
         if job["status"] != "running":
             break
         time.sleep(0.1)
-    assert job["status"] == "failed" and job["error"] == "no data" and "Stopped: [E900] report: Unexpected error. no data" in job["log"]
+    assert job["status"] == "failed" and job["error"] == "no data" and "Stopped: report: FAILED [E900] Unexpected error. no data" in job["log"]
 
 
 def test_job_log_answers_like_a_console(monkeypatch):
@@ -147,8 +149,9 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
     healthy = {"status": "pass", "checks": []}
     monkeypatch.setattr(build_db, "check_health", lambda: calls.append("health") or healthy)   # nor its health check
     assert build_db.update_all_sources(keys=["nothing"]) == []
-    assert calls == ["companies", "summary", "monthly", "exports", "map", "candidates", "stats", "health"], \
-        "the exports, then the map's cache, from what's stored; the planner's statistics, then the health check last"
+    assert calls == ["companies", "candidates", "summary", "monthly", "stats", "exports", "map", "health"], \
+        "companies and their suggestions first; the planner's statistics once every table is written; then the exports " \
+        "and the map's cache from the final data; the health check last"
     # a database that fails its health check is a failure of the update; a warning isn't
     monkeypatch.setattr(build_db, "check_health", lambda: {"status": "fail", "checks": [
         {"check": "integrity", "status": "fail", "value": "", "detail": "page 3 broken"}]})
@@ -186,18 +189,18 @@ def test_update_runs_only_the_sources_named(monkeypatch):
     monkeypatch.setattr(build_db, "update_petrinex_reference", lambda: calls.append("reference lists"))
     monkeypatch.setattr(build_db, "update_volumetric", lambda province: calls.append(f"volumes {province}") and [])
     monkeypatch.setattr(build_db, "update_aer", lambda keys=None: calls.append(f"aer {keys}") or [])
-    monkeypatch.setattr(build_db, "run_pipeline_sources", lambda keys=None: calls.append(f"pipeline {keys}") or ["sk_energy"])
+    monkeypatch.setattr(build_db, "run_pipeline_sources",
+                        lambda keys=None, label=None: calls.append(f"pipeline {keys}") or [k for k in keys if k == "sk_energy"])
     monkeypatch.setattr(update_log, "start", lambda engine, sources=None: None)
-    failed = build_db.update_all_sources(keys=["sk_energy", "aer_incidents", "petrinex_volumetric_sk"])
+    failed = build_db.update_all_sources(keys=["sk_energy", "aer_incidents", "petrinex_volumetric_sk", "bcer"])
     assert failed == ["sk_energy"]
-    assert calls[:3] == ["volumes SK", "aer ['aer_incidents']", "pipeline ['sk_energy']"]
+    assert calls[:4] == ["volumes SK", "aer ['aer_incidents']", "pipeline ['sk_energy']", "pipeline ['bcer']"], \
+        "Petrinex, then Alberta, Saskatchewan, British Columbia"
     assert "build_gold" in calls and "reference lists" not in calls
     calls.clear()
-    build_db.update_all_sources(keys=["petrinex_reference", "aer"])
-    assert calls[:2] == ["reference lists", "aer None"], "a group still runs whole"
-    calls.clear()
-    build_db.update_all_sources(keys=["volumetric"])
-    assert calls[:2] == ["volumes AB", "volumes SK"]
+    build_db.update_all_sources(keys=["petrinex_reference", "aer_spatial", "aer_incidents"])
+    assert calls[:3] == ["reference lists", "aer ['aer_incidents']", "pipeline ['aer_spatial']"], \
+        "the AER snapshots open the Alberta step"
 
 
 def test_update_job_takes_sources(monkeypatch):
@@ -217,7 +220,7 @@ def test_update_job_takes_sources(monkeypatch):
         time.sleep(0.1)
     assert asked == [["bcer", "sk_energy"]]
 
-# ---------- menu 2: backend first, then frontend ----------
+# ---------- menu 1: backend first, then frontend ----------
 
 class _FakeProcess:
     def __init__(self, exit_code=None):
@@ -253,6 +256,7 @@ def test_wait_for_backend(monkeypatch):
 
 def test_menu2_refuses_when_port_is_taken(monkeypatch, capsys):
     from backend.app import launcher as R
+    monkeypatch.setattr(R, "_has_node_modules", lambda folder: True)   # a checkout without npm install (CI) too
     monkeypatch.setattr(R, "_port_in_use", lambda host, port: True)
     monkeypatch.setattr(R.subprocess, "Popen", lambda *a, **k: pytest.fail("must not start anything"))
     R.startup_frontend_and_backend()
@@ -267,6 +271,7 @@ def test_menu2_does_not_start_frontend_if_backend_fails(monkeypatch, capsys):
         started.append(cmd)
         return _FakeProcess(exit_code=1)  # the backend exits at once
 
+    monkeypatch.setattr(R, "_has_node_modules", lambda folder: True)
     monkeypatch.setattr(R, "_port_in_use", lambda host, port: False)
     monkeypatch.setattr(R.subprocess, "Popen", fake_popen)
     R.startup_frontend_and_backend()
@@ -304,7 +309,7 @@ def test_build_is_stale_when_missing_or_older_than_the_code(tmp_path):
 
 
 def test_menu2_builds_when_stale_then_serves_one_app_without_reload(tmp_path, monkeypatch, capsys):
-    """Menu 2: build the frontend only when it is out of date, then start one backend (no --reload) that serves it;
+    """Menu 1: build the frontend only when it is out of date, then start one backend (no --reload) that serves it;
     the browser opens on the backend's address."""
     from backend.app import launcher as R
     front = _frontend(tmp_path, built=False)
@@ -471,7 +476,7 @@ def test_sql_server_connection_strings_are_encrypted_and_escaped():
 
 def test_database_settings_problems_name_the_setting_to_fix():
     from backend.db.connection import problems, database_url
-    assert problems(_db(DB_TYPE="oracle")) == ["DB_TYPE='oracle' is not one of: sqlite, sqlserver, azure_sql"]
+    assert problems(_db(DB_TYPE="oracle")) == ["DB_TYPE='oracle' is not one of: sqlite, sqlserver, azure_sql, postgres"]
     found = problems(_db(DB_TYPE="sqlserver", DB_AUTH="sql", DB_USER="u"))
     assert found == ["DB_SERVER is not set", "DB_NAME is not set", "DB_PASSWORD is not set (needed for DB_AUTH=sql)"]
     base = dict(DB_TYPE="azure_sql", DB_SERVER="a.database.windows.net", DB_NAME="m")
@@ -494,6 +499,25 @@ def test_database_description_never_shows_a_password():
                 "mssql+pyodbc:///?odbc_connect=Driver%3D%7BODBC%7D%3BPWD%3Dhunter2secret%3BUID%3Du",
                 "mssql+pyodbc:///?odbc_connect=Driver={ODBC};PWD=hunter2secret;UID=u"):
         assert "hunter2secret" not in describe(_db(DATABASE_URL=url)), url
+
+
+def test_postgres_settings_build_a_psycopg_url_and_hide_the_password(monkeypatch):
+    import sys
+    from backend.db.connection import database_url, describe, engine_options, make_engine, problems
+    assert problems(_db(DB_TYPE="postgres", DB_SERVER="db", DB_NAME="atlas")) == [
+        "DB_USER is not set (PostgreSQL signs in with a user and password)",
+        "DB_PASSWORD is not set (PostgreSQL signs in with a user and password)"]
+    s = _db(DB_TYPE="postgres", DB_SERVER="db", DB_PORT="5432", DB_NAME="atlas", DB_USER="atlas",
+            DB_PASSWORD="p@ss/w:rd", DB_AUTH="windows")  # DB_AUTH is SQL Server's: ignored here
+    assert problems(s) == []
+    url = database_url(s)
+    assert url.drivername == "postgresql+psycopg" and (url.host, url.port, url.database) == ("db", 5432, "atlas")
+    assert url.password == "p@ss/w:rd", "special characters survive (the URL escapes them)"
+    assert describe(s) == "PostgreSQL db:5432 / atlas (as atlas)" and "p@ss" not in describe(s)
+    assert engine_options(url, s)["pool_pre_ping"]
+    monkeypatch.setitem(sys.modules, "psycopg", None)  # as if not installed
+    with pytest.raises(RuntimeError, match="requirements-postgres.txt"):
+        make_engine(settings=s)
 
 
 def test_sql_server_engine_needs_pyodbc_and_uses_bulk_inserts(monkeypatch):
@@ -641,7 +665,7 @@ def test_error_report_email_holds_error_details_only(monkeypatch):
     assert (sender, to) == ("atlas@example.com", "me@example.org")
     assert "Subject: Atlas: 2 failure(s) in update (menu 3)" in message and "(E101, E202)" in message
     subject, body = alerts.build_alert(alerts.failures(), "x")
-    assert "[E101] aer_incidents" in body and "E202: Atlas couldn't read the file" in body
+    assert "aer_incidents: FAILED [E101]" in body and "E202: Atlas couldn't read the file" in body
 
     monkeypatch.setattr(alerts, "ALERT_EMAIL", "")
     with pytest.raises(alerts.AtlasError, match="ALERT_EMAIL"):
@@ -681,7 +705,7 @@ def test_menu_records_a_stopped_export(monkeypatch, capsys):
     monkeypatch.setattr(operator_summary, "export_csv", stopped)
     monkeypatch.setattr(alerts, "finish_run", lambda label, ask=None: asked.append((label, [f.code for f in alerts.failures()])))
     main.main()
-    assert "Stopped: [E701] export: No data yet." in capsys.readouterr().out
+    assert "Stopped: export: FAILED [E701] No data yet." in capsys.readouterr().out
     assert asked == [("export (menu 5)", ["E701"])]
 
 
@@ -787,9 +811,9 @@ def test_menu_and_web_jobs_wait_for_the_run_lock(monkeypatch, capsys):
         monkeypatch.setattr("builtins.input", lambda _="": next(replies))
         main.main()
         assert ran == [] and "Another Atlas action is running (update from the web panel" in capsys.readouterr().out
-        replies = iter(["7", "y"])
+        replies = iter(["9", "y"])
         main.main()
-        assert ran == ["7"], "read-only options don't need the lock"
+        assert ran == ["9"], "read-only options don't need the lock"
         with pytest.raises(RuntimeError, match="Another Atlas action is running"):
             jobs.start("report", lambda: None)
     jobs.start("report", lambda: "ok")

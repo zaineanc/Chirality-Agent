@@ -55,11 +55,16 @@ def build_is_stale(frontend_path=None):
     return False
 
 
+def _has_node_modules(frontend):
+    """Whether the frontend's packages are installed (npm install / npm ci made node_modules)."""
+    return os.path.isdir(os.path.join(frontend, "node_modules"))
+
+
 def start_app():
-    """Menu 2: Atlas as one fast server. Builds the frontend when its code changed since the last build (about a
+    """Menu 1: Atlas as one fast server. Builds the frontend when its code changed since the last build (about a
     minute), then starts the backend (no auto-reload), which serves the built pages and its own endpoints at one
     address, and opens it in the browser. Developer mode (live reload) is start_dev()."""
-    if not os.path.isdir(os.path.join(FRONTEND, "node_modules")):
+    if not _has_node_modules(FRONTEND):
         print("Frontend dependencies missing — run `npm install` in atlas-agent-v2/frontend first.")
         return
     if _port_in_use(BACKEND_HOST, BACKEND_PORT):
@@ -101,11 +106,11 @@ def _stop(processes):
 
 
 def startup_frontend_and_backend():
-    """Developer mode (menu 11): the backend with auto-reload, then React's development server on port 3000 (live
+    """Developer mode (menu 2): the backend with auto-reload, then React's development server on port 3000 (live
     reload while editing the code; slower pages). Starts the backend first and waits until it answers, so the page
     never loads without it."""
     frontend_path = os.path.join(PROJECT_ROOT, "frontend")
-    if not os.path.isdir(os.path.join(frontend_path, "node_modules")):
+    if not _has_node_modules(frontend_path):
         print("Frontend dependencies missing — run `npm install` in atlas-agent-v2/frontend first.")
         return
     # Otherwise an already-running backend would answer the readiness check instead of the new one
