@@ -46,7 +46,7 @@ def _wells():
 
 def derive(m):
     """bc_well_metrics rows with every metric worked out (NaN where a well lacks it): the Benchmarks page's, and the
-    map's well Details and table (map_well_facts._bc_facts), so they always agree."""
+    map's well Details and table (map_well_facts.bc_facts), so they always agree."""
     f = lambda c: pd.to_numeric(m[c], errors="coerce")
     day = lambda c: pd.to_datetime(m[c], errors="coerce")
     stages = f("frac_stages").where(lambda v: v > 0)

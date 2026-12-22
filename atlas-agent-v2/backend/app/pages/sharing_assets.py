@@ -183,7 +183,7 @@ def _filtered(frame, kind, chosen):
 
 
 def _rate(frame, rate):
-    bounds = map_data._rate_range(rate)
+    bounds = map_data.rate_range(rate)
     if bounds is None:
         return frame
     lo, hi = bounds

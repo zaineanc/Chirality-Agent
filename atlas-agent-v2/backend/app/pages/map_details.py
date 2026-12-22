@@ -5,9 +5,9 @@ from ...core.metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS
 from ...core.months import days_in
 from ...db import (bc_codes, bc_completions, bc_incidents, bc_well_injection, facility_operator_history,
                    facility_volumes, sk_incidents, volume_store as VS, well_infrastructure, well_production)
-from .map_data import _fort_name, _km, _number, _placed, _plain, _row_of, map_id, NEARBY_KM
-from .map_pipelines import _pipeline_detail
-from .map_well_facts import _casings_of, _chemicals_of, _frac_fluids, _frac_jobs_of, _well_facts
+from .map_data import fort_name, km_between, to_number, with_coordinates, json_safe, row_of, map_id, NEARBY_KM
+from .map_pipelines import pipeline_detail
+from .map_well_facts import casings_of, chemicals_of, frac_fluid_totals, frac_jobs_of, well_facts
 from . import map_data as M  # get_engine / _data through the module: the tests patch them there
 
 
@@ -21,27 +21,27 @@ def detail(kind, item_id):
     if unknown."""
     if kind == "land_sale":   # its own table, not the map's cached frames
         from .land_sales import detail as land_sale_detail
-        return _plain(land_sale_detail(item_id))
+        return json_safe(land_sale_detail(item_id))
     if kind == "right":
         from .mineral_rights import detail as right_detail
-        return _plain(right_detail(item_id))
+        return json_safe(right_detail(item_id))
     d = M._data()
     readers = {"well": _well_detail, "facility": _facility_detail, "incident": _incident_detail,
-               "pipeline": _pipeline_detail}
+               "pipeline": pipeline_detail}
     if kind not in readers:
         return None
     with M.get_engine().connect() as conn:
-        return _plain(readers[kind](conn, d, item_id))
+        return json_safe(readers[kind](conn, d, item_id))
 
 
 def _well_detail(conn, d, item_id):
     w = d["wells"]
-    at = _row_of(d, item_id)
+    at = row_of(d, item_id)
     if at is None:
         return None
     r = w.iloc[at]
     province, licence = r.province, r.licence_number
-    lat, lon = _number(r.latitude), _number(r.longitude)
+    lat, lon = to_number(r.latitude), to_number(r.longitude)
     events = d["events"][(d["events"].province == province) & (d["events"].licence_number == licence)]
     if province == "BC":  # BC's production rows are per completion event: "<WA number>-<event>"
         ids = [f"{licence}-{e}" for e in _bc_events(conn, licence)]
@@ -56,7 +56,7 @@ def _well_detail(conn, d, item_id):
     if province == "BC":  # the formations it produced from since 2022, largest (boe) first, by BCER's names
         names = dict(conn.execute(select(bc_codes.c.code, bc_codes.c.description).where(bc_codes.c.table_id == "FORT")).all())
         by_formation = raw.dropna(subset=["formation"]).groupby("formation").boe.sum().sort_values(ascending=False)
-        formations = [_fort_name(names, f) for f in by_formation.index]
+        formations = [fort_name(names, f) for f in by_formation.index]
     else:
         formations = []
         if isinstance(r.formation, str):
@@ -88,10 +88,10 @@ def _well_detail(conn, d, item_id):
     dormant = d["dormant"][(d["dormant"].province == province) & (d["dormant"].licence_number == licence)]
     nearby = []
     if lat is not None and len(d["incidents"]):
-        i = _placed(d["incidents"])
+        i = with_coordinates(d["incidents"])
         box = (i.latitude.between(lat - 0.02, lat + 0.02)) & (i.longitude.between(lon - 0.04, lon + 0.04))
         i = i[box]
-        km = _km(lat, lon, i.latitude.values.astype(float), i.longitude.values.astype(float))
+        km = km_between(lat, lon, i.latitude.values.astype(float), i.longitude.values.astype(float))
         close = i.assign(km=km)[km <= NEARBY_KM].sort_values("km")
         nearby = [{"id": x.key, "date": x.date, "product": x.substance, "km": round(float(x.km), 2)}
                   for x in close.itertuples()]
@@ -111,11 +111,11 @@ def _well_detail(conn, d, item_id):
             "production": {"months": prod.month.tolist(),
                            "boe_day": [round(float(b) / days_in(m), 1) for b, m in zip(boe, prod.month)],
                            **{k: prod[k].round(1).tolist() for k in volumes}},
-            "fracs": fracs, "injection": injection, "drilling": _well_facts(d, province, licence),
-            "frac_fluids": _frac_fluids(d).get((province, licence)),
-            "chemicals": _chemicals_of(conn, province, licence),
-            "frac_jobs": _frac_jobs_of(conn, province, licence),
-            "casings": _casings_of(d, province, licence),
+            "fracs": fracs, "injection": injection, "drilling": well_facts(d, province, licence),
+            "frac_fluids": frac_fluid_totals(d).get((province, licence)),
+            "chemicals": chemicals_of(conn, province, licence),
+            "frac_jobs": frac_jobs_of(conn, province, licence),
+            "casings": casings_of(d, province, licence),
             "facilities": [{"id": x.facility_id, "name": x.facility_name} for x in facilities.itertuples()],
             "incidents_nearby": nearby}
 
@@ -155,7 +155,7 @@ def _facility_detail(conn, d, facility_id):
     if isinstance(r.location, str) and r.province == "BC":
         ids |= set(w[(w.province == "BC") & (w.surface_location == r.location)].id)
     return {"kind": "facility", "id": facility_id, "province": r.province, "name": r.facility_name, "type": r.facility_type,
-            "status": r.status, "lat": _number(r.latitude), "lon": _number(r.longitude), "location": r.location,
+            "status": r.status, "lat": to_number(r.latitude), "lon": to_number(r.longitude), "location": r.location,
             "precision": r.location_precision, "operator": r.operator_ba,
             "operator_name": d["operators"].get(r.operator_ba, [None])[0],
             "operators": [{"operator": x.operator_ba, "name": x.operator_name, "start": x.start_month, "end": x.end_month}
@@ -174,9 +174,9 @@ def _incident_detail(conn, d, incident_id):
     r = rows.iloc[0]
     out = {"kind": "incident", "id": r.key, "number": r.incident_id, "source": r.source, "province": r.province,
            "date": r.date, "operator": r.operator_ba, "holder": r.operator_name, "site_type": r.site_type,
-           "product": r.substance, "volume_m3": _number(r.volume_released),
+           "product": r.substance, "volume_m3": to_number(r.volume_released),
            "volume_unit": r.volume_unit, "cause": r.cause_category, "cause_description": r.cause, "location": r.location,
-           "lat": _number(r.latitude), "lon": _number(r.longitude)}
+           "lat": to_number(r.latitude), "lon": to_number(r.longitude)}
     if r.source == "bcer":
         extra = conn.execute(select(bc_incidents.c.spill, bc_incidents.c.volume_status)
                              .where(bc_incidents.c.incident_id == r.incident_id)).first()

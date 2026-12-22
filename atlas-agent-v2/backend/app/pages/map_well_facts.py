@@ -6,14 +6,14 @@ import pandas as pd
 from sqlalchemy import case, func, select
 from ...db import (aer_frac_disclosures, bc_casings, bc_codes, bc_well_metrics, bcer_frac_disclosures, frac_chemicals,
                    well_infrastructure)
-from .map_data import _fort_name
+from .map_data import fort_name
 from . import map_data as M  # get_engine / _data through the module: the tests patch them there
 
 
 _extra_lock = threading.Lock()
 
 
-def _well_extra(d):
+def well_extra(d):
     """{(province, licence): (first spud date, direction)} for the table, read once per map data: from the well records
     (any HORIZONTAL event makes the well horizontal), BC's well metrics where those are blank."""
     with _extra_lock:
@@ -51,7 +51,7 @@ BC_FACTS = ("spud_date", "rig_release_date", "drill_days", "days_per_well", "td_
             "first_prod_month", "boe_12", "boe_12_per_100m", "water_per_boe_12", "pad_id", "campaign_wells")
 
 
-def _bc_facts(d):
+def bc_facts(d):
     """{WA number: {fact: value}} for every BC well in bc_well_metrics, read once per map data (empty without the table:
     an older database); the target formation by BCER's name."""
     with _extra_lock:
@@ -67,7 +67,7 @@ def _bc_facts(d):
             facts = {}
             if m is not None and len(m):
                 m = derive(m)
-                m["target_formation"] = [_fort_name(fort, f) for f in m.target_formation]
+                m["target_formation"] = [fort_name(fort, f) for f in m.target_formation]
                 m["drill_days"] = pd.to_numeric(m.drill_days, errors="coerce")
                 # reach = surface to bottom hole, straight; one longer than the hole itself is a bad coordinate
                 m["reach_m"] = pd.to_numeric(m.reach_m, errors="coerce").where(lambda v: ~(v > m.td_m))
@@ -78,7 +78,7 @@ def _bc_facts(d):
         return d["_bc_facts"]
 
 
-def _frac_fluids(d):
+def frac_fluid_totals(d):
     """{(province, licence): {water_m3, proppant_t, estimated, disclosures, first, last, stages}} from the regulators'
     frac disclosures (AER as reported, BC's proppant estimated): a well's water and proppant added up over its
     disclosures, its stages the largest one disclosed (a second filing for the same job repeats them, with no volumes);
@@ -122,7 +122,7 @@ def _frac_fluids(d):
         return d["_frac_fluids"]
 
 
-def _chemicals_of(conn, province, licence):
+def chemicals_of(conn, province, licence):
     """A well's frac chemicals (frac_chemicals: every ingredient of its disclosures), newest job first, disclosure order
     within a job: [{date, purpose, filed, trade, supplier, ingredient, cas, pct, pct_additive, kg}], or None without any
     (read per well, not cached: ~760,000 rows in all). A database built before the table has none."""
@@ -151,7 +151,7 @@ def frac_days(start, end):
     return max((last - first).days + 1, 1)
 
 
-def _frac_jobs_of(conn, province, licence):
+def frac_jobs_of(conn, province, licence):
     """A well's frac jobs from the regulators' disclosures, newest first: [{date, end, days, stages, water_m3,
     proppant_t, estimated}] (BC files one frac date: end = date; its proppant is estimated), or None without any."""
     try:
@@ -177,7 +177,7 @@ def _frac_jobs_of(conn, province, licence):
     return sorted(jobs, key=lambda j: j["date"], reverse=True)
 
 
-def _bc_casings(d):
+def bc_casing_programs(d):
     """{WA number: [string, ...]} of every BC well's casing program (bc_casings, shallowest shoe first; each string
     {type, size_mm, grade, shoe_md, liner_top_md, joints, set_date, cement}), read once per map data (empty without the
     table)."""
@@ -199,21 +199,21 @@ def _bc_casings(d):
         return d["_bc_casings"]
 
 
-def _casings_of(d, province, licence):
+def casings_of(d, province, licence):
     """A BC well's casing program (None elsewhere or without one)."""
     if province != "BC":
         return None
-    return _bc_casings(d).get(licence)
+    return bc_casing_programs(d).get(licence)
 
 
-def _casing_list(casings, province, licence):
+def casing_list(casings, province, licence):
     """A BC well's strings from the cache (none outside BC: licences of other provinces aren't WA numbers)."""
     if province != "BC":
         return None
     return casings.get(licence)
 
 
-def _casing_columns(strings):
+def casing_columns(strings):
     """A well's (production casing mm, liner mm) for the table: the deepest production or liner string's size, and the
     liner's size when it ran one (None for none)."""
     if not strings:
@@ -229,8 +229,8 @@ def _casing_columns(strings):
     return prod, liner
 
 
-def _well_facts(d, province, licence):
+def well_facts(d, province, licence):
     """A well's drilling and completion facts (BC only), None without any."""
     if province != "BC":
         return None
-    return _bc_facts(d).get(licence)
+    return bc_facts(d).get(licence)

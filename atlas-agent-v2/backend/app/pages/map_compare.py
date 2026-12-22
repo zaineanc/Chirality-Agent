@@ -4,7 +4,7 @@ import numpy as np
 from sqlalchemy import select
 from ...core.metrics import BBL_PER_M3
 from ...db import bc_well_metrics
-from .map_data import _lock, _number, _rows_of
+from .map_data import _lock, to_number, matrix_rows
 from . import map_data as M  # get_engine / _data through the module: the tests patch them there
 
 
@@ -31,7 +31,7 @@ def _bc_metrics(d):
     try:
         with M.get_engine().connect() as conn:
             rows = conn.execute(select(c.wa_num, c.first_prod_month, c.reach_m, c.frac_stages)).all()
-        found = {r[0]: (r[1] or None, _number(r[2]), _number(r[3])) for r in rows}
+        found = {r[0]: (r[1] or None, to_number(r[2]), to_number(r[3])) for r in rows}
     except Exception:
         found = {}  # an older database without the benchmark tables: no BC starts, reach or stages
     with _lock:
@@ -225,7 +225,7 @@ def compare_wells(d, masks, scopes):
     w = d["wells"]
     # "latest" is the last month either side reported (BC's newest month can still be all zeros)
     last = -1
-    rows = _rows_of(d, np.logical_or.reduce(masks))
+    rows = matrix_rows(d, np.logical_or.reduce(masks))
     if len(rows) and d["months"]:
         reported = np.flatnonzero(d["matrix"][rows].sum(axis=0) > 0)
         if len(reported):

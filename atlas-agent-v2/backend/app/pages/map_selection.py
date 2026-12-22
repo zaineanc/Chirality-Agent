@@ -7,8 +7,8 @@ import numpy as np
 import pandas as pd
 from ...core.metrics import BBL_PER_M3
 from .map_compare import compare_wells, PICKS_MAX
-from .map_data import _as_text, _plain, _rows_of, _status_keep, _wells_mask, INCIDENT_YEARS, inside
-from .map_well_facts import _well_extra
+from .map_data import as_text, json_safe, matrix_rows, status_keep, wells_mask, INCIDENT_YEARS, inside
+from .map_well_facts import well_extra
 from . import map_data as M  # get_engine / _data through the module: the tests patch them there
 
 
@@ -22,7 +22,7 @@ def check_shapes(shapes):
                 raise ValueError(f"not a longitude, latitude pair: {point}")
 
 
-def _select(d, wells, facilities, shapes, codes, statuses=None, layers=None, province=None, formation=None, field=None, rate=None, top=None, has=None,
+def selection_masks(d, wells, facilities, shapes, codes, statuses=None, layers=None, province=None, formation=None, field=None, rate=None, top=None, has=None,
             facility_statuses=None, pipeline_statuses=None):
     """Masks over the cached wells, facilities and incidents for a selection, plus one well mask per shape. Only what
     the map shows counts: `codes` (an operator filter), `statuses` (the wells' statuses shown) and `layers` (the layers
@@ -47,11 +47,11 @@ def _select(d, wells, facilities, shapes, codes, statuses=None, layers=None, pro
             keep &= df[operator].isin(codes).values
         if province is not None:
             keep &= (df.province == province).values
-        sm = _status_keep(df, layer, statuses, facility_statuses, pipeline_statuses)
+        sm = status_keep(df, layer, statuses, facility_statuses, pipeline_statuses)
         if sm is not None:
             keep &= sm
         if layer == "wells" and (formation or field or rate or top or has):
-            keep &= _wells_mask(d, formation, field, rate, top, has, codes, province)
+            keep &= wells_mask(d, formation, field, rate, top, has, codes, province)
         return keep
     w_keep, f_keep = shown("wells", w, "operator"), shown("facilities", f, "operator_ba")
     i_mask &= shown("incidents", i, "operator_ba")
@@ -73,28 +73,28 @@ def _select(d, wells, facilities, shapes, codes, statuses=None, layers=None, pro
 def selection(wells, facilities, shapes, codes=None, statuses=None, layers=None, province=None, formation=None, field=None, rate=None, top=None, has=None,
               facility_statuses=None, pipeline_statuses=None):
     """Combined numbers for the listed well and facility IDs plus everything inside any of `shapes` ([[lon, lat], ...]
-    each), of what the map shows (see _select); a point in several counts once. Production is the wells'
+    each), of what the map shows (see selection_masks); a point in several counts once. Production is the wells'
     (well_production), never facility totals."""
     check_shapes(shapes)
-    return _plain(_selection(wells, facilities, shapes, codes, statuses, layers, province, formation, field, rate, top, has,
+    return json_safe(_selection(wells, facilities, shapes, codes, statuses, layers, province, formation, field, rate, top, has,
                              facility_statuses, pipeline_statuses))
 
 
 def _pipe_kind(pipes):
     """A pipeline's kind for a selection's lengths: its type (BC, SK), else its substance (Alberta gives no type)."""
-    return _as_text(pipes.line_type).fillna(_as_text(pipes.substance)).fillna("Other")
+    return as_text(pipes.line_type).fillna(as_text(pipes.substance)).fillna("Other")
 
 
 def _selection(wells, facilities, shapes, codes, statuses, layers, province=None, formation=None, field=None, rate=None, top=None, has=None,
                facility_statuses=None, pipeline_statuses=None):
     d = M._data()
-    w_mask, f_mask, i_mask, w_shapes, f_shapes, p_mask = _select(d, wells, facilities, shapes, codes, statuses, layers,
+    w_mask, f_mask, i_mask, w_shapes, f_shapes, p_mask = selection_masks(d, wells, facilities, shapes, codes, statuses, layers,
                                                                  province, formation, field, rate, top, has, facility_statuses,
                                                                  pipeline_statuses)
     chosen_pipes = d["pipelines"][p_mask]
     by_type = (chosen_pipes.groupby(_pipe_kind(chosen_pipes)).length_m.sum() / 1000).sort_values(ascending=False)
     w, m, days, latest = d["wells"], d["matrix"], d["days"], d["latest"]
-    rows = _rows_of(d, w_mask)
+    rows = matrix_rows(d, w_mask)
     chosen = w[w_mask]
     latest_boe = 0.0
     if latest:
@@ -103,7 +103,7 @@ def _selection(wells, facilities, shapes, codes, statuses, layers, province=None
     def latest_boe_day(mask):  # the boe/day of those wells in the latest month (0 with no production data)
         if not latest:
             return 0.0
-        return round(float(m[_rows_of(d, mask), -1].sum() / days[-1]), 1)
+        return round(float(m[matrix_rows(d, mask), -1].sum() / days[-1]), 1)
 
     since = (date.today() - timedelta(days=INCIDENT_YEARS * 365)).isoformat()
     incidents = d["incidents"][i_mask]
@@ -113,7 +113,7 @@ def _selection(wells, facilities, shapes, codes, statuses, layers, province=None
     operators = [[c, d["operators"].get(c, [c])[0], round(float(v / total), 4)]
                  for c, v in by_operator.sort_values(ascending=False).items() if total and v > 0]
     return {
-        "totals": {"wells": int(w_mask.sum()), "by_status": _as_text(chosen.status).value_counts().to_dict(),
+        "totals": {"wells": int(w_mask.sum()), "by_status": as_text(chosen.status).value_counts().to_dict(),
                    "dormant": int(chosen.dormant.sum()), "facilities": int(f_mask.sum()),
                    "boe_day_latest": round(latest_boe, 1), "incidents_5y": int((incidents.date >= since).sum()),
                    "moves_since_2022": int(d["moves"].facility_id.isin(selected_facilities).sum()),
@@ -140,7 +140,7 @@ def selection_details(wells, facilities, shapes, codes=None, statuses=None, laye
     the largest wells; facilities by type; incidents (5 years) and operator changes since 2022 (month × seller
     × buyer), for the same selection as `selection`."""
     check_shapes(shapes)
-    return _plain(_selection_details(wells, facilities, shapes, codes, statuses, layers, province, formation, field, rate, top, has,
+    return json_safe(_selection_details(wells, facilities, shapes, codes, statuses, layers, province, formation, field, rate, top, has,
                                      facility_statuses, pipeline_statuses))
 
 
@@ -187,30 +187,30 @@ def _mix(d, chosen, pipes, w_mask):
     several); its pipelines' km by status and by substance."""
     wf = d["well_formations"]
     in_selection = np.isin(wf.row.values, np.flatnonzero(w_mask))
-    fluid = _as_text(chosen.fluid).str.upper().map(_fluid_name)
-    extra = _well_extra(d)
+    fluid = as_text(chosen.fluid).str.upper().map(_fluid_name)
+    extra = well_extra(d)
     direction = pd.Series([(extra.get((p, n)) or (None, None))[1] for p, n in zip(chosen.province, chosen.licence_number)],
                           dtype=object)
     return {"wells_by_fluid": _counted(fluid), "wells_by_direction": _counted(direction),
-            "wells_by_formation": _counted(_as_text(wf.formation[in_selection])),
-            "pipelines_by_status": _km_by(pipes, _as_text(pipes.status_group)),
-            "pipelines_by_substance": _km_by(pipes, _as_text(pipes.substance))}
+            "wells_by_formation": _counted(as_text(wf.formation[in_selection])),
+            "pipelines_by_status": _km_by(pipes, as_text(pipes.status_group)),
+            "pipelines_by_substance": _km_by(pipes, as_text(pipes.substance))}
 
 
 def _selection_details(wells, facilities, shapes, codes, statuses, layers, province=None, formation=None, field=None, rate=None, top=None, has=None,
                        facility_statuses=None, pipeline_statuses=None):
     d = M._data()
-    w_mask, f_mask, i_mask, _, _, p_mask = _select(d, wells, facilities, shapes, codes, statuses, layers, province, formation,
+    w_mask, f_mask, i_mask, _, _, p_mask = selection_masks(d, wells, facilities, shapes, codes, statuses, layers, province, formation,
                                                    field, rate, top, has, facility_statuses, pipeline_statuses)
     days, m = d["days"], d["matrix"]
-    rows = _rows_of(d, w_mask)
+    rows = matrix_rows(d, w_mask)
     monthly = {"months": d["months"], **_monthly_products(d, rows)}
     chosen = d["wells"][w_mask]
     names = lambda c: d["operators"].get(c, [c])[0]
     top_ops = chosen.groupby("operator").boe_12m.sum().sort_values(ascending=False)
     top_ops = top_ops[top_ops > 0].head(TOP_OPERATORS)
     operators_monthly = [{"operator": c, "name": names(c),
-                          "boe_day": [round(float(v), 1) for v in m[_rows_of(d, w_mask & (d["wells"].operator == c).values)]
+                          "boe_day": [round(float(v), 1) for v in m[matrix_rows(d, w_mask & (d["wells"].operator == c).values)]
                                       .sum(axis=0, dtype=np.float64) / days]}
                          for c in top_ops.index]
     f = d["formations"]
@@ -228,7 +228,7 @@ def _selection_details(wells, facilities, shapes, codes, statuses, layers, provi
         "formations": [[n, round(float(v / share_total), 4)] for n, v in by_formation.items() if share_total and v > 0],
         "top_wells": [[r.id, r.well_name or r.label, names(r.operator), r.status, float(r.boe_day)] for r in best.itertuples()],
         "liability": _liability(d, chosen, names),
-        "facilities_by_type": [[t, int(n)] for t, n in _as_text(chosen_f.facility_type).fillna("Unknown").value_counts().items()],
+        "facilities_by_type": [[t, int(n)] for t, n in as_text(chosen_f.facility_type).fillna("Unknown").value_counts().items()],
         **_mix(d, chosen, d["pipelines"][p_mask], w_mask),
         "incidents": [{"id": r.key, "date": r.date, "product": r.substance, "volume_m3": r.volume_released,
                        "operator": r.operator_name} for r in inc.itertuples()],
@@ -248,7 +248,7 @@ def _liability(d, chosen, names):
     x = d["dormant"]
     x = x[x.id.isin(set(chosen.id))]
     out = {"wells": int(len(x)), "ab_inactive": int((x.kind == "AB inactive").sum()),
-           "ab_non_compliant": int(((x.kind == "AB inactive") & (_as_text(x.status) == "Non Compliant")).sum()),
+           "ab_non_compliant": int(((x.kind == "AB inactive") & (as_text(x.status) == "Non Compliant")).sum()),
            "bc_dormant": int((x.kind == "BC dormant").sum()), "median_years": None, "over_10_years": 0,
            "by_operator": [], "oldest": []}
     if not len(x):
@@ -297,11 +297,11 @@ def compare(groups, statuses=None, layers=None, province=None, formation=None, f
         keep = np.zeros(len(w), dtype=bool)  # the wells layer is off: no wells
     if province is not None:
         keep &= (w.province == province).values
-    status = _status_keep(w, "wells", statuses)
+    status = status_keep(w, "wells", statuses)
     if status is not None:
         keep &= status
     if formation or field or rate or top or has:
-        keep &= _wells_mask(d, formation, field, rate, top, has, set().union(*[set(c) for c in groups]), province)
+        keep &= wells_mask(d, formation, field, rate, top, has, set().union(*[set(c) for c in groups]), province)
     out, masks, chosen_scopes = [], [], []
     picked_ids = w.id.isin(picks or []).values
     for k, codes in enumerate(groups):
@@ -319,7 +319,7 @@ def compare(groups, statuses=None, layers=None, province=None, formation=None, f
             mask = keep & operator
         masks.append(mask)
         chosen_scopes.append(scope)
-        rows = _rows_of(d, mask)
+        rows = matrix_rows(d, mask)
         named = w[mine]
         group = {"wells": int(mask.sum()), "monthly": _monthly_products(d, rows),
                  "picks": [[i, n or label] for i, n, label in zip(named.id, named.well_name, named.label)]}
@@ -330,14 +330,14 @@ def compare(groups, statuses=None, layers=None, province=None, formation=None, f
             share_total = by_formation.sum()
             top = chosen[chosen.boe_12m > 0].sort_values("boe_12m", ascending=False).head(TOP_WELLS)
             group.update({
-                "by_status": _as_text(chosen.status).value_counts().to_dict(),
+                "by_status": as_text(chosen.status).value_counts().to_dict(),
                 "formations": [[n, round(float(v / share_total), 4)] for n, v in by_formation.items() if share_total and v > 0],
                 "top_wells": [[r.id, r.well_name or r.label, r.status, float(r.boe_day)] for r in top.itertuples()]})
         out.append(group)
     by_month, place = compare_wells(d, masks, chosen_scopes)
     for group, extra in zip(out, by_month):
         group.update(extra)
-    return _plain({"months": d["months"], "latest_month": d["latest"], "groups": out, "place": place})
+    return json_safe({"months": d["months"], "latest_month": d["latest"], "groups": out, "place": place})
 
 
 def wells_in(shapes, codes, statuses=None, layers=None, province=None, formation=None, field=None, rate=None, top=None, has=None):
@@ -351,11 +351,11 @@ def wells_in(shapes, codes, statuses=None, layers=None, province=None, formation
         return []
     if province is not None:
         keep &= (w.province == province).values
-    status = _status_keep(w, "wells", statuses)
+    status = status_keep(w, "wells", statuses)
     if status is not None:
         keep &= status
     if formation or field or rate or top or has:
-        keep &= _wells_mask(d, formation, field, rate, top, has, codes, province)
+        keep &= wells_mask(d, formation, field, rate, top, has, codes, province)
     lon, lat = w.longitude.values.astype(float), w.latitude.values.astype(float)
     inside_any = np.zeros(len(w), dtype=bool)
     for s in shapes:
@@ -369,12 +369,12 @@ def export_zip(wells, facilities, shapes, codes=None, statuses=None, layers=None
     month), for the same selection as `selection`."""
     check_shapes(shapes)
     d = M._data()
-    w_mask = _select(d, wells, facilities, shapes, codes, statuses, layers, province, formation, field, rate, top, has,
+    w_mask = selection_masks(d, wells, facilities, shapes, codes, statuses, layers, province, formation, field, rate, top, has,
                      facility_statuses, pipeline_statuses)[0]
     m, days = d["matrix"], d["days"]
-    rows = _rows_of(d, w_mask)
+    rows = matrix_rows(d, w_mask)
     chosen = d["wells"][w_mask].copy()
-    chosen["operator_name"] = _as_text(chosen.operator).map(lambda c: d["operators"].get(c, [None])[0])
+    chosen["operator_name"] = as_text(chosen.operator).map(lambda c: d["operators"].get(c, [None])[0])
     latest = np.zeros(len(chosen))
     has = chosen.prow.values >= 0
     if d["latest"]:

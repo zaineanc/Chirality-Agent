@@ -216,12 +216,12 @@ def _label(province, licence):
     return f"Licence {licence}"
 
 
-def _plain(value):
+def json_safe(value):
     """`value` with NaN / pandas NA as None and numpy numbers as Python ones, all the way down (JSON has no NaN)."""
     if isinstance(value, dict):
-        return {k: _plain(v) for k, v in value.items()}
+        return {k: json_safe(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_plain(v) for v in value]
+        return [json_safe(v) for v in value]
     if isinstance(value, np.generic):
         value = value.item()
     if value is pd.NA or value is pd.NaT or (isinstance(value, float) and value != value):
@@ -229,7 +229,7 @@ def _plain(value):
     return value
 
 
-def _number(value):
+def to_number(value):
     """`value` as a float, None where it is missing (None, NaN or pandas NA)."""
     if pd.isna(value):
         return None
@@ -243,7 +243,7 @@ def _joined(parts, dtype):
     return np.concatenate(parts).astype(dtype, copy=False)
 
 
-def _fort_name(fort, code):
+def fort_name(fort, code):
     """BCER's name of a formation code from its FORT list ({code: name}), title case; the code itself when unlisted."""
     if code in fort:
         return fort[code].title()
@@ -273,7 +273,7 @@ def inside(lon, lat, polygon):
     return result
 
 
-def _km(lat1, lon1, lat2, lon2):
+def km_between(lat1, lon1, lat2, lon2):
     """Great-circle distance in km (numpy-friendly)."""
     p1, p2 = np.radians(lat1), np.radians(lat2)
     a = np.sin((p2 - p1) / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(np.radians(lon2 - lon1) / 2) ** 2
@@ -441,7 +441,7 @@ def _build(conn):
     wells["boe_12m"] = boe_12m
     wells["boe_day"] = (wells.boe_12m / window_days).round(1)
     fort = dict(conn.execute(select(bc_codes.c.code, bc_codes.c.description).where(bc_codes.c.table_id == "FORT")).all())
-    bc_form["formation"] = [_fort_name(fort, f) for f in bc_form.formation]
+    bc_form["formation"] = [fort_name(fort, f) for f in bc_form.formation]
     # each well's formations, one row per well x formation (the formation filter): Alberta's pool formation, every
     # formation a Saskatchewan completion lists, every one a BC well produced from (BCER's names)
     sk = wells.sk_formations.dropna()
@@ -451,7 +451,7 @@ def _build(conn):
         pd.DataFrame({"row": np.repeat(sk.index.values, sk.map(len).values.astype(int)),
                       "formation": [n for names in sk for n in names]}),
         pd.DataFrame({"row": bc_pairs.w.values.astype(int),
-                      "formation": [_fort_name(fort, f) for f in bc_pairs.formation]}),
+                      "formation": [fort_name(fort, f) for f in bc_pairs.formation]}),
     ], ignore_index=True).drop_duplicates()
     wells = wells.drop(columns=["sk_formations"])
     named = wells[has & wells.formation.notna() & (wells.province != "BC")]
@@ -505,7 +505,7 @@ def _build(conn):
     return built
 
 
-def _as_text(series):
+def as_text(series):
     """A cached column as plain text again: counting or filling a category column would list absent categories with 0,
     order ties by category, or refuse new values; as text it behaves exactly as before the cache stored categories."""
     if isinstance(series.dtype, pd.CategoricalDtype):
@@ -513,7 +513,7 @@ def _as_text(series):
     return series
 
 
-def _status_keep(df, layer, statuses=None, facility_statuses=None, pipeline_statuses=None):
+def status_keep(df, layer, statuses=None, facility_statuses=None, pipeline_statuses=None):
     """The rows a layer's status filter keeps (wells: their statuses; facilities and pipelines: their status groups);
     None = no filter for that layer. An empty list keeps none."""
     if layer == "wells" and statuses is not None:
@@ -527,11 +527,11 @@ def _status_keep(df, layer, statuses=None, facility_statuses=None, pipeline_stat
 
 def _group_counts(df, groups):
     """{group: rows} for every group (0 where there are none), in the groups' order."""
-    counts = _as_text(df.status_group).value_counts()
+    counts = as_text(df.status_group).value_counts()
     return {g: int(counts.get(g, 0)) for g in groups}
 
 
-def _row_of(d, item_id):
+def row_of(d, item_id):
     """A well's row in d["wells"] (None if it isn't on the map), through the index of the ids made with the cache
     (_data); never stored here, so a request can't leave an index of older wells in a cache rebuilt meanwhile."""
     index = d.get("_id_index")
@@ -621,7 +621,7 @@ def _data(report=None):
                     _cache.update(_save(built))
                     if report is not None:
                         report.append(True)
-                _cache["_id_index"] = pd.Index(_cache["wells"]["id"])  # with the cache, under the lock (see _row_of)
+                _cache["_id_index"] = pd.Index(_cache["wells"]["id"])  # with the cache, under the lock (see row_of)
             return _cache
 
 
@@ -634,7 +634,7 @@ def prepare():
     return bool(built), time.monotonic() - started
 
 
-def _rows_of(d, mask):
+def matrix_rows(d, mask):
     """The production matrices' rows of the wells in `mask`."""
     p = d["wells"].prow.values[mask]
     return p[p >= 0]
@@ -655,7 +655,7 @@ def _compact(df, columns):
     return {"fields": list(out.columns), "rows": out.astype(object).where(out.notna(), None).values.tolist()}
 
 
-def _placed(df, lat="latitude", lon="longitude"):
+def with_coordinates(df, lat="latitude", lon="longitude"):
     return df[df[lat].notna() & df[lon].notna()]
 
 
@@ -700,7 +700,7 @@ def _field_mask(d, field):
     return masks[field]
 
 
-def _rate_range(rate):
+def rate_range(rate):
     """"lo-hi" (avg boe/d; either side may be blank: "500-", "-100") as (lo, hi) floats, None for no filter or one
     that isn't a range."""
     if not rate:
@@ -726,7 +726,7 @@ def _rate_range(rate):
 def _rate_mask(d, rate):
     """Which cached wells' 12-month average rate (boe_day, avg boe/d) is in the `rate` range: at least its low end and
     below its high end (a bool per well, worked out once per range); None = no filter."""
-    bounds = _rate_range(rate)
+    bounds = rate_range(rate)
     if bounds is None:
         return None
     masks = d.setdefault("rate_masks", {})
@@ -789,18 +789,18 @@ def has_filter(text, file_wells=()):
 def _has_kind(d, kind, has):
     """A bool per cached well: whether it has that kind of data. Drilling and casing are BC's (bc_well_metrics,
     bc_casings); frac = a frac disclosure (AB and BC: water, proppant, chemicals) or BC frac stages; files = shared files."""
-    from .map_well_facts import _bc_casings, _bc_facts, _frac_fluids  # they read the map data, so imported here
+    from .map_well_facts import bc_casing_programs, bc_facts, frac_fluid_totals  # they read the map data, so imported here
     w = d["wells"]
     if kind == "files":
         return w.id.isin(list(has.files)).values
     bc = (w.province == "BC").values
     if kind == "drilling":  # a drilling record with something in it (bc_well_metrics has a row for every BC well)
-        drilled = [lic for lic, f in _bc_facts(d).items() if any(f.get(k) is not None for k in DRILLING_FACTS)]
+        drilled = [lic for lic, f in bc_facts(d).items() if any(f.get(k) is not None for k in DRILLING_FACTS)]
         return bc & w.licence_number.isin(drilled).values
     if kind == "casing":
-        return bc & w.licence_number.isin(list(_bc_casings(d))).values
-    disclosed = {f"{p}|{lic}" for p, lic in _frac_fluids(d)}
-    staged = [lic for lic, f in _bc_facts(d).items() if f.get("frac_stages")]
+        return bc & w.licence_number.isin(list(bc_casing_programs(d))).values
+    disclosed = {f"{p}|{lic}" for p, lic in frac_fluid_totals(d)}
+    staged = [lic for lic, f in bc_facts(d).items() if f.get("frac_stages")]
     keys = w.province.astype(str) + "|" + w.licence_number.astype(str)
     return keys.isin(disclosed).values | (bc & w.licence_number.isin(staged).values)
 
@@ -822,7 +822,7 @@ def _has_mask(d, has):
     return keep
 
 
-def _wells_mask(d, formation=None, field=None, rate=None, top=None, has=None, codes=None, province=None):
+def wells_mask(d, formation=None, field=None, rate=None, top=None, has=None, codes=None, province=None):
     """The wells kept by the formation, field and rate filters, then with `top` only the N best of those by 12-month
     rate among the wells of `codes` (None = every operator) in `province` (None = every one) that produced (a bool per
     well); None when no filter is set. Top ignores the status ticks and the view: the same N wells everywhere."""
@@ -852,7 +852,7 @@ def _wells_mask(d, formation=None, field=None, rate=None, top=None, has=None, co
 def _layer_mask(d, layer, formation=None, field=None, rate=None, top=None, has=None, codes=None, province=None):
     """The wells filters (formation, field, rate, top, has) for one layer's points: the wells themselves, and the inactive /
     dormant wells (the same wells, by id); None = no filter, or a layer they don't apply to."""
-    fm = _wells_mask(d, formation, field, rate, top, has, codes, province)
+    fm = wells_mask(d, formation, field, rate, top, has, codes, province)
     if fm is None or layer not in ("wells", "dormant"):
         return None
     if layer == "wells":
@@ -871,7 +871,7 @@ def _fields(d, codes, province, formation=None, field=None, rate=None, top=None,
     fm = _formation_mask(d, formation)
     if fm is not None:
         keep &= fm
-    counts = _as_text(wells.field[keep]).value_counts()
+    counts = as_text(wells.field[keep]).value_counts()
     return [[name, int(n)] for name, n in sorted(counts.items(), key=lambda x: str(x[0]).lower())]
 
 
@@ -883,7 +883,7 @@ def _formations(d, codes, province, field=None, rate=None, top=None, has=None):
     if fd is not None:
         keep &= fd
     wf = d["well_formations"]
-    counts = _as_text(wf[keep[wf.row.values]].formation).value_counts()
+    counts = as_text(wf[keep[wf.row.values]].formation).value_counts()
     return [[name, int(n)] for name, n in sorted(counts.items(), key=lambda x: x[0].lower())]
 
 
@@ -906,20 +906,20 @@ def layers(codes=None, province=None, formation=None, field=None, rate=None, top
     east, north]: the wells shown, so picking a formation frames its wells), each layer's count (wells by status), the
     points with no coordinates, each province's wells and facilities (`provinces`, whatever province is picked) and the
     formations of the province and operators shown (`formations`, A–Z with their wells). The points come per view."""
-    return _plain(_layers(codes, province, formation, field, rate, top, has))
+    return json_safe(_layers(codes, province, formation, field, rate, top, has))
 
 
 def _layers(codes, province=None, formation=None, field=None, rate=None, top=None, has=None):
     d = _data()
     frames = _layer_frames(d)
-    fm = _wells_mask(d, formation, field, rate, top, has, codes, province)
+    fm = wells_mask(d, formation, field, rate, top, has, codes, province)
     counts, provinces, placed_points = {}, {}, {}
     for layer, df in frames.items():
         keep = _keep(df, layer, codes)
         lm = _layer_mask(d, layer, formation, field, rate, top, has, codes, province)
         if lm is not None:
             keep = keep & lm
-        everywhere = _placed(df[keep])
+        everywhere = with_coordinates(df[keep])
         placed = everywhere
         if province is not None:
             placed = everywhere[everywhere.province == province]
@@ -938,12 +938,12 @@ def _layers(codes, province=None, formation=None, field=None, rate=None, top=Non
         well_keep = well_keep & fm
     wells = d["wells"][well_keep]
     pipes = d["pipelines"][_keep(d["pipelines"].rename(columns={"operator": "operator_ba"}), "facilities", codes, province)]
-    top = _as_text(_placed(wells).operator).value_counts().head(TOP_COLOURED).index.tolist()
+    top = as_text(with_coordinates(wells).operator).value_counts().head(TOP_COLOURED).index.tolist()
     return {"operators": d["operators"], "latest_month": d["latest"], "extent": extent, "provinces": provinces,
             "top_operators": top, "formations": _formations(d, codes, province, field), "formation": formation,
             "fields": _fields(d, codes, province, formation), "field": field,
             "counts": {**counts, "pipelines": int(len(pipes)),
-                       "statuses": _as_text(_placed(wells).status).value_counts().to_dict(),
+                       "statuses": as_text(with_coordinates(wells).status).value_counts().to_dict(),
                        "facility_statuses": _group_counts(placed_points.get("facilities", d["facilities"].iloc[0:0]),
                                                           FACILITY_STATUS_GROUPS),
                        "pipeline_statuses": _group_counts(pipes, PIPELINE_STATUS_GROUPS)},
@@ -997,7 +997,7 @@ def view(bbox, codes=None, statuses=None, layers=None, province=None, formation=
             continue
         lat, lon = df.latitude.values.astype(float), df.longitude.values.astype(float)
         mask = _keep(df, layer, codes, province) & (lon >= w) & (lon <= e) & (lat >= s) & (lat <= n)
-        sm = _status_keep(df, layer, statuses, facility_statuses)
+        sm = status_keep(df, layer, statuses, facility_statuses)
         if sm is not None:
             mask &= sm
         lm = _layer_mask(d, layer, formation, field, rate, top, has, codes, province)  # wells (and inactive wells) with that formation and field only
@@ -1009,7 +1009,7 @@ def view(bbox, codes=None, statuses=None, layers=None, province=None, formation=
             grids[layer] = _grid(chosen, bbox, wells=layer == "wells")
             chosen = chosen.iloc[0:0]
         out[layer] = _compact(chosen, POINT_FIELDS[layer])
-    return _plain({**out, "grids": grids, "totals": totals, "latest_month": d["latest"]})
+    return json_safe({**out, "grids": grids, "totals": totals, "latest_month": d["latest"]})
 
 
 def search(text, codes=None, limit=SEARCH_LIMIT, province=None):
@@ -1024,7 +1024,7 @@ def search(text, codes=None, limit=SEARCH_LIMIT, province=None):
             ("well", "wells", d["wells"], ["id", "licence_number", "well_name", "surface_location"], "id", "well_name"),
             ("facility", "facilities", d["facilities"], ["facility_id", "facility_name", "location"], "facility_id",
              "facility_name")):
-        placed = _placed(df[_keep(df, layer, codes, province)])
+        placed = with_coordinates(df[_keep(df, layer, codes, province)])
         hit = np.zeros(len(placed), dtype=bool)
         exact = np.zeros(len(placed), dtype=bool)
         for c in columns:
@@ -1049,7 +1049,7 @@ def search(text, codes=None, limit=SEARCH_LIMIT, province=None):
             found.append({"kind": kind, "id": ident, "label": name, "sub": sub,
                           "lat": float(r.latitude), "lon": float(r.longitude), "exact": bool(r.exact_match)})
     found.sort(key=lambda f: not f["exact"])
-    return _plain([{k: v for k, v in f.items() if k != "exact"} for f in found[:limit]])
+    return json_safe([{k: v for k, v in f.items() if k != "exact"} for f in found[:limit]])
 
 
 def _orders(d):
@@ -1064,7 +1064,7 @@ def _orders(d):
     return d["step_orders"]
 
 
-def _filtered(d, codes=None, statuses=None, layers=None, province=None, formation=None, field=None, rate=None, top=None, has=None, bbox=None,
+def filtered_rows(d, codes=None, statuses=None, layers=None, province=None, formation=None, field=None, rate=None, top=None, has=None, bbox=None,
               facility_statuses=None):
     """The rows of the cached wells and facilities the map's filters keep (placed ones, inside `bbox` when given), in
     the stepper's order (wells best producers first, facilities by name): (well rows, facility rows). A layer not in
@@ -1080,11 +1080,11 @@ def _filtered(d, codes=None, statuses=None, layers=None, province=None, formatio
             if bbox is not None:
                 w, s, e, n = bbox
                 keep &= (lon >= w) & (lon <= e) & (lat >= s) & (lat <= n)
-            sm = _status_keep(df, layer, statuses, facility_statuses)
+            sm = status_keep(df, layer, statuses, facility_statuses)
             if sm is not None:
                 keep &= sm
             if layer == "wells":
-                fm = _wells_mask(d, formation, field, rate, top, has, codes, province)
+                fm = wells_mask(d, formation, field, rate, top, has, codes, province)
                 if fm is not None:
                     keep &= fm
         out.append(order[keep[order]])

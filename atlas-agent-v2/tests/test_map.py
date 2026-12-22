@@ -615,8 +615,8 @@ def test_cache_memory_layout(map_db):
     d = map_db._data()
     assert str(d["wells"].status.dtype) == "category" and str(d["facilities"].status.dtype) == "category"
     assert d["pipe_points"]["seg"].dtype == np.int32
-    assert "by_id" not in d and map_db._row_of(d, "00001") == int(np.flatnonzero(d["wells"].id.astype(str) == "00001")[0])
-    assert map_db._row_of(d, "nope") is None
+    assert "by_id" not in d and map_db.row_of(d, "00001") == int(np.flatnonzero(d["wells"].id.astype(str) == "00001")[0])
+    assert map_db.row_of(d, "nope") is None
     map_db._cache.clear()
     d = map_db._data()                                            # from the saved copy
     assert isinstance(d["matrix"], np.memmap) and all(isinstance(m, np.memmap) for m in d["products"].values())
@@ -714,7 +714,7 @@ def test_well_id_index_ready_with_the_cache(map_db):
     assert "_id_index" in d and len(d["_id_index"]) == len(d["wells"])
     map_db._cache.clear()
     d = map_db._data()                                            # from the saved copy
-    assert "_id_index" in d and map_db._row_of(d, "00001") is not None
+    assert "_id_index" in d and map_db.row_of(d, "00001") is not None
 
 
 def test_compare_follows_the_map_filters(map_db):
@@ -751,8 +751,8 @@ def test_rate_filter_keeps_wells_in_the_range(map_db):
     rate = dict(zip(d["wells"].id, d["wells"].boe_day))
     gas = rate["00003"]                                          # 600 gas (10³m³) in the year, as 00001
     assert rate["00001"] == gas > rate["00002"] > 0 and rate["00004"] == 0
-    assert map_db._rate_range("500-1000") == (500.0, 1000.0) and map_db._rate_range("-100") == (None, 100.0)
-    assert map_db._rate_range("") is None and map_db._rate_range("abc") is None and map_db._rate_range("-") is None
+    assert map_db.rate_range("500-1000") == (500.0, 1000.0) and map_db.rate_range("-100") == (None, 100.0)
+    assert map_db.rate_range("") is None and map_db.rate_range("abc") is None and map_db.rate_range("-") is None
     kept = lambda r: set(d["wells"].id.values[map_db._rate_mask(d, r)])
     assert kept(f"{gas}-") == {"00001", "00003"}, "the low end is kept"
     assert kept(f"-{gas}") == {"00002", "00004"}, "the high end isn't"
@@ -769,9 +769,9 @@ def test_top_filter_keeps_the_best_wells_of_what_the_other_filters_keep(map_db):
     ids = lambda mask: set(d["wells"].id.values[mask])
     assert map_db._top_count("25") == 25 and map_db._top_count("0") is None and map_db._top_count("x") is None
     assert map_db._top_count(10 ** 6) == map_db.TOP_MAX
-    assert ids(map_db._wells_mask(d, top=1, codes=["BC00010"])) == {"00001"}, "Northwind's best"
-    assert ids(map_db._wells_mask(d, top=10, codes=["BC00010"])) == {"00001", "00002"}, "00004 never produced"
-    assert ids(map_db._wells_mask(d, top=1, codes=["BC00011"])) == {"00003"}
+    assert ids(map_db.wells_mask(d, top=1, codes=["BC00010"])) == {"00001"}, "Northwind's best"
+    assert ids(map_db.wells_mask(d, top=10, codes=["BC00010"])) == {"00001", "00002"}, "00004 never produced"
+    assert ids(map_db.wells_mask(d, top=1, codes=["BC00011"])) == {"00003"}
     assert map_db.layers(["BC00010"], top=1)["counts"]["wells"] == 1
     box = [[-123.0, 55.0], [-120.0, 55.0], [-120.0, 58.0], [-123.0, 58.0], [-123.0, 55.0]]
     assert map_selection.selection([], [], [box], ["BC00010"], top=1)["totals"]["wells"] == 1

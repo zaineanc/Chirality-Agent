@@ -1,9 +1,9 @@
 """The Map page's table (Home's bottom panel): its columns, a page of rows, the CSV and the next / previous
 item (`step`)."""
 import pandas as pd
-from .map_data import _filtered, _plain
-from .map_selection import _select, check_shapes
-from .map_well_facts import _bc_casings, _bc_facts, _casing_columns, _casing_list, _frac_fluids, _well_extra
+from .map_data import filtered_rows, json_safe
+from .map_selection import selection_masks, check_shapes
+from .map_well_facts import bc_casing_programs, bc_facts, casing_columns, casing_list, frac_fluid_totals, well_extra
 from . import map_data as M  # get_engine / _data through the module: the tests patch them there
 
 
@@ -35,12 +35,12 @@ TABLE_PAGE = 100
 
 
 def _table_frame(d, kind, rows):
-    """The table's columns for those rows of a kind's cache (in that order); "@" columns from _well_extra."""
+    """The table's columns for those rows of a kind's cache (in that order); "@" columns from well_extra."""
     df = d[kind].iloc[rows]
     names = {c: v[0] for c, v in d["operators"].items()}
     if kind == "wells":
         operator = "operator"
-        extra = _well_extra(d)
+        extra = well_extra(d)
         keys = list(zip(df.province, df.licence_number))
     else:
         operator = "operator_ba"
@@ -48,14 +48,14 @@ def _table_frame(d, kind, rows):
     looked = {"@spud": [extra.get(k, (None, None))[0] for k in keys],
               "@direction": [extra.get(k, (None, None))[1] for k in keys]}
     if kind == "wells":  # frac water and proppant (AB and BC), then BC's drilling and completion facts ("@<fact>")
-        fluids = _frac_fluids(d)
+        fluids = frac_fluid_totals(d)
         looked["@frac_water_m3"] = [(fluids.get(k) or {}).get("water_m3") for k in keys]
         looked["@frac_proppant_t"] = [(fluids.get(k) or {}).get("proppant_t") for k in keys]
-        casings = _bc_casings(d)
-        columns = [_casing_columns(_casing_list(casings, p, lic)) for p, lic in keys]
+        casings = bc_casing_programs(d)
+        columns = [casing_columns(casing_list(casings, p, lic)) for p, lic in keys]
         looked["@prod_casing_mm"] = [c[0] for c in columns]
         looked["@liner_mm"] = [c[1] for c in columns]
-        facts = _bc_facts(d)
+        facts = bc_facts(d)
         for name, column, _ in TABLE_COLUMNS[kind]:
             if column and column.startswith("@") and column not in looked:
                 fact = column[1:]
@@ -87,13 +87,13 @@ def _table_rows(d, kind, codes, statuses, province, formation, field, rate, top,
     names = [f for f, _, _ in TABLE_COLUMNS[kind]]
     if sort is not None and sort not in names:
         raise ValueError(f"can't sort by {sort!r}")
-    rows_w, rows_f = _filtered(d, codes, statuses, [kind], province, formation, field, rate, top, has, bbox, facility_statuses)
+    rows_w, rows_f = filtered_rows(d, codes, statuses, [kind], province, formation, field, rate, top, has, bbox, facility_statuses)
     if kind == "wells":
         rows = rows_w
     else:
         rows = rows_f
     if selection is not None:  # the points picked and those inside the drawn areas, as a selection counts them
-        masks = _select(d, selection.get("wells") or [], selection.get("facilities") or [], selection.get("shapes") or [],
+        masks = selection_masks(d, selection.get("wells") or [], selection.get("facilities") or [], selection.get("shapes") or [],
                         codes, statuses, [kind], province, formation, field, rate, top, has, facility_statuses)
         if kind == "wells":
             mask = masks[0]
@@ -123,7 +123,7 @@ def table(kind, page=0, size=TABLE_PAGE, sort=None, desc=False, codes=None, stat
     frame = _table_frame(d, kind, rows[page * size:(page + 1) * size])
     for c in ("lat", "lon"):
         frame[c] = frame[c].astype(float).round(5)
-    return _plain({"kind": kind, "total": int(len(rows)), "page": page, "pages": pages, "size": size,
+    return json_safe({"kind": kind, "total": int(len(rows)), "page": page, "pages": pages, "size": size,
                    "fields": list(frame.columns), "rows": frame.astype(object).where(frame.notna(), None).values.tolist()})
 
 
@@ -146,11 +146,11 @@ def step(index=None, codes=None, statuses=None, layers=None, province=None, form
     item: {kind, id, label, name, status, boe_day, lat, lon} or None}."""
     d = M._data()
     wells, facilities = d["wells"], d["facilities"]
-    rows_w, rows_f = _filtered(d, codes, statuses, layers, province, formation, field, rate, top, has, facility_statuses=facility_statuses)
+    rows_w, rows_f = filtered_rows(d, codes, statuses, layers, province, formation, field, rate, top, has, facility_statuses=facility_statuses)
     total = len(rows_w) + len(rows_f)
     out = {"index": None, "total": total, "wells": len(rows_w), "facilities": len(rows_f), "item": None}
     if index is None or not total:
-        return _plain(out)
+        return json_safe(out)
     i = index % total
     out["index"] = i
     if i < len(rows_w):
@@ -161,4 +161,4 @@ def step(index=None, codes=None, statuses=None, layers=None, province=None, form
         r = facilities.iloc[rows_f[i - len(rows_w)]]
         out["item"] = {"kind": "facility", "id": r.facility_id, "label": r.facility_id, "name": r.facility_name,
                        "status": r.status, "boe_day": None, "lat": float(r.latitude), "lon": float(r.longitude)}
-    return _plain(out)
+    return json_safe(out)

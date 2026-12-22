@@ -16,8 +16,8 @@ def operator_drilling(codes):
     d = map_data._data()
     wells = d["wells"]
     held = wells[wells.operator.isin(list(codes))]
-    extra = map_well_facts._well_extra(d)    # {(province, licence): (first spud date, direction)}
-    facts = map_well_facts._bc_facts(d)      # {WA number: {fact: value}} for BC wells
+    extra = map_well_facts.well_extra(d)    # {(province, licence): (first spud date, direction)}
+    facts = map_well_facts.bc_facts(d)      # {WA number: {fact: value}} for BC wells
 
     rows = []
     for w in held.itertuples(index=False):

@@ -3,7 +3,7 @@ details."""
 import numpy as np
 from sqlalchemy import select
 from ...db import ab_pipelines, bc_pipelines, sk_pipelines
-from .map_data import _plain, _status_keep, PIPELINE_LIMIT
+from .map_data import json_safe, status_keep, PIPELINE_LIMIT
 from . import map_data as M  # get_engine / _data through the module: the tests patch them there
 
 
@@ -57,7 +57,7 @@ def pipelines(codes=None, bbox=None, limit=PIPELINE_LIMIT, province=None, zoom=N
     if province is not None:
         keep &= (pipes.province == province).values
     if pipeline_statuses is not None:
-        keep &= _status_keep(pipes, "pipelines", pipeline_statuses=pipeline_statuses)
+        keep &= status_keep(pipes, "pipelines", pipeline_statuses=pipeline_statuses)
     if bbox is not None and len(points["seg"]):
         w, s, e, n = bbox
         near = (points["lon"] >= w) & (points["lon"] <= e) & (points["lat"] >= s) & (points["lat"] <= n)
@@ -71,7 +71,7 @@ def pipelines(codes=None, bbox=None, limit=PIPELINE_LIMIT, province=None, zoom=N
     # properties made JSON-safe; coordinates are plain floats already (walking millions of them would take seconds)
     features = [{"type": "Feature",
                  "geometry": {"type": "MultiLineString", "coordinates": _route(points, r, tolerance, decimals)},
-                 "properties": _plain({"id": r["segment_id"], "province": r["province"], "operator": _text(r["operator"]),
+                 "properties": json_safe({"id": r["segment_id"], "province": r["province"], "operator": _text(r["operator"]),
                                        "operator_name": _text(r["operator_name"]),
                                        "type": _text(r["line_type"]) or _text(r["substance"]),
                                        "substance": _text(r["substance"]), "status": _text(r["status"]),
@@ -80,7 +80,7 @@ def pipelines(codes=None, bbox=None, limit=PIPELINE_LIMIT, province=None, zoom=N
     return {"type": "FeatureCollection", "features": features, "partial": bool(partial), "total": int(keep.sum())}
 
 
-def _pipeline_detail(conn, d, segment_id):
+def pipeline_detail(conn, d, segment_id):
     rows = d["pipelines"][d["pipelines"].segment_id == segment_id]
     if rows.empty:
         return None

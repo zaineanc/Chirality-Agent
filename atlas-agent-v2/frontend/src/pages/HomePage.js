@@ -5,17 +5,20 @@ import DetailPanel from "../components/map/DetailPanel";
 import SelectionPanel from "../components/map/SelectionPanel";
 import MoreDetails from "../components/map/MoreDetails";
 import MapTable from "../components/map/MapTable";
-import { OperatorPicker } from "../components/map/MapPicker";
+import { OperatorPicker, FormationPicker, FieldPicker, StepThrough, TickPicker } from "../components/map/MapPicker";
+import RateFilter from "../components/map/RateFilter";
+import DataFilter from "../components/map/DataFilter";
+import SearchBox from "../components/map/SearchBox";
 import StatusPanel from "../components/home/StatusPanel";
 import ComparePanel, { compareScopes } from "../components/home/ComparePanel";
 import AboutPanel from "../components/home/AboutPanel";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { startJob, getMapLayers, getMapView, getMapDetail, getMapGrid, postMapSelection, postMapCompareArea, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
-import { OPERATOR_COLOURS, OPERATOR_SHAPES } from "../constants/map";
-import { ui } from "../styles/theme";
+import { OPERATOR_COLOURS, OPERATOR_SHAPES, FACILITY_STATUS, PIPELINE_STATUS } from "../constants/map";
+import { C, ui, styleIf } from "../styles/theme";
 import { DarkZone } from "../components/map/darkZone";
-import { BookOpen, Database, GitCompareArrows, Info, Lasso, Layers, PlayCircle, SlidersHorizontal, SquareDashedMousePointer, Table2 } from "lucide-react";
+import { BookOpen, Database, GitCompareArrows, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
 import { DEMO_LICENCE } from "../demo/steps";
 import SideNav from "../components/home/SideNav";
 import lazyWithReload from "../utils/lazyWithReload";
@@ -27,7 +30,25 @@ import useRights from "../components/home/rights";
 import usePipelines from "../components/home/pipelines";
 import useStepThrough from "../components/home/useStepThrough";
 import usePickedPlaces from "../components/home/usePickedPlaces";
-import FiltersPanel from "../components/home/FiltersPanel";
+
+// A status picker in Filters: only the groups the map has (count above 0; all while the counts load), none when it
+// has none. The ticks of the groups left out stay as they are, and every group shown ticked = every group ticked.
+function statusPicker(label, groups, byGroup, chosen, setChosen) {
+  let shown = groups;
+  if (byGroup && Object.keys(byGroup).length) shown = groups.filter(([k]) => byGroup[k] > 0);
+  if (!shown.length) return null;
+  const keys = shown.map(([k]) => k);
+  const hidden = [...chosen].filter(k => !keys.includes(k));
+  const onTick = v => {
+    if (v.length === keys.length) setChosen(new Set(groups.map(([k]) => k)));
+    else setChosen(new Set([...v, ...hidden]));
+  };
+  return (
+    <TickPicker label={label} plural="Statuses" value={[...chosen].filter(k => keys.includes(k))} least={1}
+      onChange={onTick}
+      options={shown.map(([key, l]) => ({ value: key, label: l, count: byGroup?.[key] || 0 }))} />
+  );
+}
 
 // Home: the map of British Columbia, Alberta and Saskatchewan filling the window. Left: the side navbar, an icon rail with
 // one panel open at a time (Filters: operators, province, type, formation, field, search, selection tools, the stepper;
@@ -628,15 +649,54 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
       error={startError} />
   );
   const onSearch = item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); };
-  const stepBusy = stepping.busy;
+  const facilityPicker = statusPicker("Facility status", FACILITY_STATUS, counts.facility_status, facilityStatuses, setFacilityStatuses);
+  const pipelinePicker = statusPicker("Pipeline status", PIPELINE_STATUS, counts.pipeline_status, pipelineStatuses, setPipelineStatuses);
+  let changesNote = "No changes";
+  if (activeFilters) changesNote = `${activeFilters} changed`;
+  let defaultsStyle = { ...ui.chip };
+  if (!filtered) defaultsStyle = { ...ui.chip, ...s.off };  // nothing to put back: the button looks off
   const filtersPanel = (
-    <FiltersPanel {...{
-      activeFilters, filtered, clearFilters, targets, pickedTargets, pickOperators, mapProvince, setMapProvince,
-      provinceHasData, show, counts, facilityStatuses, setFacilityStatuses, pipelineStatuses, setPipelineStatuses,
-      summary, formation, setFormation, field, setField, rateRange, setRateRange, top, setTop, rate, setRate,
-      dataKinds, setDataKinds, target, demoSearch, onSearch, drawing, setDrawing, selecting, clear, stepTotal,
-      stepAt, stepNoun, stepBusy, stepBy
-    }} />
+    <div style={s.stack}>
+      <div style={s.resetRow}>
+        <span style={ui.muted}>{changesNote}</span>
+        <button type="button" onClick={clearFilters} disabled={!filtered} style={defaultsStyle}>
+          <Icon as={RotateCcw} />Defaults</button>
+      </div>
+      <div style={s.field}><span style={ui.label}>Operators</span>
+        <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators} max={MAP_TARGETS}
+          colours={OPERATOR_COLOURS} province={mapProvince} /></div>
+      <label style={s.field}><span style={ui.label}>Province</span>
+        <select style={s.select} value={mapProvince || ""} aria-label="Province" onChange={e => setMapProvince(e.target.value || null)}>
+          {MAP_PROVINCES.filter(([code]) => provinceHasData(code)).map(([code, label]) => (
+            <option key={label} value={code || ""}>{label}</option>
+          ))}
+        </select></label>
+      {show.facilities && facilityPicker && <div style={s.field}><span style={ui.label}>Facilities</span>{facilityPicker}</div>}
+      {show.pipelines && pipelinePicker && <div style={s.field}><span style={ui.label}>Pipelines</span>{pipelinePicker}</div>}
+      {(!summary || summary.formations?.length > 0 || formation) && <div style={s.field}><span style={ui.label}>Formation</span>
+        <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} /></div>}
+      {(!summary || summary.fields?.length > 0 || field) && <div style={s.field}><span style={ui.label}>Field</span>
+        <FieldPicker fields={summary?.fields} value={field} onChange={setField} /></div>}
+      {show.wells && <div style={s.field}><span style={ui.label}>Rate · 12-mo</span>
+        <RateFilter rate={rateRange} onRate={setRateRange} top={top} onTop={setTop} perMonth={rate === "month"}
+          onUnit={setRate} /></div>}
+      {show.wells && <div style={s.field}><span style={ui.label}>Data</span>
+        <DataFilter value={dataKinds} onChange={setDataKinds} province={mapProvince} /></div>}
+      <div style={s.field}><span style={ui.label}>Search</span>
+        <SearchBox target={target} province={mapProvince} preset={demoSearch} onChoose={onSearch} /></div>
+      <div style={s.field}><span style={ui.label}>Select</span>
+        <div style={s.tools} role="group" aria-label="Select">
+          <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
+            style={styleIf(ui.chip, !drawing, ui.chipOn)}><Icon as={MousePointer2} />Click</button>
+          <button type="button" aria-pressed={drawing} onClick={() => setDrawing(true)}
+            style={styleIf(ui.chip, drawing, ui.chipOn)}><Icon as={Lasso} />Draw area</button>
+          {(selecting || drawing) && <button type="button" onClick={clear} style={ui.chip}><Icon as={X} />Clear</button>}
+        </div></div>
+      <div style={s.field}><span style={ui.label}>Step through</span>
+        <div style={s.tools} role="group" aria-label="Filters">
+          <StepThrough total={stepTotal} at={stepAt} noun={stepNoun} busy={stepping.busy} onStep={stepBy} />
+        </div></div>
+    </div>
   );
   // a picked point's details: the side navbar's Details panel (a sheet on a phone), never opened by itself; with
   // nothing picked it asks for a point
@@ -829,5 +889,11 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
 }
 
 const s = {
-  stack: { display: "flex", flexDirection: "column", gap: 12, padding: "12px 14px 16px" }
+  stack: { display: "flex", flexDirection: "column", gap: 12, padding: "12px 14px 16px" },
+  resetRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap",
+              paddingBottom: 10, borderBottom: `1px solid ${C.line}` },
+  off: { opacity: 0.45, cursor: "default" },
+  field: { display: "flex", flexDirection: "column", gap: 5, minWidth: 0 },
+  tools: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" },
+  select: { ...ui.input, width: "100%", padding: "6px 10px", cursor: "pointer" }
 };
