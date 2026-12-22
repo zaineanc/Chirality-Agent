@@ -6,8 +6,9 @@ sys.path.insert(0, PROJECT_ROOT)
 os.chdir(PROJECT_ROOT)
 
 # Each option: (its line in the menu, a short note shown before asking to confirm). Option 3's name is the one other
-# messages point to ("run 'Update data sources' (menu 3)"). Options 1 and 4 (the LLM report) were removed on 2026-11-30;
-# the others keep their numbers, which the docs and the app refer to.
+# messages point to ("run 'Update data sources' (menu 3)"). Options 1 and 4 (the LLM report) were removed on 2026-11-30,
+# 12 and 13 (moving the volumes between the database and Parquet files) on 2026-12-22; the others keep their numbers,
+# which the docs and the app refer to.
 OPTIONS = {
     "2": ("Open Atlas (localhost:8000)", "Builds the app if its code changed (~1 min). Ctrl+C stops it."),
     "3": ("Update data sources", "~5 min (~30 the first time)."),
@@ -18,9 +19,6 @@ OPTIONS = {
     "9": ("Update data, then monthly series to the export database", "~5 min, then replaces target_monthly there."),
     "10": ("Update failed / unchecked sources", "Only the sources that failed or were never checked."),
     "11": ("Developer mode (:8000 + :3000)", "Backend with reload and React's dev server. Ctrl+C stops them."),
-    "12": ("Move volumes to Parquet (data/lake)",
-           "Stop Atlas first. Checks every month; asks before removing old tables."),
-    "13": ("Copy Parquet volumes into the database", "Checks every month; the files are kept."),
     "14": ("Database health check", "Read only."),
 }
 # the numbers right-aligned, so the options line up past 9
@@ -29,14 +27,12 @@ MENU = "\nAtlas by Chirality\n" + "".join(f"  {k:>2}  {label}\n" for k, (label, 
 
 # Options that change the data: they hold the shared run lock (backend/core/run_lock.py), so only one runs at a time
 # across this terminal and the web panel
-LOCKED = {"3", "8", "9", "10", "12", "13"}
+LOCKED = {"3", "8", "9", "10"}
 
 # Menu actions whose failures are summarized at the end, with the option to email the error report
 RUN_LABELS = {"3": "update (menu 3)", "5": "export (menu 5)",
               "8": "monthly to export database (menu 8)", "9": "update + monthly to export database (menu 9)",
-              "10": "update of failed and unchecked sources (menu 10)",
-              "12": "move the volumes to Parquet files (menu 12)",
-              "13": "copy the Parquet volumes into the database (menu 13)"}
+              "10": "update of failed and unchecked sources (menu 10)"}
 
 
 def confirm(choice, ask=None):
@@ -150,12 +146,6 @@ def run(choice):
             print("Updating: " + ", ".join(update_log.LABELS[k] for k in sources))
             from backend.pipeline.run_update import update_all_sources
             update_all_sources(sources)
-        case "12":
-            from backend.db.volume_migration import move_to_parquet
-            move_to_parquet()
-        case "13":
-            from backend.db.volume_migration import move_to_database
-            move_to_database()
         case "14":
             from backend.db.health import print_health
             print_health()
@@ -164,4 +154,6 @@ def run(choice):
 
 
 if __name__ == "__main__":
+    # Piped output on Windows defaults to cp1252, which cannot print "→" or "m³": print UTF-8 instead of crashing
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     main()

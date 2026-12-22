@@ -524,22 +524,6 @@ def test_bc_code_joins_the_alberta_group_by_name(temp_companies):
     assert check.value == "2 of 5"
 
 
-def test_name_index_prefers_alberta_then_saskatchewan_then_bc_names(temp_pipeline):
-    """A name both an Alberta and a BC code report maps to the Alberta code; a BC-only name maps to the BC code."""
-    from sqlalchemy import insert
-    from backend import db
-    from backend.pipeline.common import companies
-    rows = [("0HE9", "AB", "Shared Energy Ltd."), ("BC00237", "BC", "Shared Energy Ltd."),
-            ("BC00500", "BC", "Coastal Gas Corp.")]
-    with companies.get_engine().begin() as conn:
-        conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": code, "operator_name": name,
-                                           "activity_id": "PROD", "product_id": "GAS", "volume": 1.0, "province": prov}
-                                          for code, prov, name in rows])
-    index = companies.ba_code_index()
-    assert index[companies.match_key("Shared Energy Ltd.")] == "0HE9"
-    assert index[companies.match_key("Coastal Gas Corp.")] == "BC00500"
-
-
 def test_group_with_three_provinces(temp_companies):
     """A group with Alberta, Saskatchewan and BC codes: the company summary splits production three ways and the
     monthly series has a BC row per month (wells, facility moves; no AER releases) that adds up to "All"."""
@@ -953,7 +937,6 @@ def test_conformed_tables_include_bc_rows(temp_pipeline, monkeypatch):
     assert pd.isna(e.loc["002-001"].operator_ba) and pd.isna(e.loc["002-001"].volume_unit)
 
 
-
 def _pipeline(oid, operator, status="Active", kind="Gathering", length=897.0, paths=((-121.0, 56.0), (-121.01, 56.01))):
     return {"attributes": {"OBJECTID": oid, "PROJECT_NUMBER": f"{oid:09d}", "SEGMENT_NUMBER": 1, "LINE_TYPE": "GA",
                            "LINE_TYPE_DESC": kind, "PHYSICAL_PIPE_LENGTH": length, "STATUS": status,
@@ -997,7 +980,6 @@ def test_bcer_silver_replaces_only_bc_facility_files(temp_pipeline, monkeypatch)
     assert len(stored(temp_pipeline, db.facility_volumes, province="BC")) == 7
 
 
-
 def test_bc_well_metrics_from_drilling_fracs_tops_and_production(temp_pipeline, monkeypatch):
     """bc_well_metrics: one row per BC well, from its first drilling event (days, depth, reach, rig), its frac stages
     (count, treated length, dates, formation; a stage BCER notes as not fracked left out), the formation's top, and its
@@ -1039,7 +1021,6 @@ def test_bc_well_metrics_from_drilling_fracs_tops_and_production(temp_pipeline, 
     assert pd.isna(two.gas_12) and pd.isna(two.first_prod_month), "producing when the history starts: its first months are unknown"
     s = pd.read_sql(db.bc_frac_stages.select(), temp_pipeline)
     assert sorted(s.work_key) == ["000000001", "000000002", "000000003"] and s.top_m.min() == 3000
-
 
 
 def test_bc_well_metrics_pads_and_drilling_campaigns(temp_pipeline, monkeypatch):

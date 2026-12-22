@@ -155,19 +155,13 @@ def table_rows(engine):
             for name in VS.LAKE_TABLES:
                 parts = VS.partitions(conn, metadata.tables[name], kind="parquet")
                 folder = os.path.join(VS.lake_dir(engine), name)
-                old = ""
-                if f"{name}_before_parquet" in present:
-                    old = (f"; the old copy {name}_before_parquet is still in the database, unused "
-                           "(menu 12 removes it)")
                 lake[name] = (sum(parts.values()), f" (Parquet files: {len(parts)} files, "
-                                                   f"{_size(folder) / 1e6:,.1f} MB, {folder}{old})")
+                                                   f"{_size(folder) / 1e6:,.1f} MB, {folder})")
                 counts[name] = lake[name][0]
     out = []
     for name in sorted(set(metadata.tables) | present, key=_table_order):
         layer, keys, purpose = TABLES.get(name, ("Not used by Atlas", [], "Not defined in backend/db/: left over from "
                                                  "an earlier version, or created by hand"))
-        if name.endswith("_before_parquet") and name[:-len("_before_parquet")] in VS.LAKE_TABLES:
-            layer, purpose = "Not used by Atlas", "The old copy menu 12 kept (no longer updated); menu 12 removes it"
         if name in metadata.tables and name not in TABLES:
             layer, purpose = "Bookkeeping", "(no description yet: add one to TABLES in backend/db/catalog.py)"
         dates = [updated[k] for k in keys if updated.get(k)]

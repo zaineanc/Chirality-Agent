@@ -185,11 +185,6 @@ def test_store_kind_rules(tmp_path, monkeypatch):
     monkeypatch.delenv("VOLUME_STORE")
     V.clear_store_cache()
     assert V.store_kind(old) == "database"
-    V.mark_ready(old, well_production, 1)
-    V.mark_ready(old, facility_volumes, 0)
-    V.clear_store_cache()
-    assert V.store_kind(old) == "parquet"                         # migrated: both markers
-    assert V.is_ready(old, well_production)
     monkeypatch.setenv("VOLUME_STORE", "database")
     V.clear_store_cache()
     assert V.store_kind(old) == "database"                        # the setting wins
@@ -213,7 +208,7 @@ def test_database_store_creates_them(tmp_path, monkeypatch):
     assert {"well_production", "facility_volumes"} <= set(sa_inspect(engine).get_table_names())
 
 
-def test_old_install_keeps_reading_sqlite_and_warns(tmp_path, monkeypatch):
+def test_old_install_keeps_reading_sqlite(tmp_path, monkeypatch):
     import sqlite3
     path = tmp_path / "old.db"
     old = _engine(tmp_path, monkeypatch, "database", "old.db")      # made by the code before this change
@@ -225,7 +220,6 @@ def test_old_install_keeps_reading_sqlite_and_warns(tmp_path, monkeypatch):
     assert V.store_kind(engine) == "database"
     assert list(read(engine, well_production).well_id) == ["W1"]
     assert not os.path.exists(tmp_path / "lake")
-    assert V.not_moved(engine)
     assert sqlite3.connect(path).execute("select count(*) from well_production").fetchone()[0] == 1
 
 
@@ -234,13 +228,3 @@ def test_add_missing_keys_skips_absent_tables(tmp_path, monkeypatch):
     engine = _engine(tmp_path, monkeypatch, None, "keys.db")
     _add_missing_keys(engine)
     _add_missing_columns(engine)
-
-
-def test_data_status_warns_while_not_moved(monkeypatch):
-    from backend.pipeline import data_status as run
-    monkeypatch.setattr(run, "not_moved", lambda engine: True)
-    _, warnings = run.data_status()
-    assert V.NOT_MIGRATED_NOTE in warnings
-    monkeypatch.setattr(run, "not_moved", lambda engine: False)
-    _, warnings = run.data_status()
-    assert V.NOT_MIGRATED_NOTE not in warnings

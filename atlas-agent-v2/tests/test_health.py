@@ -93,3 +93,26 @@ def test_summary_lines_lead_with_the_verdict(engine):
     lines = summary_lines(check_database(engine, store=False))
     assert lines[0].startswith("[health] Database")
     assert any("empty" in line for line in lines)
+
+
+def test_stored_months_and_volume_rows_must_agree(engine):
+    """A month missing between the first and last stored, a month whose rows differ from its load, or a code in two
+    provinces fails; a consistent store passes."""
+    from backend.db import loads, volumes
+    from backend.db.health import check_database
+    row = {"operator_ba_id": "T001", "operator_name": "NORTHWIND", "activity_id": "PROD", "product_id": "OIL",
+           "volume": 1.0, "province": "AB"}
+    with engine.begin() as conn:
+        conn.execute(insert(loads), [{"source": "petrinex_volumetric", "unit": m, "loaded_at": "2026-11-01", "rows": 1}
+                                     for m in ("2026-01", "2026-02")])
+        conn.execute(insert(volumes), [{**row, "production_month": m} for m in ("2026-01", "2026-02")])
+    got = _by(check_database(engine, store=False))
+    assert got["months"]["status"] == "pass" and got["volumes"]["status"] == "pass"
+    with engine.begin() as conn:
+        conn.execute(insert(loads), {"source": "petrinex_volumetric", "unit": "2026-04", "loaded_at": "2026-11-01", "rows": 2})
+        conn.execute(insert(volumes), [{**row, "production_month": "2026-04"},
+                                       {**row, "production_month": "2026-04", "province": "SK"}])
+    got = _by(check_database(engine, store=False))
+    assert got["months"]["status"] == "fail" and "AB 2026-03 missing" in got["months"]["detail"]
+    assert "AB 2026-04: 1 rows, load recorded 2" in got["months"]["detail"]
+    assert got["volumes"]["status"] == "fail"

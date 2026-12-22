@@ -22,9 +22,7 @@ report) are gone; the rest keep their numbers.
 | 9 | 3, then 8 |
 | 10 | Update only the sources that failed or were never checked (not a source whose cleaning rules changed: use 3) |
 | 11 | Developer mode: backend :8000 with reload + React dev server :3000 |
-| 12 | Move per-well / per-facility volumes from SQLite to Parquet (installs made before 2026-11-05) |
-| 13 | Copy the Parquet volumes back into the database (or onto a company server) |
-| 14 | Database health: integrity, space, tables, Parquet files, overdue sources (also the update's last step) |
+| 14 | Database health: integrity, space, tables, Parquet files, stored months, company codes, summary totals, overdue sources (also the update's last step) |
 
 ## The app
 
@@ -133,17 +131,16 @@ ALTER ROLE db_datawriter ADD MEMBER [you@chiralityresearch.com];
 
 Then in `.env`: `DB_TYPE` (`sqlserver` / `azure_sql`), `DB_SERVER`, `DB_NAME`, `DB_AUTH` (SSMS's choices: `sql`,
 `windows`, `entra_mfa`, `entra_integrated`, `entra_managed_identity`, `entra_service_principal`), and `DB_USER` /
-`DB_PASSWORD` only if needed (prefer Entra: no password stored). Run menu **6**, then **3** (or **13** to bring the
-Parquet volumes over). Connections are encrypted and certificates checked. Only tables move: bronze files, logs, exports, `business_context/` and `reference/` stay local; `operator_numbers` restart unless copied. Remove
+`DB_PASSWORD` only if needed (prefer Entra: no password stored). Run menu **6**, then **3** (it loads the
+volumes into the server). Connections are encrypted and certificates checked. Only tables move: bronze files, logs, exports, `business_context/` and `reference/` stay local; `operator_numbers` restart unless copied. Remove
 the `DB_` lines to go back to SQLite.
 
 ## Tests
 
 `python -m pytest tests` (one file per area; fixtures in `conftest.py`, made-up data in `helpers.py`). Tests never send
 email or write to `data/` / `business_context/` (they check), so never run them during an update.
-`test_real_*` tests read the real database and skip when it isn't built. Checks on a **copy** of the database
-(`DATABASE_URL=sqlite:///<copy>/atlas.db`, ports 3001 / 8001) fail two tests by design: the export-database test and
-`test_data_status_staleness`. Frontend: `CI=true npx react-scripts build` with no warnings.
+Tests use made-up data only; the checks on the real data are in the health check (menu 14). Checks on a **copy** of the
+database (`DATABASE_URL=sqlite:///<copy>/atlas.db`, ports 3001 / 8001) fail one test by design: the export-database test. Frontend: `CI=true npx react-scripts build` with no warnings.
 
 ## Layout
 

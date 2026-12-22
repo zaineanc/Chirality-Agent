@@ -101,21 +101,6 @@ def test_api_export_does_not_rebuild(temp_summary, monkeypatch):
     assert TestClient(server.app).get("/export/operator_summary").status_code == 200
 
 
-def test_real_operator_summary_matches_source_tables():
-    import pandas as pd
-    from sqlalchemy import select, func
-    from backend.db import get_engine, operator_summary, volumes
-    with get_engine().connect() as conn:
-        rows = pd.read_sql(select(operator_summary), conn)
-        codes = conn.execute(select(func.count(volumes.c.operator_ba_id.distinct()))).scalar()
-        start, end = rows.period_start.iloc[0], rows.period_end.iloc[0]
-        oil = conn.execute(select(func.sum(volumes.c.volume)).where(
-            volumes.c.activity_id == "PROD", volumes.c.product_id == "OIL",
-            volumes.c.production_month.between(start, end))).scalar()
-    assert len(rows) == codes and rows.ba_code.is_unique, "one row per operator in the volumetric data"
-    assert abs(rows.oil_m3.sum() - oil) < len(rows), "totals match the volumes table (rows rounded to 0.1 m³)"
-
-
 # ---------- company IDs and the review file (temp database, made-up companies) ----------
 
 TARGETS = [
@@ -163,17 +148,6 @@ def test_target_summaries_cut_both_tables_to_the_list(temp_companies, monkeypatc
     assert res.status_code == 200 and res.content.decode("utf-8-sig").startswith("target_names,group_id")
     monkeypatch.setattr(targets, "load_target_operators", lambda: [])
     assert client.get("/export/target_operator_summary").status_code == 404
-
-
-def test_real_target_summaries_match_report_codes():
-    from backend.core.targets import load_target_operators
-    from backend.pipeline.step4_summaries.operator_summary import target_summaries, summary_record
-    targets = load_target_operators()
-    if not targets or not summary_record():
-        pytest.skip("no target list or summary")
-    ops, groups = target_summaries(targets)
-    assert list(dict.fromkeys(ops.target_name)) == [t["name"] for t in targets], "every target, in order"
-    assert set(groups.group_id) == set(ops.group_id.dropna())
 
 
 # ---------- Saskatchewan in the company summary ----------

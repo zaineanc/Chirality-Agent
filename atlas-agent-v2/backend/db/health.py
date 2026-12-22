@@ -20,6 +20,11 @@ from ..core.config import DATA_DIR
 #   shrank     tables that lost rows since the last check (a table emptied = fail)
 #   lake       every Parquet file of the volume store reads
 #   sources    sources overdue for new data, or whose last update failed
+#   months     each Petrinex province's stored months: none missing, each with the rows its load recorded
+#   volumes    an operator code reports in one province only
+#   companies  every reporting code is a company; a BA code in one company only
+#   summary    the operator summary: one row per reporting code, oil equal to the volumes table
+#   grants     every federal grant recipient links to an operator code
 
 SOURCE = "db_health"
 ROWS = "rows:"                       # a stored table count: check_name "rows:<table>", value = rows
@@ -181,7 +186,7 @@ def _lake(engine):
                 bad.append(os.path.relpath(os.path.join(root, name), folder))
     if bad:
         return _check("lake", "fail", f"{len(bad)} of {files} files unreadable",
-                      f"{_names(bad, 4)}: run the update again (it rewrites the months it downloads), or menu 13 / 12")
+                      f"{_names(bad, 4)}: run the update again (it rewrites the months it downloads)")
     return _check("lake", "pass", f"{files} files, {rows:,} rows")
 
 
@@ -200,6 +205,89 @@ def _sources(engine):
     return _check("sources", "warn", f"{len(overdue)} overdue, {len(failed)} failed", "; ".join(parts))
 
 
+def _stored_months(conn):
+    """Each Petrinex province's stored months match its volumes: no month missing between the first and the last,
+    and each month holds the rows its load recorded."""
+    from ..core.months import shift
+    from ..pipeline.step1_sources.petrinex_volumes import source_key
+    from . import volumes
+    problems = []
+    for province in ("AB", "SK"):
+        recorded = dict(conn.execute(select(loads.c.unit, loads.c.rows).where(loads.c.source == source_key(province))).all())
+        if not recorded:
+            continue
+        month, last = min(recorded), max(recorded)
+        while month <= last:
+            if month not in recorded:
+                problems.append(f"{province} {month} missing")
+            month = shift(month, 1)
+        stored = dict(conn.execute(select(volumes.c.production_month, func.count()).where(volumes.c.province == province)
+                                   .group_by(volumes.c.production_month)).all())
+        for month, rows in recorded.items():
+            if stored.get(month, 0) != rows:
+                problems.append(f"{province} {month}: {stored.get(month, 0):,} rows, load recorded {rows:,}")
+    if problems:
+        return _check("months", "fail", f"{len(problems)} problem(s)", "; ".join(problems[:4]) + ". Rerun menu 3.")
+    return _check("months", "pass", "match")
+
+
+def _volume_keys(conn):
+    """An operator code reports in one province only (the table's key already keeps each row once)."""
+    from . import volumes
+    both = conn.execute(select(volumes.c.operator_ba_id).group_by(volumes.c.operator_ba_id)
+                        .having(func.count(volumes.c.province.distinct()) > 1).limit(1)).first()
+    if both:
+        return _check("volumes", "fail", "code in two provinces", both[0])
+    return _check("volumes", "pass", "one province per code")
+
+
+def _company_codes(conn):
+    """Every reporting operator code is a company, and a BA code belongs to one company."""
+    from . import companies, company_identifiers, volumes
+    if not conn.execute(select(func.count()).select_from(companies)).scalar():
+        return _check("companies", "pass", "not built yet")
+    reporters = {c for (c,) in conn.execute(select(volumes.c.operator_ba_id).distinct())}
+    known = {c for (c,) in conn.execute(select(companies.c.main_ba_code))}
+    twice = conn.execute(select(company_identifiers.c.value).where(company_identifiers.c.id_type == "ba_code")
+                         .group_by(company_identifiers.c.value).having(func.count() > 1).limit(1)).first()
+    if reporters - known:
+        return _check("companies", "fail", f"{len(reporters - known)} codes not companies",
+                      f"{_names(reporters - known, 4)}: rerun menu 3")
+    if twice:
+        return _check("companies", "fail", "code in two companies", twice[0])
+    return _check("companies", "pass", f"{len(known):,} companies")
+
+
+def _summary_totals(conn):
+    """The operator summary has one row per reporting code and its oil matches the volumes table."""
+    import pandas as pd
+    from . import operator_summary, volumes
+    rows = pd.read_sql(select(operator_summary.c.ba_code, operator_summary.c.period_start, operator_summary.c.period_end,
+                              operator_summary.c.oil_m3), conn)
+    if rows.empty:
+        return _check("summary", "pass", "not built yet")
+    codes = conn.execute(select(func.count(volumes.c.operator_ba_id.distinct()))).scalar()
+    start, end = rows.period_start.iloc[0], rows.period_end.iloc[0]
+    oil = conn.execute(select(func.sum(volumes.c.volume)).where(
+        volumes.c.activity_id == "PROD", volumes.c.product_id == "OIL",
+        volumes.c.production_month.between(start, end))).scalar() or 0
+    if len(rows) != codes or not rows.ba_code.is_unique:
+        return _check("summary", "fail", f"{len(rows):,} rows for {codes:,} codes", "rerun menu 3")
+    if abs(rows.oil_m3.sum() - oil) >= len(rows):  # rows are rounded to 0.1 m³
+        return _check("summary", "fail", "oil differs", f"summary {rows.oil_m3.sum():,.0f} m³, volumes {oil:,.0f} m³")
+    return _check("summary", "pass", f"{len(rows):,} operators")
+
+
+def _grant_links(conn):
+    """Every federal grant recipient was searched by an operator's name, so every one links to a code."""
+    from . import company_links
+    unlinked = conn.execute(select(func.count()).select_from(company_links).where(
+        (company_links.c.source == "federal_grants") & company_links.c.ba_code.is_(None))).scalar()
+    if unlinked:
+        return _check("grants", "warn", f"{unlinked} unlinked", "grant recipients with no operator code")
+    return _check("grants", "pass", "linked")
+
+
 def check_database(engine=None, store=True, now=None):
     """Every check on the database (read only); with `store`, the results and each table's rows are kept in
     quality_checks. {"run_at", "status": the worst check's, "checks": [{check, status, value, detail}]}."""
@@ -212,7 +300,8 @@ def check_database(engine=None, store=True, now=None):
     counts = {n: c for n, _, c, _, _ in rows if c is not None}
     with engine.connect() as conn:
         previous = _previous(conn)
-        checks = [_integrity(conn, path), _space(conn, path)]
+        checks = [_integrity(conn, path), _space(conn, path), _stored_months(conn), _volume_keys(conn),
+                  _company_codes(conn), _summary_totals(conn), _grant_links(conn)]
     checks += [_journal(path), _disk(path), *_tables(rows), _shrank(counts, previous), _lake(engine), _sources(engine)]
     status = max((c["status"] for c in checks), key=ORDER.get)
     if store:

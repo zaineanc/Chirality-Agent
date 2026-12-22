@@ -150,18 +150,6 @@ def test_company_groups_in_the_summaries(temp_companies):
     assert after["T007"] == 5 and {k: after[k] for k in ("T001", "T002", "T004", "T006")} == {"T001": 3, "T002": 1, "T004": 2, "T006": 4}
 
 
-def test_real_companies_built():
-    from sqlalchemy import select, func
-    from backend.db import get_engine, companies, company_identifiers, volumes
-    with get_engine().connect() as conn:
-        reporters = {c for (c,) in conn.execute(select(volumes.c.operator_ba_id).distinct())}
-        codes = {c for (c,) in conn.execute(select(companies.c.main_ba_code))}
-        assert reporters <= codes, "every Petrinex reporter is a company"
-        dup = conn.execute(select(company_identifiers.c.value).where(company_identifiers.c.id_type == "ba_code")
-                           .group_by(company_identifiers.c.value).having(func.count() > 1)).first()
-        assert dup is None, "a BA code belongs to one company"
-
-
 # ---------- Saskatchewan codes in Alberta company groups ----------
 
 def test_saskatchewan_codes_join_the_alberta_company_with_the_same_name():

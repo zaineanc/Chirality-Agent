@@ -8,9 +8,9 @@ Two stores behind one interface:
   of the real database, 2026-11-05).
 - **database** (SQL Server / Azure SQL, or `VOLUME_STORE=database`): the tables in the database, through SQLAlchemy.
 
-Which one (`store_kind`): `.env` VOLUME_STORE if set; SQL Server / Azure SQL → database; SQLite → parquet once the lake
-is marked ready (menu 12 moves the old tables there) or when the database holds no rows in either table (a fresh
-install), otherwise database (an install not moved yet keeps working on SQLite). Where the lake is (`lake_dir`):
+Which one (`store_kind`): `.env` VOLUME_STORE if set; SQL Server / Azure SQL → database; SQLite → parquet when the
+database holds no rows in either table (every install since 2026-11-05), otherwise database (an older install keeps
+working on SQLite; the menu that moved it to Parquet was removed on 2026-12-22). Where the lake is (`lake_dir`):
 LAKE_DIR if set, else beside the SQLite file (`data/lake` for Atlas's own database, its own folder for a copy or a test
 database), else `data/lake`.
 
@@ -18,7 +18,6 @@ Writes replace a whole month or a whole province: the new file (or folder) is wr
 in, retried while Windows reports the file in use, before the caller's transaction commits; if that transaction fails,
 its `loads` record isn't written, so the next update writes the month again. Reads return rows in primary-key order (as
 SQLite's key-ordered tables did), as pandas frames typed like the table. DuckDB and pyarrow load on first use only."""
-import json
 import os
 import re
 import shutil
@@ -38,7 +37,6 @@ ROW_GROUP = 10_000   # rows per Parquet row group: small enough that one well's 
 IN_CHUNK = 500       # values per IN (...) list against a database (SQL Server accepts 2,100 parameters per statement)
 INSERT_BATCH = 50_000
 RETRIES, RETRY_WAIT = 5, 0.2   # a file Windows reports in use (a reader has it open): tries and seconds between them
-READY = "_ready.json"
 Range = namedtuple("Range", "lo hi")  # a filter: lo <= value < hi
 _PROVINCE_DIR = re.compile(r"^province=([A-Z]{2})$")
 _kinds, _lock, _duck = {}, threading.Lock(), {}
@@ -62,34 +60,13 @@ def lake_dir(engine):
     return os.path.join(DATA_DIR, "lake")
 
 
-def is_ready(engine, table):
-    return os.path.isfile(os.path.join(lake_dir(engine), _name(table), READY))
-
-
-def mark_ready(engine, table, rows):
-    """Record that the lake holds this table (written by the move to Parquet, menu 12)."""
-    folder = os.path.join(lake_dir(engine), _name(table))
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, READY), "w", encoding="utf-8") as f:
-        json.dump({"rows": int(rows), "at": time.strftime("%Y-%m-%dT%H:%M:%S")}, f)
-    clear_store_cache()
-
-
-def unmark_ready(engine, table):
-    path = os.path.join(lake_dir(engine), _name(table), READY)
-    if os.path.isfile(path):
-        os.remove(path)
-    clear_store_cache()
-
-
 def clear_store_cache():
     with _lock:
         _kinds.clear()
 
 
 def store_kind(engine):
-    """ "parquet" or "database" (see the module's notes). The lake's markers are read on every call, so a running Atlas
-    follows menu 12 or 13 run from another process at once; only "the database holds rows" is remembered (per engine;
+    """ "parquet" or "database" (see the module's notes). Only "the database holds rows" is remembered (per engine;
     clear_store_cache() resets it)."""
     setting = os.environ.get("VOLUME_STORE", "").strip().lower()
     if setting in ("parquet", "database"):
@@ -100,8 +77,6 @@ def store_kind(engine):
     if fixed:
         return fixed
     from .metadata import metadata
-    if any(is_ready(engine, metadata.tables[t]) for t in LAKE_TABLES):  # menu 12 marks both, after checking both
-        return "parquet"
     key = str(engine.url)
     with _lock:
         if _kinds.get(key) == "database":
@@ -111,19 +86,10 @@ def store_kind(engine):
         stored = any(conn.execute(select(metadata.tables[t].c[LAKE_TABLES[t]]).limit(1)).first()
                      for t in LAKE_TABLES if t in names)
     if not stored:
-        return "parquet"  # not remembered: menu 13 may fill the database later
+        return "parquet"  # not remembered: an update may yet fill the database's tables
     with _lock:
         _kinds[key] = "database"
     return "database"
-
-
-NOT_MIGRATED_NOTE = "Per-well and per-facility volumes are still in the database: menu 12 moves them to Parquet files"
-
-
-def not_moved(engine):
-    """True for a SQLite install whose two tables haven't been moved to Parquet yet (and no VOLUME_STORE chosen)."""
-    return (engine.dialect.name == "sqlite" and not os.environ.get("VOLUME_STORE", "").strip()
-            and store_kind(engine) == "database")
 
 
 def in_lake(table, engine):

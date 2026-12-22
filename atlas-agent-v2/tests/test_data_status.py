@@ -1,6 +1,5 @@
-"""How old the stored data is (backend/pipeline/data_status.py: the app's data line, "Needs an update" and the notes),
-and how a target-list name is searched (backend/core/targets.py)."""
-from datetime import date
+"""How a target-list name is searched (backend/core/targets.py). How old the stored data is: the health check's
+"sources" (backend/db/health.py)."""
 import pytest
 
 
@@ -16,10 +15,3 @@ def test_search_term(name, term):
     assert search_term(name) == term
 
 
-def test_data_status_staleness():
-    from backend.pipeline.data_status import data_status, AER_DATASETS, PIPELINE_SOURCES
-    note, warnings = data_status(today=date(2026, 9, 27))
-    assert note.startswith("Data: ") and "2022-01 to 2026-08" in note and not warnings
-    _, warnings = data_status(today=date(2027, 6, 1))
-    # reference lists, volumes, each AER dataset and each medallion pipeline source (one not yet loaded warns too)
-    assert len(warnings) == 2 + len(AER_DATASETS) + len(PIPELINE_SOURCES)

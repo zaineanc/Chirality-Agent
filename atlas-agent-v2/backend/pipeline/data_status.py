@@ -1,7 +1,6 @@
 from datetime import date, datetime
 from sqlalchemy import select
 from ..db import get_engine, loads, volumes
-from ..db.volume_store import NOT_MIGRATED_NOTE, not_moved
 from .step1_sources.petrinex_volumes import load_manifest
 from .step1_sources.aer import DATASETS as AER_DATASETS, load_record as aer_load_record
 from .step1_sources.petrinex_reference import TABLES_SOURCE, NAME as PETRINEX_REFERENCE_NAME
@@ -101,6 +100,4 @@ def data_status(today=None):
             parts.append(f"BC volumes {bc[0]} to {bc[-1]}")
             if months and bc[-1] != months[-1]:
                 warnings.append(lag_note(bc[-1], months[-1]))
-    if not_moved(get_engine()):
-        warnings.append(NOT_MIGRATED_NOTE)
     return "Data: " + "; ".join(parts), warnings

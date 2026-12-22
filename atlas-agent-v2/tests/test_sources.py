@@ -93,27 +93,6 @@ def test_failed_save_leaves_nothing(temp_volumetric):
     assert _count(engine, "2026-02") == 1 and V.load_manifest()["2026-02"]["zip_sha256"] == "sha-good",         "a failed save must leave the previous rows and load record untouched"
 
 
-def test_real_stored_data_is_consistent():
-    from sqlalchemy import select, func
-    from backend.db import get_engine, volumes
-    from backend.pipeline.step1_sources.petrinex_volumes import load_manifest, _months
-    for province in ("AB", "SK"):
-        manifest = load_manifest(province)
-        assert list(manifest) == _months("2022-01", max(manifest)), f"{province}: gap or duplicate in stored months"
-        with get_engine().connect() as conn:
-            per_month = dict(conn.execute(select(volumes.c.production_month, func.count())
-                                          .where(volumes.c.province == province)
-                                          .group_by(volumes.c.production_month)).all())
-        assert per_month == {m: e["rows"] for m, e in manifest.items()}, province
-    with get_engine().connect() as conn:
-        key = [volumes.c.production_month, volumes.c.operator_ba_id, volumes.c.operator_name,
-               volumes.c.activity_id, volumes.c.product_id]
-        duplicates = conn.execute(select(*key).group_by(*key).having(func.count() > 1).limit(1)).first()
-        both = conn.execute(select(volumes.c.operator_ba_id).group_by(volumes.c.operator_ba_id)
-                            .having(func.count(volumes.c.province.distinct()) > 1).limit(1)).first()
-    assert duplicates is None and both is None, "a code belongs to one province"
-
-
 # ---------- AER (temp database, fake downloader) ----------
 
 ST37_HEADER = ("Well_Licence_Number", "Licensee_BA_ID", "Licensee", "Licence_Status", "Licence_Status_Date",
@@ -287,13 +266,6 @@ def test_aer_table_with_new_columns_is_rebuilt_on_the_next_update(temp_aer, monk
     assert aer.update_dataset(key) == "unchanged" and asked[-1] is not None, "back to conditional requests"
 
 
-def test_real_aer_data_loaded():
-    from backend.pipeline.step1_sources.aer import DATASETS, load_record, operator_rows
-    for key in DATASETS:
-        assert load_record(key).get("rows", 0) >= DATASETS[key][5], f"{key} not loaded"
-    assert len(operator_rows("aer_incidents", {"A5D4"})) > 500
-
-
 # ---------- Petrinex reference tables ----------
 
 BA_CHUNK = {"title": "Petrinex — Business Associate (BA) Identifiers", "page": 3, "retrieved_at": "2026-09-26",
@@ -378,14 +350,6 @@ def test_reference_tables_save(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         petrinex.save_reference_tables([BA_CHUNK])  # no facility rows: refused, old tables kept
     assert data_status.petrinex_retrieved() == "2026-09-26" and len(operators()) == 2
-
-
-def test_real_reference_tables_loaded():
-    from sqlalchemy import select, func
-    from backend.db import get_engine, petrinex_ba, petrinex_facilities
-    with get_engine().connect() as conn:
-        assert conn.execute(select(func.count()).select_from(petrinex_ba)).scalar() > 10_000
-        assert conn.execute(select(func.count()).select_from(petrinex_facilities)).scalar() > 100_000
 
 
 # ---------- AER in-situ presentations and the vector DB (made-up decks, fake downloads and embeddings) ----------

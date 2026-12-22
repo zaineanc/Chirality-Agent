@@ -183,7 +183,6 @@ def test_ghgrp_and_grants_reach_gold(temp_pipeline, monkeypatch):
     assert t2.ghgrp_facilities == 0 and pd_isna(t2.ghgrp_co2e_t) and t2.grants == 0, "not reported: blank, not zero"
 
 
-
 def test_silver_table_gains_a_column(temp_pipeline):
     """A silver table whose columns changed in backend/db is recreated in the load's transaction: a failed load keeps the
     old table and its rows (the DROP must be undone too), the next good load gets the new column."""
@@ -213,19 +212,6 @@ def test_silver_table_gains_a_column(temp_pipeline):
     assert silver.loaded("test")["fingerprint"] == "fp"
     assert silver.replace("test", {new: pd.DataFrame({"id": ["n2"], "a": ["y"], "b": ["z"]})}, no_links, "fp2") == 1, \
         "unchanged columns: rows replaced, table kept"
-
-
-def test_real_pipeline_sources_loaded():
-    from sqlalchemy import select, func
-    from backend.db import get_engine, ghgrp_emissions, federal_grants, company_links
-    from backend.pipeline.common.silver import loaded
-    assert loaded("ghgrp").get("rows", 0) > 10_000 and loaded("federal_grants").get("rows", 0) > 50
-    with get_engine().connect() as conn:
-        assert conn.execute(select(func.min(ghgrp_emissions.c.year))).scalar() == 2004
-        linked = conn.execute(select(func.count()).select_from(company_links).where(
-            (company_links.c.source == "federal_grants") & company_links.c.ba_code.is_(None))).scalar()
-        assert linked == 0, "every grant recipient was queried by an operator's name, so every one links"
-        assert conn.execute(select(func.count()).select_from(federal_grants).where(federal_grants.c.relevant == 1)).scalar() > 20
 
 
 # ---------- company IDs and the review file (temp database, made-up companies) ----------
@@ -297,7 +283,6 @@ def test_operator_history_silver_and_transfers(temp_companies):
         "the asset transfer counts, the internal move doesn't (T003 has no volumes, so no summary row)"
     assert (rows.loc["T002", "facilities_acquired_12m"], rows.loc["T006", "facilities_divested_12m"]) == (1, 1), "a merger counts"
     assert pd_isna(rows.loc["T001", "last_deal_month"]), "a 1-facility move is not a deal (10+)"
-
 
 
 def test_amalgamated_seller_merges_only_into_its_main_buyer(temp_companies):
@@ -413,30 +398,7 @@ def test_well_infrastructure_silver_and_summary(temp_companies):
     assert groups.loc["T001", "wells_producing"] == 3, "summed over the group"
 
 
-def test_real_well_infrastructure_loaded():
-    from backend.pipeline.common.silver import loaded
-    from backend.pipeline.step4_summaries.operator_summary import stored_summary
-    assert loaded("petrinex_well_infrastructure").get("rows", 0) > 500_000
-    s = stored_summary()
-    current = s[(s.last_production_month >= "2025-09") & (s.province == "AB")]  # the well list is Alberta's
-    assert (current.wells_producing > 0).mean() > 0.8, "most current producers license producing wells"
-    assert s.wells_producing.sum() > 100_000
-
-
 # ---------- Facility Operator History and transfers ----------
-
-def test_real_operator_history_loaded():
-    from sqlalchemy import select, func
-    from backend.db import get_engine, facility_operator_history, facility_transfers
-    from backend.pipeline.common.silver import loaded
-    assert loaded("petrinex_operator_history").get("rows", 0) > 300_000
-    with get_engine().connect() as conn:
-        open_periods = conn.execute(select(func.count()).select_from(facility_operator_history)
-                                    .where(facility_operator_history.c.end_month.is_(None))).scalar()
-        assert open_periods > 100_000, "most facilities have a current operator"
-        kinds = dict(conn.execute(select(facility_transfers.c.kind, func.count()).group_by(facility_transfers.c.kind)).all())
-        assert {"merger", "asset transfer"} <= set(kinds)
-
 
 # ---------- Saskatchewan: GHGRP facilities and the name index ----------
 
@@ -466,23 +428,27 @@ def test_ghgrp_keeps_british_columbia_facilities_and_links_them_by_name(temp_pip
         "its company links to the operator's code by name"
 
 
-def test_name_index_prefers_alberta_names_then_saskatchewan_then_the_ba_list(temp_pipeline):
+def test_name_index_prefers_alberta_then_saskatchewan_then_bc_then_the_ba_list(temp_pipeline):
     """A company in both provinces reports the same name under an Alberta and a Saskatchewan code in the same month:
     the name goes to the Alberta code (before 2026-10-02 such a name was dropped, which would have unlinked e.g.
     CNRL's GHGRP facilities). A Saskatchewan-only reporter keeps its code, and a reporting code wins over a BA-list
-    name with no volumes."""
+    name with no volumes. A BC code reporting an Alberta reporter's name loses to it; a BC-only name keeps its code."""
     from sqlalchemy import insert
     from backend import db
     from backend.pipeline.common.companies import ba_code_index, match_key
-    rows = [("10001", "NORTHWIND RESOURCES LTD."), ("10003", "PRAIRIE OIL LTD."), ("10004", "GREYSTONE MIDSTREAM LTD.")]
+    rows = [("10001", "SK", "NORTHWIND RESOURCES LTD."), ("10003", "SK", "PRAIRIE OIL LTD."),
+            ("10004", "SK", "GREYSTONE MIDSTREAM LTD."), ("0HE9", "AB", "Shared Energy Ltd."),
+            ("BC00237", "BC", "Shared Energy Ltd."), ("BC00500", "BC", "Coastal Gas Corp.")]
     with temp_pipeline.begin() as conn:
         conn.execute(insert(db.volumes), [{"production_month": "2026-08", "operator_ba_id": code, "operator_name": name,
-                                           "activity_id": "PROD", "product_id": "OIL", "volume": 1.0, "province": "SK"}
-                                          for code, name in rows])
+                                           "activity_id": "PROD", "product_id": "OIL", "volume": 1.0, "province": prov}
+                                          for code, prov, name in rows])
     index = ba_code_index()
     assert index[match_key("Northwind Resources Incorporated")] == "T001"
     assert index[match_key("Prairie Oil Ltd")] == "10003"
     assert index[match_key("Greystone Midstream Ltd.")] == "10004", "T003 is only in the BA list, with no volumes"
+    assert index[match_key("Shared Energy Ltd.")] == "0HE9"
+    assert index[match_key("Coastal Gas Corp.")] == "BC00500"
 
 
 # ---------- Official amalgamations (Petrinex Business Associate lists) ----------

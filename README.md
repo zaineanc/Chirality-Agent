@@ -82,8 +82,8 @@ project README. A failed source keeps its previous data and is retried on the ne
 
 ## 5. Check and use
 
-- `python -m pytest tests`: all pass and 2 skip with the real target list (a few fail with only the example list;
-  `test_data_status_staleness` fails when the data is weeks old). Never run tests during an update.
+- `python -m pytest tests`: all pass and 2 skip with the real target list (a few fail with only the example list).
+  Menu **14** checks the real data (stored months, company codes, summary totals). Never run tests during an update.
 - `python main.py` → **2** opens Atlas at http://localhost:8000 (**11** = developer mode on :3000).
 - Menu **5** builds the Exports page's files; **7** lists the tables.
 - Once, for operator logos: `python -m backend.app.pages.logos` (fetches each listed company's site icon into
@@ -101,7 +101,6 @@ project README. A failed source keeps its previous data and is retried on the ne
 | Port 8000 in use | Another Atlas is running; stop it first. |
 | A source fails (`FAILED [E1xx]`) | The others still load and the old data is kept; the code says what to do. |
 | "Another Atlas action is running" | One update at a time; wait for it. |
-| "volumes are still in the database: menu 12 moves them" | Stop Atlas, run menu **12**. |
 | An update is slow on one source with the CPU idle | IPv6 not answering: make sure `ATLAS_IPV6` isn't 1. |
 | "database is locked" (`E301`) | Close the other program that has the database open. |
 | "map cache not saved" during an update | Atlas was running and holds the file; the map rebuilds it on its next start. |
