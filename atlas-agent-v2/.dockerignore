@@ -1,5 +1,8 @@
 # Never in the image: data, secrets, confidential files, client workbooks, local builds and caches
 data/
+backups/
+*.dump
+pgdata/
 .env
 .env.*
 !.env.example

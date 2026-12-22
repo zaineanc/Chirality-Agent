@@ -19,5 +19,8 @@ docs/history.md
 !docs/projects/jip/*.xlsx
 *.log
 
+# CI's throwaway test database (.github/workflows/ci.yml), if a CI run is rehearsed locally
+ci-db/
+
 # the demo video toolkit (kept on disk only, with its voice, takes and renders)
 atlas-agent-v2/tools/video/

@@ -13,6 +13,9 @@ venv/
 /data/
 # Server backups (deploy/backup.sh): copies of the data, never in git
 /backups/
+# PostgreSQL dumps (pg_dump / backup.sh) and a local PostgreSQL data folder: copies of the data too
+*.dump
+pgdata/
 
 # Business context may be confidential — only the README and templates are committed
 business_context/*
