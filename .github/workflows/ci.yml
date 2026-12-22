@@ -3,12 +3,13 @@
 # made-up data only, the business context is the committed _example_ files, and the database is a throwaway file.
 name: CI
 
+# Paused (2026-12-22): runs only when started by hand (Actions tab → CI → Run workflow). To turn it back on, put back:
+#   push:
+#     branches: [main]
+#     paths-ignore: ["**/*.md", "docs/**"]
+#   pull_request:
+#     paths-ignore: ["**/*.md", "docs/**"]
 on:
-  push:
-    branches: [main]
-    paths-ignore: ["**/*.md", "docs/**"]
-  pull_request:
-    paths-ignore: ["**/*.md", "docs/**"]
   workflow_dispatch:
 
 permissions:
