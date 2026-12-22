@@ -2,7 +2,7 @@
 # accounts live in business_context/demo_accounts.json (confidential: it names a target operator; git-ignored), else the
 # committed business_context/_example_demo_accounts.json. An account: { id, name, email, role: "admin" | "intermediary" |
 # "reviewer" | "member", organization, operator (a member's own target operator), demo (true: the account the guided demo
-# runs as) }. A member sees only its own operator, peers anonymous; the admin sees everything. Who reviews which shared
+# runs as) }. A member benchmarks only its own operator (peers named: the benchmarks are public data); the admin any. Who reviews which shared
 # files and dead letters: backend/sharing/roles.py (intermediary = every submission; reviewer = other operators' public
 # ones; outside Shared both act as members). Real sign-in (OIDC, organizations, row-level security) replaces this.
 import json
@@ -34,13 +34,13 @@ def require_account(request: Request):
     return account
 
 
-def member_limits(account, target, names):
-    """What a member may ask for: its own operator only (403 otherwise), peers always anonymous. The admin: anything."""
+def member_limits(account, target):
+    """A member benchmarks its own operator only (403 otherwise); the admin any. Peers may be named by everyone: the
+    benchmarks use public regulator data only (user, 2026-12-22); private uploads, once they feed in, stay anonymous."""
     if account.get("role") == "admin":
-        return names
+        return
     if target != account.get("operator"):
         raise HTTPException(status_code=403, detail="Not your organization's data")
-    return False
 
 
 @router.get("/auth/accounts")

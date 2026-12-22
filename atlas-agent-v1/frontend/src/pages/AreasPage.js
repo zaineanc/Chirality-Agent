@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import PageHeader from "../components/common/PageHeader";
+import Chips from "../components/common/Chips";
 import InfoTip from "../components/common/InfoTip";
 import Icon from "../components/common/Icon";
 import { ViewFrame } from "../components/layout/Frame";
@@ -11,7 +12,7 @@ import { monthLabel } from "../components/data/TimeSeriesChart";
 import { whole, pctChange } from "../components/data/units";
 import RankedTable, { ChangeText, ShareBar, OperatorName, saveTable } from "../components/areas/RankedTable";
 import AreaDetail, { PanelHead, panelStyle } from "../components/areas/AreaDetail";
-import { atRate } from "../components/areas/areaRates";
+import { atRate, roundPct } from "../components/areas/areaRates";
 import { rankOperators, OperatorList, OperatorAreas } from "../components/areas/OperatorBoard";
 import useMediaQuery from "../hooks/useMediaQuery";
 import useRemembered from "../hooks/useRemembered";
@@ -167,7 +168,7 @@ function rankAreas(data, province, rate) {
     const name = r[f.name];
     const area = {
       key: `${name}|${p}`, name, province: p, values, latest: values[last],
-      mom: changeOf(values[last], values[last - 1]), yoy: changeOf(values[last], values[last - 12]),
+      mom: pctChange(values[last], values[last - 1]), yoy: pctChange(values[last], values[last - 12]),
       facilities: r[f.facilities], operators: ids.length, top: operators[0], topTarget: data.targets[ids[0]],
       topShare, search: `${name}\n${operators.join("\n")}`.toLowerCase()
     };
@@ -191,11 +192,6 @@ function matching(stats, query) {
   const q = query.trim().toLowerCase();
   if (!q) return stats.list;
   return stats.list.filter(row => row.search.includes(q));
-}
-
-function changeOf(a, b) {
-  if (a == null || !b) return null;
-  return pctChange(a, b);
 }
 
 function List({ stats, shown, unit, both, wide, province, onOpen, onOperator }) {
@@ -252,10 +248,6 @@ function stepFor(wide) {
   if (wide) return 200;
   return 30;
 }
-function roundPct(pct) {
-  if (pct == null) return null;
-  return pct.toFixed(1);
-}
 function topSub(a, both) {
   if (!a) return undefined;
   if (both) return `${a.province} · ${a.share.toFixed(1)}%`;
@@ -268,27 +260,12 @@ function topCell(a, onOperator) {
   return <OperatorName name={a.top} target={a.topTarget} onOperator={onOperator} note={note} />;
 }
 
-// A row of toggle buttons, one picked (the Operators page's Chips)
-function Chips({ label, options, value, onChange }) {
-  return (
-    <div style={s.chips} role="group" aria-label={label}>
-      {options.map(([key, text]) => (
-        <button key={key} type="button" onClick={() => onChange(key)} aria-pressed={value === key}
-          style={styleIf(s.chip, value === key, s.chipOn)}>{text}</button>
-      ))}
-    </div>
-  );
-}
-
 const s = {
   page: { flex: 1, minHeight: 0, width: "100%", display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
   pagePhone: { display: "flex", flexDirection: "column", gap: 12 },
   panel: panelStyle,
   listPanel: { flex: 1, minHeight: 0 },
   rate: { display: "flex", alignItems: "center", gap: 6 },
-  chips: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 },
-  chip: { ...ui.chip, padding: "4px 11px", flex: "none" },
-  chipOn: { ...ui.chipOn, fontWeight: 600 },
   search: { display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", border: `1px solid ${C.line}`,
             borderRadius: R.control, background: C.input, color: C.muted, width: 220, maxWidth: "100%",
             boxSizing: "border-box" },

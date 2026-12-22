@@ -1,6 +1,7 @@
 import time
 from contextlib import contextmanager
 from datetime import datetime
+from ..core.progress import clock
 
 # The update's log of its steps (menu 3, the web panel's job log, a pipe or a file all see the same lines; the
 # terminal's progress bar is drawn only on a real terminal): an outline of the steps first, then every step's start
@@ -16,13 +17,6 @@ from datetime import datetime
 #   ==== Update finished at 10:43 after 31:02: 21 of 21 steps finished, 0 with failures ====
 #
 # ASCII only in these lines: a log or pipe in the Windows code page cannot print every character.
-
-
-def _clock(seconds):
-    seconds = int(seconds)
-    if seconds >= 3600:
-        return f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
-    return f"{seconds // 60}:{seconds % 60:02d}"
 
 
 RULE = "=" * 4
@@ -44,7 +38,7 @@ class StepLog:
             print(f"  {n:>2}. {label}")
 
     def _since_start(self):
-        return _clock(time.monotonic() - self.started)
+        return clock(time.monotonic() - self.started)
 
     @contextmanager
     def step(self, label, failed):
@@ -58,10 +52,10 @@ class StepLog:
         try:
             yield
         except BaseException:
-            print(f"{tag}: stopped by an error after {_clock(time.monotonic() - began)}")
+            print(f"{tag}: stopped by an error after {clock(time.monotonic() - began)}")
             raise
         added = failed[before:]
-        took = _clock(time.monotonic() - began)
+        took = clock(time.monotonic() - began)
         if added:
             print(f"{tag}: finished WITH FAILURES ({', '.join(added)}) in {took} ({self._since_start()} so far)")
         else:

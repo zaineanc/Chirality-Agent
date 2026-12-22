@@ -9,15 +9,12 @@ import SubNav from "../layout/SubNav";
 import { briefRows } from "../../utils/wellFacts";
 import PublicTag from "../common/PublicTag";
 import { monthAtRate, rateUnit } from "../../utils/rate";
+import { num } from "./format";
 
 // The right-hand panel for one clicked point: a well, a facility, a pipeline, an incident or a Crown land sale parcel
 // (GET /map/detail; a parcel's "Wells inside" selects its outline as an area, onSelectArea(rings)). Related points
 // (a well's facilities and nearby incidents, a facility's wells) are links that open their own details.
-// a number with thousands separators, "—" when missing
-const num = (v, digits = 0) => {
-  if (v == null) return "—";
-  return Number(v).toLocaleString(undefined, { maximumFractionDigits: digits });
-};
+
 // "water injected" → "Water injected" (labels are written as they show; "Bonus/ha" keeps its lower case)
 const sentenceCase = text => text.charAt(0).toUpperCase() + text.slice(1);
 const statusLabel = Object.fromEntries(STATUS.map(([k, label]) => [k, label]));

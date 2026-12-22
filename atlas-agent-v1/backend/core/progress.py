@@ -37,7 +37,7 @@ def _enabled(stream):
         return False
 
 
-def _clock(seconds):
+def clock(seconds):
     seconds = int(seconds)
     if seconds >= 3600:
         return f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
@@ -106,9 +106,9 @@ def _line():
         text += f" [{bar}] {inner.done}/{inner.total} {share:.0%}"
     if inner.current:
         text += f" · {inner.current}"
-    text += f" · {_clock(elapsed)}"
+    text += f" · {clock(elapsed)}"
     if inner.total and 0 < inner.done < inner.total:
-        text += f" · ~{_clock(elapsed / inner.done * (inner.total - inner.done))} left"
+        text += f" · ~{clock(elapsed / inner.done * (inner.total - inner.done))} left"
     parts.append(text)
     width = shutil.get_terminal_size((100, 20)).columns - 1
     line = f"{spin} " + joiner.join(parts)

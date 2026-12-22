@@ -1,4 +1,5 @@
-import React, { useCallback, useRef, useState } from "react";
+import React from "react";
+import Fill from "../common/Fill";
 import useWidth from "../../hooks/useWidth";
 import Sparkline from "../data/Sparkline";
 import TimeSeriesChart, { monthLabel } from "../data/TimeSeriesChart";
@@ -62,20 +63,6 @@ function Panel({ title, note, link, tip, wide, span, children }) {
       {children}
     </section>
   );
-}
-
-// A box as tall as its flex share (`draw(height)`); a fixed height on a phone
-function Fill({ fixed, draw }) {
-  const [boxHeight, setBoxHeight] = useState(0);
-  const observer = useRef(null);
-  const ref = useCallback(node => {
-    observer.current?.disconnect();
-    if (!node) return;
-    observer.current = new ResizeObserver(([e]) => setBoxHeight(Math.floor(e.contentRect.height)));
-    observer.current.observe(node);
-  }, []);
-  if (fixed) return draw(260);
-  return <div ref={ref} style={s.fill}>{boxHeight > 100 && draw(boxHeight)}</div>;
 }
 
 export function ProductionPanel({ data, wide, span }) {
@@ -351,7 +338,6 @@ const s = {
   legend: { display: "flex", flexWrap: "wrap", gap: "4px 14px", fontSize: 12, color: C.textSoft, flex: "none" },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6 },
   swatch: { width: 10, height: 10, borderRadius: 2, flex: "none" },
-  fill: { flex: 1, minHeight: 0 },
   scrollY: { flex: 1, minHeight: 0, overflow: "auto" },
   // Movers never scroll sideways: the names give way instead
   moversScroll: { flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden" },

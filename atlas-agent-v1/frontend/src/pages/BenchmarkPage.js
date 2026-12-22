@@ -13,7 +13,8 @@ import Icon from "../components/common/Icon";
 import { FrameBand, ViewFrame, ViewsPanel } from "../components/layout/Frame";
 import BenchmarkGuide from "../components/benchmark/BenchmarkGuide";
 import BenchmarkRail from "../components/benchmark/BenchmarkRail";
-import { Chips, MapButton, LegendKey, Help, barButton } from "../components/benchmark/BenchmarkControls";
+import { MapButton, LegendKey, Help, barButton } from "../components/benchmark/BenchmarkControls";
+import Chips from "../components/common/Chips";
 import { BookOpen, ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
@@ -49,11 +50,11 @@ function useBox() {
 }
 
 // tour: the guided demo's step here ({ view, chart, well, guide: a Guide tab }), null outside the demo
-// onShowOnMap({ targets, province, formation, area, pick }): Home's map with the bar's filters (App). What it may show
-// follows what the account sees by name: the operator's own wells (and the picked well) for everyone; the whole peer
-// group (every operator in the formation and field) for the admin only, so an anonymous peer is never pointed out.
+// onShowOnMap({ targets, province, formation, area, pick }): Home's map with the bar's filters (App): the operator's own
+// wells (and the picked well), or the whole peer group (every operator in the formation and field).
+// Peers are named by default: the benchmarks use public regulator data only (user, 2026-12-22). Anonymity is for
+// operators' private uploads, once those feed the benchmarks; Anonymous stays as a view.
 export default function BenchmarkPage({ status, dataVersion, account, tour = null, onShowOnMap }) {
-  const member = account?.role !== "admin";   // a member's peers are always anonymous (the backend enforces it too)
   const phone = useMediaQuery(PHONE);
   const all = useMemo(() => status?.target_operators || [], [status]);
   const targets = useMemo(() => all.filter(t => (t.provinces || []).includes("BC")), [all]);
@@ -70,7 +71,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const [field, setField] = useState("");
   const [years, setYears] = useState([null, null]);    // null = the operator's span
   const [well, setWell] = useState("");               // a WA number: one well against the other operators
-  const [names, setNames] = useState(false);
+  const [names, setNames] = useState(true);
   const [guide, setGuide] = useState(false);          // the Guide popup
   const closeGuide = useCallback(() => setGuide(false), []);
   const [data, setData] = useState(null);
@@ -96,7 +97,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
     let current = true;
     setLoading(true);
     setError(null);
-    getBcBenchmark({ target: shown, formation, field, first_year: years[0], last_year: years[1], names: names && !member, well })
+    getBcBenchmark({ target: shown, formation, field, first_year: years[0], last_year: years[1], names, well })
       .then(d => { if (current) setData(d); })
       .catch(e => { if (current) setError(e.message); })
       .finally(() => { if (current) setLoading(false); });
@@ -321,7 +322,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   // Show on map: the bar's operator, BC, formation and field (Home has no spud-year filter), the picked well opened
   const showOnMap = async which => {
     const base = { province: "BC", formation: titleCase(g.formation_name || ""), area: g.field || null };
-    if (which === "peers" && !member) return onShowOnMap({ ...base, targets: [] });
+    if (which === "peers") return onShowOnMap({ ...base, targets: [] });
     let pick = null;
     if (well) {
       const found = await getMapSearch(String(well), [shown], "BC").catch(() => []);
@@ -493,15 +494,11 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
         <div className="bench-wide" style={s.control}>
           <span className="filter-label" style={ui.label}>Peers</span>
           <span style={s.row}>
-            {member && <span style={s.anon}>Anonymous</span>}
-            {!member && (
-              <Chips options={[[false, "Anonymous"], [true, "Named"]]} value={names} onChange={setNames}
-                label="Peers" />
-            )}
+            <Chips compact options={[[true, "Named"], [false, "Anonymous"]]} value={names} onChange={setNames} label="Peers" />
             {g?.operators < 5 && <span style={{ color: C.caution, fontSize: 12.5 }}>&lt;5 ops</span>}
             <InfoTip label="About the peer group">{peerHelp}</InfoTip>
             {data && <button type="button" style={barButton} onClick={() => setGuide(true)}><Icon as={BookOpen} />Guide</button>}
-            {data && g && onShowOnMap && <MapButton peers={!member} name={shown} onPick={showOnMap} />}
+            {data && g && onShowOnMap && <MapButton peers name={shown} onPick={showOnMap} />}
           </span>
         </div>
       </div>
@@ -561,7 +558,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
                 </div>
               )}
               <div style={headRightStyle}>
-                {meta && charts.length > 1 && <Chips options={charts} value={view} onChange={setChart} label="Chart" scroll={phone} />}
+                {meta && charts.length > 1 && <Chips compact options={charts} value={view} onChange={setChart} label="Chart" scroll={phone} />}
                 {view === "cross" && meta && !asTable && (
                   <label style={s.row}><span style={ui.label}>X</span>
                     <select style={s.select} value={xMeta.key} onChange={e => setXKey(e.target.value)} aria-label="X axis">
@@ -574,7 +571,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
                     data={data} metrics={metrics} hasLeague={hasLeague} />
                 )}
                 {mode !== DASHBOARD && (!meta || charts.length > 0) && (
-                  <Chips options={[[false, "Chart"], [true, "Table"]]} value={asTable} onChange={setAsTable} label="Show as" />
+                  <Chips compact options={[[false, "Chart"], [true, "Table"]]} value={asTable} onChange={setAsTable} label="Show as" />
                 )}
               </div>
             </FrameBand>
@@ -624,7 +621,6 @@ const s = {
   barInnerIn: { padding: "4px 0 10px", display: "flex", flexWrap: "wrap", gap: "6px 12px", alignItems: "flex-end" },
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   row: { display: "inline-flex", alignItems: "center", gap: 6 },
-  anon: { ...ui.chip, ...ui.chipOn, padding: "3px 10px", fontSize: 12.5, fontWeight: 600, cursor: "default" },
   select: { ...ui.input, minWidth: 0, padding: "6px 10px", cursor: "pointer", maxWidth: "100%" },
   body: { flex: 1, minHeight: 0, width: "100%", padding: 0,   // the view's window reaches the page's edges
           display: "flex", flexDirection: "column",

@@ -1,24 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MapPin } from "lucide-react";
 import Icon from "../common/Icon";
-import { C, R, ui, tint, styleIf } from "../../styles/theme";
+import { C, R, ui, tint } from "../../styles/theme";
 
-// Small controls the Benchmarks page (pages/BenchmarkPage.js) is built from: chip groups, the Map button, legend keys
+// Small controls the Benchmarks page (pages/BenchmarkPage.js) is built from: the Map button, legend keys
 // and the info tips' text.
-
-// A row of chips, one picked: options [[key, text]]; `scroll` keeps them on one line, scrolling sideways (phone)
-export function Chips({ options, value, onChange, label, scroll = false }) {
-  let groupStyle = s.chips;
-  if (scroll) groupStyle = s.chipsScroll;
-  return (
-    <div style={groupStyle} role="group" aria-label={label}>
-      {options.map(([key, text]) => (
-        <button key={String(key)} type="button" aria-pressed={value === key} onClick={() => onChange(key)}
-          style={styleIf(s.chip, value === key, s.chipOn)}>{text}</button>
-      ))}
-    </div>
-  );
-}
 
 // The bar's small buttons (Guide, Map): a chip with an icon
 export const barButton = { ...ui.chip, padding: "3px 10px", fontSize: 12.5, marginLeft: 6 };
@@ -79,11 +65,6 @@ export function Help({ parts }) {
 }
 
 const s = {
-  chips: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5 },
-  chipsScroll: { display: "flex", alignItems: "center", gap: 5, overflowX: "auto", flex: "1 1 100%", minWidth: 0,
-                 scrollbarWidth: "none" },
-  chip: { ...ui.chip, padding: "3px 10px", fontSize: 12.5 },
-  chipOn: { ...ui.chipOn, fontWeight: 600 },
   mapWrap: { position: "relative", display: "inline-flex" },
   mapMenu: { position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 40, minWidth: 180, padding: 4, display: "flex",
              flexDirection: "column", background: C.surface, border: `1px solid ${C.line}`, borderRadius: R.control,

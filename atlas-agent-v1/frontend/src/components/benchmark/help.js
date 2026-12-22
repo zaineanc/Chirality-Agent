@@ -2,7 +2,7 @@
 // (components/benchmark/BenchmarkGuide.js) read them. Every formula follows backend/app/pages/bc_benchmark.py
 // and the BCER source (backend/pipeline/step1_sources/bcer.py); change them together.
 export const PEER_HELP = "Peers = horizontal wells in the formation, field and spud years. Wells count for their current operator; peers "
-  + "anonymous unless Named; ranks need 5+ wells. Source: BCER.";
+  + "named (or Anonymous); ranks need 5+ wells. Source: BCER.";
 export const WELL_HELP = "The picked well against every other operator's well in this group (its own operator's wells left out). "
   + "Source: BCER.";
 // How every score is worked out (bc_benchmark.py: _placed, _quartile, _league, _single_well), shared by the info tips

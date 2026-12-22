@@ -1,9 +1,11 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Box } from "lucide-react";
 import DataTable, { fileName } from "../data/DataTable";
 import Icon from "../common/Icon";
 import { niceScale, tickCount, labelGap, ticksOf, minorTicksOf } from "../benchmark/scale";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";
+import useWidth from "../../hooks/useWidth";
+import { shortDate, formationAt } from "./format";
 
 // PROTOTYPE: the Stages tab of the well view (Well3DView): the frac stages as flat charts beside the 3D scene. Stages
 // along the lateral (one bar per stage, as wide as its interval, coloured by formation, for the picked measure), the
@@ -33,25 +35,6 @@ const mean = list => {
   return v.reduce((a, b) => a + b, 0) / v.length;
 };
 const sum = list => list.reduce((a, b) => a + (b || 0), 0);
-// the formation the hole is in at a measured depth (the last whose top is above it)
-const formationAt = (formations, md) => [...formations].reverse().find(f => f.top_md <= md)?.name;
-const shortDate = d => {
-  if (!d) return "";
-  return new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-};
-
-// An element's width as it changes (the charts fill their box)
-function useWidth() {
-  const [width, setWidth] = useState(0);
-  const observer = useRef(null);
-  const ref = useCallback(node => {
-    observer.current?.disconnect();
-    if (!node) return;
-    observer.current = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width)));
-    observer.current.observe(node);
-  }, []);
-  return [ref, width];
-}
 
 // The stages heel to toe with their intervals, formation and proppant intensity
 function stageRows(data) {

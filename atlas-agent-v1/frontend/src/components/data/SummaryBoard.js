@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useMemo, useState } from "react";
+import Fill from "../common/Fill";
 import { ChartArea, ChartColumnStacked, ChartLine, Search } from "lucide-react";
 import Sparkline from "./Sparkline";
 import TimeSeriesChart, { monthLabel } from "./TimeSeriesChart";
@@ -138,20 +139,6 @@ function Legend({ series }) {
       ))}
     </div>
   );
-}
-
-// A box as tall as its flex share (`draw(height)`); a fixed 260 px on a phone
-function Fill({ fixed, draw }) {
-  const [boxHeight, setBoxHeight] = useState(0);
-  const observer = useRef(null);
-  const ref = useCallback(node => {
-    observer.current?.disconnect();
-    if (!node) return;
-    observer.current = new ResizeObserver(([e]) => setBoxHeight(Math.floor(e.contentRect.height)));
-    observer.current.observe(node);
-  }, []);
-  if (fixed) return draw(260);
-  return <div ref={ref} style={s.fill}>{boxHeight > 100 && draw(boxHeight)}</div>;
 }
 
 function Segmented({ label, options, value, onChange }) {
@@ -367,7 +354,6 @@ const s = {
   legend: { display: "flex", flexWrap: "wrap", gap: "4px 14px", fontSize: 12, color: C.textSoft, flex: "none" },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6 },
   swatch: { width: 10, height: 10, borderRadius: 2, flex: "none" },
-  fill: { flex: 1, minHeight: 0 },
   mini: { display: "inline-flex", gap: 2, padding: 2, border: `1px solid ${C.line}`, borderRadius: R.control },
   miniBtn: { padding: "3px 9px", border: "none", borderRadius: 4, background: "none", color: C.textSoft, fontSize: 12.5,
              fontWeight: 500, fontFamily: "inherit", cursor: "pointer" },

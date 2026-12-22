@@ -17,7 +17,6 @@ facility and month (pages/industry.py), for every province or one, as a daily or
 
 The province x month x operator sums are made once per production frame (one data build); a request's answer is kept
 per (province, rate, window) for the same frame (< 0.1 s warm); the filters apply to a kept answer."""
-import calendar
 import datetime
 import threading
 
@@ -25,6 +24,7 @@ import pandas as pd
 from sqlalchemy import func, select
 
 from ...core import public_companies
+from ...core.months import days_in, shift
 from ...db import company_summary, land_sale_parcels
 from ...pipeline.step4_summaries.transfers import DEAL_FACILITIES
 from ...pipeline.step5_monthly import monthly as M
@@ -45,16 +45,6 @@ SALES_PER_PROVINCE = 3
 
 _cache = {}
 _lock = threading.Lock()
-
-
-def shift(month, k):
-    """The month k months after `month` ("YYYY-MM"; k may be negative)."""
-    y, m = divmod(int(month[:4]) * 12 + int(month[5:7]) - 1 + k, 12)
-    return f"{y:04d}-{m + 1:02d}"
-
-
-def _days(month):
-    return calendar.monthrange(int(month[:4]), int(month[5:7]))[1]
 
 
 def _pct(now, before):
@@ -166,7 +156,7 @@ def _compute(base, province, rate, window, targets):
     sums = base["sums"]
     sums = sums[sums.province.isin(scope)].copy()
     if rate == "day":
-        days = {m: _days(m) for m in sums.month.unique()}
+        days = {m: days_in(m) for m in sums.month.unique()}
         sums["v"] = sums.boe / sums.month.map(days)
     else:
         sums["v"] = sums.boe
@@ -254,7 +244,7 @@ def _compute(base, province, rate, window, targets):
                     "mom": mom, "yoy": yoy, "values": [_round(per_month.get((name, m), 0.0)) for m in months]})
 
     # the activity over the window (pages/snapshot_activity.py)
-    rising, declining = A.movers(base["sums"], scope, first, latest, window, rate, _days)
+    rising, declining = A.movers(base["sums"], scope, first, latest, window, rate, days_in)
     for row in rising + declining:
         row["target"] = names.get(row["operator"])
     entrants, exits = A.entrants_exits(base["sums"], scope, latest, window)
@@ -264,12 +254,12 @@ def _compute(base, province, rate, window, targets):
     for p in scope:
         rows = base["sums"][(base["sums"].province == p) & (base["sums"].month == latest[p])]
         for name, boe in rows.groupby("operator").boe.sum().items():
-            size[name] = size.get(name, 0.0) + boe / _days(latest[p])
+            size[name] = size.get(name, 0.0) + boe / days_in(latest[p])
     return {"province": province, "rate": rate, "unit": RATES[rate], "window": window, "provinces": base["provinces"],
             "latest": {p: latest[p] for p in scope}, "figures": figures, "months": months, "series": series,
             "top": top, "rising": rising, "declining": declining, "buyers": buyers, "sellers": sellers,
             "entrants": entrants, "exits": exits,
-            "flaring": A.flaring(base["flare_sums"], scope, first, latest, window, _days),
+            "flaring": A.flaring(base["flare_sums"], scope, first, latest, window, days_in),
             "transfers": _transfers(_transfer_moves(), scope, targets), "_size": size,
             **_extras(scope, window, end)}
 
@@ -279,7 +269,7 @@ def _extras(scope, window, end):
     (the database). Each empty when its store isn't there yet (a fresh build)."""
     from .incident_log import _full_log, _group_names
     from . import map_data
-    start = A.shift(end, 1 - window)
+    start = shift(end, 1 - window)
     out = {"new_wells": [], "drilling": [], "incidents": [], "rights": []}
     with M.get_engine().connect() as conn:
         groups = _group_names(conn)

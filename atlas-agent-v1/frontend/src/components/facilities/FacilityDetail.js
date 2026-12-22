@@ -1,4 +1,5 @@
-import React, { useCallback, useRef, useState } from "react";
+import React from "react";
+import Fill from "../common/Fill";
 import { ChevronLeft, MapPin } from "lucide-react";
 import Icon from "../common/Icon";
 import StatTiles from "../data/StatTiles";
@@ -128,20 +129,6 @@ function Previous({ operators, current, onOperator }) {
   );
 }
 
-// A box as tall as its flex share (`draw(height)`); a fixed 260 px on a phone
-function Fill({ fixed, draw }) {
-  const [boxHeight, setBoxHeight] = useState(0);
-  const observer = useRef(null);
-  const ref = useCallback(node => {
-    observer.current?.disconnect();
-    if (!node) return;
-    observer.current = new ResizeObserver(([e]) => setBoxHeight(Math.floor(e.contentRect.height)));
-    observer.current.observe(node);
-  }, []);
-  if (fixed) return draw(260);
-  return <div ref={ref} style={s.fill}>{boxHeight > 100 && draw(boxHeight)}</div>;
-}
-
 function formatNumber(v) {
   if (v == null) return "—";
   return whole(v);
@@ -167,7 +154,6 @@ const s = {
   title: { margin: 0, fontSize: 14, fontWeight: 600, color: C.text },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
   swatch: { width: 10, height: 10, borderRadius: 2, flex: "none" },
-  fill: { flex: 1, minHeight: 0 },
   facts: { display: "grid", gridTemplateColumns: "88px minmax(0, 1fr)", gap: "8px 12px", margin: 0, fontSize: 13 },
   dt: { color: C.muted },
   dd: { margin: 0, color: C.text, overflowWrap: "anywhere" },

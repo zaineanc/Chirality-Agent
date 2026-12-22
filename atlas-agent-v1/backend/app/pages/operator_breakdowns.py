@@ -1,11 +1,11 @@
 """The Operators page's production splits (Summary and Areas): one target's facility volumes by area, by facility (its
 largest assets, each with its asset type and linked wells), by asset type and by location (township and range), per
 month and province, in one read of the facility volumes."""
-import calendar
 
 import pandas as pd
 from sqlalchemy import func, select
 
+from ...core.months import days_in
 from ...db import volume_facilities, well_infrastructure
 from ...pipeline.step5_monthly import monthly as M
 from ...pipeline.step5_monthly.monthly import asset_class
@@ -19,7 +19,7 @@ def _compact(table, kind):
     if len(table):
         names = sorted(table[kind].unique())
         index = {a: i for i, a in enumerate(names)}
-        days = [calendar.monthrange(int(m[:4]), int(m[5:7]))[1] for m in table.month]
+        days = [days_in(m) for m in table.month]
         rows = [[m, p, index[a], round(float(b) * d, 1), int(f)]
                 for m, p, a, b, d, f in zip(table.month, table.province, table[kind], table.boe_per_day, days,
                                             table.facilities)]

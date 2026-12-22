@@ -6,14 +6,10 @@ import { C, ui } from "../../styles/theme";
 import { Download, Table2, X } from "lucide-react";
 import Icon from "../common/Icon";
 import { monthAtRate, rateUnit } from "../../utils/rate";
+import { num } from "./format";
 
 // The right-hand panel for a selection (several clicked points and/or drawn areas): their combined numbers from
 // POST /map/selection, each point counted once, and the export of its wells and monthly totals.
-// a number with thousands separators, "—" when missing
-const num = (v, digits = 0) => {
-  if (v == null) return "—";
-  return Number(v).toLocaleString(undefined, { maximumFractionDigits: digits });
-};
 
 // "1 area", "3 points"
 const countText = (n, noun) => {

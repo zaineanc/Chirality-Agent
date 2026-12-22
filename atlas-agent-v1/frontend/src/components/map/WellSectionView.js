@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { C } from "../../styles/theme";
+import { niceStep } from "./format";
 
 // PROTOTYPE: the two standard directional plots of a well. Vertical section: true vertical depth (down) against the
 // distance along the well's closure direction (the bearing from the surface location to total depth), with the
@@ -20,10 +21,6 @@ const pathCommand = k => {
 };
 const PAD = { l: 58, r: 16, t: 42, b: 34 };  // the top leaves room for the title, then the axis unit
 
-function niceStep(raw) {
-  const p = 10 ** Math.floor(Math.log10(raw || 1));
-  return [1, 2, 5, 10].map(k => k * p).find(v => v >= raw) || 10 * p;
-}
 const ticks = (lo, hi, n) => {
   const step = niceStep((hi - lo) / n), out = [];
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(v);

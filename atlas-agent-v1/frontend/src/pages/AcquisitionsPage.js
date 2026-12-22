@@ -22,7 +22,7 @@ import Icon from "../components/common/Icon";
 import usePublicCompanies from "../hooks/usePublicCompanies";
 import useRemembered from "../hooks/useRemembered";
 import { kindMatches } from "../components/common/PublicTag";
-import { Chips } from "../components/benchmark/BenchmarkControls";
+import Chips from "../components/common/Chips";
 import { ui } from "../styles/theme";
 
 // Acquisitions: every operator move in Petrinex Facility Operator History (month × seller × buyer: asset transfers,
@@ -284,7 +284,7 @@ export default function AcquisitionsPage({ status, dataVersion }) {
     <ViewFrame full style={pageStyle}>
       <PageHeader band title="Transfers" sub={`Petrinex${compared}`}>
         <OperatorSelect targets={targets} value={target} onChange={setTarget} all inline />
-        {hasListed && <Chips label="Type" options={TYPES} value={kind} onChange={setKind} />}
+        {hasListed && <Chips compact label="Type" options={TYPES} value={kind} onChange={setKind} />}
       </PageHeader>
 
       {error && <div style={ui.alert}>{error}</div>}

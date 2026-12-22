@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import select
 
+from ...core.months import shift
 from ...core.provinces import code_province
 from ...db import company_links, mineral_rights, well_infrastructure
 
@@ -29,11 +30,6 @@ QUIET_MONTHS = 3
 EXPIRING_DAYS = 365
 RIGHTS_SOURCES = ("ab_rights", "sk_rights", "bc_rights")
 SHARE = re.compile(r"\s*\([\d.]+%\)\s*$")
-
-
-def shift(month, k):
-    y, m = divmod(int(month[:4]) * 12 + int(month[5:7]) - 1 + k, 12)
-    return f"{y:04d}-{m + 1:02d}"
 
 
 def _months(first, last):

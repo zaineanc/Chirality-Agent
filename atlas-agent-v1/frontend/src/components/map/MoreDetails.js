@@ -21,6 +21,7 @@ import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";
 import { ChevronLeft, ChevronRight, RotateCcw, X } from "lucide-react";
 import Icon from "../common/Icon";
 import useRemembered from "../../hooks/useRemembered";
+import { num } from "./format";
 
 // "More details" on Home: a window over the map for the clicked well or facility (from its /map/detail, already loaded)
 // or the selection (POST /map/selection/details). It never scrolls: a fixed-size window with pages (tabs, ← → when
@@ -31,11 +32,7 @@ import useRemembered from "../../hooks/useRemembered";
 //   kind: "well" | "facility" | "selection" | "compare"; detail: the point's details; body: the selection's request
 //   (compare: the map's filters, /map/compare); result: its combined numbers (/map/selection); operators: compare's two
 //   ({ name, colour, shape }); onOpen(kind, id) opens a listed point's details (and closes this)
-// a number with up to `digits` decimals, or a dash when it's missing
-const num = (v, digits = 0) => {
-  if (v == null) return "—";
-  return Number(v).toLocaleString(undefined, { maximumFractionDigits: digits });
-};
+
 const daysIn = m => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
 // a month's total from its per-day average (a missing month stays missing)
 const monthTotal = (v, month) => {

@@ -7,7 +7,9 @@ import ColumnChart from "../components/data/ColumnChart";
 import { fileName } from "../components/data/DataTable";
 import { whole } from "../components/data/units";
 import RankedTable, { saveTable } from "../components/areas/RankedTable";
-import { PanelHead, panelStyle, Fill } from "../components/areas/AreaDetail";
+import { PanelHead, panelStyle } from "../components/areas/AreaDetail";
+import Chips from "../components/common/Chips";
+import Fill from "../components/common/Fill";
 import SaleDetail from "../components/landsales/SaleDetail";
 import { PROVINCE_COLOURS, money, perHa, saleLabel, dayLabel } from "../components/landsales/landSales";
 import useMediaQuery from "../hooks/useMediaQuery";
@@ -241,18 +243,6 @@ function Bar({ value, top, text }) {
   );
 }
 
-// A row of toggle buttons, one picked (as on the Areas page)
-function Chips({ label, options, value, onChange }) {
-  return (
-    <div style={s.chips} role="group" aria-label={label}>
-      {options.map(([key, text]) => (
-        <button key={key} type="button" onClick={() => onChange(key)} aria-pressed={value === key}
-          style={styleIf(s.chip, value === key, s.chipOn)}>{text}</button>
-      ))}
-    </div>
-  );
-}
-
 const s = {
   page: { flex: 1, minHeight: 0, width: "100%", display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
   pagePhone: { display: "flex", flexDirection: "column", gap: 12 },
@@ -268,9 +258,6 @@ const s = {
   spacer: { flex: 1 },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSoft },
   swatch: { width: 10, height: 10, borderRadius: 2, flex: "none" },
-  chips: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 },
-  chip: { ...ui.chip, padding: "4px 11px", flex: "none" },
-  chipOn: { ...ui.chipOn, fontWeight: 600 },
   strong: { fontWeight: 600 },
   muted: { color: C.muted },
   offered: { color: C.link, fontWeight: 600 },

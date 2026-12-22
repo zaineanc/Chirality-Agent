@@ -1,8 +1,8 @@
-import calendar
 import threading
 import numpy as np
 import pandas as pd
 from sqlalchemy import select
+from ...core.months import days_in, shift
 from ...db import volume_store as VS
 from ...db import (get_engine, facility_operator_history, facility_volumes, facility_transfers, loads,
                  volume_facilities, well_infrastructure, well_locations, facility_locations, ab_pipelines,
@@ -31,13 +31,8 @@ _cache = {}
 _lock = threading.Lock()  # one computation at a time: a second request waits for it
 
 
-def _shift(month, k):
-    y, m = int(month[:4]), int(month[5:7]) - 1 + k
-    return f"{y + m // 12:04d}-{m % 12 + 1:02d}"
-
-
 def _days(months):
-    return sum(calendar.monthrange(int(m[:4]), int(m[5:7]))[1] for m in months)
+    return sum(days_in(m) for m in months)
 
 
 def _facility_moves(conn):
@@ -85,7 +80,7 @@ def _compute(conn):
     # The baseline per move month: facilities that didn't change operator within WINDOW months of it, their production
     # after ÷ before per province × subtype (fewer than MIN_BASELINE facilities: the province's), only those that
     # produced before
-    inside = moves[(moves.month >= _shift(first, WINDOW)) & (moves.month <= _shift(last, -WINDOW))].copy()
+    inside = moves[(moves.month >= shift(first, WINDOW)) & (moves.month <= shift(last, -WINDOW))].copy()
     ratios = {}
     for m in sorted(inside.month.unique()):
         c = col[m]
@@ -116,8 +111,8 @@ def _compute(conn):
     inside["producing"] = (inside.before > 0).astype(int)
     per = inside.groupby(key).agg(producing=("producing", "sum"), before=("before", "sum"), after=("after", "sum"),
                                   expected=("expected", "sum"), province=("province", "first")).reset_index()
-    per["days_before"] = [_days([_shift(m, -k) for k in range(1, WINDOW + 1)]) for m in per.month]
-    per["days_after"] = [_days([_shift(m, k) for k in range(1, WINDOW + 1)]) for m in per.month]
+    per["days_before"] = [_days([shift(m, -k) for k in range(1, WINDOW + 1)]) for m in per.month]
+    per["days_after"] = [_days([shift(m, k) for k in range(1, WINDOW + 1)]) for m in per.month]
     out = transfers.merge(per, on=key, how="left")
     out["province"] = out.province.fillna(out.from_ba.map(code_province))
     has = out.before > 0
@@ -131,7 +126,7 @@ def _compute(conn):
     out["to_group"] = out.to_ba.map(groups)
     out = out.sort_values(["month", "facilities"]).reset_index(drop=True)
     return {"moves": out, "range": {"first": first, "last": last, "window": WINDOW,
-                                    "compared_from": _shift(first, WINDOW), "compared_to": _shift(last, -WINDOW)}}
+                                    "compared_from": shift(first, WINDOW), "compared_to": shift(last, -WINDOW)}}
 
 
 def _data():
@@ -347,7 +342,7 @@ def production_windows(conn, keys):
     boe = boe.reshape(len(wanted), len(months))
     seen = np.zeros(len(wanted), bool)  # wells with any production row (none = not in the production data)
     seen[boe.any(axis=1)] = True
-    days = np.array([calendar.monthrange(int(m[:4]), int(m[5:7]))[1] for m in months], float)
+    days = np.array([days_in(m) for m in months], float)
     cum = np.concatenate([np.zeros((len(wanted), 1)), boe.cumsum(axis=1)], axis=1)
     day_cum = np.concatenate([[0.0], days.cumsum()])
     has = keys.prod_id.isin(index.index).to_numpy()

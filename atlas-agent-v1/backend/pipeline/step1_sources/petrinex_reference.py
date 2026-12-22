@@ -2,6 +2,7 @@ import io
 import re
 from datetime import date
 from sqlalchemy import delete, insert
+from ...core.targets import normalize  # wrapped rows onto one line, upper-cased
 from ...db import get_engine, loads, petrinex_ba, petrinex_facilities
 from ..common.bronze import fetch
 
@@ -102,11 +103,6 @@ _trailing_code = re.compile(f"({_code})$")
 _standalone_code = re.compile(f"(?<![A-Z0-9])({_code})(?![A-Z0-9])")  # alone, or after "INC." with no space
 _glued_code = re.compile(f"({_code})(?=\\s|$)")                      # glued to the end of a word
 _ba_name = re.compile(r"^\S+ (.*?) (?:CONTINUED OUT/AMALGAMATED|CONTINUED OUT|NON REGISTERED|\S+) \d{4}-\d{2}-\d{2}")
-
-
-def normalize(text):
-    """Wrapped table rows joined onto one line, upper-cased ("CANADIAN NATURAL\nRESOURCES LIMITED")."""
-    return " ".join(text.split()).upper()
 
 
 def _rows(chunk, title):

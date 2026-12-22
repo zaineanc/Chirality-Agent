@@ -6,12 +6,12 @@ and the same month a year earlier (None when that month had none); its trend = t
 the data's first month); share = its part of the province choice's total (every type). Daily = a month's boe / its days
 (avg boe/d), Monthly = the month's boe. The ranked board is built once per industry read (~1 s) and filtered per call;
 a call returns the first `limit` rows of what matches, with how many match."""
-import calendar
 import threading
 
 import numpy as np
 import pandas as pd
 
+from ...core.months import days_in
 from . import industry
 from ...pipeline.step5_monthly import monthly as M
 
@@ -33,10 +33,6 @@ def _month_number(month):
 
 def _month_text(number):
     return f"{number // 12:04d}-{number % 12 + 1:02d}"
-
-
-def _days(month):
-    return calendar.monthrange(int(month[:4]), int(month[5:7]))[1]
 
 
 def _pct(now, before):
@@ -77,7 +73,7 @@ def _build(prod, facts):
     rows_at = prod.month.map(_month_number).to_numpy() - ends + (WINDOW - 1)
     inside = rows_at >= 0
     boe[at[prod.facility_id[inside]].to_numpy(), rows_at[inside]] = prod.boe.to_numpy()[inside]
-    days = np.vectorize(lambda n: _days(_month_text(n)))(numbers)
+    days = np.vectorize(lambda n: days_in(_month_text(n)))(numbers)
 
     board["latest"] = np.nan_to_num(boe[:, -1])
     board["total"] = np.nansum(boe, axis=1)
@@ -209,7 +205,7 @@ def facility(facility_id, rate="day"):
     own = prod[prod.facility_id == facility_id].sort_values("month")
     first = _month_number(own.month.iloc[0])
     months = [_month_text(n) for n in range(first, _month_number(d["latest"][r.province]) + 1)]
-    days = np.array([_days(m) for m in months], dtype=float)
+    days = np.array([days_in(m) for m in months], dtype=float)
     if rate == "month":
         days = np.ones(len(months))
     by_month = own.set_index("month").reindex(months).fillna(0.0)

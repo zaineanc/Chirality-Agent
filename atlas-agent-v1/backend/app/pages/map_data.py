@@ -1,4 +1,3 @@
-import calendar
 import io
 import json
 import os
@@ -12,6 +11,7 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 from sqlalchemy import select, func, case
+from ...core.months import days_in, shift
 from ...db import volume_store as VS
 from ...db import (get_engine, loads, well_locations, well_infrastructure, bc_well_metrics, well_production, bc_completions, bc_well_injection,
                  facility_locations, facility_volumes, facility_operator_history, incident_events, bc_incidents,
@@ -214,17 +214,6 @@ def _first_or_none(names):
     return None
 
 
-def _days(month):
-    return calendar.monthrange(int(month[:4]), int(month[5:7]))[1]
-
-
-def _month_back(month, n):
-    y, m = int(month[:4]), int(month[5:7]) - n
-    while m < 1:
-        y, m = y - 1, m + 12
-    return f"{y}-{m:02d}"
-
-
 def inside(lon, lat, polygon):
     """Which points (numpy arrays of longitude / latitude) are inside `polygon` [(lon, lat), ...], by even-odd ray
     casting; points with NaN coordinates are outside."""
@@ -338,7 +327,7 @@ def _production(conn, wells, events):
     latest = None
     if months:
         latest = months[-1]
-    window = [j for j, m in enumerate(months) if latest and m > _month_back(latest, WINDOW)]
+    window = [j for j, m in enumerate(months) if latest and m > shift(latest, -WINDOW)]
     window_months = {months[j] for j in window}
     rows, cols, values, formations, bc_pairs = [], [], {k: [] for k in PRODUCTS}, [], []
     for chunk in _production_chunks(conn):
@@ -398,10 +387,10 @@ def _build(conn):
     latest = None
     if months:
         latest = months[-1]
-    days = np.array([_days(m) for m in months], dtype=float)
+    days = np.array([days_in(m) for m in months], dtype=float)
     window_days = 1  # no production at all: every boe/day is 0 anyway
     if latest:
-        window_days = sum(_days(_month_back(latest, k)) for k in range(WINDOW))
+        window_days = sum(days_in(shift(latest, -k)) for k in range(WINDOW))
     boe_12m = np.zeros(len(wells))
     has = prow >= 0
     if window:
@@ -2275,7 +2264,7 @@ def _well_detail(conn, d, item_id):
             "dormant": dormancy,
             "spud_dates": spuds, "boe_day_12m": float(r.boe_day),
             "production": {"months": prod.month.tolist(),
-                           "boe_day": [round(float(b) / _days(m), 1) for b, m in zip(boe, prod.month)],
+                           "boe_day": [round(float(b) / days_in(m), 1) for b, m in zip(boe, prod.month)],
                            **{k: prod[k].round(1).tolist() for k in volumes}},
             "fracs": fracs, "injection": injection, "drilling": _well_facts(d, province, licence),
             "frac_fluids": _frac_fluids(d).get((province, licence)),

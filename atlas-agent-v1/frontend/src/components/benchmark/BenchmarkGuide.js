@@ -100,9 +100,9 @@ const PAGES = [
         operator is listed, given a box and ranked on a metric only with 5+ wells that have it. "&lt;5 ops" next to Peers =
         fewer than 5 operators in the group: read the rank with care.
       </Part>
-      <Part title="Anonymity">
-        Other operators are "Operator 1, 2, …" by well count in the group (Operator 1 = most wells). Only an admin can switch
-        to Named; a member account always sees its own operator by name and every other one anonymously.
+      <Part title="Names">
+        Peers are named: the benchmarks use public BCER data. Anonymous lists them as "Operator 1, 2, …" by well count in
+        the group (Operator 1 = most wells).
       </Part>
     </>
   ) },

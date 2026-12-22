@@ -12,3 +12,9 @@ export function monthBefore(month, back) {
   const year = Math.floor(index / 12);
   return `${year}-${String((index % 12) + 1).padStart(2, "0")}`;
 }
+
+// a change in % as the CSV gives it: one decimal, blank when there is none
+export function roundPct(pct) {
+  if (pct == null) return null;
+  return pct.toFixed(1);
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { getWellLogs } from "../../api/client";
 import { C, ui, styleIf } from "../../styles/theme";
 import { LITH } from "./wellColours";
+import { num, niceStep } from "./format";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import Icon from "../common/Icon";
 import useRemembered from "../../hooks/useRemembered";
@@ -26,11 +27,6 @@ const TRACKS = [["Formation", 132], ["MD (m)", 64], ["Lithology", 96], ["Gamma r
                 ["Total gas", 120], ["C1–C5", 170], ["Porosity · show", 92]];
 export const WINDOWS = [["all", "All"], [500, "500 m"], [200, "200 m"], [100, "100 m"], [50, "50 m"]];
 const HEAD = 46;
-// a number with thousands separators, "—" when missing
-export const num = (v, d = 0) => {
-  if (v == null) return "—";
-  return Number(v).toLocaleString(undefined, { maximumFractionDigits: d });
-};
 const LAYOUTS = [["lateral", "Horizontal"], ["vertical", "Vertical"]];
 
 // The readout's fields at measured depth `at` (null = off the log): always the same ones in fixed-width slots, so the
@@ -377,11 +373,6 @@ function VerticalLog({ data, path, controls, stages: chosen }) {
       </div>
     </div>
   );
-}
-
-export function niceStep(raw) {
-  const p = 10 ** Math.floor(Math.log10(raw || 1));
-  return [1, 2, 5, 10].map(k => k * p).find(v => v >= raw) || 10 * p;
 }
 
 function Scale({ x, w, lo, hi }) {

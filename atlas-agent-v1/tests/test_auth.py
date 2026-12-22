@@ -33,7 +33,7 @@ def test_accounts_from_business_context_else_the_example(accounts_dir):
     assert [a["id"] for a in got if a.get("demo")] == ["member"]
 
 
-def test_benchmark_needs_an_account_and_keeps_members_to_their_own_operator_anonymously(accounts_dir, monkeypatch):
+def test_benchmark_needs_an_account_and_keeps_members_to_their_own_operator(accounts_dir, monkeypatch):
     from fastapi.testclient import TestClient
     from backend.app import server
     from backend.app.pages import bc_benchmark
@@ -49,7 +49,7 @@ def test_benchmark_needs_an_account_and_keeps_members_to_their_own_operator_anon
     other = client.get("/data/bc-benchmark?target=Another%20Co", headers={"X-Atlas-Account": "member"})
     assert other.status_code == 403, "a member sees only its own operator"
     assert client.get(url, headers={"X-Atlas-Account": "member"}).status_code == 200
-    assert calls[-1][6] is False, "a member's peers stay anonymous even when Named is asked for"
+    assert calls[-1][6] is True, "a member may name its peers (public data)"
     assert client.get(url, headers={"X-Atlas-Account": "admin"}).status_code == 200
     assert calls[-1][6] is True, "the admin may name them"
 

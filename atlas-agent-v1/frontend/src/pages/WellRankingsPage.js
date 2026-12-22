@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import PageHeader from "../components/common/PageHeader";
+import Chips from "../components/common/Chips";
 import InfoTip from "../components/common/InfoTip";
 import Icon from "../components/common/Icon";
 import { ViewFrame } from "../components/layout/Frame";
@@ -261,27 +262,12 @@ function stepFor(wide) {
   return 30;
 }
 
-// A row of toggle buttons, one picked (the Areas page's Chips)
-function Chips({ label, options, value, onChange }) {
-  return (
-    <div style={s.chips} role="group" aria-label={label}>
-      {options.map(([key, text]) => (
-        <button key={key} type="button" onClick={() => onChange(key)} aria-pressed={value === key}
-          style={styleIf(s.chip, value === key, s.chipOn)}>{text}</button>
-      ))}
-    </div>
-  );
-}
-
 const s = {
   page: { flex: 1, minHeight: 0, width: "100%", display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
   pagePhone: { display: "flex", flexDirection: "column", gap: 12 },
   panel: panelStyle,
   listPanel: { flex: 1, minHeight: 0 },
   rate: { display: "flex", alignItems: "center", gap: 6 },
-  chips: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 },
-  chip: { ...ui.chip, padding: "4px 11px", flex: "none" },
-  chipOn: { ...ui.chipOn, fontWeight: 600 },
   search: { display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", border: `1px solid ${C.line}`,
             borderRadius: R.control, background: C.input, color: C.muted, width: 220, maxWidth: "100%",
             boxSizing: "border-box" },

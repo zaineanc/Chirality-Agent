@@ -45,8 +45,8 @@ export function areaStats(areaRows, rows, end, startAt, province, rate) {
     a.latest = a.values[last];
     a.prev = valueAt(a.values, last - 1);
     a.year = valueAt(a.values, last - 12);
-    a.mom = changeOf(a.latest, a.prev);
-    a.yoy = changeOf(a.latest, a.year);
+    a.mom = pctChange(a.latest, a.prev);
+    a.yoy = pctChange(a.latest, a.year);
     if (a.year != null) a.delta = a.latest - a.year;
     a.shownValues = a.values.slice(Math.max(0, startAt - first));
     total += Math.max(0, a.latest);
@@ -68,11 +68,6 @@ export function areaStats(areaRows, rows, end, startAt, province, rate) {
 function valueAt(values, i) {
   if (i < 0 || i >= values.length) return null;
   return values[i];
-}
-// the change in % from b to a; none from a zero month
-function changeOf(a, b) {
-  if (a == null || !b) return null;
-  return pctChange(a, b);
 }
 function sum(values) {
   return values.reduce((t, v) => t + v, 0);

@@ -94,7 +94,7 @@ function Gate() {
   );
 }
 
-// On Benchmarks a member sees only its own operator (its peers anonymous); every other page lists the whole target list
+// On Benchmarks a member benchmarks only its own operator (peers named); every other page lists the whole target list
 const scopeStatus = (status, account) => {
   if (!status || account.role === "admin") return status;
   return { ...status, target_operators: (status.target_operators || []).filter(t => t.name === account.operator) };

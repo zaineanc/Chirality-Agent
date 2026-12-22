@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Focus } from "lucide-react";
 import Icon from "../common/Icon";
 import { C, R, ui } from "../../styles/theme";
+import { num } from "./format";
 
 // PROTOTYPE: the 3D tab's stage window (Well3DView), over the scene's bottom-left corner: every frac stage heel to toe as
 // a strip of cells in the spheres' proppant colours, so a stage can be found and picked without hovering the scene.
@@ -10,10 +11,6 @@ import { C, R, ui } from "../../styles/theme";
 //   stages: every stage; keptZones: Set of the zones the filter keeps; current: the stage shown (or null);
 //   colourOf(stage): its CSS colour; onPick(zone); onFocusAll(); open / onToggle: shown or folded to its title bar
 const CURRENT = "#ffd757";   // the picked stage: the scene's gold
-const num = (v, d = 0) => {
-  if (v == null) return "—";
-  return Number(v).toLocaleString(undefined, { maximumFractionDigits: d });
-};
 
 export default function WellStageStrip({ stages, keptZones, current, colourOf, onPick, onFocusAll, open, onToggle }) {
   const byDepth = useMemo(() => stages.filter(st => st.md != null).sort((a, b) => a.md - b.md), [stages]);

@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C, ui, styleIf } from "../../styles/theme";
 import { LITH } from "./wellColours";
+import { num, niceStep } from "./format";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Icon from "../common/Icon";
-import { GR_MAX, GR_CUTOFF, ROP_MAX, GAS_MAX, C_MIN, C_MAX, PORO_MAX, GAS, SHOW, WINDOWS, num, niceStep, Key,
+import { GR_MAX, GR_CUTOFF, ROP_MAX, GAS_MAX, C_MIN, C_MAX, PORO_MAX, GAS, SHOW, WINDOWS, Key,
          readoutAt, Readout } from "./WellLogView";
 import { useStageFocus, STAGE_COLOUR } from "./WellLogStages";
 

@@ -8,7 +8,6 @@ target list or business context: the page works for every operator (the hand-ove
 
 operators(): the picker's list. starters(own_group): ready-made pairs. compare(names): the dashboard's data.
 Everything is kept per data build (the production frame and the summary's build time)."""
-import calendar
 import datetime
 import threading
 
@@ -16,10 +15,11 @@ import pandas as pd
 from sqlalchemy import select
 
 from ...core import public_companies
+from ...core.months import days_in, shift
 from ...core.metrics import BBL_PER_M3, BOE_PER_10E3M3_GAS
 from ...db import company_links, company_summary, mineral_rights
 from . import industry, map_data
-from .snapshot_activity import EXPIRING_DAYS, RIGHTS_SOURCES, SHARE, shift as _shift
+from .snapshot_activity import EXPIRING_DAYS, RIGHTS_SOURCES, SHARE
 
 MIN_OPS, MAX_OPS = 2, 4
 CHART_MONTHS = 24
@@ -48,10 +48,6 @@ HIGHER_BETTER = {"boe_d", "wells_producing"}
 
 _cache = {}
 _lock = threading.Lock()
-
-
-def _days(month):
-    return calendar.monthrange(int(month[:4]), int(month[5:7]))[1]
 
 
 def _plain(v):
@@ -144,11 +140,11 @@ def _build(frame):
         is before a province's data."""
         parts = []
         for p, month in latest.items():
-            at = _shift(month, offset)
+            at = shift(month, offset)
             if at < first[p]:
                 return None
             rows = sums[(sums.province == p) & (sums.month == at)]
-            parts.append(rows.groupby("operator").boe.sum() / _days(at))
+            parts.append(rows.groupby("operator").boe.sum() / days_in(at))
         if not parts:  # no production at all (a fresh build)
             return pd.Series(dtype=float)
         return pd.concat(parts).groupby(level=0).sum()
@@ -157,7 +153,7 @@ def _build(frame):
     by_province = {}
     for p, month in latest.items():
         rows = sums[(sums.province == p) & (sums.month == month)]
-        by_province[p] = rows.groupby("operator").boe.sum() / _days(month)
+        by_province[p] = rows.groupby("operator").boe.sum() / days_in(month)
     return {"sums": sums, "first": first, "latest": latest, "summary": summary, "rights": rights,
             "now": now, "year_ago": year_ago, "by_province": by_province, "codes_of": codes_of}
 
@@ -281,10 +277,10 @@ def _compute(d, names):
         end = max(d["latest"].values())
         if provinces:
             end = min(d["latest"][p] for p in provinces)
-        month = max(_shift(end, 1 - CHART_MONTHS), min(d["first"].values()))
+        month = max(shift(end, 1 - CHART_MONTHS), min(d["first"].values()))
         while month <= end:
             months.append(month)
-            month = _shift(month, 1)
+            month = shift(month, 1)
     monthly = picked.groupby(["operator", "month"]).boe.sum()
     series = []
     for name in names:
@@ -297,13 +293,13 @@ def _compute(d, names):
             if began is None or m < began:
                 values.append(None)
             else:
-                values.append(round(float(monthly.get((name, m), 0.0)) / _days(m), 1))
+                values.append(round(float(monthly.get((name, m), 0.0)) / days_in(m), 1))
         series.append({"name": name, "values": values})
 
     figures, mix, by_province, operators_out = [], [], [], []
     mix_from = end
     if end:
-        mix_from = _shift(end, 1 - MIX_MONTHS)
+        mix_from = shift(end, 1 - MIX_MONTHS)
     for name in names:
         boe_d, yoy = None, None
         if name in d["now"].index:

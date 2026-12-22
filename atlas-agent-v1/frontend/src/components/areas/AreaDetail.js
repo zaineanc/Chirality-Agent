@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, MapPin } from "lucide-react";
 import Button from "../common/Button";
 import DownloadIcon from "../common/DownloadIcon";
+import Fill from "../common/Fill";
 import Icon from "../common/Icon";
 import StatTiles from "../data/StatTiles";
 import TimeSeriesChart from "../data/TimeSeriesChart";
@@ -10,7 +11,7 @@ import { whole, compact, pctChange, BLUE, ORANGE, AQUA } from "../data/units";
 import { getIndustryArea } from "../../api/client";
 import { C, R, ui } from "../../styles/theme";
 import RankedTable, { ChangeText, OperatorName, saveTable } from "./RankedTable";
-import { atRate, monthBefore } from "./areaRates";
+import { atRate, monthBefore, roundPct } from "./areaRates";
 
 // One area on the Areas page: its figures, production by operator over the months (the TOP_SERIES largest in the
 // latest month stacked, the rest as Other), its operators and its largest facilities; Show on map when the area is a
@@ -84,7 +85,7 @@ function areaView(data, rate) {
     let prev = null, year = null;
     if (f.prev != null) prev = atRate(f.prev, prevMonth, rate);
     if (f.year != null) year = atRate(f.year, yearMonth, rate);
-    return { ...f, key: f.id, rank: k + 1, now, mom: changeOf(now, prev), yoy: changeOf(now, year) };
+    return { ...f, key: f.id, rank: k + 1, now, mom: pctChange(now, prev), yoy: pctChange(now, year) };
   });
   return { months, operators, producing, facilities, total, latest,
            mom: changeAt(total, last, 1), yoy: changeAt(total, last, 12),
@@ -94,11 +95,7 @@ function areaView(data, rate) {
 // the change in % from `back` months before i; none before the area's first month or from a zero month
 function changeAt(values, i, back) {
   if (i - back < 0) return null;
-  return changeOf(values[i], values[i - back]);
-}
-function changeOf(a, b) {
-  if (a == null || !b) return null;
-  return pctChange(a, b);
+  return pctChange(values[i], values[i - back]);
 }
 
 function Body({ view, data, unit, wide, onOperator }) {
@@ -174,10 +171,6 @@ function Body({ view, data, unit, wide, onOperator }) {
   );
 }
 
-function roundPct(pct) {
-  if (pct == null) return null;
-  return pct.toFixed(1);
-}
 function topSub(o) {
   if (!o) return undefined;
   return `${o.share.toFixed(0)}% share`;
@@ -208,20 +201,6 @@ function Legend({ series }) {
   );
 }
 
-// A box as tall as its flex share (`draw(height)`); a fixed 260 px on a phone
-export function Fill({ fixed, draw }) {
-  const [boxHeight, setBoxHeight] = useState(0);
-  const observer = useRef(null);
-  const ref = useCallback(node => {
-    observer.current?.disconnect();
-    if (!node) return;
-    observer.current = new ResizeObserver(([e]) => setBoxHeight(Math.floor(e.contentRect.height)));
-    observer.current.observe(node);
-  }, []);
-  if (fixed) return draw(260);
-  return <div ref={ref} style={s.fill}>{boxHeight > 100 && draw(boxHeight)}</div>;
-}
-
 export const panelStyle = { display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", background: C.surface,
                             border: `1px solid ${C.line}`, borderRadius: R.panel, minWidth: 0, boxSizing: "border-box" };
 
@@ -246,6 +225,5 @@ const s = {
   legend: { display: "flex", flexWrap: "wrap", gap: "4px 14px", fontSize: 12, color: C.textSoft, flex: "none" },
   legendItem: { display: "inline-flex", alignItems: "center", gap: 6, maxWidth: 240, minWidth: 0 },
   legendText: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  swatch: { width: 10, height: 10, borderRadius: 2, flex: "none" },
-  fill: { flex: 1, minHeight: 0 }
+  swatch: { width: 10, height: 10, borderRadius: 2, flex: "none" }
 };

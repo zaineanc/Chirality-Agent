@@ -1,4 +1,5 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useState } from "react";
+import useWidth from "../../hooks/useWidth";
 import { C, tint } from "../../styles/theme";
 import { QUARTILES, quartileOf, zones } from "./quartiles";
 import { niceScale, tickCount, labelGap, ticksOf, minorTicksOf } from "./scale";
@@ -20,19 +21,6 @@ const YT = 22;                     // px left of the plot for the turned y-axis 
 const XT = 40;                     // px under the plot: tick labels and the x-axis title
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const svgStyle = { display: "block" };  // no baseline gap under the chart (it would overflow its box)
-
-// An element's width as it changes (charts fill their box)
-function useWidth() {
-  const [width, setWidth] = useState(0);
-  const observer = useRef(null);
-  const ref = useCallback(node => {
-    observer.current?.disconnect();
-    if (!node) return;
-    observer.current = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width)));
-    observer.current.observe(node);
-  }, []);
-  return [ref, width];
-}
 
 // A small card beside the pointer: { x, y, lines: [title, ...rest] }
 function Card({ at }) {

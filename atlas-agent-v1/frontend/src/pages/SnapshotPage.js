@@ -8,7 +8,8 @@ import StatTiles from "../components/data/StatTiles";
 import { monthLabel } from "../components/data/TimeSeriesChart";
 import { PROVINCES } from "../components/data/views";
 import { whole, signedPct } from "../components/data/units";
-import { Chips, barButton } from "../components/benchmark/BenchmarkControls";
+import { barButton } from "../components/benchmark/BenchmarkControls";
+import Chips from "../components/common/Chips";
 import { ProductionPanel, TopPanel, MoverPanel, ListPanel, TransfersPanel, LandPanel, activityPanels }
   from "../components/snapshot/SnapshotPanels";
 import useRemembered from "../hooks/useRemembered";
@@ -94,7 +95,7 @@ export default function SnapshotPage({ status, dataVersion, onOperator }) {
   const provinces = data?.provinces || [];
   let provinceChips = null;
   if (provinces.length > 1) {
-    provinceChips = <Chips label="Province" options={["All", ...provinces].map(p => [p, PROVINCES[p] || p])} value={province}
+    provinceChips = <Chips compact label="Province" options={["All", ...provinces].map(p => [p, PROVINCES[p] || p])} value={province}
       onChange={setProvince} />;
   }
   let sub = "";
@@ -126,16 +127,16 @@ export default function SnapshotPage({ status, dataVersion, onOperator }) {
         <PageHeader band title="Snapshot" sub={sub}>
           {provinceChips}
           <div style={s.group}>
-            <Chips label="Rate" options={RATES} value={rate} onChange={setRate} />
+            <Chips compact label="Rate" options={RATES} value={rate} onChange={setRate} />
             <InfoTip label="About the rate">Petrinex reports monthly totals: daily = month total ÷ days in month.</InfoTip>
           </div>
-          <Chips label="Window" options={WINDOWS} value={months} onChange={setWindow} />
+          <Chips compact label="Window" options={WINDOWS} value={months} onChange={setWindow} />
           <div style={s.group}>
-            <Chips label="Size" options={SIZES} value={size} onChange={setSize} />
+            <Chips compact label="Size" options={SIZES} value={size} onChange={setSize} />
             <InfoTip label="About size">Latest month, avg boe/d: Large 10,000+, Mid 1,000–10,000, Small under 1,000.
               Narrows the lists, not the totals.</InfoTip>
           </div>
-          {hasListed && <Chips label="Type" options={KINDS} value={kind} onChange={setKind} />}
+          {hasListed && <Chips compact label="Type" options={KINDS} value={kind} onChange={setKind} />}
           <label style={s.search}>
             <Icon as={Search} />
             <input type="search" value={text} onChange={e => setText(e.target.value)} placeholder="Operator"

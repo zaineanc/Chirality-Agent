@@ -131,7 +131,7 @@ def bc_benchmark(request: Request, target: str, formation: str | None = None, fi
     operators' wells."""
     from ..pages import bc_benchmark
     from .auth import require_account, member_limits
-    names = member_limits(require_account(request), target, names)   # mock sign-in: members see their own, anonymously
+    member_limits(require_account(request), target)   # mock sign-in: a member benchmarks its own operator
     group_name, codes = _target_codes(target)
     return _json(request, {"target": target, **bc_benchmark.benchmark(codes, group_name, formation or None, field or None, first_year,
                                                          last_year, names, well or None)})

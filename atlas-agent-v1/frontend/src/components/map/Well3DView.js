@@ -9,6 +9,7 @@ import WellLogView from "./WellLogView";
 import WellSectionView from "./WellSectionView";
 import WellStagesView from "./WellStagesView";
 import WellStageStrip from "./WellStageStrip";
+import { num, shortDate, formationAt } from "./format";
 import DataTable, { fileName } from "../data/DataTable";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";
 import { ChevronLeft, ChevronRight, Focus, Layers, RotateCcw, X } from "lucide-react";
@@ -30,11 +31,6 @@ const ramp = t => {
   const x = Math.max(0, Math.min(1, t)) * (RAMP.length - 1);
   const i = Math.min(RAMP.length - 2, Math.floor(x));
   return new THREE.Color(RAMP[i]).lerp(new THREE.Color(RAMP[i + 1]), x - i);
-};
-// a number with thousands separators, "—" when missing
-const num = (v, d = 0) => {
-  if (v == null) return "—";
-  return Number(v).toLocaleString(undefined, { maximumFractionDigits: d });
 };
 const vec = ([e, n, tvd]) => new THREE.Vector3(e, -tvd, -n);
 const LABEL_GAP_M = 80;  // formation tops closer than this to the last labelled one get a ring but no label
@@ -727,10 +723,6 @@ export default function Well3DView({ id, name, onClose, tabRequest }) {
 const TABS = [["3d", "3D"], ["stages", "Stages"], ["log", "Log"], ["section", "Section"], ["data", "Data"]];
 const PHASES = [["all", "All"], ["drilling", "Drilling"], ["completion", "Completion"]];
 const DATE = d => new Date(`${d}T12:00:00`);
-const shortDate = d => {
-  if (!d) return "";
-  return DATE(d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-};
 const longDate = d => {
   if (!d) return "";
   return DATE(d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -740,8 +732,6 @@ const selectNumber = value => {
   if (value === "") return null;
   return +value;
 };
-// the formation the hole is in at a measured depth (the last whose top is above it)
-const formationAt = (formations, md) => [...formations].reverse().find(f => f.top_md <= md)?.name;
 
 // The workbook's sheets as tables (search, filters, sorting, CSV export), one at a time, loaded when picked
 function SheetTables({ id, sheets, narrow }) {

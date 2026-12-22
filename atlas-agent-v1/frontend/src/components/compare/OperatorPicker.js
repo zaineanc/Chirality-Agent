@@ -4,7 +4,7 @@ import Icon from "../common/Icon";
 import PublicTag from "../common/PublicTag";
 import { compact } from "../data/units";
 import { demoOn } from "../../demo/anonymize";
-import { Chips } from "../benchmark/BenchmarkControls";
+import Chips from "../common/Chips";
 import { C, R, ui } from "../../styles/theme";
 
 // The Compare page's operator picker: the picked operators as chips (× removes one), then a box to add another, "type to
@@ -66,7 +66,7 @@ export default function OperatorPicker({ operators, picked, max, colours, onChan
           </span>
           {open && (matches.length > 0 || typed) && (
             <span role="listbox" style={s.list}>
-              {typed && <span style={s.types}><Chips label="Type" options={TYPES} value={type} onChange={setType} /></span>}
+              {typed && <span style={s.types}><Chips compact label="Type" options={TYPES} value={type} onChange={setType} /></span>}
               {matches.map(o => (
                 <button key={o.name} type="button" role="option" aria-selected={false} style={s.option}
                   className="bench-row" onClick={() => add(o.name)}>

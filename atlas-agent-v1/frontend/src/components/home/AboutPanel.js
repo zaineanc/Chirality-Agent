@@ -5,7 +5,7 @@ import { C, ui } from "../../styles/theme";
 // The side rail's About panel (its last button): what Atlas is, what each part does (a link to its page) and whose data
 // it is built on. Page links are address hashes (constants/pages.js paths).
 const PARTS = [
-  ["Benchmarks", "benchmarks", "Your wells against anonymous peers, by quartile."],
+  ["Benchmarks", "benchmarks", "Your wells against every peer, by quartile."],
   ["Shared", "shared", "Operators share files tied to their wells; private files feed anonymous benchmarks only."],
   ["Operators", "data", "Production, wells, facilities, fracs and emissions by operator."],
   ["Exports", "exports", "Ready-made CSV files with every column described."]
@@ -19,8 +19,8 @@ export default function AboutPanel() {
         A research and benchmarking tool for oil and gas operators, and a platform for sharing their data.
       </p>
       <p style={s.text}>
-        Each operator sees its own data in full and others only as anonymous aggregates, so no one gains a competitive
-        advantage. Public regulator data across Alberta, BC and Saskatchewan gives the context.
+        Public regulator data across Alberta, BC and Saskatchewan is shown in full. What operators share stays theirs:
+        others see it only as anonymous aggregates, so no one gains a competitive advantage.
       </p>
       <dl style={s.parts}>
         {PARTS.map(([label, path, text]) => (
