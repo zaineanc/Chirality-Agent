@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import TopNav from "./components/layout/TopNav";
 import SideBar from "./components/layout/SideBar";
-import { monthLabel } from "./components/data/TimeSeriesChart";
+import { monthLabel } from "./components/charts/TimeSeriesChart";
 import CommandPalette from "./components/layout/CommandPalette";
 import Footer from "./components/layout/Footer";
 import ErrorBoundary from "./components/common/ErrorBoundary";

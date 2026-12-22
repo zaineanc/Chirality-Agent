@@ -1,8 +1,8 @@
 import React from "react";
 import { ChevronLeft } from "lucide-react";
-import StatTiles from "../data/StatTiles";
-import { fileName } from "../data/DataTable";
-import { whole } from "../data/units";
+import StatTiles from "../charts/StatTiles";
+import { fileName } from "../tables/DataTable";
+import { whole } from "../../utils/units";
 import Icon from "../common/Icon";
 import OperatorLogo from "../common/OperatorLogo";
 import RankedTable, { ShareBar, OperatorName, saveTable } from "./RankedTable";

@@ -1,5 +1,5 @@
 import React from "react";
-import Sparkline from "../data/Sparkline";
+import Sparkline from "../charts/Sparkline";
 import { Panel, anyValue } from "./DetailPanel";
 import { STATUS } from "../../constants/map";
 import { C, ui } from "../../styles/theme";

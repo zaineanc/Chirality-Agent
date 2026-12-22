@@ -6,14 +6,16 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from ..core.config import PROJECT_ROOT
-from .routes import actions, auth, data_pages, exports, map, sharing, status, wells
-from .routes import snapshot_page, areas_page, facilities_page, land_sales_page, logos, well_rankings, dead_letters, companies, compare
+from .routes import actions, auth, exports, map, sharing, status, wells
+from .routes import (areas, benchmarks, companies, compare, dead_letters, facilities, incidents, land_sales,
+                     logos, operators, snapshot, transfers, well_rankings)
 
 # The web app: its pages' data, plus the menu's data update (main.py menu 3) run in the background, the data's status
 # and the exports.
-# This file makes the app (startup, error answers, CORS) and serves the built pages; the endpoints are in routes/:
-# status.py (warm-up, /status, /updates), actions.py (/jobs), exports.py (downloads), data_pages.py (/data/...) and
-# map.py (/map/...). The computations behind the pages are in pages/.
+# This file makes the app (startup, error answers, CORS) and serves the built pages; the endpoints are in routes/, one
+# file per app page (operators, incidents, transfers, benchmarks, snapshot, areas, facilities, land_sales, compare,
+# well_rankings, sharing) plus status.py (warm-up, /status, /updates), actions.py (/jobs), exports.py (downloads) and
+# map.py (/map/...). The computations behind the pages are in pages/ (the map's in map_data.py and its map_*.py parts).
 
 
 @asynccontextmanager
@@ -74,8 +76,9 @@ app.add_middleware(
     expose_headers=["Content-Disposition"],  # the monthly export's file name
 )
 
-for routes in (status, actions, exports, data_pages, map, wells, auth, sharing,  # the endpoints, in the order they were written
-               snapshot_page, areas_page, facilities_page, land_sales_page, logos, well_rankings, dead_letters, companies, compare):
+# one route file per app page, plus the shared ones (status, actions, exports, map, wells, auth, sharing, logos, ...)
+for routes in (status, actions, exports, map, wells, auth, sharing, operators, incidents, transfers, benchmarks, snapshot,
+               areas, facilities, land_sales, logos, well_rankings, dead_letters, companies, compare):
     app.include_router(routes.router)
 
 

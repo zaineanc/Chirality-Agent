@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { OPERATOR_SHAPES, markStyle } from "../../constants/map";
 import { ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
-import PickList from "../data/PickList";
+import PickList from "../tables/PickList";
 import { sortedTargets } from "../../utils/targets";
 import Icon from "../common/Icon";
 import { C, R, ui } from "../../styles/theme";

@@ -4,10 +4,10 @@ import PageHeader from "../components/common/PageHeader";
 import InfoTip from "../components/common/InfoTip";
 import Icon from "../components/common/Icon";
 import { ViewFrame } from "../components/layout/Frame";
-import StatTiles from "../components/data/StatTiles";
-import { monthLabel } from "../components/data/TimeSeriesChart";
-import { PROVINCES } from "../components/data/views";
-import { whole, signedPct } from "../components/data/units";
+import StatTiles from "../components/charts/StatTiles";
+import { monthLabel } from "../components/charts/TimeSeriesChart";
+import { PROVINCES } from "../constants/provinces";
+import { whole, signedPct } from "../utils/units";
 import { barButton } from "../components/benchmark/BenchmarkControls";
 import Chips from "../components/common/Chips";
 import { ProductionPanel, TopPanel, MoverPanel, ListPanel, TransfersPanel, LandPanel, activityPanels }

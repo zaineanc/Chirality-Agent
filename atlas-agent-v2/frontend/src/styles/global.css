@@ -242,7 +242,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* Compare's printed header (date and operators): only on paper */
 .compare-print-head { display: none; }
 
-/* The data tables (components/data/DataTable.js): striped rows that highlight under the pointer, and the first
+/* The data tables (components/tables/DataTable.js): striped rows that highlight under the pointer, and the first
    column kept in view while scrolling sideways (it takes its row's background, with a hairline on its right) */
 .data-table tbody tr { background: transparent; box-shadow: inset 0 -1px 0 var(--line); }
 .data-table tbody tr:nth-child(even) { background: var(--stripe); }

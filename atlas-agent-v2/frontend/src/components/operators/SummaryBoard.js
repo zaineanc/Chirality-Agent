@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from "react";
 import Fill from "../common/Fill";
 import { ChartArea, ChartColumnStacked, ChartLine, Search } from "lucide-react";
-import Sparkline from "./Sparkline";
-import TimeSeriesChart, { monthLabel } from "./TimeSeriesChart";
+import Sparkline from "../charts/Sparkline";
+import TimeSeriesChart, { monthLabel } from "../charts/TimeSeriesChart";
 import { areaStats } from "./AreasBoard";
 import Icon from "../common/Icon";
 import { C, R, styleIf } from "../../styles/theme";
-import { whole, compact, signedPct, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "./units";
+import { whole, compact, signedPct, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "../../utils/units";
 
 // The Operators page's Summary for an operator (BarrelTrace's company overview as the model, user 2026-12-04):
 //   History (production over the months shown, split by product, asset type or area; line, area or stacked) beside

@@ -112,11 +112,11 @@ def test_bad_uploads_are_refused(client):
 
 def test_a_wells_formations_come_as_names_whatever_shape_the_map_gives(monkeypatch):
     """The map's well detail lists formations as plain names (an entry may also be {name}): a file takes the names."""
-    from backend.app.pages import map_data, sharing
+    from backend.app.pages import map_details, sharing
     base = {"id": "AB-1", "licence": "1", "label": "Licence 1", "province": "AB", "lat": 52.0, "lon": -115.0}
-    monkeypatch.setattr(map_data, "detail", lambda kind, item_id: {**base, "formations": ["Cardium", {"name": "Viking"}, None]})
+    monkeypatch.setattr(map_details, "detail", lambda kind, item_id: {**base, "formations": ["Cardium", {"name": "Viking"}, None]})
     assert sharing.well_context("AB-1")["formations"] == ["Cardium", "Viking"]
-    monkeypatch.setattr(map_data, "detail", lambda kind, item_id: None)
+    monkeypatch.setattr(map_details, "detail", lambda kind, item_id: None)
     assert sharing.well_context("AB-404") is None
 
 

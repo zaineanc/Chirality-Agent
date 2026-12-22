@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from "react";
-import Sparkline from "../data/Sparkline";
-import { saveCsv } from "../data/DataTable";
+import Sparkline from "../charts/Sparkline";
+import { saveCsv } from "../tables/DataTable";
 import OperatorLogo from "../common/OperatorLogo";
 import useWidth from "../../hooks/useWidth";
 import { C, R, tint } from "../../styles/theme";
 import PublicTag from "../common/PublicTag";
-import { whole, signedPct, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "../data/units";
+import { whole, signedPct, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "../../utils/units";
 
 // The Facilities page's ranked table: the rows /industry/facilities sent (largest latest month first), sortable by any
 // figure (a header click: largest first, again to reverse, a third time back to the rank), a row opens the facility,

@@ -1,4 +1,4 @@
-import { BOE_D } from "../../utils/rate";
+import { BOE_D } from "./rate";
 
 // Conversions, colours and number formats shared by the Data overview and its panels (the same factors as the
 // backend's summaries: one place, so the page can't drift from them)

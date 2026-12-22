@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Box } from "lucide-react";
-import DataTable, { fileName } from "../data/DataTable";
+import DataTable, { fileName } from "../tables/DataTable";
 import Icon from "../common/Icon";
 import { niceScale, tickCount, labelGap, ticksOf, minorTicksOf } from "../benchmark/scale";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../../styles/theme";

@@ -1,7 +1,7 @@
 import React from "react";
-import TimeSeriesChart, { monthLabel } from "../data/TimeSeriesChart";
-import { whole, compact, signedPct, BLUE, ORANGE, AQUA } from "../data/units";
-import { PROVINCES } from "../data/views";
+import TimeSeriesChart, { monthLabel } from "../charts/TimeSeriesChart";
+import { whole, compact, signedPct, BLUE, ORANGE, AQUA } from "../../utils/units";
+import { PROVINCES } from "../../constants/provinces";
 import PublicTag from "../common/PublicTag";
 import { C, R } from "../../styles/theme";
 

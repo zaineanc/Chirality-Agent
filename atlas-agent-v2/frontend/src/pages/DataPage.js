@@ -6,15 +6,19 @@ import useMediaQuery from "../hooks/useMediaQuery";
 import usePins from "../hooks/usePins";
 import Button from "../components/common/Button";
 import DownloadIcon from "../components/common/DownloadIcon";
-import { monthLabel } from "../components/data/TimeSeriesChart";
-import DataTable, { saveCsv, fileName } from "../components/data/DataTable";
-import ViewList from "../components/data/ViewList";
-import StatTiles, { FigureList } from "../components/data/StatTiles";
-import RangeBrush from "../components/data/RangeBrush";
-import { VIEWS, ITEM_VIEWS, PROVINCES, KIND_LABELS, areaTotals, itemTiles } from "../components/data/views";
+import { monthLabel } from "../components/charts/TimeSeriesChart";
+import DataTable, { saveCsv, fileName } from "../components/tables/DataTable";
+import ViewList from "../components/common/ViewList";
+import StatTiles, { FigureList } from "../components/charts/StatTiles";
+import RangeBrush from "../components/charts/RangeBrush";
+import { VIEWS, ITEM_VIEWS } from "../components/operators/views";
+import { KIND_LABELS } from "../components/operators/viewHelpers";
+import { itemTiles } from "../components/operators/summaryView";
+import { areaTotals } from "../components/operators/areasView";
+import { PROVINCES } from "../constants/provinces";
 import SearchBox from "../components/map/SearchBox";
 import { itemRows } from "../utils/itemRows";
-import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../components/data/units";
+import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../utils/units";
 import { getProduction, getBreakdowns, getFracs, getDrilling, getOutlook, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
 import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../styles/theme";
@@ -27,7 +31,7 @@ import InfoTip from "../components/common/InfoTip";
 
 // Data overview: a target operator's monthly production and activity for its whole company group (as in the reports
 // and the monthly export), on one screen that doesn't scroll. The bar on top picks the operator, province and rate; the
-// list on the left picks a view (components/data/views.js), shown beside it with its KPIs, its chart (or its table) and
+// list on the left picks a view (components/operators/views.js), shown beside it with its KPIs, its chart (or its table) and
 // the range: preset buttons and a brush over the whole series, shared by every view. On a phone the views are a row of
 // tabs and the page scrolls. The search beside the operator opens one of its wells or facilities in the same views (its
 // own months from /map/detail); "Show on map" then opens that point on Home.

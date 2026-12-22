@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import OperatorSelect from "../components/common/OperatorSelect";
-import ViewList from "../components/data/ViewList";
-import DataTable, { fileName } from "../components/data/DataTable";
+import ViewList from "../components/common/ViewList";
+import DataTable, { fileName } from "../components/tables/DataTable";
 import { CHARTS, BenchChart, fmt, ownOf, metricsOf, ownWellsOf, chartsOf, crossPoints } from "../components/benchmark/benchChart";
 import Dashboard, { DashboardButtons, DEFAULT_TILES } from "../components/benchmark/Dashboard";
 import MetricsTable, { LeagueTable } from "../components/benchmark/Scorecard";

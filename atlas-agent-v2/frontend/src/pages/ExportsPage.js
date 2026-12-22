@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import PageHeader from "../components/common/PageHeader";
 import Icon from "../components/common/Icon";
-import ViewList from "../components/data/ViewList";
+import ViewList from "../components/common/ViewList";
 import { SlateRail, ViewFrame } from "../components/layout/Frame";
 import useMediaQuery from "../hooks/useMediaQuery";
 import useRemembered from "../hooks/useRemembered";

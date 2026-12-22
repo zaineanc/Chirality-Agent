@@ -1,5 +1,5 @@
 // Shared by the Land Sales page and its sale detail: money, a sale's name and the period the map shows it in
-import { compact } from "../data/units";
+import { compact } from "../../utils/units";
 
 export const PROVINCE_COLOURS = { AB: "var(--series-blue)", BC: "var(--series-green)", SK: "var(--series-orange)" };
 const YEAR_MS = 365 * 24 * 3600 * 1000;

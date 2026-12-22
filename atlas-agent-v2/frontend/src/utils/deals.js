@@ -1,4 +1,4 @@
-import { whole } from "../components/data/units";
+import { whole } from "./units";
 
 // Acquisitions as chart marks (TimeSeriesChart / ColumnChart `marks`): the deals among /data/acquisitions' moves
 // (namedRows), on the months shown. A deal = DEAL_FACILITIES+ facilities in one move, or a merger; internal moves and

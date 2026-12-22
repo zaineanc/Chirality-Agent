@@ -1,19 +1,19 @@
 import React from "react";
 import Fill from "../common/Fill";
 import useWidth from "../../hooks/useWidth";
-import Sparkline from "../data/Sparkline";
-import TimeSeriesChart, { monthLabel } from "../data/TimeSeriesChart";
+import Sparkline from "../charts/Sparkline";
+import TimeSeriesChart, { monthLabel } from "../charts/TimeSeriesChart";
 import InfoTip from "../common/InfoTip";
 import OperatorLogo from "../common/OperatorLogo";
 import PublicTag from "../common/PublicTag";
-import { PROVINCES } from "../data/views";
+import { PROVINCES } from "../../constants/provinces";
 import { C, R, styleIf } from "../../styles/theme";
 import { BOE_D } from "../../utils/rate";
-import { whole, compact, signed, signedPct, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "../data/units";
+import { whole, compact, signed, signedPct, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "../../utils/units";
 
 // The Snapshot page's panels (pages/SnapshotPage.js), from GET /industry/snapshot: production by province, the top
 // operators, the year's movers, the latest transfers and the next land sales. Panels as on the Operators page's Summary
-// (components/data/SummaryBoard.js). `wide`: a desktop, where each panel fills its grid cell and its list scrolls
+// (components/operators/SummaryBoard.js). `wide`: a desktop, where each panel fills its grid cell and its list scrolls
 // inside; a phone stacks them at their own height.
 
 // each province keeps its colour in the chart and its legend

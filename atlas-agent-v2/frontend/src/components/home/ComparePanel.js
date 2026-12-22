@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import InfoTip from "../common/InfoTip";
 import { postMapCompare } from "../../api/client";
-import { whole } from "../data/units";
+import { whole } from "../../utils/units";
 import { markStyle } from "../../constants/map";
 import { FigureTable, PlaceLine, figureRows } from "./compareFigures";
 import { ChevronRight, Lasso, Maximize2, MousePointerClick, X } from "lucide-react";

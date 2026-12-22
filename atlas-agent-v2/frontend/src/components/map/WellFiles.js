@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Download, Table2, X } from "lucide-react";
 import Icon from "../common/Icon";
-import DataTable, { fileName } from "../data/DataTable";
+import DataTable, { fileName } from "../tables/DataTable";
 import { downloadShared, getSharedPreview, getWellShared } from "../../api/client";
 import { typeIcon, typePurpose } from "../../constants/sharing";
 import { C, FONT_DISPLAY, R, ui, tint, styleIf } from "../../styles/theme";

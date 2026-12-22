@@ -4,7 +4,7 @@ import { History, Share2 } from "lucide-react";
 import PageHeader from "../components/common/PageHeader";
 import Icon from "../components/common/Icon";
 import { ViewFrame } from "../components/layout/Frame";
-import { monthLabel } from "../components/data/TimeSeriesChart";
+import { monthLabel } from "../components/charts/TimeSeriesChart";
 import OperatorPicker from "../components/compare/OperatorPicker";
 import ComparePanels, { COLOURS, swatch } from "../components/compare/ComparePanels";
 import { barButton } from "../components/benchmark/BenchmarkControls";

@@ -1,8 +1,8 @@
 import React from "react";
-import ColumnChart from "./ColumnChart";
-import BarList from "./BarList";
-import { monthLabel } from "./TimeSeriesChart";
-import { BLUE, whole } from "./units";
+import ColumnChart from "../charts/ColumnChart";
+import BarList from "../charts/BarList";
+import { monthLabel } from "../charts/TimeSeriesChart";
+import { BLUE, whole } from "../../utils/units";
 import { ui } from "../../styles/theme";
 
 // The Operators page's Fracs view: the frac jobs on the wells the operator holds (AER and BCER disclosures,

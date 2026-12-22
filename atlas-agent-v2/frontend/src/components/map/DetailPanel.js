@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import Sparkline from "../data/Sparkline";
+import Sparkline from "../charts/Sparkline";
 import { STATUS } from "../../constants/map";
 import { C, ui } from "../../styles/theme";
 import { Box, Maximize2, SquareDashedMousePointer, X } from "lucide-react";

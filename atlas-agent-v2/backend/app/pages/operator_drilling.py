@@ -1,5 +1,5 @@
 import pandas as pd
-from . import map_data
+from . import map_data, map_well_facts
 
 # The Operators page's Activity view, Spuds: the wells an operator holds today (the map's licensee, through the company
 # group's codes, as everywhere else in Atlas) that were spudded since FIRST_SPUD, each with its spud date and, for BC
@@ -16,8 +16,8 @@ def operator_drilling(codes):
     d = map_data._data()
     wells = d["wells"]
     held = wells[wells.operator.isin(list(codes))]
-    extra = map_data._well_extra(d)    # {(province, licence): (first spud date, direction)}
-    facts = map_data._bc_facts(d)      # {WA number: {fact: value}} for BC wells
+    extra = map_well_facts._well_extra(d)    # {(province, licence): (first spud date, direction)}
+    facts = map_well_facts._bc_facts(d)      # {WA number: {fact: value}} for BC wells
 
     rows = []
     for w in held.itertuples(index=False):

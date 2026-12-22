@@ -1,4 +1,4 @@
-"""The Areas page (backend/app/pages/areas_page.py, routes/areas_page.py): every operator's production by area, ranked,
+"""The Areas page (backend/app/pages/areas_page.py, routes/areas.py): every operator's production by area, ranked,
 and one area's operators and facilities. Built on the industry fixture (tests/test_industry.py)."""
 import pytest
 

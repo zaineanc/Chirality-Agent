@@ -3,7 +3,7 @@ from sqlalchemy import select
 from ...db import frac_chemicals, well_transfers
 from ...pipeline.step6_exports.linked import licence_key
 from ...pipeline.step6_exports.completions import _jobs, additives
-from . import map_data
+from . import map_data, map_well_facts
 
 # The Operators page's Fracs view: the frac jobs (AER and BCER disclosures) on the wells an operator holds, each tied to
 # its well on the map (the map's id and name: a job opens that well), with water, proppant, stages and its additives;
@@ -96,7 +96,7 @@ def operator_fracs(codes):
     # a well's name, else its UWI (many Alberta wells have no name on the map), else the map's label
     jobs["name"] = jobs.well_name.fillna(jobs.uwi).fillna(jobs.label)
     jobs["end"] = jobs.end_date.fillna(jobs.date)  # BC files one frac date
-    jobs["days"] = [map_data.frac_days(s, e) for s, e in zip(jobs.date, jobs.end)]
+    jobs["days"] = [map_well_facts.frac_days(s, e) for s, e in zip(jobs.date, jobs.end)]
     jobs["month"] = jobs.date.str[:7]
     jobs["stages"] = pd.to_numeric(jobs.stages, errors="coerce")
     jobs["additive_pct"] = jobs.additive_pct.round(4)

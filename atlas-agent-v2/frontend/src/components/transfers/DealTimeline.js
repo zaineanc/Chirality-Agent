@@ -1,9 +1,9 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { BOE_D } from "../../utils/rate";
-import TimeSeriesChart, { monthLabel } from "./TimeSeriesChart";
-import ColumnChart from "./ColumnChart";
+import TimeSeriesChart, { monthLabel } from "../charts/TimeSeriesChart";
+import ColumnChart from "../charts/ColumnChart";
 import { dealMarks, monthsBetween } from "../../utils/deals";
-import { BLUE, ORANGE, whole, compact } from "./units";
+import { BLUE, ORANGE, whole, compact } from "../../utils/units";
 import { C, ui } from "../../styles/theme";
 
 // The Acquisitions page's timeline. For a target: its group's production (average boe/day, all provinces) with each

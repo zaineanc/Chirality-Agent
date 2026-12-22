@@ -1,8 +1,8 @@
 import React, { useCallback, useRef, useState } from "react";
-import Sparkline from "./Sparkline";
-import TimeSeriesChart from "./TimeSeriesChart";
+import Sparkline from "../charts/Sparkline";
+import TimeSeriesChart from "../charts/TimeSeriesChart";
 import { C, R, tint, styleIf } from "../../styles/theme";
-import { whole, signed, signedPct, pctChange, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "./units";
+import { whole, signed, signedPct, pctChange, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "../../utils/units";
 
 // The Operators page's Areas view (BarrelTrace's area pages as the model, user 2026-12-04): every area the operator
 // produced from (Alberta field, Saskatchewan pool, else township-range; from facility volumes) ranked by its latest

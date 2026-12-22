@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { C, styleIf, tint } from "../../styles/theme";
-import { signedPct, changeColor, changeGlyph } from "../data/units";
-import { saveCsv } from "../data/DataTable";
+import { signedPct, changeColor, changeGlyph } from "../../utils/units";
+import { saveCsv } from "../tables/DataTable";
 import useWidth from "../../hooks/useWidth";
 import PublicTag from "../common/PublicTag";
 import OperatorLogo from "../common/OperatorLogo";

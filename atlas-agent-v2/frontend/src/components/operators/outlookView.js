@@ -1,10 +1,10 @@
 import React, { useCallback, useRef, useState } from "react";
-import TimeSeriesChart, { monthLabel, niceStep, tickLabel, AxisTitles, Y_TITLE, X_TITLE } from "./TimeSeriesChart";
-import Sparkline from "./Sparkline";
+import TimeSeriesChart, { monthLabel, niceStep, tickLabel, AxisTitles, Y_TITLE, X_TITLE } from "../charts/TimeSeriesChart";
+import Sparkline from "../charts/Sparkline";
 import InfoTip from "../common/InfoTip";
 import { C, R, ui, styleIf, FONT_DISPLAY } from "../../styles/theme";
 import { BBL_PER_M3, BOE_PER_E3M3, BLUE, AQUA, ORANGE, TOTAL, whole, compact, signedPct, pctChange, boeOf, perRate,
-         rangeRate, unitFor, changeColor, changeGlyph } from "./units";
+         rangeRate, unitFor, changeColor, changeGlyph } from "../../utils/units";
 
 // The Operators page's Quarters and Outlook views. Both are laid out the same way: the view's headline figures over its
 // chart on the left, a column of figure rows (label, value, change) on the right; a phone stacks them.

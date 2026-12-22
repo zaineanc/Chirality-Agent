@@ -147,7 +147,7 @@ def map_table(request: Request, kind: str = "wells", page: int = 0, sort: str | 
               facility_statuses: str | None = None):
     """Home's table: one page (100 rows) of the wells or facilities the map's filters keep, in the stepper's order or
     sorted by a column; `bbox` keeps only the view."""
-    from ..pages.map_data import table
+    from ..pages.map_table import table
     try:
         return _json(request, table(kind, page, sort=sort, desc=desc,
                                     **_table_args(target, statuses, province, formation, field, rate, top, bbox, facility_statuses,
@@ -162,7 +162,7 @@ def map_table_csv(request: Request, kind: str = "wells", sort: str | None = None
                   field: str | None = None, rate: str | None = None, top: int | None = None, has: str | None = None, bbox: str | None = None, facility_statuses: str | None = None):
     """Every row of Home's table (the filters' wells or facilities, in the table's order) as a CSV file."""
     from datetime import date
-    from ..pages.map_data import table_csv
+    from ..pages.map_table import table_csv
     try:
         text = table_csv(kind, sort=sort, desc=desc, **_table_args(target, statuses, province, formation, field, rate, top, bbox,
                                                                    facility_statuses, _has(request, has)))
@@ -190,7 +190,7 @@ def _table_selection_args(request, body):
 @router.post("/map/table")
 def map_table_selection(request: Request, body: TableSelection):
     """Home's table of a selection (the points picked and those inside the drawn areas), one page at a time."""
-    from ..pages.map_data import table
+    from ..pages.map_table import table
     try:
         return _json(request, table(body.kind, body.page, **_table_selection_args(request, body)))
     except ValueError as e:
@@ -201,7 +201,7 @@ def map_table_selection(request: Request, body: TableSelection):
 def map_table_selection_csv(request: Request, body: TableSelection):
     """Every row of Home's table of a selection as a CSV file."""
     from datetime import date
-    from ..pages.map_data import table_csv
+    from ..pages.map_table import table_csv
     try:
         text = table_csv(body.kind, **_table_selection_args(request, body))
     except ValueError as e:
@@ -216,7 +216,7 @@ def map_step(request: Request, index: int | None = None, target: list[str] | Non
              field: str | None = None, rate: str | None = None, top: int | None = None, has: str | None = None, facility_statuses: str | None = None):
     """The wells (best producers first) and facilities the map's filters keep, one at a time: the `index`-th (wrapping;
     none = the counts only), for the map's ‹ › buttons."""
-    from ..pages.map_data import step
+    from ..pages.map_table import step
     return step(index, _map_codes(target), _list(statuses), _list(layers), _province(province), formation or None,
                 field or None, rate or None, top or None, _has(request, has), facility_statuses=_list(facility_statuses))
 
@@ -228,6 +228,7 @@ def map_pipelines(request: Request, target: list[str] | None = Query(None), bbox
     everywhere, at most `limit`, the longest first when there are too many, thinned for `zoom`; gzipped. The last
     answers are kept (panning back to a view costs nothing) until the map's data changes."""
     from ..pages import map_data
+    from ..pages.map_pipelines import pipelines
     if zoom is not None:
         zoom = max(0, min(22, zoom))
     key = (map_data._data().get("key"), tuple(_targets(target)), bbox, limit, province, zoom, pipeline_statuses,
@@ -237,7 +238,7 @@ def map_pipelines(request: Request, target: list[str] | None = Query(None), bbox
         if body is not None:
             _pipelines_answers.move_to_end(key)
     if body is None:
-        body = _json(request, map_data.pipelines(_map_codes(target), _optional_bbox(bbox), max(1, limit),
+        body = _json(request, pipelines(_map_codes(target), _optional_bbox(bbox), max(1, limit),
                                                  _province(province), zoom, _list(pipeline_statuses))).body
         with _pipelines_lock:
             _pipelines_answers[key] = body
@@ -312,7 +313,7 @@ def map_rights(request: Request, province: str):
 @router.get("/map/detail")
 def map_detail(kind: str, id: str):
     """One map point's details and history (kind: well, facility, incident, pipeline, land_sale or right)."""
-    from ..pages.map_data import detail
+    from ..pages.map_details import detail
     found = detail(kind, id)
     if found is None:
         raise HTTPException(status_code=404, detail=f"No {kind} {id!r} on the map.")
@@ -322,7 +323,7 @@ def map_detail(kind: str, id: str):
 @router.post("/map/selection")
 def map_selection(request: Request, body: MapSelection):
     """Combined numbers for selected points and drawn shapes (400 for a shape that isn't one)."""
-    from ..pages.map_data import selection
+    from ..pages.map_selection import selection
     try:
         return selection(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses, body.layers,
                          _province(body.province), body.formation or None, body.field or None, body.rate or None, body.top or None, _has(request, body.has), body.facility_statuses,
@@ -335,7 +336,7 @@ def map_selection(request: Request, body: MapSelection):
 def map_compare(request: Request, body: MapSelection):
     """Home's Compare panel: each target's (company group's) wells as the map shows them, and their production per
     month (the selection's filters; its points and shapes aren't used)."""
-    from ..pages.map_data import compare
+    from ..pages.map_selection import compare
     groups = [_target_codes(t)[1] for t in _targets(body.target)]
     return compare(groups, body.statuses, body.layers, _province(body.province), body.formation or None,
                    body.field or None, body.rate or None, body.top or None, _has(request, body.has), body.details, body.picks, body.scopes)
@@ -344,7 +345,7 @@ def map_compare(request: Request, body: MapSelection):
 @router.post("/map/compare/area")
 def map_compare_area(request: Request, body: MapSelection):
     """Compare's Area pick: the IDs of the two operators' wells inside the shapes drawn (400 for a shape that isn't one)."""
-    from ..pages.map_data import wells_in
+    from ..pages.map_selection import wells_in
     codes = _map_codes(body.target)
     if not codes:
         raise HTTPException(status_code=400, detail="pick two operators first")
@@ -359,7 +360,7 @@ def map_compare_area(request: Request, body: MapSelection):
 def map_selection_details(request: Request, body: MapSelection):
     """The selection's "More details": volumes per product by month, operators, formations, wells, facilities,
     incidents and operator changes (400 for a shape that isn't one)."""
-    from ..pages.map_data import selection_details
+    from ..pages.map_selection import selection_details
     try:
         return selection_details(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses,
                                  body.layers, _province(body.province), body.formation or None, body.field or None, body.rate or None, body.top or None, _has(request, body.has),
@@ -372,7 +373,7 @@ def map_selection_details(request: Request, body: MapSelection):
 def map_export(request: Request, body: MapSelection):
     """The selection as a zip of two CSVs (its wells, and its monthly totals)."""
     from datetime import date
-    from ..pages.map_data import export_zip
+    from ..pages.map_selection import export_zip
     try:
         data = export_zip(body.wells, body.facilities, body.shapes, _map_codes(body.target), body.statuses, body.layers,
                           _province(body.province), body.formation or None, body.field or None, body.rate or None, body.top or None, _has(request, body.has), body.facility_statuses,

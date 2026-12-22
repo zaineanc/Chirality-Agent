@@ -8,7 +8,7 @@ import Logo, { Mark } from "../common/Logo";
 import useRemembered from "../../hooks/useRemembered";
 import usePins from "../../hooks/usePins";
 import { getProduction } from "../../api/client";
-import { compact } from "../data/units";
+import { compact } from "../../utils/units";
 
 // The app's page list down the left side, the whole window's height (as BarrelTrace's, user 2026-12-04): the Atlas
 // mark at its top, level with the top bar; the pages in their groups (constants/pages.js), each under a heading that

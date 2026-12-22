@@ -1,7 +1,7 @@
 import React from "react";
 import InfoTip from "../common/InfoTip";
-import { monthLabel } from "../data/TimeSeriesChart";
-import { whole, signedPct, pctChange } from "../data/units";
+import { monthLabel } from "../charts/TimeSeriesChart";
+import { whole, signedPct, pctChange } from "../../utils/units";
 import { BOE_D } from "../../utils/rate";
 import { markStyle } from "../../constants/map";
 import { C, R } from "../../styles/theme";

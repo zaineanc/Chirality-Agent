@@ -63,7 +63,7 @@ def _index_path():
 
 def well_context(well_id):
     """The map's facts for a well id ("AB-0523679", a BC WA number…), or None when the map doesn't know it."""
-    from .map_data import detail
+    from .map_details import detail
     found = detail("well", str(well_id))
     if not found:
         return None
@@ -439,7 +439,7 @@ def asset_context(kind, asset_id):
         return {**well, "kind": "well"}
     if kind not in ASSET_KINDS:
         return None
-    from .map_data import detail
+    from .map_details import detail
     found = detail(kind, str(asset_id))
     if not found:
         return None

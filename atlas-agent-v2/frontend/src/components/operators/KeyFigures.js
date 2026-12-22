@@ -1,6 +1,6 @@
 import React from "react";
 import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
-import { whole, compact, signed, signedPct, changeColor, changeGlyph } from "./units";
+import { whole, compact, signed, signedPct, changeColor, changeGlyph } from "../../utils/units";
 
 // A figure shortened (1.2M, 45.6k), or a dash: the cards' Avg column is narrow
 function compactOrDash(v) {

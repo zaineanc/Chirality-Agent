@@ -3,6 +3,7 @@ BC here; Alberta and Saskatchewan in test_map_provinces.py."""
 from helpers import put_rows
 import numpy as np
 import pytest
+from backend.app.pages import map_compare, map_details, map_pipelines, map_selection, map_table
 
 DAYS_AUG = 31
 GAS_BOE = 35.3147 / 6     # boe per 10³m³ of gas
@@ -121,11 +122,11 @@ def test_map_summary(map_db):
 def test_unplaced_points_counted_not_drawn(map_db):
     layers = map_db.layers()
     assert layers["unplaced"] == {"wells": 1, "facilities": 1}
-    assert map_db.detail("well", "00004")["lat"] is None, "a detail still answers for an unplaced well"
+    assert map_details.detail("well", "00004")["lat"] is None, "a detail still answers for an unplaced well"
 
 
 def test_selection_counts_each_well_once(map_db):
-    s = map_db.selection(wells=["00001"], facilities=[], shapes=[SQUARE, SMALL])
+    s = map_selection.selection(wells=["00001"], facilities=[], shapes=[SQUARE, SMALL])
     assert s["totals"]["wells"] == 2 and s["totals"]["by_status"] == {"producing": 1, "suspended": 1}
     assert [r["wells"] for r in s["shapes"]] == [2, 1]
     assert s["totals"]["facilities"] == 1 and s["totals"]["moves_since_2022"] == 1
@@ -134,7 +135,7 @@ def test_selection_counts_each_well_once(map_db):
 
 
 def test_selection_production_is_wells_only(map_db):
-    s = map_db.selection(wells=[], facilities=[], shapes=[SQUARE])
+    s = map_selection.selection(wells=[], facilities=[], shapes=[SQUARE])
     expected = (300 * GAS_BOE + 31 * OIL_BOE) / DAYS_AUG
     assert s["totals"]["boe_day_latest"] == round(expected, 1), "facility BC00000001's 1000 gas isn't added"
     assert s["monthly"]["months"][-1] == "2026-08" and s["monthly"]["boe_day"][-1] == round(expected, 1)
@@ -150,22 +151,22 @@ def test_inside_polygon():
 
 
 def test_well_detail_history_and_nearby_incident(map_db):
-    d = map_db.detail("well", "00001")
+    d = map_details.detail("well", "00001")
     assert (d["name"], d["operator"], d["status"], d["field"]) == ("WELL ONE", "BC00010", "producing", "ADSETT")
     assert d["production"]["months"] == ["2026-07", "2026-08"] and d["production"]["gas_e3m3"] == [300.0, 300.0]
     assert d["fracs"] == 1 and [f["id"] for f in d["facilities"]] == ["BC00000001"]
     assert [i["id"] for i in d["incidents_nearby"]] == ["bcer:I1"], "0.45 km away, not the one 3.3 km away"
-    f = map_db.detail("facility", "BC00000001")
+    f = map_details.detail("facility", "BC00000001")
     assert [p["operator"] for p in f["operators"]] == ["BC00011", "BC00010"] and f["precision"] == "well site"
     assert f["production"] == {"months": ["2026-08"], "prod_gas": [1000.0]}
-    assert map_db.detail("incident", "bcer:I1")["product"] == "Natural Gas"
-    assert map_db.detail("well", "99999") is None
+    assert map_details.detail("incident", "bcer:I1")["product"] == "Natural Gas"
+    assert map_details.detail("well", "99999") is None
 
 
 def test_export_zip_files(map_db):
     import io
     import zipfile
-    data = map_db.export_zip(wells=[], facilities=[], shapes=[SQUARE])
+    data = map_selection.export_zip(wells=[], facilities=[], shapes=[SQUARE])
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         assert sorted(z.namelist()) == ["monthly_totals.csv", "selected_wells.csv"]
         wells = z.read("selected_wells.csv").decode()
@@ -252,19 +253,19 @@ def test_details_are_valid_json(map_db):
     import json
     for kind, item in (("well", "00001"), ("well", "00004"), ("facility", "BC00000001"), ("facility", "BC00000003"),
                        ("incident", "bcer:I1"), ("incident", "bcer:I2")):
-        json.dumps(map_db.detail(kind, item), allow_nan=False)
+        json.dumps(map_details.detail(kind, item), allow_nan=False)
     json.dumps(map_db.layers(), allow_nan=False)
     json.dumps(map_db.view(WORLD), allow_nan=False)
-    json.dumps(map_db.selection([], [], [[(-121.2, 55.9), (-120.9, 55.9), (-120.9, 56.1)]]), allow_nan=False)
+    json.dumps(map_selection.selection([], [], [[(-121.2, 55.9), (-120.9, 55.9), (-120.9, 56.1)]]), allow_nan=False)
 
 
 def test_selection_follows_shown_statuses_and_layers(map_db):
     """Totals count only what the map shows: wells of the shown statuses, and only the shown layers."""
-    s = map_db.selection(wells=[], facilities=[], shapes=[SQUARE], statuses=["producing"], layers=["wells"])
+    s = map_selection.selection(wells=[], facilities=[], shapes=[SQUARE], statuses=["producing"], layers=["wells"])
     assert s["totals"]["wells"] == 1 and s["totals"]["by_status"] == {"producing": 1}
     assert s["totals"]["boe_day_latest"] == round(300 * GAS_BOE / DAYS_AUG, 1)
     assert s["totals"]["facilities"] == 0 and s["totals"]["incidents_5y"] == 0 and s["totals"]["moves_since_2022"] == 0
-    every = map_db.selection(wells=[], facilities=[], shapes=[SQUARE])
+    every = map_selection.selection(wells=[], facilities=[], shapes=[SQUARE])
     assert every["totals"]["wells"] == 2 and every["totals"]["facilities"] == 1, "no filters = everything"
 
 
@@ -277,7 +278,7 @@ def test_bc_well_events_found_by_key_not_by_scanning(map_db):
     with map_db.get_engine().begin() as conn:
         put_rows(conn, db.well_production, [{"well_id": w, "month": "2026-08", "province": "BC", "gas_e3m3": 1.0}
                                             for w in ("7-00", "7-02", "70-00", "7000-00")])
-        assert map_db._bc_events(conn, "7") == ["00", "02"]
+        assert map_details._bc_events(conn, "7") == ["00", "02"]
     # in a database, the same range searches the table's key (checked on SQLite with the table made for the check)
     from sqlalchemy import create_engine
     check = create_engine("sqlite://")
@@ -298,37 +299,37 @@ def test_well_detail_names_its_formations(map_db):
     from backend.pipeline.step3_conformed import conformed
     conformed.build_conformed(map_db.get_engine())  # BC's production is copied into well_production by this step
     map_db._cache.clear()
-    assert map_db.detail("well", "00001")["formations"] == ["Montney"]
+    assert map_details.detail("well", "00001")["formations"] == ["Montney"]
     assert map_db.layers()["formations"] == [["Montney", 1]], "a BC well's formations come from its production"
     assert [r["id"] for r in _rows(map_db.view(WORLD, formation="Montney")["wells"])] == ["00001"]
-    assert map_db.detail("well", "00003")["formations"] == []
+    assert map_details.detail("well", "00003")["formations"] == []
 
 
 
 def test_map_pipelines_layer(map_db):
     """Pipelines as GeoJSON lines (sent only when the layer is switched on), each with its operator's code when its name
     links to one; an operator filter keeps its own."""
-    lines = map_db.pipelines()
+    lines = map_pipelines.pipelines()
     assert lines["type"] == "FeatureCollection" and len(lines["features"]) == 2
     one = next(f for f in lines["features"] if f["properties"]["id"] == "000000027-1")
     assert one["geometry"] == {"type": "MultiLineString", "coordinates": [[[-121.0, 56.0], [-121.05, 56.02]]]}
     assert (one["properties"]["operator"], one["properties"]["type"], one["properties"]["status"]) == ("BC00010", "Gathering", "Active")
-    assert [f["properties"]["id"] for f in map_db.pipelines({"BC00010"})["features"]] == ["000000027-1"]
-    d = map_db.detail("pipeline", "000000027-1")
+    assert [f["properties"]["id"] for f in map_pipelines.pipelines({"BC00010"})["features"]] == ["000000027-1"]
+    d = map_details.detail("pipeline", "000000027-1")
     assert (d["operator_name"], d["length_m"], d["approval_date"]) == ("Northwind BC", 900.0, "2007-09-13")
 
 
 def test_selection_counts_pipeline_length(map_db):
     """A drawn area counts the pipelines with a route point inside it (their whole length), by type; only when the
     pipeline layer is shown."""
-    s = map_db.selection(wells=[], facilities=[], shapes=[SQUARE])
+    s = map_selection.selection(wells=[], facilities=[], shapes=[SQUARE])
     assert s["totals"]["pipeline_km"] == 0.9 and s["pipelines"] == [["Gathering", 0.9]]
-    hidden = map_db.selection(wells=[], facilities=[], shapes=[SQUARE], layers=["wells"])
+    hidden = map_selection.selection(wells=[], facilities=[], shapes=[SQUARE], layers=["wells"])
     assert hidden["totals"]["pipeline_km"] == 0 and hidden["pipelines"] == []
 
 
 def test_selection_details_by_product_with_lists(map_db):
-    d = map_db.selection_details(wells=[], facilities=[], shapes=[SQUARE])
+    d = map_selection.selection_details(wells=[], facilities=[], shapes=[SQUARE])
     m = d["monthly"]
     assert m["months"] == ["2026-07", "2026-08"] and m["wells_reporting"] == [1, 2]
     assert m["gas_e3m3_day"][-1] == round(300 / DAYS_AUG, 2) and m["oil_bbl_day"][-1] == round(31 * OIL_BOE / DAYS_AUG, 1)
@@ -354,11 +355,11 @@ ORIGIN = {"Origin": "http://localhost:3000", "Accept-Encoding": "gzip"}
 def test_server_errors_reach_the_page_as_json(map_client, monkeypatch):
     """An error inside a request comes back as JSON with the CORS header, so the page can show it (without the header
     the browser only says "Failed to fetch")."""
-    from backend.app.pages import map_data
+    from backend.app.pages import map_pipelines
 
     def broken(*a, **k):
         raise RuntimeError("database is locked")
-    monkeypatch.setattr(map_data, "pipelines", broken)
+    monkeypatch.setattr(map_pipelines, "pipelines", broken)
     res = map_client.get("/map/pipelines", params={"bbox": "-180,-90,180,90"}, headers=ORIGIN)
     assert res.status_code == 500 and res.json() == {"detail": "RuntimeError: database is locked"}
     assert res.headers.get_list("access-control-allow-origin") == ["http://localhost:3000"]
@@ -368,8 +369,8 @@ def test_pipeline_answers_kept_and_sent_with_one_cors_header(map_client, map_db,
     """The same view asked twice is answered from the kept bytes (no new build), each answer with the CORS header
     once."""
     calls = []
-    real = map_db.pipelines
-    monkeypatch.setattr(map_db, "pipelines", lambda *a, **k: calls.append(1) or real(*a, **k))
+    real = map_pipelines.pipelines
+    monkeypatch.setattr(map_pipelines, "pipelines", lambda *a, **k: calls.append(1) or real(*a, **k))
     params = {"bbox": "-123,55,-120,58", "zoom": 8}
     first = map_client.get("/map/pipelines", params=params, headers=ORIGIN)
     second = map_client.get("/map/pipelines", params=params, headers=ORIGIN)
@@ -388,8 +389,8 @@ def test_pipelines_thinned_by_zoom(map_db):
         conn.execute(update(db.bc_pipelines).where(db.bc_pipelines.c.segment_id == "000000027-1").values(paths=path))
     conformed.build_conformed(map_db.get_engine())
     map_db._cache.clear()
-    full = next(f for f in map_db.pipelines()["features"] if f["properties"]["id"] == "000000027-1")
-    thin = next(f for f in map_db.pipelines(zoom=6)["features"] if f["properties"]["id"] == "000000027-1")
+    full = next(f for f in map_pipelines.pipelines()["features"] if f["properties"]["id"] == "000000027-1")
+    thin = next(f for f in map_pipelines.pipelines(zoom=6)["features"] if f["properties"]["id"] == "000000027-1")
     full_line, thin_line = full["geometry"]["coordinates"][0], thin["geometry"]["coordinates"][0]
     assert len(full_line) == 51 and len(thin_line) < 6
     assert thin_line[0] == [-121.0, 56.0] and thin_line[-1] == [-121.05, 56.02]
@@ -398,7 +399,7 @@ def test_pipelines_thinned_by_zoom(map_db):
 def test_pipelines_for_an_operator_in_a_view(map_db):
     """An operator filter with a view and a province, as the map asks (pandas gives the operator mask read-only:
     narrowing it in place failed with "output array is read-only")."""
-    lines = map_db.pipelines({"BC00010"}, bbox=[-123, 55, -120, 58], province="BC", zoom=8)
+    lines = map_pipelines.pipelines({"BC00010"}, bbox=[-123, 55, -120, 58], province="BC", zoom=8)
     assert [f["properties"]["id"] for f in lines["features"]] == ["000000027-1"]
 
 
@@ -445,23 +446,23 @@ def test_township_grid_alberta_first_kept_and_served(map_client, tmp_path, monke
 def test_step_through_filtered_wells_and_facilities(map_client, map_db):
     """The wells the filters keep (placed ones only), best producers first, then the facilities; the index wraps both
     ways; statuses, operators, province and the layers shown narrow it; no index = the counts only."""
-    everything = map_db.step(None)
+    everything = map_table.step(None)
     assert (everything["wells"], everything["facilities"], everything["total"]) == (3, 1, 4)
     assert everything["item"] is None
-    items = [map_db.step(i)["item"] for i in range(4)]
+    items = [map_table.step(i)["item"] for i in range(4)]
     wells = [i for i in items if i["kind"] == "well"]
     assert [i["kind"] for i in items] == ["well", "well", "well", "facility"]
     assert sorted(w["id"] for w in wells) == ["00001", "00002", "00003"]
     assert [w["boe_day"] or 0 for w in wells] == sorted([w["boe_day"] or 0 for w in wells], reverse=True)
     assert items[3]["id"] == "BC00000001" and items[3]["lat"] is not None
-    assert map_db.step(4)["item"] == items[0] and map_db.step(-1)["item"] == items[3]   # wraps
-    producing = map_db.step(0, statuses=["producing"])
+    assert map_table.step(4)["item"] == items[0] and map_table.step(-1)["item"] == items[3]   # wraps
+    producing = map_table.step(0, statuses=["producing"])
     assert producing["wells"] == 2 and producing["item"]["status"] == "producing"
-    assert map_db.step(0, codes={"BC00011"})["wells"] == 1
-    assert map_db.step(0, codes={"BC00011"})["item"]["id"] == "00003"
-    only_facilities = map_db.step(0, layers=["facilities"])
+    assert map_table.step(0, codes={"BC00011"})["wells"] == 1
+    assert map_table.step(0, codes={"BC00011"})["item"]["id"] == "00003"
+    only_facilities = map_table.step(0, layers=["facilities"])
     assert (only_facilities["wells"], only_facilities["total"]) == (0, 1)
-    assert map_db.step(0, province="AB")["total"] == 0 and map_db.step(0, province="AB")["item"] is None
+    assert map_table.step(0, province="AB")["total"] == 0 and map_table.step(0, province="AB")["item"] is None
     answer = map_client.get("/map/step", params={"index": 1, "statuses": "producing", "layers": "wells,facilities"})
     assert answer.status_code == 200 and answer.json()["total"] == 3 and answer.json()["index"] == 1
 
@@ -480,11 +481,11 @@ def test_field_filter_with_formation_and_stepping(map_client, map_db):
     assert map_db.layers(codes={"BC00011"})["fields"] == [["BUICK CREEK", 1]]
     buick = map_db.layers(field="BUICK CREEK")
     assert buick["counts"]["wells"] == 1 and buick["field"] == "BUICK CREEK"
-    assert map_db.step(0, field="BUICK CREEK", layers=["wells"])["item"]["id"] == "00003"
-    assert map_db.step(None, field="ADSETT", layers=["wells"])["total"] == 2
+    assert map_table.step(0, field="BUICK CREEK", layers=["wells"])["item"]["id"] == "00003"
+    assert map_table.step(None, field="ADSETT", layers=["wells"])["total"] == 2
     shown = map_db.view([-123, 55, -120, 58], field="ADSETT")
     assert sorted(r[0] for r in shown["wells"]["rows"]) == ["00001", "00002"]
-    chosen = map_db.selection(["00001", "00003"], [], [], field="ADSETT")
+    chosen = map_selection.selection(["00001", "00003"], [], [], field="ADSETT")
     assert chosen["totals"]["wells"] == 1
     answer = map_client.get("/map/layers", params={"field": "BUICK CREEK"})
     assert answer.status_code == 200 and answer.json()["counts"]["wells"] == 1
@@ -497,18 +498,18 @@ def test_map_table_pages_sorts_and_exports_what_the_filters_keep(map_client, map
     column; can keep only the view; its CSV holds every filtered row; facilities have their own columns."""
     import csv
     import io
-    everything = map_db.table("wells")
+    everything = map_table.table("wells")
     assert (everything["total"], everything["page"], everything["pages"]) == (3, 0, 1)
     ids = [r[everything["fields"].index("id")] for r in everything["rows"]]
-    stepped = [map_db.step(i, layers=["wells"])["item"]["id"] for i in range(3)]
+    stepped = [map_table.step(i, layers=["wells"])["item"]["id"] for i in range(3)]
     assert ids == stepped, "the same order as the stepper"
     assert {"label", "name", "operator", "operator_name", "status", "field", "formation", "boe_day", "lat", "lon"} <= \
         set(everything["fields"])
-    producing = map_db.table("wells", statuses=["producing"])
+    producing = map_table.table("wells", statuses=["producing"])
     assert producing["total"] == 2
-    by_id = map_db.table("wells", sort="id", desc=True)
+    by_id = map_table.table("wells", sort="id", desc=True)
     assert [r[0] for r in by_id["rows"]] == ["00003", "00002", "00001"]
-    assert map_db.table("wells", size=2, page=1)["rows"][0][0] == ids[2], "the second page of 2"
+    assert map_table.table("wells", size=2, page=1)["rows"][0][0] == ids[2], "the second page of 2"
     from sqlalchemy import update
     from backend import db
     with map_db.get_engine().begin() as conn:   # an empty name sorts as a blank: last
@@ -517,14 +518,14 @@ def test_map_table_pages_sorts_and_exports_what_the_filters_keep(map_client, map
     map_db._cache.clear()
     if os.path.exists(map_db.CACHE_FILE):   # the saved copy too (same loads times, so it would be read back)
         os.remove(map_db.CACHE_FILE)
-    names = [r[everything["fields"].index("name")] for r in map_db.table("wells", sort="name")["rows"]]
+    names = [r[everything["fields"].index("name")] for r in map_table.table("wells", sort="name")["rows"]]
     assert names == ["WELL THREE", "WELL TWO", ""]
-    assert map_db.table("wells", bbox=[-121.5, 55.5, -120.5, 56.5])["total"] == 2, "only the view"
-    facilities = map_db.table("facilities")
+    assert map_table.table("wells", bbox=[-121.5, 55.5, -120.5, 56.5])["total"] == 2, "only the view"
+    facilities = map_table.table("facilities")
     assert facilities["total"] == 1 and facilities["rows"][0][facilities["fields"].index("id")] == "BC00000001"
     assert "type" in facilities["fields"]
     with pytest.raises(ValueError):
-        map_db.table("wells", sort="nope")
+        map_table.table("wells", sort="nope")
 
     answer = map_client.get("/map/table", params={"kind": "wells", "statuses": "producing", "page": 0})
     assert answer.status_code == 200 and answer.json()["total"] == 2
@@ -541,13 +542,13 @@ def test_map_table_lists_a_selection(map_client, map_db):
     import csv
     import io
     area = [[-121.2, 55.9], [-120.8, 55.9], [-120.8, 56.1], [-121.2, 56.1]]   # around wells 00001 and 00002
-    picked = map_db.table("wells", selection={"wells": [], "facilities": [], "shapes": [area]})
+    picked = map_table.table("wells", selection={"wells": [], "facilities": [], "shapes": [area]})
     assert sorted(r[0] for r in picked["rows"]) == ["00001", "00002"] and picked["total"] == 2
-    one = map_db.table("wells", selection={"wells": ["00003"], "facilities": [], "shapes": []})
+    one = map_table.table("wells", selection={"wells": ["00003"], "facilities": [], "shapes": []})
     assert [r[0] for r in one["rows"]] == ["00003"]
-    assert map_db.table("wells", statuses=["producing"],
+    assert map_table.table("wells", statuses=["producing"],
                         selection={"wells": [], "facilities": [], "shapes": [area]})["total"] == 1, "filters still apply"
-    facilities = map_db.table("facilities", selection={"wells": [], "facilities": [], "shapes": [area]})
+    facilities = map_table.table("facilities", selection={"wells": [], "facilities": [], "shapes": [area]})
     assert [r[0] for r in facilities["rows"]] == ["BC00000001"]
 
     body = {"kind": "wells", "page": 0, "shapes": [area]}
@@ -693,14 +694,14 @@ def test_facility_and_pipeline_status_filters_apply_everywhere(map_db):
     view = map_db.view(WORLD, facility_statuses=["active", "suspended"])
     assert ids(view["facilities"]) == ["BC00000001", "BC00000004"]
     assert map_db.view(WORLD, facility_statuses=[])["facilities"]["rows"] == []           # every group off
-    step = map_db.step(layers=["facilities"], facility_statuses=["closed"])
+    step = map_table.step(layers=["facilities"], facility_statuses=["closed"])
     assert step["facilities"] == 1
-    table = map_db.table("facilities", facility_statuses=["closed"])
+    table = map_table.table("facilities", facility_statuses=["closed"])
     assert table["total"] == 1 and table["rows"][0][0] == "BC00000005"
     box = [[-121.1, 55.9], [-120.9, 55.9], [-120.9, 56.1], [-121.1, 56.1]]
-    picked = map_db.selection([], [], [box], facility_statuses=["active"], pipeline_statuses=["in_service"])
+    picked = map_selection.selection([], [], [box], facility_statuses=["active"], pipeline_statuses=["in_service"])
     assert picked["totals"]["facilities"] == 1
-    lines = lambda kw: sorted(f["properties"]["id"] for f in map_db.pipelines(**kw)["features"])
+    lines = lambda kw: sorted(f["properties"]["id"] for f in map_pipelines.pipelines(**kw)["features"])
     assert lines({}) == ["000000027-1", "000000028-1", "000000029-1"]
     assert lines({"pipeline_statuses": ["abandoned"]}) == ["000000029-1"]
     assert lines({"pipeline_statuses": []}) == []
@@ -718,29 +719,29 @@ def test_well_id_index_ready_with_the_cache(map_db):
 
 def test_compare_follows_the_map_filters(map_db):
     """Compare: each operator's wells as the map shows them, summed per month (wells' production, never facilities')."""
-    c = map_db.compare([["BC00010"], ["BC00011"]])
+    c = map_selection.compare([["BC00010"], ["BC00011"]])
     assert c["months"][-1] == "2026-08" and [g["wells"] for g in c["groups"]] == [3, 1]
     northwind, prairie = (g["monthly"] for g in c["groups"])
     assert northwind["boe_day"][-1] == round((300 * GAS_BOE + 31 * OIL_BOE) / DAYS_AUG, 1), "facility gas isn't added"
     assert northwind["oil_bbl_day"][-1] == round(31 * OIL_BOE / DAYS_AUG, 1) and prairie["gas_e3m3_day"][-1] == round(600 / DAYS_AUG, 2)
-    shown = map_db.compare([["BC00010"]], statuses=["producing"])["groups"][0]
+    shown = map_selection.compare([["BC00010"]], statuses=["producing"])["groups"][0]
     assert shown["wells"] == 1 and shown["monthly"]["boe_day"][-1] == round(300 * GAS_BOE / DAYS_AUG, 1), "the status ticks"
-    assert map_db.compare([["BC00010"]], province="AB")["groups"][0]["wells"] == 0
-    assert map_db.compare([["BC00010"]], layers=["facilities"])["groups"][0]["wells"] == 0, "wells layer off"
-    assert map_db.compare([["BC00010"]], field="NOWHERE")["groups"][0]["wells"] == 0
+    assert map_selection.compare([["BC00010"]], province="AB")["groups"][0]["wells"] == 0
+    assert map_selection.compare([["BC00010"]], layers=["facilities"])["groups"][0]["wells"] == 0, "wells layer off"
+    assert map_selection.compare([["BC00010"]], field="NOWHERE")["groups"][0]["wells"] == 0
 
 
 def test_compare_details_per_operator(map_db):
     """Compare's More details: each operator's wells by status, formations and largest wells, under the same filters."""
-    c = map_db.compare([["BC00010"], ["BC00011"]], details=True)
+    c = map_selection.compare([["BC00010"], ["BC00011"]], details=True)
     northwind, prairie = c["groups"]
     assert sum(northwind["by_status"].values()) == 3 and northwind["by_status"]["producing"] == 1
     assert [w[0] for w in northwind["top_wells"]][0] == "00001", "largest first"
     assert prairie["by_status"] == {"producing": 1} and [w[0] for w in prairie["top_wells"]] == ["00003"]
     assert "formations" in northwind
-    shown = map_db.compare([["BC00010"]], statuses=["producing"], details=True)["groups"][0]
+    shown = map_selection.compare([["BC00010"]], statuses=["producing"], details=True)["groups"][0]
     assert shown["by_status"] == {"producing": 1}
-    assert "by_status" not in map_db.compare([["BC00010"]])["groups"][0], "only when asked"
+    assert "by_status" not in map_selection.compare([["BC00010"]])["groups"][0], "only when asked"
 
 
 def test_rate_filter_keeps_wells_in_the_range(map_db):
@@ -756,9 +757,9 @@ def test_rate_filter_keeps_wells_in_the_range(map_db):
     assert kept(f"{gas}-") == {"00001", "00003"}, "the low end is kept"
     assert kept(f"-{gas}") == {"00002", "00004"}, "the high end isn't"
     assert map_db.layers(rate=f"{gas}-")["counts"]["wells"] < map_db.layers()["counts"]["wells"]
-    assert [g["wells"] for g in map_db.compare([["BC00010"], ["BC00011"]], rate=f"{gas}-")["groups"]] == [1, 1]
+    assert [g["wells"] for g in map_selection.compare([["BC00010"], ["BC00011"]], rate=f"{gas}-")["groups"]] == [1, 1]
     box = [[-123.0, 55.0], [-120.0, 55.0], [-120.0, 58.0], [-123.0, 58.0], [-123.0, 55.0]]
-    assert map_db.selection([], [], [box], rate=f"-{gas}")["totals"]["wells"] == 1, "00002 (00004 has no place)"
+    assert map_selection.selection([], [], [box], rate=f"-{gas}")["totals"]["wells"] == 1, "00002 (00004 has no place)"
 
 
 def test_top_filter_keeps_the_best_wells_of_what_the_other_filters_keep(map_db):
@@ -773,7 +774,7 @@ def test_top_filter_keeps_the_best_wells_of_what_the_other_filters_keep(map_db):
     assert ids(map_db._wells_mask(d, top=1, codes=["BC00011"])) == {"00003"}
     assert map_db.layers(["BC00010"], top=1)["counts"]["wells"] == 1
     box = [[-123.0, 55.0], [-120.0, 55.0], [-120.0, 58.0], [-123.0, 58.0], [-123.0, 55.0]]
-    assert map_db.selection([], [], [box], ["BC00010"], top=1)["totals"]["wells"] == 1
+    assert map_selection.selection([], [], [box], ["BC00010"], top=1)["totals"]["wells"] == 1
 
 
 def test_data_filter_keeps_wells_with_every_kind_asked(map_db):
@@ -795,13 +796,13 @@ def test_data_filter_keeps_wells_with_every_kind_asked(map_db):
     assert ids(map_db.has_filter("files")) == set(), "no file found"
     assert map_db.layers(has=map_db.has_filter("frac"))["counts"]["wells"] < map_db.layers()["counts"]["wells"]
     box = [[-123.0, 55.0], [-120.0, 55.0], [-120.0, 58.0], [-123.0, 58.0], [-123.0, 55.0]]
-    assert map_db.selection([], [], [box], has=map_db.has_filter("casing"))["totals"]["wells"] == 1
+    assert map_selection.selection([], [], [box], has=map_db.has_filter("casing"))["totals"]["wells"] == 1
 
 
 def test_compare_by_producing_month(map_db):
     """Compare lines wells up by producing month: a well producing in the data's first month (00001) may have started
     earlier, so it's left out of the aligned curves; 00002 and 00003 start in 2026-08 (month 1)."""
-    c = map_db.compare([["BC00010"], ["BC00011"]])
+    c = map_selection.compare([["BC00010"], ["BC00011"]])
     northwind, prairie = c["groups"]
     assert northwind["scope"] == "all" and northwind["aligned_wells"] == 1 and northwind["older"] == 1
     assert northwind["aligned"]["count"] == [1] and northwind["aligned"]["boe"]["p50"] == [round(31 * OIL_BOE / DAYS_AUG, 1)]
@@ -815,41 +816,39 @@ def test_compare_by_producing_month(map_db):
 def test_compare_picked_wells_ignore_the_filters(map_db):
     """A side switched to Picked takes only its operator's picked wells, whatever the status ticks; the other side keeps
     the map's wells."""
-    c = map_db.compare([["BC00010"], ["BC00011"]], statuses=["producing"], picks=["00002", "00003"],
+    c = map_selection.compare([["BC00010"], ["BC00011"]], statuses=["producing"], picks=["00002", "00003"],
                        scopes=["picked", "all"])
     northwind, prairie = c["groups"]
     assert northwind["scope"] == "picked" and northwind["wells"] == 1, "00002 is suspended but picked"
     assert northwind["monthly"]["oil_bbl_day"][-1] == round(31 * OIL_BOE / DAYS_AUG, 1)
     assert prairie["scope"] == "all" and prairie["wells"] == 1
-    auto = map_db.compare([["BC00010"], ["BC00011"]], picks=["00002"], scopes=["auto", "auto"])["groups"]
+    auto = map_selection.compare([["BC00010"], ["BC00011"]], picks=["00002"], scopes=["auto", "auto"])["groups"]
     assert [g["scope"] for g in auto] == ["picked", "all"], "auto: Picked once a side has a pick"
     assert auto[0]["picks"] == [["00002", "WELL TWO"]] and auto[1]["picks"] == []
 
 
 def test_compare_places_a_single_well_among_the_other_side():
     """One well against a side of 3+: its percentile by 12-month cumulative, ties counted half."""
-    from backend.app.pages import map_data
     one = {"_ip3": np.array([5.0]), "_cum12": np.array([20.0])}
     many = {"_ip3": np.array([1.0, 2.0, 3.0, 4.0]), "_cum12": np.array([10.0, 20.0, 30.0, np.nan])}
-    place = map_data._single_place([one, many], [np.array([True]), np.array([True] * 4)])
+    place = map_compare._single_place([one, many], [np.array([True]), np.array([True] * 4)])
     assert place == {"side": 0, "metric": "cum12", "pctl": 50, "of": 3}
     few = {"_ip3": np.array([1.0, 9.0, 3.0]), "_cum12": np.array([10.0, np.nan, np.nan])}
-    assert map_data._single_place([one, few], [np.array([True]), np.array([True] * 3)])["metric"] == "ip3"
+    assert map_compare._single_place([one, few], [np.array([True]), np.array([True] * 3)])["metric"] == "ip3"
 
 
 def test_compare_aligned_curves_and_figures():
     """By producing month: P50 across wells, 3-month rate = the first 3 months' volume over their days, 12-month
     cumulative only for wells with 12 months."""
-    from backend.app.pages import map_data
     days = np.full(14, 30.0)
     volumes = np.array([[0, 300, 300, 300] + [300] * 10, [0, 0, 600, 600] + [0] * 10], dtype=float)
-    cols = map_data._producing_columns(volumes, np.array([1, 2]))
+    cols = map_compare._producing_columns(volumes, np.array([1, 2]))
     assert list(cols[1, :3]) == [2, 3, -1], "a well's producing months only: it stopped after two"
-    rate, vol, dd = map_data._aligned(volumes, days, cols)
+    rate, vol, dd = map_compare._aligned(volumes, days, cols)
     assert rate[0, 0] == 10.0 and rate[1, 0] == 20.0 and np.isnan(rate[1, 2])
     assert np.nansum(vol[0, :12]) == 3600
     gap = np.array([[0, 300, 0, 0, 600] + [0] * 9], dtype=float)
-    assert list(map_data._producing_columns(gap, np.array([1]))[0, :3]) == [1, 4, -1], "downtime isn't a month"
+    assert list(map_compare._producing_columns(gap, np.array([1]))[0, :3]) == [1, 4, -1], "downtime isn't a month"
 
 
 def test_bc_well_facts_in_details_and_the_table(map_db):
@@ -866,13 +865,13 @@ def test_bc_well_facts_in_details_and_the_table(map_db):
         conn.execute(insert(db.bc_well_metrics), [dict(wa_num="00003", td_m=1000, reach_m=4000, horizontal=0)])
         conn.execute(insert(db.bc_codes), [dict(table_id="FORT", code="5000", description="MONTNEY")])
     map_db._cache.clear()
-    facts = map_db.detail("well", "00001")["drilling"]
+    facts = map_details.detail("well", "00001")["drilling"]
     assert (facts["td_m"], facts["reach_m"], facts["frac_stages"], facts["rig"]) == (5000, 2500, 40, "PRECISION 546")
     assert facts["metres_per_day"] == 250 and facts["stage_spacing"] == 60 and facts["frac_days"] == 10
     assert facts["target_formation"] and facts["target_formation"].lower() == "montney"
-    assert map_db.detail("well", "00003")["drilling"]["reach_m"] is None, "a reach past the hole's length"
-    assert map_db.detail("well", "00002")["drilling"] is None
-    t = map_db.table("wells", sort="md", desc=True)
+    assert map_details.detail("well", "00003")["drilling"]["reach_m"] is None, "a reach past the hole's length"
+    assert map_details.detail("well", "00002")["drilling"] is None
+    t = map_table.table("wells", sort="md", desc=True)
     f = t["fields"]
     assert {"md", "reach", "drill_days", "drill_rate", "stages", "treated"} <= set(f)
     assert [r[f.index("md")] for r in t["rows"]][:2] == [5000, 1000], "deepest first"
@@ -888,16 +887,16 @@ def test_frac_water_and_proppant_per_well(map_db):
             dict(wa_num="00001", frac_date="2025-03-01", water_m3=10000.0, proppant_pct=20.0, total_pct=100.0, proppant_t=2500.0),
             dict(wa_num="00001", frac_date="2025-09-01", water_m3=5000.0, proppant_pct=0.0, total_pct=100.0, proppant_t=None)])
     map_db._cache.clear()
-    ff = map_db.detail("well", "00001")["frac_fluids"]
+    ff = map_details.detail("well", "00001")["frac_fluids"]
     assert (ff["water_m3"], ff["proppant_t"], ff["estimated"], ff["disclosures"]) == (15000.0, 2500.0, True, 2)
     assert (ff["first"], ff["last"]) == ("2025-03-01", "2025-09-01")
-    assert map_db.detail("well", "00003")["frac_fluids"] is None
-    jobs = map_db.detail("well", "00001")["frac_jobs"]
+    assert map_details.detail("well", "00003")["frac_fluids"] is None
+    jobs = map_details.detail("well", "00001")["frac_jobs"]
     assert [(j["date"], j["end"], j["days"], j["water_m3"]) for j in jobs] == [
         ("2025-09-01", "2025-09-01", 1, 5000.0), ("2025-03-01", "2025-03-01", 1, 10000.0)], "newest first; BC: one date"
     assert jobs[1]["estimated"] == 1 and jobs[1]["proppant_t"] == 2500.0
-    assert map_db.detail("well", "00003")["frac_jobs"] is None
-    t = map_db.table("wells", sort="frac_water", desc=True)
+    assert map_details.detail("well", "00003")["frac_jobs"] is None
+    t = map_table.table("wells", sort="frac_water", desc=True)
     f = t["fields"]
     first = t["rows"][0]
     assert (first[f.index("id")], first[f.index("frac_water")], first[f.index("proppant")]) == ("00001", 15000.0, 2500.0)
@@ -918,14 +917,14 @@ def test_well_detail_lists_its_frac_chemicals(map_db):
             {**row, "job_date": "2025-09-01", "seq": 1, "purpose": "Friction reducer", "trade_name": "FR-1",
              "ingredient": "secret polymer", "cas": "Trade secret", "pct_fluid": 0.05, "mass_kg": None}])
     map_db._cache.clear()
-    chem = map_db.detail("well", "00001")["chemicals"]
+    chem = map_details.detail("well", "00001")["chemicals"]
     assert [(c["date"], c["ingredient"]) for c in chem] == [
         ("2025-09-01", "secret polymer"), ("2025-03-01", "water"), ("2025-03-01", "glutaraldehyde")]
     bio = chem[2]
     assert (bio["purpose"], bio["trade"], bio["supplier"], bio["cas"], bio["pct"], bio["kg"]) == (
         "Biocide", "BIO-1", "Trican", "111-30-8", 0.01, 1000.0)
     assert chem[0]["kg"] is None
-    assert map_db.detail("well", "00003")["chemicals"] is None
+    assert map_details.detail("well", "00003")["chemicals"] is None
 
 
 def test_operator_drilling_is_its_wells_spudded_since_2022(map_db):
@@ -1016,7 +1015,7 @@ def test_selection_lists_its_inactive_and_dormant_wells(map_db):
     """A selection's More details carries its liability: the inactive / dormant wells inside it, how long they have
     been, and who holds them (the dormant well 00002 here)."""
     box = [[-121.5, 55.5], [-120.5, 55.5], [-120.5, 56.5], [-121.5, 56.5], [-121.5, 55.5]]
-    li = map_db.selection_details([], [], [box])["liability"]
+    li = map_selection.selection_details([], [], [box])["liability"]
     assert (li["wells"], li["bc_dormant"], li["ab_inactive"]) == (1, 1, 0)
     assert li["oldest"][0][0] == "00002" and li["oldest"][0][3] == "2023-12-31" and li["by_operator"][0][1] == 1
     assert li["median_years"] is not None and li["median_years"] > 2
@@ -1033,7 +1032,7 @@ def test_map_table_has_licence_fluid_spud_direction_and_12_month_boe(map_db):
                      .values(spud_date="2021-05-01", drill_direction="HORIZONTAL"))
         conn.execute(insert(db.bc_well_metrics), [dict(wa_num="00002", spud_date="2019-02-03", horizontal=1)])
     map_db._cache.clear()
-    t = map_db.table("wells", sort="spud", desc=True)
+    t = map_table.table("wells", sort="spud", desc=True)
     f = t["fields"]
     assert {"licence", "fluid", "pool", "boe_12m", "inactive", "spud", "direction"} <= set(f)
     rows = {r[f.index("id")]: r for r in t["rows"]}
@@ -1047,10 +1046,9 @@ def test_more_details_mix_breakdowns():
     """Selection More details' Mix charts: counts largest first with the rest as "Other", fluid codes named (an unknown
     code as filed), pipeline km grouped."""
     import pandas as pd
-    from backend.app.pages import map_data as M
     values = pd.Series(["a"] * 5 + ["b"] * 3 + ["c", "d", None, " "])
-    assert M._counted(values, top=2) == [["a", 5], ["b", 3], ["Other", 2]]
-    assert (M._fluid_name("CR-OIL"), M._fluid_name("GAS"), M._fluid_name("UND"), M._fluid_name(None)) == ("Oil", "Gas", "UND", None)
+    assert map_selection._counted(values, top=2) == [["a", 5], ["b", 3], ["Other", 2]]
+    assert (map_selection._fluid_name("CR-OIL"), map_selection._fluid_name("GAS"), map_selection._fluid_name("UND"), map_selection._fluid_name(None)) == ("Oil", "Gas", "UND", None)
     pipes = pd.DataFrame({"length_m": [1500.0, 500.0, 2000.0], "status_group": ["in_service", "in_service", "abandoned"]})
-    assert M._km_by(pipes, pipes.status_group) == [["abandoned", 2.0], ["in_service", 2.0]] or \
-        M._km_by(pipes, pipes.status_group) == [["in_service", 2.0], ["abandoned", 2.0]]
+    assert map_selection._km_by(pipes, pipes.status_group) == [["abandoned", 2.0], ["in_service", 2.0]] or \
+        map_selection._km_by(pipes, pipes.status_group) == [["in_service", 2.0], ["abandoned", 2.0]]

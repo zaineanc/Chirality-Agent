@@ -1,4 +1,4 @@
-"""The Facilities page (backend/app/pages/facilities_page.py, routes/facilities_page.py): every producing facility ranked
+"""The Facilities page (backend/app/pages/facilities_page.py, routes/facilities.py): every producing facility ranked
 by its latest month, and one facility's production by product. Built on the industry fixture (test_industry.py): four
 AB facilities in 2026-07 and 2026-08, August twice July."""
 import pytest

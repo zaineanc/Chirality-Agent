@@ -1,7 +1,7 @@
 import React, { useId } from "react";
-import { GRID, Y_TITLE, X_TITLE, useChartFrame, tipStyles, AxisTitles } from "../data/TimeSeriesChart";
+import { GRID, Y_TITLE, X_TITLE, useChartFrame, tipStyles, AxisTitles } from "../charts/TimeSeriesChart";
 import { niceScale, ticksOf, tickCount } from "../benchmark/scale";
-import { whole } from "../data/units";
+import { whole } from "../../utils/units";
 import { C } from "../../styles/theme";
 
 // Compare by producing month (month 1 = each well's first producing month): per side the median well (P50) with the

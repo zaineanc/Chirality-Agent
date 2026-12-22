@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from "react";
-import FillTable from "../data/FillTable";
-import StatTiles, { FigureList } from "../data/StatTiles";
-import PieChart from "../data/PieChart";
+import FillTable from "../tables/FillTable";
+import StatTiles, { FigureList } from "../charts/StatTiles";
+import PieChart from "../charts/PieChart";
 import { PanelHead, panelStyle } from "../areas/AreaDetail";
-import { fileName } from "../data/DataTable";
-import { PIE_COLOURS, PIE_OTHER } from "../data/views";
+import { fileName } from "../tables/DataTable";
+import { PIE_COLOURS, PIE_OTHER } from "../operators/areasView";
 import { C, ui, styleIf } from "../../styles/theme";
 
 // A well's frac chemicals (More details' Chemicals page), laid out like the Operators page (user, 2026-12-04):

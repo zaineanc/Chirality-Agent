@@ -5,7 +5,7 @@ import { FilterEditor, columnKinds, filterTest, describe } from "./TableFilters"
 import ColumnList from "./ColumnList";
 import { saveBlob } from "../../utils/saveFile";
 import { C, R, ui, tint } from "../../styles/theme";
-import { changeColor } from "./units";
+import { changeColor } from "../../utils/units";
 import { Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, Eye, ListFilter, Table2, X } from "lucide-react";
 import PublicTag from "../common/PublicTag";
 import Icon from "../common/Icon";

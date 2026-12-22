@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
-import PickList from "../data/PickList";
+import PickList from "../tables/PickList";
 import Icon from "../common/Icon";
 import { C, R, ui } from "../../styles/theme";
 

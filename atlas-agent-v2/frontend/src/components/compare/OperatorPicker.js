@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import Icon from "../common/Icon";
 import PublicTag from "../common/PublicTag";
-import { compact } from "../data/units";
+import { compact } from "../../utils/units";
 import { demoOn } from "../../demo/anonymize";
 import Chips from "../common/Chips";
 import { C, R, ui } from "../../styles/theme";

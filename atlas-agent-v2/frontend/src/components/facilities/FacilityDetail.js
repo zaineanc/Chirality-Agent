@@ -2,11 +2,11 @@ import React from "react";
 import Fill from "../common/Fill";
 import { ChevronLeft, MapPin } from "lucide-react";
 import Icon from "../common/Icon";
-import StatTiles from "../data/StatTiles";
-import TimeSeriesChart, { monthLabel } from "../data/TimeSeriesChart";
+import StatTiles from "../charts/StatTiles";
+import TimeSeriesChart, { monthLabel } from "../charts/TimeSeriesChart";
 import { TYPE_COLOURS, Operator } from "./FacilityTable";
 import { C, R, ui, styleIf } from "../../styles/theme";
-import { whole, compact, BLUE, ORANGE, AQUA } from "../data/units";
+import { whole, compact, BLUE, ORANGE, AQUA } from "../../utils/units";
 
 // One facility on the Facilities page (GET /industry/facility): "‹ Facilities" back, its name and type, Show on map;
 // the figures strip; production by product (oil, condensate, gas as boe; stacked) beside its facts. Wide: the chart

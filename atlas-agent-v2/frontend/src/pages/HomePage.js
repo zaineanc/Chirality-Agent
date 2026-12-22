@@ -4,27 +4,30 @@ import LayerRail from "../components/map/LayerRail";
 import DetailPanel from "../components/map/DetailPanel";
 import SelectionPanel from "../components/map/SelectionPanel";
 import MoreDetails from "../components/map/MoreDetails";
-import SearchBox from "../components/map/SearchBox";
 import MapTable from "../components/map/MapTable";
-import { OperatorPicker, FormationPicker, FieldPicker, StepThrough, TickPicker } from "../components/map/MapPicker";
-import RateFilter from "../components/map/RateFilter";
-import DataFilter from "../components/map/DataFilter";
+import { OperatorPicker } from "../components/map/MapPicker";
 import StatusPanel from "../components/home/StatusPanel";
 import ComparePanel, { compareScopes } from "../components/home/ComparePanel";
 import AboutPanel from "../components/home/AboutPanel";
 import useRemembered from "../hooks/useRemembered";
 import useMediaQuery from "../hooks/useMediaQuery";
-import { namedRows } from "../utils/rows";
-import { startJob, getMapLayers, getMapView, getMapDetail, getMapPipelines, getMapGrid, getLandSaleProvinces, getLandSales, getRightProvinces, getRights, getMapStep, postMapSelection, postMapCompareArea, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
-import { STATUS, OPERATOR_COLOURS, OPERATOR_SHAPES, FACILITY_STATUS, PIPELINE_STATUS, LAND_SALE_PERIODS, RIGHTS_EXPIRING_DAYS } from "../constants/map";
-import { C, ui, styleIf } from "../styles/theme";
+import { startJob, getMapLayers, getMapView, getMapDetail, getMapGrid, postMapSelection, postMapCompareArea, downloadMapSelection, getWells3d, getMapSearch } from "../api/client";
+import { OPERATOR_COLOURS, OPERATOR_SHAPES } from "../constants/map";
+import { ui } from "../styles/theme";
 import { DarkZone } from "../components/map/darkZone";
-import { BookOpen, Database, GitCompareArrows, Info, Lasso, Layers, MousePointer2, PlayCircle, RotateCcw, SlidersHorizontal, SquareDashedMousePointer, Table2, X } from "lucide-react";
+import { BookOpen, Database, GitCompareArrows, Info, Lasso, Layers, PlayCircle, SlidersHorizontal, SquareDashedMousePointer, Table2 } from "lucide-react";
 import { DEMO_LICENCE } from "../demo/steps";
 import SideNav from "../components/home/SideNav";
 import lazyWithReload from "../utils/lazyWithReload";
 import Icon from "../components/common/Icon";
 import InfoTip from "../components/common/InfoTip";
+import { SHOWN_LAYERS, ringShapes, POINT_LAYERS, VIEW_WAIT, MAP_PROVINCES, FIRST_PROVINCE, MAP_TARGETS, aborted, ALL_STATUSES, FIRST_STATUSES, sameStatuses, ALL_FACILITY_STATUSES, ALL_PIPELINE_STATUSES, PICK_LAYER, PICK_STATUSES, groupParam, NO_SELECTION, FIRST_BASEMAP, FIRST_NAMES, TABLE_HEIGHT, demoLegs, demoBox, FIRST_SHOW } from "../components/home/mapDefaults";
+import useLandSales from "../components/home/landSales";
+import useRights from "../components/home/rights";
+import usePipelines from "../components/home/pipelines";
+import useStepThrough from "../components/home/useStepThrough";
+import usePickedPlaces from "../components/home/usePickedPlaces";
+import FiltersPanel from "../components/home/FiltersPanel";
 
 // Home: the map of British Columbia, Alberta and Saskatchewan filling the window. Left: the side navbar, an icon rail with
 // one panel open at a time (Filters: operators, province, type, formation, field, search, selection tools, the stepper;
@@ -37,102 +40,6 @@ import InfoTip from "../components/common/InfoTip";
 // PROTOTYPE: the 3D well view (three.js) loads only when opened, so the map page doesn't carry it
 // loaded on demand; reloads the page once if this tab predates a rebuild (the file was renamed)
 const Well3DView = lazyWithReload(() => import("../components/map/Well3DView"));
-const SHOWN_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves", "pipelines", "borders", "grid", "land_sales", "rights"];
-// Land sales: the period chips' filters on a parcel's status (s) and sale date (d); "all" = no filter
-const SOLD_OR_NOT = ["!=", ["get", "s"], "Offered"];
-// the ISO date n months before today
-const monthsAgo = n => {
-  const d = new Date();
-  d.setMonth(d.getMonth() - n);
-  return d.toISOString().slice(0, 10);
-};
-// a period's start (ISO date) for the sales held: the latest sale's month, or the last 12 months
-function periodStart(period, latest) {
-  if (period === "month" && latest) return `${latest.slice(0, 7)}-01`;
-  if (period === "year") return monthsAgo(12);
-  return null;
-}
-// the map's filter for a period, and the same test on one feature's properties (the layer's count)
-function landFilterOf(period, latest) {
-  if (period === "next") return ["==", ["get", "s"], "Offered"];
-  const start = periodStart(period, latest);
-  if (!start) return null;
-  return ["all", SOLD_OR_NOT, [">=", ["coalesce", ["get", "d"], ""], start]];
-}
-function inLandPeriod(p, period, latest) {
-  if (period === "next") return p.s === "Offered";
-  const start = periodStart(period, latest);
-  if (!start) return true;
-  return p.s !== "Offered" && (p.d || "") >= start;
-}
-// the Buyer filter: parcels whose buyer (SK: holder) contains the text, any case; joint bids match on either name
-const buyerFilter = text => ["in", text.toLowerCase(), ["downcase", ["coalesce", ["get", "b"], ""]]];
-const hasBuyer = (p, text) => (p.b || "").toLowerCase().includes(text.toLowerCase());
-// every buyer name in the parcels (a joint bid's names one by one, their shares dropped), A to Z
-function buyerNames(features) {
-  const names = new Set();
-  features.forEach(f => (f.properties.b || "").split("; ").forEach(n => {
-    const name = n.replace(/\s*\([\d.]+%\)$/, "").trim();
-    if (name) names.add(name);
-  }));
-  return [...names].sort((a, b) => a.localeCompare(b));
-}
-// a parcel's outline rings as selection shapes ([lon, lat] corners, the closing corner dropped)
-const ringShapes = rings => rings.filter(r => r.length > 3).map(r => r.slice(0, -1));
-const POINT_LAYERS = ["wells", "facilities", "incidents", "dormant", "moves"];  // asked for per view
-const VIEW_WAIT = 200;  // ms after the map stops before asking for the points in its view
-// The map's provinces: one at a time (each regulator's data in one view, and fewer points to draw), BC first on opening
-const MAP_PROVINCES = [["BC", "British Columbia"], ["AB", "Alberta"], ["SK", "Saskatchewan"], [null, "All"]];
-const FIRST_PROVINCE = "BC";
-const MAP_TARGETS = 2;  // operators shown on the map at once
-// pipelines sent for a view: zoomed out (a province or more) the longest few thousand, the trunk lines, else up to 10,000
-const pipeLimit = zoom => {
-  if (zoom < 7) return 3000;
-  return 10000;
-};
-// The pipelines asked for cover the view snapped outward to a grid (a quarter of a map tile at that zoom), so small
-// pans keep the same request and the lines already loaded; routes come thinned for the zoom (whole levels)
-function pipeView(bbox, zoom) {
-  const z = Math.floor(zoom), step = 360 / 2 ** z / 4;
-  const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
-  const [w, s, e, n] = bbox;
-  return { zoom: z, bbox: [clamp(Math.floor(w / step) * step, -180, 180), clamp(Math.floor(s / step) * step, -90, 90),
-                           clamp(Math.ceil(e / step) * step, -180, 180), clamp(Math.ceil(n / step) * step, -90, 90)]
-    .map(v => +v.toFixed(4)) };
-}
-const aborted = e => e?.name === "AbortError";
-const ALL_STATUSES = new Set(STATUS.map(([k]) => k));
-// the statuses the map opens with (and Clear filters goes back to): suspended and abandoned wells left out
-const FIRST_STATUSES = new Set(STATUS.map(([k]) => k).filter(k => k !== "suspended" && k !== "abandoned"));
-const sameStatuses = (a, b) => a.size === b.size && [...a].every(k => b.has(k));
-// facility and pipeline status groups: every one shown at first (the map as before the filters existed)
-const ALL_FACILITY_STATUSES = new Set(FACILITY_STATUS.map(([k]) => k));
-const ALL_PIPELINE_STATUSES = new Set(PIPELINE_STATUS.map(([k]) => k));
-// a picked point's layer and the status ticks it sits under (Show on map turns both on so the point is visible)
-const PICK_LAYER = { well: "wells", facility: "facilities", pipeline: "pipelines" };
-const PICK_STATUSES = { well: ALL_STATUSES, facility: ALL_FACILITY_STATUSES, pipeline: ALL_PIPELINE_STATUSES };
-// a status filter as a request sends it: the chosen keys, sorted and joined, or null when every one is chosen (= all)
-const groupParam = (chosen, all) => {
-  if (chosen.size === all.size) return null;
-  return [...chosen].sort().join(",");
-};
-const NO_SELECTION = { wells: [], facilities: [] };
-const FIRST_TYPE = "wells";  // the map opens on wells (and Clear filters goes back to them)
-const FIRST_BASEMAP = "satellite";  // the base map the map opens on (Reset to defaults in Layers goes back to it)
-const FIRST_NAMES = { wells: true, facilities: true, pipelines: true };  // operator name labels: all on at first
-const TABLE_HEIGHT = 300;  // px: the table drawer when first opened (dragged taller or shorter, remembered)
-
-const LINK_MIN_M = 25;  // a facility's wells closer than this get no link line (most sit at the facility's own point)
-const metresApart = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180));
-
-const DEMO_BOX = { lat: 0.018, lon: 0.029 };  // the demo's selected area: about 4 km square around the demo well
-// the demo's Ruler step: two legs from the demo well, east then north (about 2 km each in the WCSB)
-const demoLegs = ({ lat, lon }) => [[lon, lat], [lon + 0.036, lat], [lon + 0.036, lat + 0.02]];
-const demoBox = ({ lat, lon }) => [[lon - DEMO_BOX.lon, lat - DEMO_BOX.lat], [lon + DEMO_BOX.lon, lat - DEMO_BOX.lat],
-                                   [lon + DEMO_BOX.lon, lat + DEMO_BOX.lat], [lon - DEMO_BOX.lon, lat + DEMO_BOX.lat]];
-const FIRST_SHOW = { wells: true, facilities: FIRST_TYPE !== "wells", incidents: false, dormant: false, moves: false,
-                     pipelines: false, borders: true, grid: false, land_sales: false, rights: false };
-
 // demo: the guided demo's run, current step (steps.js), the operator it runs as and the WA number of that operator's well
 // it follows ({ run, step, operator, well }), null outside it; onDemo starts it
 // mapRequest: { targets, province, area, pick: { kind, id, lat, lon, group }, at } from another page's "Show on map"
@@ -178,13 +85,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
   const [points, setPoints] = useState(null);         // the points in the view (/map/view)
   const [error, setError] = useState(null);
   const [show, setShow] = useState(FIRST_SHOW);
-  const [pipes, setPipes] = useState({ key: null, data: null });    // the view's pipelines, asked for when the layer is on
-  const [pipeError, setPipeError] = useState(null);
   const [grid, setGrid] = useState(null);                            // the township grid, asked for once when switched on
-  const [landProvinces, setLandProvinces] = useState(null);         // { AB: parcels, SK: parcels }: where land sales are
-  const [landData, setLandData] = useState({});                      // each province's parcels, asked for when shown
-  const [rightProvinces, setRightProvinces] = useState(null);       // { AB: rights, ... }: where mineral rights are
-  const [rightData, setRightData] = useState({});                    // each province's rights, asked for when shown
   const [landPeriod, setLandPeriod] = useRemembered("atlas.map.landPeriod", "year");
   const [landBuyer, setLandBuyer] = useState("");                    // the Buyer filter's text ("" = every buyer)
   const [colourBy, setColourBy] = useState("status");
@@ -266,97 +167,14 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
     return { ...points, operators: summary.operators };
   }, [points, summary]);
 
-  // the pipelines of the view: one request at a time (a newer view cancels the older one), retried once when the
-  // connection drops (e.g. while the backend restarts); a failure shows its own note and clears on the next success
-  // (none before the map has reported its view)
-  let pv = null;
-  let pipeKey = null;
-  if (view) {
-    pv = pipeView(view.bbox, view.zoom);
-    pipeKey = `${targetKey}|${mapProvince}|${pv.bbox.join(",")}|${pv.zoom}|${pipeLimit(pv.zoom)}`
-      + `|${shownPipelineStatuses || ""}|${dataVersion}`;
-  }
-  useEffect(() => {
-    if (!show.pipelines || !pipeKey || pipes.key === pipeKey) return;
-    const control = new AbortController();
-    const ask = () => getMapPipelines({ target, bbox: pv.bbox, limit: pipeLimit(pv.zoom), province: mapProvince,
-                                        zoom: pv.zoom, pipeline_statuses: shownPipelineStatuses, signal: control.signal });
-    const timer = setTimeout(() => {
-      ask().catch(e => {
-        if (aborted(e) || !(e instanceof TypeError)) throw e;  // TypeError = no answer at all ("Failed to fetch")
-        return new Promise(resolve => setTimeout(resolve, 1500)).then(() => {
-          if (control.signal.aborted) return null;
-          return ask();
-        });
-      })
-        .then(d => { if (d) { setPipes({ key: pipeKey, data: d }); setPipeError(null); } })
-        .catch(e => { if (!aborted(e)) setPipeError(e.message); });
-    }, VIEW_WAIT);
-    return () => { control.abort(); clearTimeout(timer); };
-  }, [show.pipelines, pipeKey]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const { pipes, pipeError } = usePipelines({ on: show.pipelines, view, target, targetKey, mapProvince,
+                                               shownPipelineStatuses, dataVersion });
 
-  useEffect(() => {
-    let current = true;
-    getLandSaleProvinces().then(d => { if (current) setLandProvinces(d); }).catch(() => { if (current) setLandProvinces({}); });
-    return () => { current = false; };
-  }, []);
-  // the land sale provinces the map shows (one, or every one with sales while all provinces are on)
-  const landShown = useMemo(() => Object.keys(landProvinces || {}).filter(p => !mapProvince || p === mapProvince),
-                            [landProvinces, mapProvince]);
-  useEffect(() => {
-    if (!show.land_sales) return;
-    let current = true;
-    landShown.filter(p => !landData[p]).forEach(p => getLandSales(p)
-      .then(d => { if (current) setLandData(all => ({ ...all, [p]: d })); })
-      .catch(e => { if (current) setError(e.message); }));
-    return () => { current = false; };
-  }, [show.land_sales, landShown]);  // eslint-disable-line react-hooks/exhaustive-deps
-  // the parcels shown, the periods they offer (Next only with parcels on offer) and the chosen one's filter and count
-  const land = useMemo(() => {
-    const parts = landShown.map(p => landData[p]).filter(Boolean);
-    const latest = parts.map(d => d.sales?.[0]).filter(Boolean).sort().pop() || null;
-    const periods = LAND_SALE_PERIODS.filter(([k]) => k !== "next" || parts.some(d => d.offered?.length));
-    let period = landPeriod;
-    if (!periods.some(([k]) => k === period)) period = "year";
-    const features = parts.flatMap(d => d.features);
-    const buyer = landBuyer.trim();
-    let filter = landFilterOf(period, latest);
-    if (buyer && filter) filter = ["all", filter, buyerFilter(buyer)];
-    else if (buyer) filter = buyerFilter(buyer);
-    const shown = f => inLandPeriod(f.properties, period, latest) && (!buyer || hasBuyer(f.properties, buyer));
-    return { geojson: { type: "FeatureCollection", features }, periods, period, filter, buyers: buyerNames(features),
-             count: features.filter(shown).length, loaded: parts.length > 0 };
-  }, [landShown, landData, landPeriod, landBuyer]);
+  const { land, landShown } = useLandSales(show.land_sales, mapProvince, landPeriod, landBuyer, setError);
   let landCount = null;  // the layer row's count, once its parcels are in
   if (land.loaded) landCount = land.count;
 
-  useEffect(() => {
-    let current = true;
-    getRightProvinces().then(d => { if (current) setRightProvinces(d); }).catch(() => { if (current) setRightProvinces({}); });
-    return () => { current = false; };
-  }, []);
-  // the mineral rights provinces the map shows, loaded when the layer is on
-  const rightShown = useMemo(() => Object.keys(rightProvinces || {}).filter(p => !mapProvince || p === mapProvince),
-                             [rightProvinces, mapProvince]);
-  useEffect(() => {
-    if (!show.rights) return;
-    let current = true;
-    rightShown.filter(p => !rightData[p]).forEach(p => getRights(p)
-      .then(d => { if (current) setRightData(all => ({ ...all, [p]: d })); })
-      .catch(e => { if (current) setError(e.message); }));
-    return () => { current = false; };
-  }, [show.rights, rightShown]);  // eslint-disable-line react-hooks/exhaustive-deps
-  // the rights shown and the expiry window (today to a year out) the map marks
-  const rights = useMemo(() => {
-    const parts = rightShown.map(p => rightData[p]).filter(Boolean);
-    const features = parts.flatMap(d => d.features);
-    const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
-    const soon = [day(0), day(RIGHTS_EXPIRING_DAYS)];
-    const expiring = features.filter(f => f.properties.x && f.properties.x >= soon[0] && f.properties.x <= soon[1]).length;
-    let count = null;
-    if (parts.length) count = features.length;
-    return { geojson: { type: "FeatureCollection", features }, soon, expiring, count };
-  }, [rightShown, rightData]);
+  const { rights, rightShown } = useRights(show.rights, mapProvince, setError);
 
   useEffect(() => {
     if (!show.grid || grid) return;
@@ -523,39 +341,14 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
   const stepQuery = { target, statuses: shownStatuses, layers: stepLayers, province: mapProvince, formation, field, rate: rateRange, top, has: dataKinds,
                       facility_statuses: shownFacilityStatuses };
   const stepKey = `${targetKey}|${mapProvince}|${formation || ""}|${field || ""}|${rateRange || ""}|${top || ""}|${dataKinds || ""}|${shownStatuses || ""}|${shownFacilityStatuses || ""}|${stepLayers}|${dataVersion}`;
-  const [stepping, setStepping] = useState({ key: null, total: 0, at: null, busy: false });
-  useEffect(() => {
-    const control = new AbortController();
-    setStepping({ key: stepKey, total: 0, at: null, busy: true });
-    getMapStep({ ...stepQuery, signal: control.signal })
-      .then(d => setStepping({ key: stepKey, total: d.total, at: null, busy: false }))
-      .catch(e => { if (!aborted(e)) setStepping(v => ({ ...v, busy: false })); });
-    return () => control.abort();
-  }, [stepKey]);  // eslint-disable-line react-hooks/exhaustive-deps
-  const stepBy = delta => {
-    // from the current point; the first step goes to the first point (›) or the last (‹, index -1)
-    let next;
-    if (stepping.at != null) next = stepping.at + delta;
-    else if (delta > 0) next = 0;
-    else next = -1;
-    setStepping(v => ({ ...v, busy: true }));
-    getMapStep({ ...stepQuery, index: next }).then(d => {
-      setStepping({ key: stepKey, total: d.total, at: d.index, busy: false });
-      if (!d.item) return;
-      setFlyTo({ lat: d.item.lat, lon: d.item.lon, zoomIn: true });
-      setPicked({ kind: d.item.kind, id: d.item.id });
-    }).catch(e => { setStepping(v => ({ ...v, busy: false })); setError(e.message); });
+  // a point stepped to: flown to and picked
+  const onStepItem = item => {
+    setFlyTo({ lat: item.lat, lon: item.lon, zoomIn: true });
+    setPicked({ kind: item.kind, id: item.id });
   };
+  const { stepping, stepBy, stepCurrent, stepTotal, stepAt } = useStepThrough(stepQuery, stepKey, onStepItem, setError);
   let stepNoun = "wells/fac.";
   if (pointType === "wells" || pointType === "facilities") stepNoun = pointType;
-  // the stepper's count and place, once they belong to the current filters
-  const stepCurrent = stepping.key === stepKey;
-  let stepTotal = 0;
-  let stepAt = null;
-  if (stepCurrent) {
-    stepTotal = stepping.total;
-    stepAt = stepping.at;
-  }
 
   // ---- the table (bottom drawer): the same filters' wells or facilities, 100 a page; a cell flies to its point
   // a kind with no point under the filters gets no tab (both kept when neither has any: the table then says so)
@@ -699,51 +492,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
     setDrawing(false);
     if (compareTool === "area") setCompareTool("click");
   };
-  // where a well, facility or incident is (from the layers), for the camera and the picked point's highlight
-  const places = useMemo(() => {
-    const at = (table, kind) => namedRows(table).map(r => [`${kind}:${r.get("id")}`, { lat: r.get("lat"), lon: r.get("lon") }]);
-    return new Map([...at(data?.wells, "well"), ...at(data?.facilities, "facility"), ...at(data?.incidents, "incident")]);
-  }, [data]);
-  // wells on exactly the same point, for a picked well's "Other wells at this point"
-  const sameSpot = useMemo(() => {
-    const at = new Map();
-    namedRows(data?.wells || { fields: [], rows: [] }).forEach(r => {
-      const key = `${r.get("lat")},${r.get("lon")}`;
-      at.set(key, [...(at.get(key) || []), { id: r.get("id"), name: r.get("name"), label: r.get("label") }]);
-    });
-    return at;
-  }, [data]);
-  let siblings = [];
-  const wellPlace = picked?.kind === "well" && places.get(`well:${picked.id}`);
-  if (wellPlace) siblings = (sameSpot.get(`${wellPlace.lat},${wellPlace.lon}`) || []).filter(w => w.id !== picked.id);
-  // the picked facility's listed wells, ringed on the map
-  const related = useMemo(() => {
-    if (picked?.kind === "facility" && detail.data?.kind === "facility") return detail.data.wells.map(w => w.id);
-    return [];
-  }, [picked, detail.data]);
-  // a picked facility's links to its listed wells: a line to each well drawn elsewhere, and its "N wells" tag
-  const links = useMemo(() => {
-    const at = picked?.kind === "facility" && places.get(`facility:${picked.id}`);
-    if (!at || !related.length) return null;
-    const from = [at.lon, at.lat];
-    const lines = related.map(id => places.get(`well:${id}`)).filter(Boolean)
-      .filter(w => metresApart(w, at) >= LINK_MIN_M)  // wells beside the facility need no line
-      .map(w => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [from, [w.lon, w.lat]] } }));
-    let noun = "well";
-    if (related.length > 1) noun = "wells";
-    const label = { type: "Feature", properties: { label: `${related.length} ${noun}` },
-                    geometry: { type: "Point", coordinates: from } };
-    return { type: "FeatureCollection", features: [...lines, label] };
-  }, [picked, related, places]);
-  // the picked point's place: from the map's layers, else from its details (a point outside the view)
-  let focus = null;
-  if (picked && picked.kind !== "land_sale" && picked.kind !== "right") {  // a parcel or right is outlined instead
-    const place = places.get(`${picked.kind}:${picked.id}`);
-    if (place) focus = place;
-    else if (detail.data?.kind === picked.kind && detail.data.lat != null) {
-      focus = { lat: detail.data.lat, lon: detail.data.lon };
-    }
-  }
+  const { places, siblings, related, links, focus } = usePickedPlaces(data, picked, detail);
   // a point picked in the More details window: its details in the side panel, highlighted, the camera flying to it
   const openFromWindow = (kind, id) => {
     setMore(null);
@@ -878,75 +627,16 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
     <StatusPanel status={status} statusError={statusError} running={running} job={job} onUpdate={startUpdate}
       error={startError} />
   );
-  // A status picker in Filters: only the groups the map has (count above 0; all while the counts load), none when it
-  // has none. The ticks of the groups left out stay as they are, and every group shown ticked = every group ticked.
-  const statusPicker = (label, groups, byGroup, chosen, setChosen) => {
-    let shown = groups;
-    if (byGroup && Object.keys(byGroup).length) shown = groups.filter(([k]) => byGroup[k] > 0);
-    if (!shown.length) return null;
-    const keys = shown.map(([k]) => k);
-    const hidden = [...chosen].filter(k => !keys.includes(k));
-    const onTick = v => {
-      if (v.length === keys.length) setChosen(new Set(groups.map(([k]) => k)));
-      else setChosen(new Set([...v, ...hidden]));
-    };
-    return (
-      <TickPicker label={label} plural="Statuses" value={[...chosen].filter(k => keys.includes(k))} least={1}
-        onChange={onTick}
-        options={shown.map(([key, l]) => ({ value: key, label: l, count: byGroup?.[key] || 0 }))} />
-    );
-  };
-  const facilityPicker = statusPicker("Facility status", FACILITY_STATUS, counts.facility_status, facilityStatuses, setFacilityStatuses);
-  const pipelinePicker = statusPicker("Pipeline status", PIPELINE_STATUS, counts.pipeline_status, pipelineStatuses, setPipelineStatuses);
-  // The Filters panel: whose and where (operators, province, search), what is shown (layers, each one's statuses,
-// formation, field), then how
-  // to work with them (select, step through the filtered points, clear filters); stacked for the side panel
-  let changesNote = "No changes";
-  if (activeFilters) changesNote = `${activeFilters} changed`;
-  let defaultsStyle = { ...ui.chip };
-  if (!filtered) defaultsStyle = { ...ui.chip, ...s.off };  // nothing to put back: the button looks off
+  const onSearch = item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); };
+  const stepBusy = stepping.busy;
   const filtersPanel = (
-    <div style={s.stack}>
-      <div style={s.resetRow}>
-        <span style={ui.muted}>{changesNote}</span>
-        <button type="button" onClick={clearFilters} disabled={!filtered} style={defaultsStyle}>
-          <Icon as={RotateCcw} />Defaults</button>
-      </div>
-      <div style={s.field}><span style={ui.label}>Operators</span>
-        <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators} max={MAP_TARGETS}
-          colours={OPERATOR_COLOURS} province={mapProvince} /></div>
-      <label style={s.field}><span style={ui.label}>Province</span>
-        <select style={s.select} value={mapProvince || ""} aria-label="Province" onChange={e => setMapProvince(e.target.value || null)}>
-          {MAP_PROVINCES.filter(([code]) => provinceHasData(code)).map(([code, label]) => (
-            <option key={label} value={code || ""}>{label}</option>
-          ))}
-        </select></label>
-      {show.facilities && facilityPicker && <div style={s.field}><span style={ui.label}>Facilities</span>{facilityPicker}</div>}
-      {show.pipelines && pipelinePicker && <div style={s.field}><span style={ui.label}>Pipelines</span>{pipelinePicker}</div>}
-      {(!summary || summary.formations?.length > 0 || formation) && <div style={s.field}><span style={ui.label}>Formation</span>
-        <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} /></div>}
-      {(!summary || summary.fields?.length > 0 || field) && <div style={s.field}><span style={ui.label}>Field</span>
-        <FieldPicker fields={summary?.fields} value={field} onChange={setField} /></div>}
-      {show.wells && <div style={s.field}><span style={ui.label}>Rate · 12-mo</span>
-        <RateFilter rate={rateRange} onRate={setRateRange} top={top} onTop={setTop} perMonth={rate === "month"}
-          onUnit={setRate} /></div>}
-      {show.wells && <div style={s.field}><span style={ui.label}>Data</span>
-        <DataFilter value={dataKinds} onChange={setDataKinds} province={mapProvince} /></div>}
-      <div style={s.field}><span style={ui.label}>Search</span>
-        <SearchBox target={target} province={mapProvince} preset={demoSearch} onChoose={item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); }} /></div>
-      <div style={s.field}><span style={ui.label}>Select</span>
-        <div style={s.tools} role="group" aria-label="Select">
-          <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
-            style={styleIf(ui.chip, !drawing, ui.chipOn)}><Icon as={MousePointer2} />Click</button>
-          <button type="button" aria-pressed={drawing} onClick={() => setDrawing(true)}
-            style={styleIf(ui.chip, drawing, ui.chipOn)}><Icon as={Lasso} />Draw area</button>
-          {(selecting || drawing) && <button type="button" onClick={clear} style={ui.chip}><Icon as={X} />Clear</button>}
-        </div></div>
-      <div style={s.field}><span style={ui.label}>Step through</span>
-        <div style={s.tools} role="group" aria-label="Filters">
-          <StepThrough total={stepTotal} at={stepAt} noun={stepNoun} busy={stepping.busy} onStep={stepBy} />
-        </div></div>
-    </div>
+    <FiltersPanel {...{
+      activeFilters, filtered, clearFilters, targets, pickedTargets, pickOperators, mapProvince, setMapProvince,
+      provinceHasData, show, counts, facilityStatuses, setFacilityStatuses, pipelineStatuses, setPipelineStatuses,
+      summary, formation, setFormation, field, setField, rateRange, setRateRange, top, setTop, rate, setRate,
+      dataKinds, setDataKinds, target, demoSearch, onSearch, drawing, setDrawing, selecting, clear, stepTotal,
+      stepAt, stepNoun, stepBusy, stepBy
+    }} />
   );
   // a picked point's details: the side navbar's Details panel (a sheet on a phone), never opened by itself; with
   // nothing picked it asks for a point
@@ -1139,11 +829,5 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
 }
 
 const s = {
-  stack: { display: "flex", flexDirection: "column", gap: 12, padding: "12px 14px 16px" },
-  resetRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap",
-              paddingBottom: 10, borderBottom: `1px solid ${C.line}` },
-  off: { opacity: 0.45, cursor: "default" },
-  field: { display: "flex", flexDirection: "column", gap: 5, minWidth: 0 },
-  tools: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" },
-  select: { ...ui.input, width: "100%", padding: "6px 10px", cursor: "pointer" }
+  stack: { display: "flex", flexDirection: "column", gap: 12, padding: "12px 14px 16px" }
 };

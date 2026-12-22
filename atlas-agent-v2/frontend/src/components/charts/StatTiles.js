@@ -1,6 +1,6 @@
 import React from "react";
 import { C, FONT_DISPLAY, R } from "../../styles/theme";
-import { signedPct, changeColor, changeGlyph } from "./units";
+import { signedPct, changeColor, changeGlyph } from "../../utils/units";
 import Sparkline from "./Sparkline";
 
 // A view's KPIs as a row of tiles: a label, one figure and a line under it (sub, else the unit). A change tile shows its

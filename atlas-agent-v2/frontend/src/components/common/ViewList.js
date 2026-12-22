@@ -1,5 +1,5 @@
 import React, { useRef } from "react";
-import Sparkline from "./Sparkline";
+import Sparkline from "../charts/Sparkline";
 import { C, FONT_DISPLAY, R } from "../../styles/theme";
 
 // The Data overview's list of views (tabs): each with its headline figure, a line under it and, for a series, a small

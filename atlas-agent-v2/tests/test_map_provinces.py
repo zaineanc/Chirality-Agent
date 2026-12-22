@@ -7,6 +7,7 @@ import struct
 import zipfile
 import pandas as pd
 import pytest
+from backend.app.pages import map_details, map_pipelines, map_selection
 
 GAS_BOE = 35.3147 / 6
 OIL_BOE = 6.2898
@@ -183,37 +184,37 @@ def test_one_province_at_a_time(province_map):
     assert summary["extent"][1] > 50 and summary["extent"][3] < 51, "Alberta's wells only"
     assert set(summary["provinces"]) == {"AB", "SK"}
     assert province_map.search("sk one", province="AB") == []
-    s = province_map.selection([], [], [[(-180, -90), (180, -90), (180, 90), (-180, 90)]], province="SK")
+    s = map_selection.selection([], [], [[(-180, -90), (180, -90), (180, 90), (-180, 90)]], province="SK")
     assert s["totals"]["wells"] == 1 and s["totals"]["incidents_5y"] == 1
-    assert [f["properties"]["id"] for f in province_map.pipelines(province="AB")["features"]] == ["51822"]
+    assert [f["properties"]["id"] for f in map_pipelines.pipelines(province="AB")["features"]] == ["51822"]
 
 
 def test_alberta_well_detail_and_selection(province_map):
-    d = province_map.detail("well", "AB-0000001")
+    d = map_details.detail("well", "AB-0000001")
     assert (d["province"], d["licence"], d["operator_name"], d["formations"]) == ("AB", "0000001", "Alberta One", ["Cardium"])
     assert d["production"]["oil_m3"] == [31.0] and [f["id"] for f in d["facilities"]] == ["ABBT0000001"]
     assert [i["id"] for i in d["incidents_nearby"]] == ["aer:20250001"]
-    f = province_map.detail("facility", "ABBT0000001")
+    f = map_details.detail("facility", "ABBT0000001")
     assert [w["id"] for w in f["wells"]] == ["AB-0000001"], "the wells linked to it in Petrinex"
-    s = province_map.selection(wells=[], facilities=[], shapes=[ALBERTA])
+    s = map_selection.selection(wells=[], facilities=[], shapes=[ALBERTA])
     assert s["totals"]["wells"] == 2 and s["totals"]["boe_day_latest"] == round(31 * OIL_BOE / 31, 1)
     assert s["pipelines"] == [["Natural Gas", 1.2]], "Alberta gives no line type: its substance instead"
     assert s["totals"]["incidents_5y"] == 1
-    details = province_map.selection_details(wells=[], facilities=[], shapes=[ALBERTA])
+    details = map_selection.selection_details(wells=[], facilities=[], shapes=[ALBERTA])
     assert details["formations"] == [["Cardium", 1.0]]
-    assert province_map.detail("pipeline", "51822")["licence"] == "11130-1"
-    assert province_map.detail("incident", "sk:51832")["holder"] == "SK ONE CO"
+    assert map_details.detail("pipeline", "51822")["licence"] == "11130-1"
+    assert map_details.detail("incident", "sk:51832")["holder"] == "SK ONE CO"
 
 
 def test_saskatchewan_detail_search_and_pipelines(province_map):
-    d = province_map.detail("well", "SK-87514")
+    d = map_details.detail("well", "SK-87514")
     assert (d["name"], d["formations"], d["status"]) == ("SK ONE", ["Bakken"], "producing")
     assert [f["kind"] + ":" + f["id"] for f in province_map.search("sk one")] == ["well:SK-87514"]
     assert [f["label"] for f in province_map.search("0000002")] == ["Licence 0000002"], "an unnamed well by its licence"
-    lines = province_map.pipelines(bbox=[-103, 53, -102, 54])
+    lines = map_pipelines.pipelines(bbox=[-103, 53, -102, 54])
     assert [f["properties"]["id"] for f in lines["features"]] == ["SK PS 1"] and lines["partial"] is False
     assert lines["features"][0]["geometry"]["coordinates"] == [[[-102.6, 53.28], [-102.61, 53.29]]]
-    assert [f["properties"]["id"] for f in province_map.pipelines({"A001"})["features"]] == ["51822"]
+    assert [f["properties"]["id"] for f in map_pipelines.pipelines({"A001"})["features"]] == ["51822"]
 
 
 def test_formation_names():
@@ -240,6 +241,6 @@ def test_formation_filter(province_map):
     assert cardium["counts"]["wells"] == 1 and cardium["counts"]["statuses"] == {"producing": 1}
     w, s, e, n = cardium["extent"]
     assert abs(s - 50.75) < 0.01 and abs(n - 50.75) < 0.01, "framed on that formation's wells"
-    s = province_map.selection([], [], [ALBERTA], formation="Cardium")
+    s = map_selection.selection([], [], [ALBERTA], formation="Cardium")
     assert s["totals"]["wells"] == 1, "licence 0000002 has no formation"
     assert province_map.layers(province="AB", formation="Bakken")["counts"]["wells"] == 0

@@ -37,10 +37,10 @@ def test_benchmark_needs_an_account_and_keeps_members_to_their_own_operator(acco
     from fastapi.testclient import TestClient
     from backend.app import server
     from backend.app.pages import bc_benchmark
-    from backend.app.routes import data_pages
+    from backend.app.routes import benchmarks
     _write_real(accounts_dir)
     calls = []
-    monkeypatch.setattr(data_pages, "_target_codes", lambda target: (target, {"BC00001"}))
+    monkeypatch.setattr(benchmarks, "_target_codes", lambda target: (target, {"BC00001"}))
     monkeypatch.setattr(bc_benchmark, "benchmark", lambda *a, **k: calls.append(a) or {"ok": True})
     client = TestClient(server.app)
     url = "/data/bc-benchmark?target=Example%20Energy%20Ltd.&names=true"

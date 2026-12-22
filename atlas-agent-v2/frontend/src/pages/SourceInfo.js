@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import SourceRow from "../components/sources/SourceRow";
 import CoverageMatrix, { STATUS } from "../components/sources/CoverageMatrix";
-import CoverageNote from "../components/data/CoverageNote";
-import ViewList from "../components/data/ViewList";
+import CoverageNote from "../components/sources/CoverageNote";
+import ViewList from "../components/common/ViewList";
 import { UpdateHistory, UpdateSources } from "../components/updates/UpdatesPanel";
 import { SOURCES, NOT_COVERED, BRIEF } from "../constants/sources";
 import { C, FONT_DISPLAY, R, ui } from "../styles/theme";
