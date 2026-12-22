@@ -1,4 +1,4 @@
-"""All settings in one place. Secrets and per-machine choices come from atlas-agent-v1/.env (never committed;
+"""All settings in one place. Secrets and per-machine choices come from atlas-agent-v2/.env (never committed;
 copy .env.example to .env to start). Everything else is fixed here, so every machine runs the same way.
 
 Settings read from .env:
@@ -12,7 +12,7 @@ Updating data sources (menu option 3) needs none of them.
 import os
 from dotenv import load_dotenv
 
-# atlas-agent-v1/ (two folders above this file: backend/core/). All paths below hang off it, so the project works
+# atlas-agent-v2/ (two folders above this file: backend/core/). All paths below hang off it, so the project works
 # from any location and any working directory.
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

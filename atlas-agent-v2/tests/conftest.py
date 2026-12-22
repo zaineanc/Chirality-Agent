@@ -1,4 +1,4 @@
-"""Run from atlas-agent-v1/:  python -m pytest tests  (one file: python -m pytest tests/test_report.py)
+"""Run from atlas-agent-v2/:  python -m pytest tests  (one file: python -m pytest tests/test_report.py)
 
 Non-destructive tests: no email is sent, no OpenRouter request is made, and nothing under data/ or
 business_context/ is written (conftest.py fingerprints both).

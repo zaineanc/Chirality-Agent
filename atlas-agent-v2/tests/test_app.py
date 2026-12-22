@@ -445,18 +445,18 @@ def test_database_defaults_to_the_local_sqlite_file():
     from backend.db.connection import database_url, problems, LOCAL_SQLITE_URL, describe
     s = _db()
     assert s.type == "sqlite" and problems(s) == [] and database_url(s) == LOCAL_SQLITE_URL
-    assert describe(s).startswith("Local SQLite file") and LOCAL_SQLITE_URL.endswith("data/metafor.db")
+    assert describe(s).startswith("Local SQLite file") and LOCAL_SQLITE_URL.endswith("data/atlas.db")
     assert database_url(_db(DATABASE_URL="postgresql+psycopg://u:p@h/db")) == "postgresql+psycopg://u:p@h/db", \
         "DATABASE_URL overrides everything"
 
 
 def test_sql_server_connection_strings_are_encrypted_and_escaped():
     from backend.db.connection import odbc_connection_string
-    azure = odbc_connection_string(_db(DB_TYPE="azure_sql", DB_SERVER="atlas.database.windows.net", DB_NAME="metafor",
+    azure = odbc_connection_string(_db(DB_TYPE="azure_sql", DB_SERVER="atlas.database.windows.net", DB_NAME="atlas",
                                        DB_AUTH="sql", DB_USER="atlas_app", DB_PASSWORD="p;a}ss"))
     parts = azure.split(";")
     assert parts[0] == "Driver={ODBC Driver 18 for SQL Server}" and "Server=tcp:atlas.database.windows.net,1433" in parts
-    assert {"Encrypt=yes", "TrustServerCertificate=no", "UID=atlas_app", "Database=metafor"} <= set(parts)
+    assert {"Encrypt=yes", "TrustServerCertificate=no", "UID=atlas_app", "Database=atlas"} <= set(parts)
     assert azure.endswith("PWD={p;a}}ss}"), "a ; or } in a password is wrapped in braces, } doubled"
     mfa = odbc_connection_string(_db(DB_TYPE="azure_sql", DB_SERVER="a.database.windows.net", DB_PORT="1444",
                                      DB_NAME="m", DB_AUTH="entra_mfa", DB_USER="zaine@example.com"))

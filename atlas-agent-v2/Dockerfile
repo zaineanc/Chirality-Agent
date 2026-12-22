@@ -2,7 +2,7 @@
 # on port 8000, as menu 2 does. Data, secrets and the confidential business context are NOT in the image: data/ and
 # business_context/ are mounted volumes and the settings come from the environment (docker-compose.yml,
 # deploy/README.md).
-#   docker build -t atlas .        (from atlas-agent-v1/)
+#   docker build -t atlas .        (from atlas-agent-v2/)
 
 # ---- 1. the pages ----------------------------------------------------------------------------------------------------
 FROM node:22-bookworm-slim AS frontend

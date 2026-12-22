@@ -6,7 +6,7 @@ from sqlalchemy.engine import URL
 from ..core.config import DATA_DIR
 
 # Which database holds the structured data, chosen in .env (DB_TYPE). One module for every kind:
-#   sqlite     the local file data/metafor.db (the default: nothing to set)
+#   sqlite     the local file data/atlas.db (the default: nothing to set)
 #   sqlserver  SQL Server on a company server (the kind of database you open in SSMS)
 #   azure_sql  Azure SQL Database or Azure SQL Managed Instance
 # DATABASE_URL, if set, overrides all of it with a full SQLAlchemy URL.
@@ -14,7 +14,7 @@ from ..core.config import DATA_DIR
 # DB_TRUST_SERVER_CERTIFICATE=yes. Passwords and secrets come only from .env (never committed) and are never printed.
 # Check a connection without changing anything: menu option 6 (check_connection below).
 
-LOCAL_SQLITE_URL = "sqlite:///" + os.path.join(DATA_DIR, "metafor.db").replace("\\", "/")
+LOCAL_SQLITE_URL = "sqlite:///" + os.path.join(DATA_DIR, "atlas.db").replace("\\", "/")
 DEFAULT_DRIVER = "ODBC Driver 18 for SQL Server"
 DRIVER_DOWNLOAD = "https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server"
 TYPES = {"sqlite": "Local SQLite file", "sqlserver": "SQL Server", "azure_sql": "Azure SQL Database"}

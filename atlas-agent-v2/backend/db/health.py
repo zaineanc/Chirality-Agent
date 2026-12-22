@@ -56,7 +56,7 @@ def _integrity(conn, path):
     if rows == ["ok"]:
         return _check("integrity", "pass", "ok")
     return _check("integrity", "fail", f"{len(rows)} problem(s)",
-                  "; ".join(rows[:3]) + ". Restore data/metafor.db from a backup, or delete it and rebuild with menu 3.")
+                  "; ".join(rows[:3]) + ". Restore data/atlas.db from a backup, or delete it and rebuild with menu 3.")
 
 
 def _space(conn, path):

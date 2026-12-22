@@ -60,7 +60,7 @@ def start_app():
     minute), then starts the backend (no auto-reload), which serves the built pages and its own endpoints at one
     address, and opens it in the browser. Developer mode (live reload) is start_dev()."""
     if not os.path.isdir(os.path.join(FRONTEND, "node_modules")):
-        print("Frontend dependencies missing — run `npm install` in atlas-agent-v1/frontend first.")
+        print("Frontend dependencies missing — run `npm install` in atlas-agent-v2/frontend first.")
         return
     if _port_in_use(BACKEND_HOST, BACKEND_PORT):
         print(f"Port {BACKEND_PORT} is already in use: is Atlas already running? "
@@ -106,7 +106,7 @@ def startup_frontend_and_backend():
     never loads without it."""
     frontend_path = os.path.join(PROJECT_ROOT, "frontend")
     if not os.path.isdir(os.path.join(frontend_path, "node_modules")):
-        print("Frontend dependencies missing — run `npm install` in atlas-agent-v1/frontend first.")
+        print("Frontend dependencies missing — run `npm install` in atlas-agent-v2/frontend first.")
         return
     # Otherwise an already-running backend would answer the readiness check instead of the new one
     if _port_in_use(BACKEND_HOST, BACKEND_PORT):

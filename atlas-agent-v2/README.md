@@ -105,7 +105,7 @@ members (ratios never averaged). Monthly series per target: `target_monthly` and
 
 ## Storage
 
-- **SQLite** `data/metafor.db` (WAL), tables defined in `backend/db/` by layer.
+- **SQLite** `data/atlas.db` (WAL), tables defined in `backend/db/` by layer.
 - **Parquet** `data/lake/`: `well_production` and `facility_volumes`, one file per table × province × month, read with
   DuckDB. Only through `backend/db/volume_store.py`. `LAKE_DIR` moves the folder.
 - **Map cache** `data/cache/map.pkl` + `.npy`, built by the update.
@@ -142,7 +142,7 @@ the `DB_` lines to go back to SQLite.
 `python -m pytest tests` (one file per area; fixtures in `conftest.py`, made-up data in `helpers.py`). Tests never send
 email or write to `data/` / `business_context/` (they check), so never run them during an update.
 `test_real_*` tests read the real database and skip when it isn't built. Checks on a **copy** of the database
-(`DATABASE_URL=sqlite:///<copy>/metafor.db`, ports 3001 / 8001) fail two tests by design: the export-database test and
+(`DATABASE_URL=sqlite:///<copy>/atlas.db`, ports 3001 / 8001) fail two tests by design: the export-database test and
 `test_data_status_staleness`. Frontend: `CI=true npx react-scripts build` with no warnings.
 
 ## Layout

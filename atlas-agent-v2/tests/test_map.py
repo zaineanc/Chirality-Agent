@@ -579,7 +579,7 @@ def test_map_cache_kept_beside_its_database(tmp_path):
     import os
     from backend.app.pages import map_data
     from backend.core.config import DATA_DIR
-    copy = tmp_path / "copy" / "metafor.db"
+    copy = tmp_path / "copy" / "atlas.db"
     assert map_data._cache_file({}) == os.path.join(DATA_DIR, "cache", "map.pkl")
     assert map_data._cache_file({"DATABASE_URL": f"sqlite:///{copy.as_posix()}"}) \
         == os.path.join(str(copy.parent), "cache", "map.pkl")

@@ -3,7 +3,7 @@ import os
 import hashlib
 
 
-PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # atlas-agent-v1/
+PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # atlas-agent-v2/
 
 
 def _tree_fingerprint(*folders):

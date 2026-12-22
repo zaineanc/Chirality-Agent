@@ -134,7 +134,7 @@ def build_alert(items, run_label):
     subject = f"Atlas: {len(items)} failure(s) in {run_label} on {datetime.now():%Y-%m-%d} ({codes})"
     body = "\n".join([f"Atlas run: {run_label}", f"Machine: {socket.gethostname()}",
                       f"Finished: {datetime.now():%Y-%m-%d %H:%M}", ""] + summary_lines(items)
-                     + ["", "Error codes are listed in atlas-agent-v1/README.md (Error codes)."])
+                     + ["", "Error codes are listed in atlas-agent-v2/README.md (Error codes)."])
     return subject, body
 
 

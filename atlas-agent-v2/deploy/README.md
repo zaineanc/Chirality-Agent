@@ -26,7 +26,7 @@ replaces the password.
 
 ```bash
 git clone <the repo> /srv/atlas
-cd /srv/atlas/atlas-agent-v1
+cd /srv/atlas/atlas-agent-v2
 cp .env.example .env            # then fill it in: the email lines (error reports) and the web block at its end
 ```
 
@@ -36,7 +36,7 @@ cp .env.example .env            # then fill it in: the email lines (error report
   by a secure channel (never into the repo).
 - `data/`: either copy the current folder from the machine Atlas runs on now (~3.5 GB; stop Atlas there first), or
   build it on the server in step 4.
-- Put `data/` on the data disk (mount the disk at `/srv/atlas/atlas-agent-v1/data`, or link it there), and let the
+- Put `data/` on the data disk (mount the disk at `/srv/atlas/atlas-agent-v2/data`, or link it there), and let the
   container's user (uid 1000) write it: `sudo chown -R 1000:1000 data`.
 - Make the scripts runnable: `chmod +x deploy/*.sh`.
 
@@ -59,7 +59,7 @@ Open `https://<ATLAS_DOMAIN>`: the browser asks for the site password, then Atla
 Schedule `deploy/backup.sh` nightly with cron: an online copy of the database plus the volumes, uploads and raw files
 in one dated archive in `backups/` (the last 7 kept). **Copy `backups/` off the server** (e.g. `azcopy sync` to Azure
 Blob Storage in Canada East). Restore once to check it: stop Atlas, unpack an archive into `data/` (rename
-`metafor_backup.db` to `metafor.db`), start Atlas.
+`atlas_backup.db` to `atlas.db`), start Atlas.
 
 ## 6. Updating the code
 

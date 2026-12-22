@@ -31,7 +31,7 @@ Rankings, Transfers) split public from private. **Only `confirmed` rows count**;
 filter appear.
 
 To suggest rows: download TMX's listed issuers Excel by hand from tsx.com/mig (never automated), then run from
-`atlas-agent-v1/` `PYTHONPATH=. py -m backend.pipeline.step2_companies.public_companies_seed --issuers <file.xlsx>`. It
+`atlas-agent-v2/` `PYTHONPATH=. py -m backend.pipeline.step2_companies.public_companies_seed --issuers <file.xlsx>`. It
 appends exact name matches (TMX name = a company name in the data) as `suggested`, keyed by the group's main BA code;
 rows already in the file are kept. Check each against the issuer's listing and set `status`.
 
