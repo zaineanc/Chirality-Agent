@@ -1,7 +1,8 @@
-# Atlas on a web server: the app container and Caddy in front of it for HTTPS (a certificate from Let's Encrypt for
-# ATLAS_DOMAIN). Settings come from .env next to this file (the same file as for local use). See deploy/README.md.
-#   docker compose up -d --build                        # the tables in SQLite (data/atlas.db)
-#   docker compose --profile postgres up -d --build     # the tables in the postgres service (DB_TYPE=postgres in .env)
+# Atlas in Docker. Settings come from .env next to this file (the same file as for local use). See deploy/README.md.
+#   docker compose up -d --build                        # Atlas on 127.0.0.1:8000 only; `tailscale serve` shares it
+#   docker compose --profile postgres up -d --build     # + the tables in the postgres service (DB_TYPE=postgres)
+#   docker compose --profile public up -d --build       # + Caddy: a public address (ATLAS_DOMAIN) behind a password
+# Profiles combine: --profile postgres --profile public.
 services:
   atlas:
     build: .
@@ -10,8 +11,8 @@ services:
     volumes:
       - ./data:/app/data                                # database, Parquet volumes, raw files, caches, exports, uploads
       - ./business_context:/app/business_context:ro      # confidential: company profile, target list, demo accounts
-    expose:
-      - "8000"                                          # reached only through Caddy, never straight from the internet
+    ports:
+      - "127.0.0.1:8000:8000"                           # this machine only: Tailscale (or Caddy) is the way in
     depends_on:
       postgres:
         condition: service_healthy
@@ -37,18 +38,21 @@ services:
     shm_size: 256mb                                     # Docker's default 64 MB is too small for large sorts
     restart: unless-stopped
 
+  # A public address: HTTPS (Let's Encrypt for ATLAS_DOMAIN) and a password on the whole site. Off unless the public
+  # profile is on; not for AER / BCER data outside Chirality until they allow it and real sign-in exists.
   caddy:
     image: caddy:2-alpine
+    profiles: ["public"]
     depends_on:
       - atlas
     ports:
       - "80:80"
       - "443:443"
     environment:
-      ATLAS_DOMAIN: ${ATLAS_DOMAIN:?set ATLAS_DOMAIN in .env (the address Atlas is served at)}
-      # the site's password (deploy/README.md: never expose Atlas without it)
-      ATLAS_USER: ${ATLAS_USER:?set ATLAS_USER in .env}
-      ATLAS_PASSWORD_HASH: ${ATLAS_PASSWORD_HASH:?set ATLAS_PASSWORD_HASH in .env (caddy hash-password)}
+      # set all three in .env (deploy/README.md); Caddy refuses to start without the domain
+      ATLAS_DOMAIN: ${ATLAS_DOMAIN:-}
+      ATLAS_USER: ${ATLAS_USER:-}
+      ATLAS_PASSWORD_HASH: ${ATLAS_PASSWORD_HASH:-}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data                                # its certificates, kept across restarts

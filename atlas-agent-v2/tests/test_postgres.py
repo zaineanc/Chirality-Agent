@@ -18,18 +18,14 @@ def _source(tmp_path):
     """A SQLite database like Atlas's: a generated id, and a text column made as FLOAT by an older definition (as the
     real database's BC stage labels are), so SQLite stored the filed "1" as 1.0 and "2.5" as 2.5."""
     import sqlite3
+    from backend.db.connection import make_engine
     path = tmp_path / "source.db"
-    with sqlite3.connect(path) as raw:
+    with sqlite3.connect(path) as raw:  # as the file is before Atlas starts on it (get_engine would make the column text)
         raw.execute("CREATE TABLE company_links (id INTEGER PRIMARY KEY AUTOINCREMENT, source VARCHAR(50) NOT NULL, "
                     "published_name FLOAT NOT NULL, business_number VARCHAR(9), ba_code VARCHAR(10), method VARCHAR(30))")
-    engine = get_engine(f"sqlite:///{path.as_posix()}")
-    with engine.begin() as conn:
-        conn.execute(company_links.insert(), [
-            {"source": "petrinex", "published_name": "Alpha Energy Ltd.", "ba_code": "A1B2", "method": "name"},
-            {"source": "bcer", "published_name": "1", "ba_code": None, "method": "name"},
-            {"source": "bcer", "published_name": "2.5", "ba_code": None, "method": "name"},
-        ])
-    return engine
+        raw.executemany("INSERT INTO company_links (source, published_name, ba_code, method) VALUES (?, ?, ?, 'name')",
+                        [("petrinex", "Alpha Energy Ltd.", "A1B2"), ("bcer", "1", None), ("bcer", "2.5", None)])
+    return make_engine(f"sqlite:///{path.as_posix()}")
 
 
 def _rows(engine, table):

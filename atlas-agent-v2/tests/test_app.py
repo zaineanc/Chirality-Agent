@@ -407,7 +407,8 @@ def test_tables_made_without_keys_get_them_in_place(tmp_path, monkeypatch):
         pass
     with engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM well_licences")).scalar() == 3, "a failure changes nothing"
-        assert not conn.execute(text("SELECT name FROM sqlite_master WHERE name LIKE '%without_key%'")).all()
+        names = [r[0] for r in conn.execute(text("SELECT name FROM sqlite_master")).all()]
+        assert not [n for n in names if n.endswith("__old")], "no table left under its temporary name"
     monkeypatch.setattr(Table, "create", real_create)
     db._add_missing_keys(engine)
     with engine.connect() as conn:
@@ -418,6 +419,31 @@ def test_tables_made_without_keys_get_them_in_place(tmp_path, monkeypatch):
     db._add_missing_keys(engine)   # nothing left to do
     assert db.unique_rows(db.incidents, __import__("pandas").DataFrame(
         {"incident_number": ["1", "1", "2"], "ba_code": ["A", "B", "C"]})).ba_code.tolist() == ["B", "C"]
+
+
+def test_text_columns_made_as_numbers_become_text_in_place(tmp_path):
+    """A text column an older definition made FLOAT (the BC stage labels before rules_version 2) is rebuilt as text:
+    whole numbers SQLite turned into 1.0 back to "1", other values as they read; run again it does nothing."""
+    import sqlite3
+    from sqlalchemy import text
+    from backend import db
+    from backend.db.connection import make_engine
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as con:
+        con.execute("CREATE TABLE company_links (id INTEGER PRIMARY KEY AUTOINCREMENT, source VARCHAR(50) NOT NULL, "
+                    "published_name FLOAT NOT NULL, business_number VARCHAR(9), ba_code VARCHAR(10), method VARCHAR(30))")
+        con.executemany("INSERT INTO company_links (source, published_name, method) VALUES ('bcer', ?, 'name')",
+                        [("3",), ("2.5",), ("DFIT",)])
+    engine = make_engine(f"sqlite:///{path.as_posix()}")
+    db._fix_text_columns(engine)
+    with engine.connect() as conn:
+        types = {r[1]: r[2] for r in conn.execute(text("PRAGMA table_info(company_links)")).all()}
+        assert types["published_name"] == "VARCHAR(300)"
+        got = conn.execute(text("SELECT published_name, typeof(published_name) FROM company_links ORDER BY id")).all()
+        assert got == [("3", "text"), ("2.5", "text"), ("DFIT", "text")]
+    db._fix_text_columns(engine)   # nothing left to do
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM company_links")).scalar() == 3
 
 
 def test_sqlite_opens_in_wal_mode_and_statistics_are_kept(tmp_path):

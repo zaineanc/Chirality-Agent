@@ -14,7 +14,7 @@ This file sets Atlas up from a fresh clone and hands it over. More detail:
 | [`atlas-agent-v2/backend/pipeline/README.md`](atlas-agent-v2/backend/pipeline/README.md) | What an update does, step by step |
 | [`atlas-agent-v2/business_context/README.md`](atlas-agent-v2/business_context/README.md) | Company profile and target list |
 | [`atlas-agent-v2/reference/README.md`](atlas-agent-v2/reference/README.md) | The company-links review file |
-| [`atlas-agent-v2/deploy/README.md`](atlas-agent-v2/deploy/README.md) | Running Atlas on a server with Docker |
+| [`atlas-agent-v2/deploy/README.md`](atlas-agent-v2/deploy/README.md) | Running Atlas for the team: Docker, Tailscale for access from anywhere |
 | [`diagram.md`](diagram.md) | The data flow as a diagram |
 
 **With an AI coding agent** (e.g. Claude Code): ask it to follow sections 1–5 below. It should never send email,
@@ -52,7 +52,7 @@ cp .env.example .env        # never overwrite an existing .env
 ```
 
 Keep the sender and `ALERT_EMAIL` lines as given (the error report goes there); leave the database lines commented
-(local SQLite). Nothing else is needed to run Atlas locally; the web block at the end is for a server
+(local SQLite). Nothing else is needed to run Atlas locally; the web block at the end is for a later public address
 (`atlas-agent-v2/deploy/README.md`).
 
 ## 4. First data build

@@ -25,7 +25,8 @@ from .tables_summaries import (facility_transfers, well_transfers, transfer_pipe
 from .tables_housekeeping import (bronze_files, loads, quality_checks, update_runs, update_log, dead_letters,
                                   dead_letter_decisions, shared_rows)
 from .rows import data_columns, unique_rows
-from .migrate import ADDED_COLUMNS, _add_missing_columns, _add_missing_keys, _recreate_stale_empty_tables
+from .migrate import (ADDED_COLUMNS, _add_missing_columns, _add_missing_keys, _fix_text_columns,
+                      _recreate_stale_empty_tables)
 
 
 def optimize(engine=None):
@@ -59,4 +60,5 @@ def get_engine(url=None):
     _add_missing_columns(engine)
     _recreate_stale_empty_tables(engine)
     _add_missing_keys(engine)
+    _fix_text_columns(engine)
     return engine

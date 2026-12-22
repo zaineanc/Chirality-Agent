@@ -1,6 +1,7 @@
 # Bringing an existing database up to the table definitions without losing its rows: columns added after a
-# table was made (ADDED_COLUMNS) and primary keys declared later (2026-10-30). get_engine() runs both.
-from sqlalchemy import inspect, text
+# table was made (ADDED_COLUMNS), primary keys declared later (2026-10-30) and text columns an older definition made
+# numbers (2026-12-22). get_engine() runs them all.
+from sqlalchemy import String, Text, inspect, text
 from .metadata import metadata
 from .rows import data_columns
 
@@ -37,30 +38,71 @@ def _add_missing_keys(engine):
         if not wanted or stored == wanted:
             continue
         kept = [c["name"] for c in inspector.get_columns(table.name)]
-        columns = ", ".join(c for c in data_columns(table) if c in kept)
-        indexes = [i["name"] for i in inspector.get_indexes(table.name)]  # they move with the rename; names needed again
-        old = f"{table.name}__without_key"
-        with engine.connect() as conn:
-            # An explicit transaction: SQLite's driver would otherwise commit the RENAME at once (it only opens one at a
-            # data change), and a failure part-way would leave the table under its temporary name
-            conn.exec_driver_sql("BEGIN")
-            try:
-                conn.exec_driver_sql(f'ALTER TABLE "{table.name}" RENAME TO "{old}"')
-                for name in indexes:
-                    conn.exec_driver_sql(f'DROP INDEX IF EXISTS "{name}"')
-                table.create(conn)
-                before = conn.exec_driver_sql(f'SELECT COUNT(*) FROM "{old}"').scalar()
-                conn.exec_driver_sql(f'INSERT OR IGNORE INTO "{table.name}" ({columns}) SELECT {columns} FROM "{old}"')
-                after = conn.exec_driver_sql(f'SELECT COUNT(*) FROM "{table.name}"').scalar()
-                conn.exec_driver_sql(f'DROP TABLE "{old}"')
-                conn.exec_driver_sql("COMMIT")
-            except BaseException:
-                conn.exec_driver_sql("ROLLBACK")
-                raise
+        columns = [c for c in data_columns(table) if c in kept]
+        before, after = _rebuild(engine, inspector, table, columns, columns, "INSERT OR IGNORE")
         message = f"[db] {table.name}: primary key ({', '.join(wanted)}) added, {after:,} rows"
         if before != after:
             message += f", {before - after:,} repeated keys left out"
         print(message)
+
+
+NUMBER_TYPES = ("INT", "REAL", "FLOA", "DOUB", "NUM", "DEC")
+
+
+def _fix_text_columns(engine):
+    """A text column an older definition made a number (the BC stage labels were FLOAT before rules_version 2 kept them
+    as filed text; create_all never changes a table that exists) is rebuilt as text, in one transaction. SQLite stored
+    a filed "3" there as 3.0: whole numbers go back to "3", other values as they read. SQLite only (other databases
+    are created from the current definitions). Rerun the update to restore labels exactly as filed (e.g. "03")."""
+    if engine.dialect.name != "sqlite":
+        return
+    inspector = inspect(engine)
+    for table in metadata.sorted_tables:
+        if not inspector.has_table(table.name):
+            continue
+        stored = {c["name"]: str(c["type"]).upper() for c in inspector.get_columns(table.name)}
+        wrong = [c.name for c in table.columns if c.name in stored and isinstance(c.type, (String, Text))
+                 and any(k in stored[c.name] for k in NUMBER_TYPES)]
+        if not wrong:
+            continue
+        columns = [c.name for c in table.columns if c.name in stored]
+        values = []
+        for name in columns:
+            if name in wrong:
+                column = f'"{name}"'
+                values.append(f"CASE WHEN typeof({column}) = 'real' AND {column} = CAST({column} AS INTEGER) "
+                              f"THEN CAST(CAST({column} AS INTEGER) AS TEXT) ELSE {column} END")
+            else:
+                values.append(f'"{name}"')
+        _, after = _rebuild(engine, inspector, table, columns, values, "INSERT")
+        print(f"[db] {table.name}: {', '.join(wrong)} made text, {after:,} rows")
+
+
+def _rebuild(engine, inspector, table, columns, values, insert):
+    """Make `table` again from its current definition with its rows: renamed aside, created, rows copied (`values`, SQL
+    expressions in the order of `columns`, with `insert` = "INSERT" or "INSERT OR IGNORE"), the old one dropped, all in
+    one transaction. Returns (rows before, rows after)."""
+    indexes = [i["name"] for i in inspector.get_indexes(table.name)]  # they move with the rename; names needed again
+    old = f"{table.name}__old"
+    targets = ", ".join(f'"{c}"' for c in columns)
+    with engine.connect() as conn:
+        # An explicit transaction: SQLite's driver would otherwise commit the RENAME at once (it only opens one at a
+        # data change), and a failure part-way would leave the table under its temporary name
+        conn.exec_driver_sql("BEGIN")
+        try:
+            conn.exec_driver_sql(f'ALTER TABLE "{table.name}" RENAME TO "{old}"')
+            for name in indexes:
+                conn.exec_driver_sql(f'DROP INDEX IF EXISTS "{name}"')
+            table.create(conn)
+            before = conn.exec_driver_sql(f'SELECT COUNT(*) FROM "{old}"').scalar()
+            conn.exec_driver_sql(f'{insert} INTO "{table.name}" ({targets}) SELECT {", ".join(values)} FROM "{old}"')
+            after = conn.exec_driver_sql(f'SELECT COUNT(*) FROM "{table.name}"').scalar()
+            conn.exec_driver_sql(f'DROP TABLE "{old}"')
+            conn.exec_driver_sql("COMMIT")
+        except BaseException:
+            conn.exec_driver_sql("ROLLBACK")
+            raise
+    return before, after
 
 
 def _recreate_stale_empty_tables(engine):
