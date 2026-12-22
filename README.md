@@ -10,11 +10,11 @@ This file sets Atlas up from a fresh clone and hands it over. More detail:
 
 | File | Covers |
 |---|---|
-| [`atlas-agent-v1/README.md`](atlas-agent-v1/README.md) | Menu, pages, data, error codes, storage, tests, code style |
-| [`atlas-agent-v1/backend/pipeline/README.md`](atlas-agent-v1/backend/pipeline/README.md) | What an update does, step by step |
-| [`atlas-agent-v1/business_context/README.md`](atlas-agent-v1/business_context/README.md) | Company profile and target list |
-| [`atlas-agent-v1/reference/README.md`](atlas-agent-v1/reference/README.md) | The company-links review file |
-| [`atlas-agent-v1/deploy/README.md`](atlas-agent-v1/deploy/README.md) | Running Atlas on a server with Docker |
+| [`atlas-agent-v2/README.md`](atlas-agent-v2/README.md) | Menu, pages, data, error codes, storage, tests, code style |
+| [`atlas-agent-v2/backend/pipeline/README.md`](atlas-agent-v2/backend/pipeline/README.md) | What an update does, step by step |
+| [`atlas-agent-v2/business_context/README.md`](atlas-agent-v2/business_context/README.md) | Company profile and target list |
+| [`atlas-agent-v2/reference/README.md`](atlas-agent-v2/reference/README.md) | The company-links review file |
+| [`atlas-agent-v2/deploy/README.md`](atlas-agent-v2/deploy/README.md) | Running Atlas on a server with Docker |
 | [`diagram.md`](diagram.md) | The data flow as a diagram |
 
 **With an AI coding agent** (e.g. Claude Code): ask it to follow sections 1–5 below. It should never send email,
@@ -28,13 +28,13 @@ commit or change data sources during setup. (Agent instructions and working note
 - Not under a temp folder (`python -m venv` fails there on Windows).
 - Email (error reports only) uses the team sender already in `.env.example`.
 
-Not in the repo (git-ignored): `atlas-agent-v1/.env` (secrets), `business_context/target_operators.csv` and
+Not in the repo (git-ignored): `atlas-agent-v2/.env` (secrets), `business_context/target_operators.csv` and
 `demo_accounts.json` (**confidential**: get them from the project lead by a secure channel,
 or copy the `_example_*` files to try Atlas), and `data/` (built by the first update).
 
 ## 2. Install
 
-From `atlas-agent-v1/`:
+From `atlas-agent-v2/`:
 
 ```bash
 python -m venv .venv
@@ -53,7 +53,7 @@ cp .env.example .env        # never overwrite an existing .env
 
 Keep the sender and `ALERT_EMAIL` lines as given (the error report goes there); leave the database lines commented
 (local SQLite). Nothing else is needed to run Atlas locally; the web block at the end is for a server
-(`atlas-agent-v1/deploy/README.md`).
+(`atlas-agent-v2/deploy/README.md`).
 
 ## 4. First data build
 

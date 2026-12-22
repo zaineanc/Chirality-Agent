@@ -26,7 +26,7 @@ flowchart LR
 
     subgraph DISK["Stored on disk (data/)"]
         BR[("Raw downloads<br/><small>bronze/</small>")]
-        DB[("SQLite<br/><small>metafor.db</small>")]
+        DB[("SQLite<br/><small>atlas.db</small>")]
         LAKE[("Parquet<br/><small>lake/: per-well & per-facility volumes</small>")]
         DL[("Dead letters<br/><small>rows dropped or failing a check</small>")]
         SH[("Shared files<br/><small>shared/</small>")]

@@ -10,7 +10,7 @@ docs/history.md
 # new files.
 *.csv
 # the reviewed list of listed companies (public / private) is reference data the app reads: tracked like company_review.csv
-!atlas-agent-v1/reference/public_companies.csv
+!atlas-agent-v2/reference/public_companies.csv
 *.md
 !README.md
 
@@ -20,4 +20,4 @@ docs/history.md
 *.log
 
 # the demo video toolkit (kept on disk only, with its voice, takes and renders)
-atlas-agent-v1/tools/video/
+atlas-agent-v2/tools/video/
