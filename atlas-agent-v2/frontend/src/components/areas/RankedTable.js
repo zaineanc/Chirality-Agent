@@ -24,7 +24,7 @@ export function saveTable(file, columns, rows) {
   saveCsv(`${file}.csv`, [kept.map(c => c.csvLabel || c.label), ...rows.map(r => kept.map(c => c.csv(r)))]);
 }
 
-export default function RankedTable({ columns, rows, onRow, rowTitle, fill = true, step = STEP }) {
+export default function RankedTable({ columns, rows, onRow, rowTitle, fill = true, step = STEP, picked }) {
   const [sort, setSort] = useState(null);  // { key, dir }; null = the given order
   const [count, setCount] = useState(step);
   let shown = rows;
@@ -64,7 +64,7 @@ export default function RankedTable({ columns, rows, onRow, rowTitle, fill = tru
           </thead>
           <tbody>
             {shown.slice(0, count).map(r => (
-              <tr key={r.key} style={styleIf(s.row, !!onRow, s.rowLink)} onClick={() => onRow && onRow(r)}
+              <tr key={r.key} style={rowStyle(!!onRow, r.key === picked)} onClick={() => onRow && onRow(r)}
                 title={rowTitle && rowTitle(r)}>
                 <td style={s.tdRank}>{r.rank}</td>
                 {shownColumns.map(c => <td key={c.key} style={cellStyle(c)}>{c.render(r)}</td>)}
@@ -80,6 +80,13 @@ export default function RankedTable({ columns, rows, onRow, rowTitle, fill = tru
       </div>
     </div>
   );
+}
+
+// a row's look: a pointer when it opens something; raised when it is the picked one
+function rowStyle(link, isPicked) {
+  let style = styleIf(s.row, link, s.rowLink);
+  if (isPicked) style = { ...style, background: C.raised };
+  return style;
 }
 
 // the px a set of columns needs: the # column, each set width, NAME_MIN for the others

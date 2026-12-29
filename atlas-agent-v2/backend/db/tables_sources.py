@@ -593,3 +593,42 @@ bc_water_permits = Table(
     Column("latitude", Float),
     Column("longitude", Float),
 )
+
+# Silver: roads and water bodies for haul routes (pipeline/step1_sources/roads_and_water.py, 2026-12-29; Open
+# Government Licence - Canada). The National Road Network as a graph per province, and CanVec's permanent lakes and
+# rivers at 1:250,000 simplified to ~50 m.
+road_nodes = Table(
+    "road_nodes", metadata,
+    Column("province", String(2)),
+    Column("node", Integer),
+    Column("lat", Float),
+    Column("lon", Float),
+    PrimaryKeyConstraint("province", "node"),
+    sqlite_with_rowid=False,
+)
+
+road_edges = Table(
+    "road_edges", metadata,
+    Column("province", String(2)),
+    Column("edge", Integer),
+    Column("a", Integer),                                  # road_nodes.node at each end
+    Column("b", Integer),
+    Column("km", Float),                                   # along the road
+    Column("paved", String(1)),                            # Y / N
+    Column("road_class", String(30)),                      # Arterial, Collector, Local / Street, Resource / Recreation...
+    PrimaryKeyConstraint("province", "edge"),
+    sqlite_with_rowid=False,
+)
+
+water_bodies = Table(
+    "water_bodies", metadata,
+    Column("province", String(2)),
+    Column("feature_id", String(40)),
+    Column("kind", String(6)),                             # lake, river
+    Column("name", String(150)),
+    Column("size", Float),                                 # km² for a lake, km for a river
+    Column("lat", Float),                                  # a point on it
+    Column("lon", Float),
+    Column("geometry", Text),                              # JSON: [[[lon, lat], ...], ...] (outline or line, ~50 m)
+    PrimaryKeyConstraint("province", "feature_id"),
+)

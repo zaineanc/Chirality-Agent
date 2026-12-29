@@ -145,6 +145,34 @@ export const SOURCES = [
     files: [{ label: "Map service layer", url: "https://delivery.maps.gov.bc.ca/arcgis/rest/services/whse/bcgw_pub_whse_mineral_tenure/MapServer/4" }]
   },
   {
+    name: "National Road Network (NRN)",
+    short: "Roads",
+    feeds: ["water"],
+    regions: ["Alberta", "British Columbia", "Saskatchewan"],
+    provider: "Statistics Canada / Natural Resources Canada",
+    site: "https://open.canada.ca/data/en/dataset/3d282116-e556-400c-9306-ca1a3cada77f",
+    summary: "Every public road segment, as a graph of junctions.",
+    contains: ["Road segments: geometry, class, paved or not"],
+    usedFor: "Water page: road km from each frac well to its water sources and to the nearest known source; haul map",
+    updates: "GeoPackage per province, annually; downloaded once a year",
+    notes: "Lease roads mostly missing: a well joins at its nearest road in a straight line. Open Government Licence – Canada.",
+    files: [{ label: "Alberta GeoPackage", url: "https://geo.statcan.gc.ca/nrn_rrn/ab/nrn_rrn_ab_GPKG.zip" }]
+  },
+  {
+    name: "CanVec 1:250,000 hydro features",
+    short: "Lakes and rivers",
+    feeds: ["water"],
+    regions: ["Alberta", "British Columbia", "Saskatchewan"],
+    provider: "Natural Resources Canada",
+    site: "https://open.canada.ca/data/en/dataset/8ba2aa2a-7bb9-4448-b4d7-f164409fe056",
+    summary: "Permanent lakes and rivers.",
+    contains: ["Water bodies (lakes 0.01 km² and up) and watercourses: geometry, permanence"],
+    usedFor: "Water page: km from each frac well to the nearest lake and river; haul map",
+    updates: "Shapefiles per province; downloaded once a year",
+    notes: "No names in these files. Open Government Licence – Canada.",
+    files: [{ label: "Alberta hydro shapefiles", url: "https://ftp.maps.canada.ca/pub/nrcan_rncan/vector/canvec/shp/Hydro/canvec_250K_AB_Hydro_shp.zip" }]
+  },
+  {
     name: "Alberta P&NG public offerings and results",
     short: "Land sales (AB)",
     feeds: ["acquisitions"],

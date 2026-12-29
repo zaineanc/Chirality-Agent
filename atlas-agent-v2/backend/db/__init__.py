@@ -13,7 +13,7 @@ from .tables_sources import (ghgrp_emissions, ghgrp_sources, well_infrastructure
                              ab_release_locations, ab_pipelines, sk_well_locations, sk_incidents, sk_pipelines,
                              facility_operator_history, business_associates, federal_grants, aer_frac_disclosures,
                              bcer_frac_disclosures, frac_chemicals, land_sale_parcels,
-                             mineral_rights, ab_disposal_wells, bc_water_permits)
+                             mineral_rights, ab_disposal_wells, bc_water_permits, road_nodes, road_edges, water_bodies)
 from .tables_well_detail import (bc_frac_treatments, bc_perforations, bc_completion_events, bc_well_status_history,
                                  bc_zone_status_history, bc_aof_tests, bc_aof_rates, bc_pressure_surveys, bc_dsts,
                                  bc_pay_zones, bc_cores, bc_abandonment_plugs, bc_water_analyses, bc_gas_analyses,
@@ -21,7 +21,8 @@ from .tables_well_detail import (bc_frac_treatments, bc_perforations, bc_complet
 from .tables_companies import (company_links, companies, company_identifiers)
 from .tables_conformed import (incident_events, well_locations, facility_locations, pipeline_segments,
                                inactive_well_events, frac_water)
-from .tables_summaries import (facility_transfers, well_transfers, transfer_pipelines, operator_summary, operator_numbers, company_summary, target_monthly)
+from .tables_summaries import (facility_transfers, well_transfers, transfer_pipelines, operator_summary, operator_numbers, company_summary, target_monthly,
+                               water_routes)
 from .tables_housekeeping import (bronze_files, loads, quality_checks, update_runs, update_log, dead_letters,
                                   dead_letter_decisions, shared_rows)
 from .rows import data_columns, unique_rows

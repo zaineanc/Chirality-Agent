@@ -369,3 +369,4 @@ export const getLogos = () => call("/logos");
 // The Well Rankings page (backend routes/well_rankings.py)
 export const getWellRankings = (params = {}) => request(`/industry/well-rankings?${query(params)}`);
 export const getIndustryWater = (params = {}) => request(`/industry/water?${query(params)}`);
+export const getWaterRoute = (params = {}) => request(`/industry/water/route?${query(params)}`);

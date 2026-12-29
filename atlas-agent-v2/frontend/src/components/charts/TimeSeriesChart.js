@@ -18,7 +18,11 @@ const END_ROOM = 58;                        // right margin for the latest value
 const END_GAP = 14;                         // end labels at least this far apart vertically
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-export const monthLabel = m => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+// A month ("2026-03" → "Mar 2026"); a year ("2026", yearly charts) stays as it is
+export const monthLabel = m => {
+  if (m.length === 4) return m;
+  return `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+};
 
 // An axis label precise enough for the tick step (13.5M and 14M, not 14M twice)
 export const tickLabel = (v, step) => {
@@ -40,8 +44,13 @@ export const niceStep = (span, ticks = 4) => {
 };
 
 // Which months get an x-axis label, given the room: every month, every 2/3/6, or each January (then just the year)
+// Yearly charts pass years ("2026"): each year, or every 2nd / 5th when they don't fit, labelled by the year.
 export function monthTicks(months, innerW) {
   const room = Math.max(1, Math.floor(innerW / 64));  // ~64px per "Jan 2026" label
+  if (months.length && months[0].length === 4) {
+    const step = [1, 2, 5, 10].find(s => Math.ceil(months.length / s) <= room) || 10;
+    return { ticks: months.map((m, i) => ({ i, m, month: 1 })).filter(x => x.i % step === 0), yearsOnly: true };
+  }
   const every = [1, 2, 3, 6, 12].find(s => Math.ceil(months.length / s) <= room) || 12;
   // Months counted from January: every 12th is each January
   const ticks = months.map((m, i) => ({ i, m, month: Number(m.slice(5, 7)) }))

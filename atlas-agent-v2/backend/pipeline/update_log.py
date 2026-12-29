@@ -42,6 +42,8 @@ SOURCES = [
     ("ab_rights", "Alberta mineral rights", 70),
     ("sk_rights", "Saskatchewan mineral rights", 60),
     ("bc_rights", "BC mineral rights", 35),
+    ("nrn_roads", "National Road Network", 400),
+    ("canvec_hydro", "CanVec lakes and rivers", 400),
 ]
 LABELS = {key: label for key, label, _ in SOURCES}
 # The update's later steps, as their log lines and failures name them

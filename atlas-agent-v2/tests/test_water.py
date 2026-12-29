@@ -142,12 +142,12 @@ def test_water_route_serves_the_page(monkeypatch):
     from backend.app.pages import water
     seen = []
 
-    def fake(province=None):
-        seen.append(province)
+    def fake(province=None, operator=None):
+        seen.append((province, operator))
         return {"provinces": ["AB"], "province": province, "mix": [], "figures": None}
     monkeypatch.setattr(water, "water", fake)
-    data = TestClient(server.app).get("/industry/water?province=AB").json()
-    assert data["province"] == "AB" and seen == ["AB"]
+    data = TestClient(server.app).get("/industry/water?province=AB&operator=Acme").json()
+    assert data["province"] == "AB" and seen == [("AB", "Acme")]
 
 
 def test_years_and_source_shares_are_computed_for_the_page():
@@ -261,3 +261,236 @@ def test_disposal_wells_by_holder_and_the_nearest_to_each_job():
     assert out["rows"][0]["class_ii"] == 2 and out["rows"][0]["class_i"] == 1
     assert out["nearest_km"] == pytest.approx(11.1, abs=0.2), "both AB jobs sit ~11 km from one; BC jobs aren't counted"
     assert out["placed"] == 2
+
+
+# ── roads, water bodies and routes (step1_sources/roads_and_water.py, step4_summaries/water_routes.py) ─────────
+
+def _square_roads():
+    """Four nodes on a ~11 km square (0.1° of latitude a side, longitude scaled): 0-1-2-3 and back to 0, no diagonal."""
+    from backend.pipeline.step4_summaries.water_routes import Roads
+    nodes = pd.DataFrame({"node": [0, 1, 2, 3], "lat": [55.0, 55.1, 55.1, 55.0], "lon": [-118.0, -118.0, -117.83, -117.83]})
+    edges = pd.DataFrame({"a": [0, 1, 2], "b": [1, 2, 3], "km": [11.0, 11.0, 11.0]})
+    return Roads(nodes, edges)
+
+
+def test_road_distance_follows_the_roads_and_adds_the_walk_to_them():
+    from backend.pipeline.step4_summaries.water_routes import pair_km
+    roads = _square_roads()
+    km = pair_km(roads, [55.0], [-118.0], [55.0], [-117.83])
+    assert km[0] == pytest.approx(33.0, abs=0.01), "0 → 3 has no direct road: round the three sides"
+    near = pair_km(roads, [55.0], [-118.01], [55.1], [-118.0])
+    assert near[0] == pytest.approx(11.0 + 0.64, abs=0.05), "a well 640 m off the road walks to it"
+
+
+def test_nearest_source_by_road_and_its_route():
+    from backend.pipeline.step4_summaries.water_routes import nearest_by_road, route
+    roads = _square_roads()
+    km, which = nearest_by_road(roads, [55.1, 55.0], [-117.83, -117.83], [55.0, 55.1], [-118.0, -118.0])
+    assert list(which) == [0, 0] and km[1] == pytest.approx(11.0, abs=0.01), "node 2 is one road away from node 1"
+    assert km[0] == pytest.approx(22.0, abs=0.01)
+    line = route(roads, 55.0, -118.0, 55.1, -117.83)
+    assert [p[1] for p in line[1:-1]] == [55.0, 55.1, 55.1], "the nodes passed, in order"
+
+
+def test_places_far_from_any_road_are_left_out():
+    import numpy as np
+    from backend.pipeline.step4_summaries.water_routes import nearest_by_road, pair_km
+    roads = _square_roads()
+    far = pair_km(roads, [55.0], [-118.0], [55.0], [-124.3])
+    assert np.isnan(far[0]), "a source filed ~400 km outside the road network has no road distance"
+    km, which = nearest_by_road(roads, [55.0, 55.1], [-124.3, -117.83], [55.0, 58.0], [-118.0, -118.0])
+    assert list(which) == [1, -1], "the far source is never the nearest; a well far from the roads gets none"
+    assert km[0] == pytest.approx(22.0, abs=0.01) and np.isnan(km[1])
+
+
+def _shapefile(parts_list):
+    """A polyline shapefile's bytes (type 3) with the given records, each a list of parts [[x, y], ...]."""
+    import struct
+    records = b""
+    for n, parts in enumerate(parts_list, 1):
+        points = [p for part in parts for p in part]
+        starts, at = [], 0
+        for part in parts:
+            starts.append(at)
+            at += len(part)
+        body = struct.pack("<i4d2i", 3, 0, 0, 0, 0, len(parts), len(points))
+        body += struct.pack(f"<{len(starts)}i", *starts) + b"".join(struct.pack("<2d", *p) for p in points)
+        records += struct.pack(">2i", n, len(body) // 2) + body
+    return b"\0" * 100 + records
+
+
+def _dbf(fields, rows):
+    """A dBASE table's bytes with text fields {name: width}."""
+    import struct
+    size = 1 + sum(fields.values())
+    head = struct.pack("<4xIHH20x", len(rows), 32 + 32 * len(fields) + 1, size)
+    for name, width in fields.items():
+        head += name.encode().ljust(11, b"\0") + b"C" + b"\0" * 4 + bytes([width]) + b"\0" * 15
+    head += b"\r"
+    body = b"".join(b" " + b"".join(str(r[f]).encode().ljust(w) for f, w in fields.items()) for r in rows)
+    return head + body
+
+
+def test_shapefile_and_dbf_readers():
+    from backend.pipeline.step1_sources.roads_and_water import read_dbf, read_shapes
+    shapes = read_shapes(_shapefile([[[(0, 0), (1, 1)]], [[(2, 2), (3, 3)], [(4, 4), (5, 5), (6, 6)]]]))
+    assert len(shapes) == 2 and len(shapes[1]) == 2 and shapes[1][1].tolist() == [[4, 4], [5, 5], [6, 6]]
+    table = read_dbf(_dbf({"feature_id": 6, "perm_en": 10}, [{"feature_id": "a1", "perm_en": "Permanent"},
+                                                              {"feature_id": "b2", "perm_en": "Intermitt"}]), ["perm_en"])
+    assert table == {"perm_en": ["Permanent", "Intermitt"]}
+
+
+def test_permanent_rivers_kept_with_their_length():
+    import io
+    import zipfile
+    from backend.pipeline.step1_sources.roads_and_water import water_layers
+    fields = {"feature_id": 6, "perm_en": 12, "name_en": 8, "namelk1en": 4, "namerv1en": 4, "name_1_en": 4}
+    blank = {"name_en": "", "namelk1en": "", "namerv1en": "", "name_1_en": ""}
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("h/waterbody_2.shp", _shapefile([]))
+        z.writestr("h/waterbody_2.dbf", _dbf(fields, []))
+        z.writestr("h/watercourse_1.shp", _shapefile([[[(-118.0, 55.0), (-118.0, 55.1)]], [[(-118.0, 55.0), (-118.0, 55.2)]]]))
+        z.writestr("h/watercourse_1.dbf", _dbf(fields, [{**blank, "feature_id": "r1", "perm_en": "Permanent", "name_en": "Smoky"},
+                                                        {**blank, "feature_id": "r2", "perm_en": "Intermittent"}]))
+    rows = water_layers(out.getvalue(), "AB")
+    assert rows.feature_id.tolist() == ["r1"], "an intermittent creek is no source"
+    assert rows.name[0] == "Smoky" and rows["size"][0] == pytest.approx(11.12, abs=0.05) and rows.kind[0] == "river"
+
+
+def test_road_graph_from_a_geopackage():
+    import io
+    import sqlite3
+    import struct
+    import zipfile
+    import shapely
+    from backend.pipeline.step1_sources.roads_and_water import road_graph
+    lines = [shapely.LineString([(-118.0, 55.0), (-118.0, 55.05), (-118.0, 55.1)]),
+             shapely.LineString([(-118.0, 55.1), (-117.9, 55.1)]),
+             shapely.LineString([(-117.9, 55.1), (-117.8, 55.1)])]
+    classes = ["Local / Street", "Resource / Recreation", "Rapid Transit"]
+
+    def blob(line):  # GeoPackage header without an envelope (flags: little-endian, no envelope), then WKB
+        return b"GP\x00\x01" + struct.pack("<i", 4617) + shapely.to_wkb(line)
+    path = io.BytesIO()
+    import tempfile, os
+    handle, name = tempfile.mkstemp(suffix=".gpkg")
+    os.close(handle)
+    conn = sqlite3.connect(name)
+    conn.execute("CREATE TABLE gpkg_contents (table_name TEXT)")
+    conn.execute("INSERT INTO gpkg_contents VALUES ('NRN_AB_17_0_ROADSEG')")
+    conn.execute('CREATE TABLE "NRN_AB_17_0_ROADSEG" (geom BLOB, ROADCLASS TEXT, PAVSTATUS TEXT)')
+    conn.executemany('INSERT INTO "NRN_AB_17_0_ROADSEG" VALUES (?, ?, ?)',
+                     [(blob(l), c, "Paved") for l, c in zip(lines, classes)])
+    conn.commit()
+    conn.close()
+    with zipfile.ZipFile(path, "w") as z:
+        z.write(name, "NRN/NRN_AB_17_0_GPKG_en.gpkg")
+    os.remove(name)
+    nodes, edges = road_graph(path.getvalue(), "AB")
+    assert len(edges) == 2, "rapid transit is no truck road"
+    assert len(nodes) == 3, "the shared end (55.1, -118.0) is one node"
+    assert edges.km.tolist()[0] == pytest.approx(11.12, abs=0.05) and edges.paved.tolist() == ["Y", "Y"]
+
+
+# ── water routes (step4_summaries/water_routes.py) and the rankings (app/pages/water_wells.py) ──────────────────
+
+def test_water_routes_built_from_roads_sources_and_water_bodies(temp_pipeline):
+    import json
+    from backend import db
+    from backend.pipeline.step4_summaries.water_routes import build_water_routes
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(db.road_nodes), [{"province": "AB", "node": n, "lat": la, "lon": lo} for n, la, lo in
+                                             [(0, 55.0, -118.0), (1, 55.1, -118.0), (2, 55.1, -117.83)]])
+        conn.execute(insert(db.road_edges), [{"province": "AB", "edge": 0, "a": 0, "b": 1, "km": 11.0, "paved": "N"},
+                                             {"province": "AB", "edge": 1, "a": 1, "b": 2, "km": 11.0, "paved": "N"}])
+        conn.execute(insert(db.water_bodies), [{"province": "AB", "feature_id": "l1", "kind": "lake", "size": 2.5,
+                                                "lat": 55.0, "lon": -117.9,
+                                                "geometry": json.dumps([[[-117.9, 55.0], [-117.9, 55.01]]])}])
+        conn.execute(insert(db.well_locations), [{"province": "AB", "licence_number": "0000001", "latitude": 55.0,
+                                                  "longitude": -118.0}])
+        put(conn, db.frac_water, [
+            {"province": "AB", "source_id": "a|1", "licence": "0000001", "date": "2025-01-10", "operator_ba": "T001",
+             "kind": "fresh_surface", "water_m3": 3000.0, "latitude": 55.1, "longitude": -117.83, "haul_km": 14.5},
+            {"province": "AB", "source_id": "a|2", "licence": "0000001", "date": "2025-01-12", "operator_ba": "T001",
+             "kind": "reused", "water_m3": 1000.0}])
+    assert build_water_routes(temp_pipeline) == 1
+    r = pd.read_sql(db.water_routes.select(), temp_pipeline).iloc[0]
+    assert (r.licence, r.operator_ba, r.jobs, r.water_m3) == ("0000001", "T001", 1, 4000.0), "two filings, one job"
+    assert r.road_km == pytest.approx(22.0, abs=0.01) and r.routed_m3 == 3000.0, "only the placed source is routed"
+    assert r.best_kind == "source" and r.best_road_km == pytest.approx(22.0, abs=0.01), "its own source is the nearest"
+    assert r.lake_km == pytest.approx(6.4, abs=0.1) and r.lake_km2 == 2.5 and pd.isna(r.river_km)
+
+
+def _wells_frame():
+    """Recent wells of three groups: A uses little water for its boe, C much; B has too few wells to rank."""
+    rows = []
+    for i in range(6):
+        rows.append({"operator": "A", "water_m3": 10000.0 + i, "boe_12": 50000.0, "road_km": 5.0, "excess_km": 0.0})
+        rows.append({"operator": "C", "water_m3": 40000.0 + i, "boe_12": 40000.0, "road_km": 30.0, "excess_km": 20.0})
+    rows += [{"operator": "B", "water_m3": 20000.0, "boe_12": 1000.0, "road_km": 10.0, "excess_km": 1.0}] * 2
+    w = pd.DataFrame(rows).assign(province="AB", year="2025", last_date="2025-05-01", best_road_km=3.0, lake_km=2.0,
+                                  jobs=1, straight_km=4.0, lake_km2=1.0, river_km=1.0, formation=None,
+                                  m3_per_stage=None, best_label="x", pctl_water=50.0, pctl_boe=50.0, pctl_haul=50.0)
+    w["routed_m3"] = w.water_m3
+    w["boe_per_m3"] = w.boe_12 / w.water_m3
+    w["licence"] = [f"{i:07d}" for i in range(len(w))]
+    w["id"] = "AB-" + w.licence
+    return w
+
+
+def test_operators_ranked_with_percentiles_among_groups_of_five_or_more_wells():
+    from backend.app.pages.water_wells import operators
+    ranked = {r["name"]: r for r in operators(_wells_frame())}
+    assert set(ranked) == {"A", "C"}, "B's two wells are too few to rank"
+    assert list(ranked) == ["C", "A"], "most water first"
+    a, c = ranked["A"], ranked["C"]
+    assert a["wells"] == 6 and a["m3_per_well"] == 10002.0 and a["boe_per_m3"] == 5.0
+    assert (a["pctl_m3_per_well"], c["pctl_m3_per_well"]) == (50.0, 100.0)
+    assert (a["pctl_boe_per_m3"], c["pctl_boe_per_m3"]) == (100.0, 50.0)
+    assert c["m3_km"] == pytest.approx(sum(30.0 * (40000 + i) for i in range(6)))
+
+
+def test_one_group_against_its_peers_and_its_wells_only():
+    from backend.app.pages.water_wells import operator, operators, wells
+    w = _wells_frame()
+    view = operator(w, "A", operators(w))
+    assert view["figures"]["name"] == "A" and view["by_year"][0]["peer_m3_per_well"] == pytest.approx(40002.0), "the others' median"
+    assert {p["group"] for p in view["scatter"]} == {"own", "peer"}
+    assert sum(p["group"] == "own" for p in view["scatter"]) == 6
+    rows = wells(w, "A")
+    assert len(rows) == 6 and {r["operator"] for r in rows} == {"A"} and rows[0]["water_m3"] == 10005.0
+    assert operator(w, "Nobody", []) is None
+
+
+def test_first_twelve_producing_months_from_the_map_cache(monkeypatch):
+    import numpy as np
+    from backend.app.pages import map_data, water_wells
+    months = [f"2024-{m:02d}" for m in range(1, 13)] + [f"2025-{m:02d}" for m in range(1, 13)]
+    matrix = np.zeros((3, 24), dtype=np.float32)
+    matrix[0, 2:] = 10.0        # first production in March 2024: 12 months by Feb 2025
+    matrix[1, 20:] = 10.0       # first in September 2025: too new
+    matrix[2, 0:14] = 1.0
+    wells = pd.DataFrame({"province": ["AB", "AB", "BC"], "licence_number": ["1", "2", "100"], "prow": [0, 1, 2]})
+    monkeypatch.setattr(map_data, "_data", lambda report=None: {"wells": wells, "matrix": matrix, "months": months})
+    out = water_wells._first_months({"AB|0000001", "AB|0000002", "BC|00100"}).set_index("licence")
+    assert list(out.index) == ["0000001", "00100"], "a well with fewer than 12 months since its first is left out"
+    assert out.loc["0000001", "boe_12"] == 120.0 and out.loc["0000001", "first_month"] == "2024-03"
+    assert out.loc["00100", "boe_12"] == 12.0
+
+
+def test_first_months_count_only_for_a_new_well_fracked_once():
+    from backend.app.pages.water_wells import new_well_boe
+    w = pd.DataFrame({"last_date": ["2025-06-01", "2025-06-01", "2025-06-01"], "jobs": [1, 1, 2],
+                      "first_month": ["2025-03", "2010-01", "2025-03"], "boe_12": [100.0, 100.0, 100.0]})
+    assert new_well_boe(w).tolist()[0] == 100.0
+    assert pd.isna(new_well_boe(w)[1]), "producing for years before the frac: a refrac, not its first months"
+    assert pd.isna(new_well_boe(w)[2]), "two jobs: the water isn't all for the first months"
+
+
+def test_recycled_water_at_another_well_is_no_source_for_others():
+    from backend.pipeline.step4_summaries.water_routes import _ab_candidates
+    fw = pd.DataFrame({"province": "AB", "date": ["2025-01-01", "2025-02-01"], "kind": ["reused", "fresh_surface"],
+                       "latitude": [55.0, 55.5], "longitude": [-118.0, -118.5], "water_m3": [900.0, 100.0],
+                       "supplier": [None, "AQUA"], "source_type": ["Recycled Fracturing Water", "Surface Water - River"]})
+    assert _ab_candidates(fw).label.tolist() == ["AQUA"]

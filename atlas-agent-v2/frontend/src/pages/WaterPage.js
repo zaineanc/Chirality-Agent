@@ -12,7 +12,11 @@ import { compact, whole } from "../utils/units";
 import useMediaQuery from "../hooks/useMediaQuery";
 import useRemembered from "../hooks/useRemembered";
 import { getIndustryWater } from "../api/client";
-import { C, ui, styleIf } from "../styles/theme";
+import { C, ui, styleIf, R } from "../styles/theme";
+import Fill from "../components/common/Fill";
+import ScatterChart from "../components/charts/ScatterChart";
+import TimeSeriesChart from "../components/charts/TimeSeriesChart";
+import RouteMap from "../components/water/RouteMap";
 
 // Water: frac water by source, haul, reuse and efficiency, operators completing near each other, produced water near
 // new completions and water moved between facilities (GET /industry/water; design
@@ -26,8 +30,8 @@ const KINDS = { fresh_surface: "Surface", fresh_ground: "Groundwater", central: 
 const FACILITY_TYPES = { IF: "Injection / disposal", BT: "Battery", GS: "Gathering", GP: "Gas plant", WS: "Water source",
                          PL: "Pipeline", TM: "Terminal", CT: "Custom treating", hidden: "Not shown" };
 
-const PAGES = [["sources", "Sources"], ["efficiency", "Efficiency"], ["sharing", "Sharing"], ["permits", "Permits"],
-               ["movements", "Movements"]];
+const PAGES = [["operators", "Operators"], ["wells", "Wells"], ["peers", "Peers"], ["sources", "Sources"],
+               ["efficiency", "Efficiency"], ["sharing", "Sharing"], ["permits", "Permits"], ["movements", "Movements"]];
 
 function kindLabel(kind) {
   return KINDS[kind] || kind;
@@ -46,6 +50,9 @@ const one = v => v.toFixed(1);
 // The pages with something to show (no data, no option)
 function pagesOf(data) {
   const has = {
+    operators: data.ranking.length > 0,
+    wells: data.wells.length > 0,
+    peers: Boolean(data.operator),
     sources: data.sources.length > 0 || data.operators.length > 0,
     efficiency: Boolean(data.efficiency?.by_year?.length),
     sharing: Boolean(data.sharing?.rows?.length || data.suppliers.length || data.nearby?.rows?.length),
@@ -59,7 +66,9 @@ export default function WaterPage({ status, dataVersion }) {
   const phone = useMediaQuery(PHONE);
   const wide = !phone;
   const [province, setProvince] = useRemembered("atlas.water.province", "All");
-  const [savedPage, setPage] = useRemembered("atlas.water.page", "sources");
+  const [savedPage, setPage] = useRemembered("atlas.water.page", "operators");
+  const [operator, setOperator] = useRemembered("atlas.water.operator", "");
+  const [names, setNames] = useState([]);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [provinces, setProvinces] = useState(null);
@@ -71,15 +80,22 @@ export default function WaterPage({ status, dataVersion }) {
     setError(null);
     const params = {};
     if (shownProvince !== "All") params.province = shownProvince;
+    if (operator) params.operator = operator;
     getIndustryWater(params)
       .then(d => {
         if (!live) return;
         setData(d);
         setProvinces(d.provinces);
+        setNames(d.ranking.map(r => r.name).sort());
       })
       .catch(e => { if (live) setError(e.message); });
     return () => { live = false; };
-  }, [shownProvince, dataVersion]);
+  }, [shownProvince, operator, dataVersion]);
+
+  const pick = name => {
+    setOperator(name);
+    setPage("peers");
+  };
 
   if (!status) return <div style={ui.page}><div style={ui.muted}>Loading…</div></div>;
 
@@ -95,7 +111,7 @@ export default function WaterPage({ status, dataVersion }) {
   let content = <div style={ui.muted}>Loading…</div>;
   if (error) content = <div style={ui.alert}>{error}</div>;
   else if (data && !pages.length) content = <div style={ui.muted}>No frac water filed.</div>;
-  else if (data) content = <Board data={data} page={page} wide={wide} province={shownProvince} />;
+  else if (data) content = <Board data={data} page={page} wide={wide} province={shownProvince} onOperator={pick} />;
 
   let sub;
   if (data?.figures) sub = `to ${data.figures.end}`;
@@ -105,6 +121,7 @@ export default function WaterPage({ status, dataVersion }) {
         {provinceOptions.length > 1 && (
           <Chips label="Province" options={provinceOptions} value={shownProvince} onChange={setProvince} />
         )}
+        {names.length > 0 && <OperatorPicker names={names} value={operator} onChange={setOperator} />}
         {pages.length > 1 && <Chips compact label="Page" options={pages} value={page} onChange={setPage} />}
         <InfoTip label="About water">
           Frac water as filed: AER disclosures and water sources (AB), BCER frac treatments (BC; the saline / non-saline
@@ -113,7 +130,12 @@ export default function WaterPage({ status, dataVersion }) {
           operators' jobs within 5 km and 30 days. Nearby: produced water within 10 km in the last 12 months.
           Permits: BC short-term water use permits in force, against the BC frac water filed (other supply: saline
           wells, licences, reuse). Movements: Petrinex deliveries (each counted once, by its deliverer). Disposal: AER
-          active disposal wells by Directive 051 class.
+          active disposal wells by Directive 051 class. Operators: company groups with 5+ wells completed in the last 3
+          years; Pctl = share of the groups at or below. Wells: Pctl among the province's wells completed the same
+          year. Road: NRN road km to the filed sources, by m³ (AB), plus the straight walk to the nearest road.
+          Nearest: road km to the closest point any job drew from in the last 5 years (AB) or a BC water use permit;
+          not necessarily open to the operator. Excess = Road − Nearest. boe 12-mo: the first 12 producing months of a
+          new well fracked once. Lake / river: CanVec permanent water bodies, straight line.
         </InfoTip>
       </PageHeader>
       {content}
@@ -121,18 +143,22 @@ export default function WaterPage({ status, dataVersion }) {
   );
 }
 
-function Board({ data, page, wide, province }) {
+function Board({ data, page, wide, province, onOperator }) {
   const f = data.figures;
-  const tiles = [];
-  if (f) {
+  let tiles = [];
+  if (data.operator?.figures) tiles = operatorTiles(data.operator.figures);
+  else if (f) {
     tiles.push({ key: "water", label: "Water", value: compact(f.water_m3), sub: "m³, 12 mo" });
     tiles.push({ key: "jobs", label: "Jobs", value: whole(f.jobs), sub: "12 mo" });
     if (f.reused_pct !== null) tiles.push({ key: "reused", label: "Reused", value: pct(f.reused_pct), sub: "of water" });
     if (f.saline_pct !== null) tiles.push({ key: "saline", label: "Saline", value: pct(f.saline_pct), sub: "of water" });
     if (f.haul_km !== null) tiles.push({ key: "haul", label: "Haul", value: km(f.haul_km), sub: "P50, by m³" });
   }
-  const props = { data, wide, province };
+  const props = { data, wide, province, onOperator };
   let body = <SourcesPage {...props} />;
+  if (page === "operators") body = <OperatorsPage {...props} />;
+  if (page === "wells") body = <WellsPage {...props} />;
+  if (page === "peers") body = <PeersPage {...props} />;
   if (page === "efficiency") body = <EfficiencyPage {...props} />;
   if (page === "sharing") body = <SharingPage {...props} />;
   if (page === "permits") body = <PermitsPage {...props} />;
@@ -169,15 +195,211 @@ function Panel({ title, count, onSave, wide, grow = 1, children }) {
 }
 
 // A number column blank in every row (BC files no haul or reuse) is left out
-function Table({ columns, rows, wide }) {
+function Table({ columns, rows, wide, onRow, picked, rowTitle }) {
   let step = 20;
   if (wide) step = 200;
   const shown = columns.filter(c => !c.num || rows.some(r => c.csv(r) !== null && c.csv(r) !== undefined));
-  return <RankedTable columns={shown} rows={rows} fill={wide} step={step} />;
+  return <RankedTable columns={shown} rows={rows} fill={wide} step={step} onRow={onRow} picked={picked} rowTitle={rowTitle} />;
 }
 
 function since(data) {
   return `since ${data.window_start.slice(0, 4)}`;
+}
+
+// Type to narrow the company groups ranked; empty = every operator
+function OperatorPicker({ names, value, onChange }) {
+  const [text, setText] = useState(value);
+  useEffect(() => { setText(value); }, [value]);
+  const change = e => {
+    const next = e.target.value;
+    setText(next);
+    if (next === "" || names.includes(next)) onChange(next);
+  };
+  return (
+    <label style={s.picker}>
+      <span style={ui.label}>Operator</span>
+      <input type="search" list="water-operators" value={text} onChange={change} placeholder="All"
+        style={{ ...ui.input, ...s.pickerInput }} aria-label="Operator" />
+      <datalist id="water-operators">{names.map(n => <option key={n} value={n} />)}</datalist>
+    </label>
+  );
+}
+
+const pctl = v => `Pctl ${whole(v)}`;
+const two = v => v.toFixed(2);
+
+function operatorTiles(o) {
+  const tiles = [{ key: "wells", label: "Wells", value: whole(o.wells), sub: "3 yr" }];
+  if (o.m3_per_well !== null) tiles.push({ key: "m3", label: "m³ / well", value: whole(o.m3_per_well), sub: pctl(o.pctl_m3_per_well) });
+  if (o.boe_per_m3 !== null) tiles.push({ key: "boe", label: "boe / m³", value: two(o.boe_per_m3), sub: pctl(o.pctl_boe_per_m3) });
+  if (o.road_km !== null) tiles.push({ key: "road", label: "Road", value: km(o.road_km), sub: pctl(o.pctl_road_km) });
+  if (o.excess_km !== null) tiles.push({ key: "excess", label: "Excess", value: km(o.excess_km), sub: pctl(o.pctl_excess_km) });
+  if (o.lake_km !== null) tiles.push({ key: "lake", label: "Lake", value: km(o.lake_km), sub: "P50" });
+  return tiles;
+}
+
+function rankedRows(rows, key) {
+  return rows.map((r, i) => ({ ...r, key: key(r), rank: i + 1 }));
+}
+
+// ── Operators: company groups ranked, with each figure's percentile among them ─────────────────────────────────
+
+function pctlColumn(key, label, field) {
+  return { key, label, num: true, width: 52, sort: r => r[field], csv: r => r[field], csvLabel: `${label} (Pctl)`,
+           render: r => dash(r[field], whole), optional: true };
+}
+
+function OperatorsPage({ data, wide, province, onOperator }) {
+  const chosen = data.operator?.name;
+  const rows = rankedRows(data.ranking, r => r.name);
+  const columns = [
+    { key: "name", label: "Operator", csv: r => r.name, render: r => <span style={s.strong} title={r.name}>{r.name}</span> },
+    { key: "wells", label: "Wells", num: true, width: 60, sort: r => r.wells, csv: r => r.wells, render: r => whole(r.wells) },
+    { key: "water", label: "Water (m³)", num: true, width: 104, sort: r => r.water_m3, csv: r => r.water_m3,
+      render: r => compact(r.water_m3) },
+    { key: "per", label: "m³ / well", num: true, width: 84, sort: r => r.m3_per_well, csv: r => r.m3_per_well,
+      csvLabel: "P50 m³ per well", render: r => dash(r.m3_per_well, whole) },
+    pctlColumn("pper", "Pctl", "pctl_m3_per_well"),
+    { key: "boe", label: "boe / m³", num: true, width: 76, sort: r => r.boe_per_m3, csv: r => r.boe_per_m3,
+      csvLabel: "P50 boe (12-mo) per m³", render: r => dash(r.boe_per_m3, two) },
+    pctlColumn("pboe", "Pctl", "pctl_boe_per_m3"),
+    { key: "road", label: "Road", num: true, width: 72, sort: r => r.road_km, csv: r => r.road_km,
+      csvLabel: "P50 road haul (km)", render: r => dash(r.road_km, km) },
+    { key: "best", label: "Nearest", num: true, width: 76, sort: r => r.best_road_km, csv: r => r.best_road_km,
+      csvLabel: "P50 road km to the nearest known source", render: r => dash(r.best_road_km, km), optional: true },
+    { key: "excess", label: "Excess", num: true, width: 72, sort: r => r.excess_km, csv: r => r.excess_km,
+      csvLabel: "P50 excess haul (km)", render: r => dash(r.excess_km, km) },
+    { key: "m3km", label: "m³·km", num: true, width: 84, sort: r => r.m3_km, csv: r => r.m3_km,
+      render: r => dash(r.m3_km, compact), optional: true },
+    { key: "lake", label: "Lake", num: true, width: 68, sort: r => r.lake_km, csv: r => r.lake_km,
+      csvLabel: "P50 km to a lake", render: r => dash(r.lake_km, km), optional: true }
+  ];
+  const points = data.ranking.map(r => ({ key: r.name, label: r.name, x: r.m3_per_well, y: r.boe_per_m3,
+                                           group: groupOf(r.name, chosen) }));
+  const groups = { peer: { color: C.peer, label: "Operators", radius: 4 } };
+  if (chosen) groups.own = { color: C.subject, label: chosen, radius: 6 };
+  return (
+    <Rows wide={wide}
+      top={<Panel title="Ranking" count={`${rows.length} · 5+ wells · 3 yr`} wide={wide} grow={1.8}
+        onSave={() => saveTable(fileName("water-ranking", province, data.figures?.end), columns, rows)}>
+        <Table columns={columns} rows={rows} wide={wide} onRow={r => onOperator(r.name)} picked={chosen}
+          rowTitle={r => `${r.name}: against its peers`} />
+      </Panel>}
+      bottom={points.some(p => p.x && p.y) && (
+        <Panel title="Water against production" count="P50 per operator" wide={wide}>
+          <Fill fixed={!wide} draw={h => (
+            <ScatterChart points={points} groups={groups} height={h - 24} xTitle="m³ / well" yTitle="boe 12-mo / m³"
+              formatY={two} onPoint={p => onOperator(p.key)} picked={chosen} />
+          )} />
+        </Panel>
+      )} />
+  );
+}
+
+function groupOf(name, chosen) {
+  if (name === chosen) return "own";
+  return "peer";
+}
+
+// ── Wells: each frac well's water, haul and production, with its haul on a map ─────────────────────────────────
+
+function WellsPage({ data, wide, province }) {
+  const [picked, setPicked] = useState(null);
+  const one = Boolean(data.operator);
+  const rows = rankedRows(data.wells, w => w.id);
+  let well = rows.find(w => w.key === picked);
+  if (!well) well = rows[0];
+  const columns = [
+    { key: "id", label: "Well", width: 112, csv: w => w.id, render: w => <span style={s.strong}>{w.id}</span> },
+    { key: "op", label: "Operator", csv: w => w.operator, render: w => <span title={w.operator}>{w.operator}</span>,
+      hidden: one },
+    { key: "date", label: "Filed", width: 100, csv: w => w.last_date, render: w => w.last_date, optional: true },
+    { key: "form", label: "Formation", width: 120, csv: w => w.formation, render: w => dash(w.formation, x => x),
+      optional: true },
+    { key: "water", label: "Water (m³)", num: true, width: 96, sort: w => w.water_m3, csv: w => w.water_m3,
+      render: w => whole(w.water_m3) },
+    { key: "stage", label: "m³ / stage", num: true, width: 84, sort: w => w.m3_per_stage, csv: w => w.m3_per_stage,
+      render: w => dash(w.m3_per_stage, whole), optional: true },
+    { key: "boe", label: "boe 12-mo", num: true, width: 88, sort: w => w.boe_12, csv: w => w.boe_12,
+      render: w => dash(w.boe_12, whole), optional: true },
+    { key: "per", label: "boe / m³", num: true, width: 76, sort: w => w.boe_per_m3, csv: w => w.boe_per_m3,
+      render: w => dash(w.boe_per_m3, two) },
+    { key: "road", label: "Road", num: true, width: 72, sort: w => w.road_km, csv: w => w.road_km,
+      csvLabel: "Road haul (km)", render: w => dash(w.road_km, km) },
+    { key: "best", label: "Nearest", num: true, width: 76, sort: w => w.best_road_km, csv: w => w.best_road_km,
+      csvLabel: "Road km to the nearest known source", render: w => dash(w.best_road_km, km) },
+    { key: "excess", label: "Excess", num: true, width: 72, sort: w => w.excess_km, csv: w => w.excess_km,
+      csvLabel: "Excess haul (km)", render: w => dash(w.excess_km, km), optional: true },
+    { key: "lake", label: "Lake", num: true, width: 68, sort: w => w.lake_km, csv: w => w.lake_km,
+      csvLabel: "Km to a lake", render: w => dash(w.lake_km, km), optional: true },
+    { key: "river", label: "River", num: true, width: 68, sort: w => w.river_km, csv: w => w.river_km,
+      csvLabel: "Km to a river", render: w => dash(w.river_km, km), optional: true },
+    pctlColumn("pw", "Water", "pctl_water"),
+    pctlColumn("pb", "boe", "pctl_boe"),
+    pctlColumn("ph", "Haul", "pctl_haul")
+  ].filter(c => !c.hidden);
+  let count = `${whole(rows.length)} · 3 yr`;
+  if (rows.length === 500) count = "top 500 by water · 3 yr";
+  let mapTitle = "Haul";
+  if (well) mapTitle = `Haul · ${well.id}`;
+  let mapCount;
+  if (well?.best_label) mapCount = `Nearest: ${well.best_label}`;
+  return (
+    <Rows wide={wide}
+      top={<>
+        <Panel title="Wells" count={count} wide={wide} grow={1.7}
+          onSave={() => saveTable(fileName("water-wells", province, data.figures?.end), columns, rows)}>
+          <Table columns={columns} rows={rows} wide={wide} onRow={w => setPicked(w.key)} picked={well?.key} />
+        </Panel>
+        {well && (
+          <Panel title={mapTitle} count={mapCount} wide={wide}>
+            <RouteMap province={well.province} licence={well.licence} height={mapHeight(wide)} />
+          </Panel>
+        )}
+      </>} />
+  );
+}
+
+function mapHeight(wide) {
+  if (wide) return undefined;
+  return 320;
+}
+
+// ── Peers: one company group against the others, by year and well by well ──────────────────────────────────────
+
+function PeersPage({ data, wide }) {
+  const o = data.operator;
+  const years = o.by_year.map(y => y.year);
+  const line = field => [
+    { key: "own", label: o.name, color: C.subject, values: o.by_year.map(y => y[field]) },
+    { key: "peer", label: "Peers P50", color: C.peer, values: o.by_year.map(y => y[`peer_${field}`]) }
+  ];
+  const chart = (field, yTitle, format) => (
+    <Fill fixed={!wide} draw={h => (
+      <TimeSeriesChart months={years} series={line(field)} unit={yTitle} formatValue={format} formatEnd={format}
+        xTitle="Year" yTitle={yTitle} height={h} />
+    )} />
+  );
+  const points = o.scatter.map(p => ({ key: p.id, label: p.id, x: p.x, y: p.y, group: p.group }));
+  const groups = { peer: { color: C.peer, label: "Peers", radius: 3 }, own: { color: C.subject, label: o.name, radius: 4 } };
+  const hasRoad = o.by_year.some(y => y.road_km !== null);
+  return (
+    <Rows wide={wide}
+      top={<>
+        <Panel title="m³ / well" count="P50 by year" wide={wide}>{chart("m3_per_well", "m³ / well", whole)}</Panel>
+        {o.scatter.length > 0 && (
+          <Panel title="Wells" count="water · first 12 mo" wide={wide} grow={1.3}>
+            <Fill fixed={!wide} draw={h => (
+              <ScatterChart points={points} groups={groups} height={h - 24} xTitle="Water (m³)" yTitle="boe 12-mo" />
+            )} />
+          </Panel>
+        )}
+      </>}
+      bottom={<>
+        <Panel title="boe / m³" count="P50 by year" wide={wide}>{chart("boe_per_m3", "boe / m³", two)}</Panel>
+        {hasRoad && <Panel title="Road haul" count="P50 by year" wide={wide}>{chart("road_km", "km", one)}</Panel>}
+      </>} />
+  );
 }
 
 // ── Sources ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -465,5 +687,7 @@ const s = {
   panelFill: { flex: "1 1 0", minHeight: 0 },
   scroll: { flex: 1, minHeight: 0, overflowY: "auto" },
   strong: { fontWeight: 600 },
-  muted: { color: C.muted }
+  muted: { color: C.muted },
+  picker: { display: "inline-flex", alignItems: "center", gap: 8 },
+  pickerInput: { width: 240, borderRadius: R.control, padding: "4px 8px" }
 };

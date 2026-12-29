@@ -138,6 +138,7 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
     calls = []
     monkeypatch.setattr(build_db, "build_companies", lambda: calls.append("companies"))
     monkeypatch.setattr(build_db, "build_gold", lambda: calls.append("summary"))
+    monkeypatch.setattr(build_db, "build_water_routes", lambda: calls.append("routes"))   # nor its water routes
     monkeypatch.setattr(build_db, "build_target_monthly", lambda: calls.append("monthly"))
     monkeypatch.setattr(build_db, "build_exports", lambda: calls.append("exports"))
     monkeypatch.setattr(build_db, "build_conformed_safely", lambda: True)   # never the real database's conformed tables
@@ -151,7 +152,7 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
     healthy = {"status": "pass", "checks": []}
     monkeypatch.setattr(build_db, "check_health", lambda: calls.append("health") or healthy)   # nor its health check
     assert build_db.update_all_sources(keys=["nothing"]) == []
-    assert calls == ["companies", "candidates", "summary", "monthly", "stats", "exports", "map", "health"], \
+    assert calls == ["companies", "candidates", "summary", "routes", "monthly", "stats", "exports", "map", "health"], \
         "companies and their suggestions first; the planner's statistics once every table is written; then the exports " \
         "and the map's cache from the final data; the health check last"
     # a database that fails its health check is a failure of the update; a warning isn't
@@ -181,7 +182,7 @@ def test_update_runs_only_the_sources_named(monkeypatch):
     from backend.pipeline import run_update as build_db
     from backend.pipeline import update_log
     calls = []
-    for name in ("build_companies", "build_gold", "build_target_monthly", "build_exports"):
+    for name in ("build_companies", "build_gold", "build_water_routes", "build_target_monthly", "build_exports"):
         monkeypatch.setattr(build_db, name, lambda name=name: calls.append(name))
     monkeypatch.setattr(build_db, "build_conformed_safely", lambda: calls.append("conformed") or True)
     monkeypatch.setattr(build_db, "prepare_map", lambda: (False, 0.1))   # never the real database's map cache
@@ -1011,7 +1012,7 @@ def test_update_skips_the_later_steps_when_nothing_changed_since_the_last_full_b
     from backend.pipeline import run_update as build_db
     from backend.pipeline import update_log
     calls = []
-    for name in ("build_companies", "build_gold", "build_target_monthly", "build_exports"):
+    for name in ("build_companies", "build_gold", "build_water_routes", "build_target_monthly", "build_exports"):
         monkeypatch.setattr(build_db, name, lambda name=name: calls.append(name))
     monkeypatch.setattr(build_db, "build_conformed_safely", lambda: calls.append("conformed") or True)
     monkeypatch.setattr(build_db, "prepare_map", lambda: calls.append("map") or (False, 0.1))

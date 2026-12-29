@@ -224,3 +224,30 @@ target_monthly = Table(
     *[Column(name, Integer) for name in ("wells_spudded", "facilities_acquired", "facilities_divested", "releases")],
     Column("built_at", String(19), nullable=False),
 )
+
+# Gold: each frac well's water haul (pipeline/step4_summaries/water_routes.py, 2026-12-29). Alberta: the filed sources'
+# straight and road distances (water-weighted); both provinces: the nearest known source by road (a point any job drew
+# from in the last five years, AB; a short-term water use permit, BC), and the nearest permanent lake and river.
+water_routes = Table(
+    "water_routes", metadata,
+    Column("province", String(2)),
+    Column("licence", String(10)),                         # linked.licence_key form
+    Column("operator_ba", String(10)),                     # the latest job's
+    Column("last_date", String(10)),
+    Column("jobs", Integer),
+    Column("water_m3", Float),                             # every filed job
+    Column("lat", Float),
+    Column("lon", Float),
+    Column("straight_km", Float),                          # AB: from the filed sources, water-weighted
+    Column("road_km", Float),                              # AB: the same by road (with the walk to the nearest road)
+    Column("routed_m3", Float),                            # AB: the water those distances cover
+    Column("best_kind", String(10)),                       # source (a filed source point), permit (BC)
+    Column("best_label", String(200)),
+    Column("best_lat", Float),
+    Column("best_lon", Float),
+    Column("best_road_km", Float),
+    Column("lake_km", Float),
+    Column("lake_km2", Float),
+    Column("river_km", Float),
+    PrimaryKeyConstraint("province", "licence"),
+)

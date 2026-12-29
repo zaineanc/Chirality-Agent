@@ -3,8 +3,9 @@ efficiency, operators completing near each other, produced water near new comple
 facilities and operators. Every province through the conformed frac_water table, the map cache's monthly water per well
 and Petrinex's water movements. Built once per data build, then a few milliseconds a call. Read-only.
 
-water(province): {provinces, by_year, sources, figures, operators, suppliers, efficiency, sharing, nearby, movements,
-permits, disposal}; each part empty when the data has nothing for it (no data, no option). Permits: BC's short-term water
+water(province, operator): {provinces, by_year, sources, figures, operators, suppliers, efficiency, sharing, nearby,
+movements, permits, disposal, ranking, wells, operator}; each part empty when the data has nothing for it (no data, no
+option). Ranking, wells and operator (one company group against its peers) come from water_wells.py. Permits: BC's short-term water
 use permits in force against the frac water each company used; disposal: Alberta's active disposal wells by holder and
 the distance from each recent job to the nearest."""
 import re
@@ -20,7 +21,7 @@ from ...db import (ab_disposal_wells, aer_frac_disclosures, bc_codes, bc_water_p
                    well_locations)
 from ...db import volume_store as VS
 from ...db.volume_store import Range
-from . import map_data
+from . import map_data, water_wells
 
 FIRST_YEAR = "2014"       # frac water filings are thin before
 WINDOW_YEARS = 3          # the operator and supplier tables: the last three years of filings
@@ -110,7 +111,7 @@ def _key(conn):
     stamps = conn.execute(select(loads.c.source, func.max(loads.c.loaded_at))
                           .where(loads.c.source.in_(["conformed", "petrinex_water_movements",
                                                      "petrinex_water_movements_sk", "aer_disposal_wells",
-                                                     "bc_water_permits"]))
+                                                     "bc_water_permits", "water_routes"]))
                           .group_by(loads.c.source)).all()
     return tuple(sorted(stamps)), map_data._data().get("key")
 
@@ -477,7 +478,8 @@ def _build(conn):
                              ).scalar()
     return {"fw": fw, "names": names, "by_name": by_name, "jobs": jobs, "efficiency": _efficiency(conn, fw),
             "moves": _movement_rows(conn, month_end), "disposal": _disposal_wells(conn),
-            "permits": pd.read_sql(select(bc_water_permits), conn), "pages": {}}
+            "permits": pd.read_sql(select(bc_water_permits), conn), "wells": water_wells.well_frame(conn, names),
+            "pages": {}}
 
 
 def _parts(fw, jobs, names):
@@ -493,9 +495,9 @@ def _parts(fw, jobs, names):
     return out
 
 
-def water(province=None):
-    """The page's data for one province, or every province when None (see the module's notes); each kept with the
-    build."""
+def water(province=None, operator=None):
+    """The page's data for one province, or every province when None, and one company group's view when named (see
+    the module's notes); each kept with the build."""
     engine = map_data.get_engine()
     with engine.connect() as conn:
         key = _key(conn)
@@ -505,16 +507,16 @@ def water(province=None):
                 _cache.update(key=key, built=_build(conn))
             built = _cache["built"]
     with _lock:
-        page = built["pages"].get(province)
+        page = built["pages"].get((province, operator))
     if page is None:
-        page = _page(built, province)
+        page = _page(built, province, operator)
         with _lock:
-            built["pages"][province] = page
+            built["pages"][(province, operator)] = page
     return page
 
 
-def _page(built, province):
-    fw, jobs, moves = built["fw"], built["jobs"], built["moves"]
+def _page(built, province, operator=None):
+    fw, jobs, moves, wells = built["fw"], built["jobs"], built["moves"], built["wells"]
     provinces = set(fw.province.dropna().unique())
     if len(moves):
         provinces |= set(moves.province.unique())
@@ -524,9 +526,11 @@ def _page(built, province):
         jobs = jobs[jobs.province == province]
         if len(moves):
             moves = moves[moves.province == province]
+        if len(wells):
+            wells = wells[wells.province == province]
     out = {"provinces": provinces, "province": province, "by_year": [], "sources": [], "figures": None, "operators": [],
            "suppliers": [], "efficiency": None, "sharing": None, "nearby": None, "movements": None,
-           "permits": None, "disposal": None}
+           "permits": None, "disposal": None, "ranking": [], "wells": [], "operator": None}
     parts = _parts(fw, jobs, built["names"])
     if parts:
         out.update(parts)
@@ -543,4 +547,9 @@ def _page(built, province):
         out["permits"] = _permits(built["permits"], built["by_name"], used, out["figures"]["start"], out["figures"]["end"])
     if province in (None, "AB") and len(built["disposal"]):
         out["disposal"] = _disposal(built["disposal"], built["by_name"], jobs)
+    if len(wells):
+        out["ranking"] = water_wells.operators(wells)
+        out["wells"] = water_wells.wells(wells, operator)
+        if operator:
+            out["operator"] = water_wells.operator(wells, operator, out["ranking"])
     return out

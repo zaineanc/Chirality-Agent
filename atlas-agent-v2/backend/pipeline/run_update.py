@@ -6,6 +6,7 @@ from sqlalchemy import select
 from ..core.config import PROJECT_ROOT, BUSINESS_CONTEXT_DIR
 from .common.runner import run_pipeline_sources
 from .step4_summaries import build_gold
+from .step4_summaries.water_routes import build_water_routes
 from .step5_monthly.monthly import build_target_monthly
 from .step6_exports.exports import build_exports
 from .step2_companies.company_ids import build_companies
@@ -28,7 +29,8 @@ PROVINCE_NAMES = {"AB": "Alberta", "SK": "Saskatchewan"}
 # names operators through them), with the links a person should check; then the conformed tables, the summaries and the
 # monthly series from them; the planner's statistics once every table is written; then what is read from the final
 # data (the Exports page's files, the map's cache); the health check last.
-AFTER_SOURCES = ["Company groups", "Company link suggestions", "Conformed tables", "Summary tables", "Monthly series",
+AFTER_SOURCES = ["Company groups", "Company link suggestions", "Conformed tables", "Summary tables", "Water routes",
+                 "Monthly series",
                  "Database statistics", "Exports", "Map cache", "Database health"]
 
 
@@ -158,7 +160,7 @@ def _after_sources(log, failed, run=None):
 # The `loads` names the later steps write themselves (left out of _inputs, or every update would differ). A name
 # missed here only means the steps are never skipped.
 BUILT_LOADS = {"companies", "company_summary", "conformed", "facility_transfers", "operator_summary", "target_monthly",
-               "transfer_assets"}
+               "transfer_assets", "water_routes"}
 # The files the later steps read besides the database: the reviewed company links and other reference lists, the
 # target list, and the code that builds them
 INPUT_FOLDERS = [(os.path.join(PROJECT_ROOT, "reference"), ".csv"), (os.path.join(PROJECT_ROOT, "backend"), ".py"),
@@ -197,6 +199,8 @@ def _build_after_sources(log, failed):
             failed.append("conformed")
     with log.step("Summary tables", failed):
         _guard("operator_summary", build_gold, failed)
+    with log.step("Water routes", failed):  # each frac well's haul by road and its nearest known source (~2 min)
+        _guard("water_routes", build_water_routes, failed)
     with log.step("Monthly series", failed):  # each target's monthly series (menu 6 copies it to the export database)
         _guard("target_monthly", build_target_monthly, failed)
     with log.step("Database statistics", failed):

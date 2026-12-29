@@ -37,11 +37,11 @@ from them follows. The source steps are `step1_sources.SOURCE_STEPS`; what has t
 | 6 | Saskatchewan: well, incident and pipeline locations | pipeline source | see below |
 | 7 | British Columbia (BCER): volumes, wells, drilling, completions, registers, frac, well detail | pipeline sources | see below |
 | 8 | Federal: GHGRP, grants (both link names through BC volume names, so after BCER) | pipeline sources | see below |
-| 9 | Land: land sales and mineral rights, AB, SK, BC | pipeline sources | see below |
+| 9 | Land: land sales and mineral rights, AB, SK, BC; then roads (NRN) and lakes / rivers (CanVec), downloaded once a year (~700 MB) | pipeline sources | see below |
 | 10 | Company groups | `step2_companies/company_ids.py` | `companies`, `company_identifiers` |
 | 11 | Company link suggestions (never applied) | `step2_companies/company_candidates.py` | `data/company_candidates.csv` |
 | 12 | Conformed tables: every province in one shape | `step3_conformed/conformed.py`, `conformed_map.py` | `incident_events`, `well_locations`, `facility_locations`, `pipeline_segments`, `inactive_well_events`, `frac_water` (`conformed_water.py`: AB water sources + BC frac treatments in one kind vocabulary, AB haul km) |
-| 13 | Facility transfers, then operator and company summaries | `step4_summaries/` | `facility_transfers`, `well_transfers`, `transfer_pipelines` (the Transfers page's wells and pipelines), `operator_summary`, `company_summary`, `operator_numbers` |
+| 13 | Facility transfers, then operator and company summaries, then water routes (each frac well's haul by road and its nearest known source, ~4 min) | `step4_summaries/` | `facility_transfers`, `well_transfers`, `transfer_pipelines` (the Transfers page's wells and pipelines), `operator_summary`, `company_summary`, `operator_numbers`, `water_routes` |
 | 14 | Each target's monthly series | `step5_monthly/monthly.py` | `target_monthly` |
 | 15 | SQLite statistics, once every table is written; then `tidy()`: the WAL file emptied, the file compacted when 10%+ is unused | `db/` | |
 | 16 | The Exports page's files (gzipped CSVs + `manifest.json`; completions, land and transfer wells in `completions.py`) | `step6_exports/exports.py` | `data/exports/latest/` |
@@ -95,6 +95,8 @@ name two codes share is left out; nothing is guessed.
 | `bcer_frac` | BCER FracFocus export | `bcer_frac_disclosures`, `frac_chemicals` (BC) |
 | `bcer_well_detail` | BCER drill_csv.zip (own copy) + IRIS hydraulic_fracture_csv.zip | 16 as-filed `bc_*` tables (`db/tables_well_detail.py` FILED): frac treatments, perforations, completion / workover events, status histories, tests, pay zones, cores, plugs, fluid analyses, logs |
 | `bc_water_permits` | BCGW layer OG_WATER_SOURCE_PERMIT_SP (map service) | `bc_water_permits` (internal: Access Only) |
+| `nrn_roads` | Statistics Canada NRN GeoPackage per province (yearly) | `road_nodes`, `road_edges` (a graph: junctions and the km between) |
+| `canvec_hydro` | NRCan CanVec 1:250,000 Hydro shapefiles per province (yearly) | `water_bodies` (permanent lakes 0.01 km²+ and rivers, simplified paths; no names in the files) |
 | `ghgrp` | ECCC Data Mart CSVs | `ghgrp_emissions`, `ghgrp_sources` |
 | `federal_grants` | open.canada.ca datastore (one query for every operator name) | `federal_grants` |
 | `ab_land_sales`, `sk_land_sales`, `bc_land_sales` | Alberta Energy notices + results; SK dispositions; BC shapefiles | `land_sale_parcels` |
@@ -108,6 +110,10 @@ name two codes share is left out; nothing is guessed.
 - **Transfers** (step 13): an operator change between consecutive months is a move, grouped by month × seller × buyer:
   `merger` (successor in the buyer's group, or AMALGAMATED within 6 months with at least half its moves to that buyer),
   `internal` (same group; left out of the counts) or `asset transfer`. 10+ facilities at once = a deal.
+- **Water routes** (step 13, `water_routes.py`): road km = shortest NRN path (scipy) + the straight walk from each end
+  to its nearest road node; a place over 25 km from any road gets none; searches stop at 300 km. "Nearest known source"
+  = the closest by road of every AB filed source point of the last 5 years (recycled water left out) or BC water use
+  permit in force then; not necessarily open to the operator.
 - **Summaries** (step 13): each source totalled **per BA code first, then joined on the code** (never row to row, which
   would multiply totals); group sums recompute ratios. `operator_numbers` are assigned once, never reused.
 

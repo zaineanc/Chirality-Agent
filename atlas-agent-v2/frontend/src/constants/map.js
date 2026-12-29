@@ -114,3 +114,9 @@ export const RELATED_COLOUR = "#48b8c8";       // the picked facility's wells
 export const PIPELINE_COLOUR = "#e0e0e0";
 export const PIPELINE_IN_SERVICE = ["Active", "New", "Operating", "Permitted", "To Be Constructed", "Under Construction - New",
                                     "Under Construction - Amendment"];
+
+// The Water page's haul map (components/water/RouteMap.js)
+export const WATER_BODY_COLOUR = "#4a9ad8";   // lakes and rivers
+export const HAUL_COLOUR = "#e8a33d";         // the roads to the well's filed sources
+export const NEAREST_HAUL_COLOUR = "#7ad19b"; // the road to the nearest known source
+export const HAUL_WELL_RING = "#1d1d1d";      // around the well on the haul map

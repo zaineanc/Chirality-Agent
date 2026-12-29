@@ -16,3 +16,5 @@ openpyxl==3.1.5
 pillow==12.1.0  # operator logos: size, visible share, trimmed padding (app/pages/logos.py)
 pypdf==5.9.0  # the Petrinex reference lists (PDFs)
 PyYAML==6.0.3  # the data contracts (backend/sharing/odcs/*.odcs.yaml)
+scipy==1.17.0  # water routes: shortest road paths (sparse.csgraph) and nearest points (spatial) (pipeline/step4_summaries/water_routes.py)
+shapely==2.1.2  # water routes: road and water body geometry from the NRN and CanVec files

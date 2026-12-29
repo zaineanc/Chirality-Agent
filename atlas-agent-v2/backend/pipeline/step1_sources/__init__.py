@@ -14,6 +14,7 @@ from .frac_fluids import AERFracSource, BCERFracSource
 from .bcer_well_detail import BCERWellDetailSource
 from .aer_frac_water import AERFracWaterSource
 from .water_sources import AERDisposalWellsSource, BCWaterPermitsSource
+from .roads_and_water import RoadsSource, WaterBodiesSource
 from .land_sales import ABLandSaleSource, SKLandSaleSource, BCLandSaleSource
 from .mineral_rights import ABRightsSource, SKRightsSource, BCRightsSource
 
@@ -62,6 +63,10 @@ SOURCE_STEPS = [
         ABRightsSource(),         # Crown mineral rights held today: agreements, holders, zones, expiry
         SKRightsSource(),         # no expiry dates
         BCRightsSource(),         # the tenure registry, drawn on the NTS / DLS grid
+    ]),
+    ("Roads and water bodies", [
+        RoadsSource(),            # the National Road Network as a graph, for haul routes (downloaded once a year)
+        WaterBodiesSource(),      # CanVec permanent lakes and rivers (once a year)
     ]),
 ]
 SOURCES = [source for _, sources in SOURCE_STEPS for source in sources]
