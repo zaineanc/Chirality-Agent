@@ -30,6 +30,8 @@ export const compact = v => {
   const a = Math.abs(v);
   let sgn = "";
   if (v < 0) sgn = "−";
+  if (a >= 1e10) return `${sgn}${(a / 1e9).toFixed(1)}B`;
+  if (a >= 1e9) return `${sgn}${(a / 1e9).toFixed(2)}B`;
   if (a >= 1e7) return `${sgn}${(a / 1e6).toFixed(1)}M`;
   if (a >= 1e6) return `${sgn}${(a / 1e6).toFixed(2)}M`;
   if (a >= 1e4) return `${sgn}${Math.round(a / 1e3)}k`;
