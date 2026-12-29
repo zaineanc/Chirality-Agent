@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import { LayoutGrid, Search } from "lucide-react";
+import { LayoutGrid } from "lucide-react";
 import PageHeader from "../components/common/PageHeader";
 import InfoTip from "../components/common/InfoTip";
 import Icon from "../components/common/Icon";
+import SearchBox from "../components/common/SearchBox";
 import { ViewFrame } from "../components/layout/Frame";
 import StatTiles from "../components/charts/StatTiles";
 import { monthLabel } from "../components/charts/TimeSeriesChart";
@@ -156,11 +157,7 @@ export default function SnapshotPage({ status, dataVersion, onOperator }) {
               Narrows the lists, not the totals.</InfoTip>
           </div>
           {hasListed && <Chips compact label="Type" options={KINDS} value={kind} onChange={setKind} />}
-          <label style={s.search}>
-            <Icon as={Search} />
-            <input type="search" value={text} onChange={e => setText(e.target.value)} placeholder="Operator"
-              aria-label="Find an operator" style={s.searchInput} />
-          </label>
+          <SearchBox value={text} onChange={setText} placeholder="Operator" label="Find an operator" />
           {present.length > 0 && <PanelsMenu panels={present} hidden={hidden} onToggle={toggle} />}
         </PageHeader>
       </div>
@@ -290,10 +287,6 @@ const s = {
   pageFit: { flex: 1, minHeight: 0 },
   tabs: { flex: "none" },
   group: { display: "flex", alignItems: "center", gap: 6 },
-  search: { ...ui.input, minWidth: 0, width: 170, padding: "4px 9px", display: "inline-flex", alignItems: "center", gap: 6,
-            color: C.muted },
-  searchInput: { flex: 1, minWidth: 0, border: "none", outline: "none", background: "none", color: C.text, font: "inherit",
-                 fontSize: 13 },
   menuWrap: { position: "relative", display: "inline-flex" },
   menu: { position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 40, padding: 8, display: "grid",
           gridTemplateColumns: "repeat(2, max-content)", gap: "2px 16px", background: C.surface,

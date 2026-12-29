@@ -550,3 +550,41 @@ def test_a_wells_disclosure_lists_its_frac_jobs_and_every_water_source_as_disclo
     assert (first["supplier"], first["permit_id"], first["permit_type"], first["haul_km"]) == (
         "Water Co", "00123456", "Temporary Diversion Licence", 14.5)
     assert disclosure("AB", "9999999") == {"jobs": [], "sources": []}
+
+
+def test_the_haul_map_draws_water_and_known_sources_across_the_whole_haul_not_only_near_the_well(temp_pipeline,
+                                                                                                 monkeypatch):
+    import json
+    from backend import db
+    from backend.app.pages import map_data
+    from backend.app.pages.water_wells import route
+    monkeypatch.setattr(map_data, "get_engine", lambda: temp_pipeline)
+    ring = [[[-117.505, 55.295], [-117.495, 55.295], [-117.495, 55.305], [-117.505, 55.305], [-117.505, 55.295]]]
+    with temp_pipeline.begin() as conn:
+        put(conn, db.water_routes, [{"province": "AB", "licence": "0000001", "lat": 55.0, "lon": -118.0}])
+        conn.execute(insert(db.water_bodies), [
+            {"province": "AB", "feature_id": "far-source", "kind": "lake", "size": 0.5, "lat": 55.3, "lon": -117.5,
+             "geometry": json.dumps(ring)},
+            {"province": "AB", "feature_id": "big", "kind": "lake", "size": 9.0, "lat": 55.1, "lon": -117.8,
+             "geometry": json.dumps([[[-117.8, 55.1], [-117.79, 55.1], [-117.79, 55.11], [-117.8, 55.1]]])},
+            {"province": "AB", "feature_id": "creek", "kind": "river", "size": 3.0, "lat": 55.2, "lon": -117.6,
+             "geometry": json.dumps([[[-117.6, 55.2], [-117.59, 55.21]]])},
+            {"province": "AB", "feature_id": "elsewhere", "kind": "lake", "size": 50.0, "lat": 57.0, "lon": -112.0,
+             "geometry": json.dumps([[[-112.0, 57.0], [-111.99, 57.0], [-111.99, 57.01], [-112.0, 57.0]]])}])
+        put(conn, db.frac_water, [
+            {"province": "AB", "source_id": "a|1", "licence": "0000001", "date": "2025-01-10", "kind": "fresh_surface",
+             "source_type": "Surface Water - Lake", "supplier": "Water Co", "water_m3": 3000.0, "latitude": 55.3,
+             "longitude": -117.5, "haul_km": 41.0},
+            {"province": "AB", "source_id": "b|1", "licence": "0000002", "date": "2024-06-01", "kind": "fresh_ground",
+             "source_type": "Groundwater", "water_m3": 500.0, "latitude": 55.15, "longitude": -117.7},
+            {"province": "AB", "source_id": "c|1", "licence": "0000003", "date": "2024-06-01", "kind": "reused",
+             "source_type": "Recycled", "water_m3": 500.0, "latitude": 55.16, "longitude": -117.71},
+            {"province": "AB", "source_id": "d|1", "licence": "0000004", "date": "2024-06-01", "kind": "fresh_surface",
+             "source_type": "Surface Water - Lake", "water_m3": 500.0, "latitude": 57.0, "longitude": -112.0}])
+    out = route("AB", "0000001")
+    tags = {w["tag"]: (w["kind"], w["size"]) for w in out["water"]}
+    assert tags == {"L1": ("lake", 9.0), "L2": ("lake", 0.5), "R1": ("river", 3.0)}, "lakes, then rivers, largest first"
+    assert all("lat" in w and "lon" in w for w in out["water"]), "a point to write the identifier on"
+    assert out["sources"][0]["water"] == "L2", "the disclosed source sits on the lake by it"
+    assert [(k["label"], k["lat"], k["lon"]) for k in out["known"]] == [("Groundwater", 55.15, -117.7)], \
+        "other wells' sources in the haul's area, reused water and far points left out, the well's own left out"

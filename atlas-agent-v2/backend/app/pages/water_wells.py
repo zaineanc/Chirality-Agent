@@ -29,8 +29,10 @@ WELL_ROWS = 500           # wells sent for one list (most water first)
 SAMPLE = 400              # peer wells in the scatter
 FIRST_MONTHS = 12
 BEFORE_MONTHS = 12        # a well producing longer than this before its frac filing was fracked again, not new
-NEAR_DEG = 0.12           # lakes and rivers drawn around a well (~13 km)
-NEAR_MAX = 300
+HAUL_PAD_DEG = 0.05       # the haul map's area: the well, its sources and their roads, plus ~5 km around
+WATER_MAX = 600           # lakes and rivers drawn on it, largest first
+KNOWN_MAX = 300           # other known sources drawn on it
+ON_WATER_KM = 1.0         # a disclosed source this close to a lake or river is tagged with it
 BOE_PER_M3_LIQUID = 6.2898
 BOE_PER_E3M3_GAS = 35.3147 / 6
 
@@ -252,13 +254,104 @@ def _roads_for(conn, province):
     return roads
 
 
-def _near_water(conn, province, lat, lon):
-    """The lakes and rivers within NEAR_DEG of a place: [{kind, size, paths}], largest first."""
+def _area(points):
+    """The box around (lon, lat) points, padded by HAUL_PAD_DEG: (south, north, west, east)."""
+    lons = [p[0] for p in points]
+    lats = [p[1] for p in points]
+    return (min(lats) - HAUL_PAD_DEG, max(lats) + HAUL_PAD_DEG, min(lons) - HAUL_PAD_DEG * 2,
+            max(lons) + HAUL_PAD_DEG * 2)
+
+
+def _area_water(conn, province, area):
+    """The lakes and rivers in an area, the WATER_MAX largest, each with an identifier (L1, L2, ... for lakes, R1, ...
+    for rivers, largest first: CanVec 250K carries no names) and a point to write it on:
+    [{tag, kind, size, lat, lon, paths}]."""
+    south, north, west, east = area
     c = water_bodies.c
-    rows = conn.execute(select(c.kind, c.size, c.geometry).where(
-        c.province == province, c.lat.between(lat - NEAR_DEG, lat + NEAR_DEG),
-        c.lon.between(lon - NEAR_DEG * 2, lon + NEAR_DEG * 2)).order_by(c.size.desc()).limit(NEAR_MAX)).all()
-    return [{"kind": kind, "size": _number(size, 2), "paths": json.loads(geometry)} for kind, size, geometry in rows]
+    rows = conn.execute(select(c.kind, c.size, c.lat, c.lon, c.geometry).where(
+        c.province == province, c.lat.between(south, north), c.lon.between(west, east))
+        .order_by(c.size.desc()).limit(WATER_MAX)).all()
+    out = []
+    for kind, letter in (("lake", "L"), ("river", "R")):
+        mine = [r for r in rows if r.kind == kind]
+        for i, r in enumerate(mine):
+            out.append({"tag": f"{letter}{i + 1}", "kind": kind, "size": _number(r.size, 2), "lat": r.lat, "lon": r.lon,
+                        "paths": json.loads(r.geometry)})
+    return out
+
+
+def _on_water(water, lat, lon):
+    """The identifier of the lake or river within ON_WATER_KM of a point (the closest), else None."""
+    from shapely.geometry import LineString, Point, Polygon
+    across = np.cos(np.radians(lat)) * 111.32  # km per degree of longitude here; 110.57 per degree of latitude
+
+    def km(path):
+        return [((x - lon) * across, (y - lat) * 110.57) for x, y in path]
+    here = Point(0, 0)
+    best, best_km = None, ON_WATER_KM
+    for w in water:
+        for path in w["paths"]:
+            if w["kind"] == "lake" and len(path) >= 4:
+                shape = Polygon(km(path))
+            elif len(path) >= 2:
+                shape = LineString(km(path))
+            else:
+                continue
+            gap = shape.distance(here)
+            if gap <= best_km:
+                best, best_km = w["tag"], gap
+    return best
+
+
+def _known_sources(conn, province, licence, area, taken):
+    """Other known water sources in an area, the ones the nearest-source search draws on: Alberta points other
+    wells' jobs disclosed in the last CANDIDATE_YEARS (to ~100 m, reused water left out: it sits at another operator's
+    well), named by supplier or source type with the wells using each; BC short-term water use permits in force then.
+    Points at one of the well's own sources (taken) are left out: [{label, kind, lat, lon, wells}]."""
+    from sqlalchemy import func
+    from ...db import bc_water_permits
+    from ...pipeline.step4_summaries.water_routes import CANDIDATE_YEARS
+    south, north, west, east = area
+    f = frac_water.c
+    last = conn.execute(select(func.max(f.date)).where(f.province == province)).scalar()
+    if not last:
+        return []
+    start = f"{int(last[:4]) - CANDIDATE_YEARS}{last[4:]}"
+    if province == "AB":
+        rows = pd.read_sql(select(f.licence, f.latitude, f.longitude, f.supplier, f.source_type, f.kind, f.water_m3).where(
+            f.province == "AB", f.licence != licence, f.kind != "reused", f.date >= start,
+            f.latitude.between(south, north), f.longitude.between(west, east)), conn)
+        if rows.empty:
+            return []
+        rows = rows.assign(lat=rows.latitude.round(3), lon=rows.longitude.round(3))
+        named = rows.supplier.notna() & (rows.supplier.astype(str).str.strip() != "")
+        rows = rows.assign(label=rows.supplier.where(named, rows.source_type))
+        groups = rows.sort_values("water_m3", ascending=False).groupby(["lat", "lon"], sort=False)
+        found = pd.DataFrame({"label": groups.label.first(), "kind": groups.kind.first(),
+                              "wells": groups.licence.nunique()}).reset_index()
+    elif province == "BC":
+        p = bc_water_permits.c
+        rows = pd.read_sql(select(p.latitude, p.longitude, p.source_name, p.source_type, p.proponent, p.end_date).where(
+            p.latitude.between(south, north), p.longitude.between(west, east)), conn)
+        rows = rows[rows.end_date.fillna("9999") >= start]
+        if rows.empty:
+            return []
+        where = rows.source_name.where(rows.source_name.notna(), rows.source_type).fillna("Permit")
+        found = pd.DataFrame({"label": (where + " · " + rows.proponent.fillna("")).str.strip(" ·").str[:200],
+                              "kind": "permit", "wells": None, "lat": rows.latitude, "lon": rows.longitude})
+    else:
+        return []
+    out = []
+    for r in found.itertuples():
+        if any(abs(r.lat - t[0]) < 0.001 and abs(r.lon - t[1]) < 0.001 for t in taken):
+            continue
+        wells = None
+        if r.wells is not None and not pd.isna(r.wells):
+            wells = int(r.wells)
+        out.append({"label": str(r.label), "kind": str(r.kind), "lat": float(r.lat), "lon": float(r.lon), "wells": wells})
+        if len(out) == KNOWN_MAX:
+            break
+    return out
 
 
 def _line_km(line):
@@ -272,8 +365,9 @@ def _line_km(line):
 
 
 def route(province, licence):
-    """One well's place, its filed sources (AB) with their road paths, the nearest known source and its path, and the
-    lakes and rivers around; None when the well has no row in water_routes."""
+    """One well's place, its disclosed sources (AB) with their road paths, the nearest known source and its path, and,
+    across the whole haul (the well, the sources and their roads, padded), the lakes and rivers with identifiers (a
+    source on one is tagged with it) and the other known sources; None when the well has no row in water_routes."""
     from ...pipeline.step4_summaries.water_routes import route as road_path
     with map_data.get_engine().connect() as conn:
         c = water_routes.c
@@ -284,7 +378,6 @@ def route(province, licence):
         f = frac_water.c
         filed = pd.read_sql(select(f.latitude, f.longitude, f.water_m3, f.supplier, f.source_type, f.kind, f.haul_km)
                             .where(f.province == province, f.licence == licence, f.latitude.isnot(None)), conn)
-        water = _near_water(conn, province, well["lat"], well["lon"])
     sources = []
     places = filed.assign(lat=filed.latitude.round(5), lon=filed.longitude.round(5))  # as filed (~1 m)
     for (lat, lon), g in places.groupby(["lat", "lon"]):
@@ -301,9 +394,23 @@ def route(province, licence):
         best = {"label": well["best_label"], "kind": well["best_kind"], "lat": well["best_lat"], "lon": well["best_lon"],
                 "road_km": _number(well["best_road_km"], 1),
                 "line": road_path(roads, well["lat"], well["lon"], well["best_lat"], well["best_lon"])}
+    points = [(well["lon"], well["lat"])]
+    for x in sources + [best]:
+        if x:
+            points.append((x["lon"], x["lat"]))
+            points.extend(x["line"] or [])
+    area = _area(points)
+    taken = [(x["lat"], x["lon"]) for x in sources + [best] if x]
+    with map_data.get_engine().connect() as conn:
+        water = _area_water(conn, province, area)
+        known = _known_sources(conn, province, licence, area, taken)
+    for x in sources:
+        x["water"] = _on_water(water, x["lat"], x["lon"])
+    if best:
+        best["water"] = _on_water(water, best["lat"], best["lon"])
     return {"id": map_data.map_id(province, licence), "lat": well["lat"], "lon": well["lon"],
             "road_km": _number(well["road_km"], 1), "straight_km": _number(well["straight_km"], 1),
-            "sources": sources, "best": best, "water": water}
+            "sources": sources, "best": best, "water": water, "known": known}
 
 
 def _plain_rows(df):

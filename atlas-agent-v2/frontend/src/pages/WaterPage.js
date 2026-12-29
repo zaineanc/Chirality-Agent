@@ -8,11 +8,13 @@ import { fileName } from "../components/tables/DataTable";
 import RankedTable, { saveTable } from "../components/areas/RankedTable";
 import { PanelHead, panelStyle } from "../components/areas/AreaDetail";
 import Chips from "../components/common/Chips";
+import SearchBox from "../components/common/SearchBox";
+import { PROVINCES } from "../constants/provinces";
 import { compact, whole } from "../utils/units";
 import useMediaQuery from "../hooks/useMediaQuery";
 import useRemembered from "../hooks/useRemembered";
 import { getIndustryWater } from "../api/client";
-import { C, ui, styleIf, R } from "../styles/theme";
+import { C, ui, styleIf } from "../styles/theme";
 import Fill from "../components/common/Fill";
 import ScatterChart from "../components/charts/ScatterChart";
 import ChartLegend from "../components/charts/ChartLegend";
@@ -120,7 +122,7 @@ export default function WaterPage({ status, dataVersion, onShowOnMap }) {
 
   const provinceOptions = [];
   if (provinces && provinces.length > 1) provinceOptions.push(["All", "All"]);
-  (provinces || []).forEach(p => provinceOptions.push([p, p]));
+  (provinces || []).forEach(p => provinceOptions.push([p, PROVINCES[p] || p]));
 
   let pages = [];
   if (data) pages = pagesOf(data);
@@ -145,7 +147,7 @@ export default function WaterPage({ status, dataVersion, onShowOnMap }) {
     <ViewFrame full style={styleIf(s.pagePhone, wide, s.page)}>
       <PageHeader band title="Water" sub={sub}>
         {provinceOptions.length > 1 && (
-          <Chips label="Province" options={provinceOptions} value={shownProvince} onChange={setProvince} />
+          <Chips compact label="Province" options={provinceOptions} value={shownProvince} onChange={setProvince} />
         )}
         <Chips compact label="Window" options={Object.entries(WINDOWS).map(([k, v]) => [Number(k), v])} value={years}
           onChange={setYears} />
@@ -243,22 +245,19 @@ function since(data) {
   return `since ${data.window_start.slice(0, 4)}`;
 }
 
-// Type to narrow a list (company groups, formations); empty = every one
+// Type to pick from a list (company groups, formations) in the band's search field, as on Snapshot; a name from the
+// list picks it, clearing the field = every one
 function NamePicker({ id, label, names, value, onChange }) {
   const [text, setText] = useState(value);
   useEffect(() => { setText(value); }, [value]);
-  const change = e => {
-    const next = e.target.value;
+  const change = next => {
     setText(next);
     if (next === "" || names.includes(next)) onChange(next);
   };
   return (
-    <label style={s.picker}>
-      <span style={ui.label}>{label}</span>
-      <input type="search" list={id} value={text} onChange={change} placeholder="All"
-        style={{ ...ui.input, ...s.pickerInput }} aria-label={label} />
+    <SearchBox value={text} onChange={change} placeholder={label} label={label} list={id} width={200}>
       <datalist id={id}>{names.map(n => <option key={n} value={n} />)}</datalist>
-    </label>
+    </SearchBox>
   );
 }
 
@@ -761,7 +760,5 @@ const s = {
   scroll: { flex: 1, minHeight: 0, overflowY: "auto" },
   strong: { fontWeight: 600 },
   muted: { color: C.muted },
-  picker: { display: "inline-flex", alignItems: "center", gap: 8 },
-  pickerInput: { width: 200, borderRadius: R.control, padding: "4px 8px" },
   tabs: { flex: "none" }
 };

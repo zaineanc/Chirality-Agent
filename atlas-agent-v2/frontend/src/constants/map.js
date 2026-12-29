@@ -120,3 +120,5 @@ export const WATER_BODY_COLOUR = "#4a9ad8";   // lakes and rivers
 export const HAUL_COLOUR = "#e8a33d";         // the roads to the well's filed sources
 export const NEAREST_HAUL_COLOUR = "#7ad19b"; // the road to the nearest known source
 export const HAUL_WELL_RING = "#1d1d1d";      // around the well on the haul map
+export const WATER_TAG_COLOUR = "#e3f1ff";    // a lake's or river's identifier (L1, R2), haloed in HAUL_WELL_RING
+export const KNOWN_SOURCE_COLOUR = "#9fe3f0"; // other wells' disclosed sources and BC water permits around the haul
