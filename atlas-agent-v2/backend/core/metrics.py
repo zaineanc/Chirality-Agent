@@ -1,6 +1,5 @@
-# The volume metrics and conversion factors, defined once for the report's evidence (report/evidence.py and
-# report/sections/), the operator and company summaries and the monthly series (pipeline/step4_summaries/, step5_monthly/). No heavy imports:
-# gold must not load the embedding model.
+# The volume metrics and conversion factors, defined once for the operator and company summaries and the monthly
+# series (pipeline/step4_summaries/, step5_monthly/) and the pages that show them. No heavy imports.
 
 # (summary column, report label, ActivityID, ProductIDs). PROD is only reported where volumes are first measured
 # (batteries), and INJ at injection/disposal facilities, so neither is double counted across facilities.

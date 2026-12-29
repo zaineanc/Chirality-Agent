@@ -7,8 +7,11 @@ from .rows import data_columns
 
 
 # Columns added to tables after they were first created: create_all only creates missing tables, so these are
-# added to an existing table on first use: (table, column, SQL type, default for the existing rows)
-ADDED_COLUMNS = [("volumes", "province", "VARCHAR(2)", "'AB'")]
+# added to an existing table on first use: (table, column, SQL type, default for the existing rows; None = left
+# empty, the column allows NULL). A new column on an existing table must be listed here as well as in its definition.
+ADDED_COLUMNS = [("volumes", "province", "VARCHAR(2)", "'AB'"),
+                 ("update_runs", "steps", "TEXT", None),          # 2026-12-29: each step's time
+                 ("update_runs", "inputs", "VARCHAR(64)", None)]  # 2026-12-29: what the later steps were built from
 
 
 def _add_missing_columns(engine):
@@ -19,7 +22,10 @@ def _add_missing_columns(engine):
             if engine.dialect.name == "sqlite":
                 add = "ADD COLUMN"
             with engine.begin() as conn:
-                conn.execute(text(f"ALTER TABLE {table} {add} {column} {sql_type} NOT NULL DEFAULT {default}"))
+                if default is None:
+                    conn.execute(text(f"ALTER TABLE {table} {add} {column} {sql_type}"))
+                else:
+                    conn.execute(text(f"ALTER TABLE {table} {add} {column} {sql_type} NOT NULL DEFAULT {default}"))
 
 
 def _add_missing_keys(engine):

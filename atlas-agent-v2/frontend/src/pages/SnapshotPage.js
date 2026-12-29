@@ -22,8 +22,8 @@ import { C, R, ui, styleIf } from "../styles/theme";
 // Snapshot: the whole industry at a glance and what moved in the last 3, 6 or 12 months (GET /industry/snapshot;
 // design docs/superpowers/specs/2026-12-21-compare-snapshot-public-design.md). Province and rate are asked of the
 // backend (each province uses its own latest month, which the page can't add up itself). Size, Type and the search box
-// narrow the operator lists only: the figures and the chart stay industry-wide. The page scrolls; each panel's list
-// scrolls inside on a desktop.
+// narrow the operator lists only: the figures and the chart stay industry-wide. On a desktop the page fits the window:
+// the panels come in pages (GROUPS) that fill what the figures leave, and each panel's list scrolls inside.
 
 const WINDOWS = [[3, "3-mo"], [6, "6-mo"], [12, "12-mo"]];
 const SIZES = [["all", "All"], ["large", "Large"], ["mid", "Mid"], ["small", "Small"]];
@@ -36,6 +36,12 @@ const LOWER_PANELS = [["rising", "Rising"], ["declining", "Declining"], ["new_we
                       ["sellers", "Sellers"], ["transfers", "Transfers"], ["entrants", "Entrants"], ["exits", "Exits"],
                       ["drilling", "Drilling"], ["flaring", "Flaring"], ["incidents", "Incidents"], ["rights", "Rights"],
                       ["land_sales", "Land sales"]];
+
+// The pages of panels, each sized to fill the window: [key, tab, panels]
+const GROUPS = [["overview", "Overview", ["chart", "top"]],
+                ["movers", "Movers", ["rising", "declining", "new_wells"]],
+                ["deals", "Deals", ["buyers", "sellers", "transfers", "entrants", "exits"]],
+                ["activity", "Activity", ["drilling", "flaring", "incidents", "rights", "land_sales"]]];
 
 // a remembered value still among the choices, else the default
 function oneOf(value, options, fallback) {
@@ -50,6 +56,7 @@ export default function SnapshotPage({ status, dataVersion, onOperator }) {
   const [savedSize, setSize] = useRemembered("atlas.snap.size", "all");
   const [savedKind, setKind] = useRemembered("atlas.snap.kind", "all");
   const [savedHidden, setHidden] = useRemembered("atlas.snap.panels", []);
+  const [savedGroup, setGroup] = useRemembered("atlas.snap.page", "overview");
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   const [data, setData] = useState(null);
@@ -113,7 +120,19 @@ export default function SnapshotPage({ status, dataVersion, onOperator }) {
   } else {
     present = panelsWithData(data);
     const shown = present.filter(([key]) => !hidden.includes(key)).map(([key]) => key);
-    body = <Board data={data} shown={shown} wide={wide} dim={loading} onOperator={onOperator} />;
+    // a page with none of its panels shown is left out (no data, no option)
+    const groups = GROUPS.filter(([, , keys]) => keys.some(k => shown.includes(k)));
+    let group = groups[0];
+    const saved = groups.find(([key]) => key === savedGroup);
+    if (saved) group = saved;
+    let tabs = null;
+    if (groups.length > 1) {
+      tabs = <Chips compact scroll={phone} label="Page" options={groups.map(([key, name]) => [key, name])} value={group[0]}
+        onChange={setGroup} />;
+    }
+    let keys = [];
+    if (group) keys = group[2].filter(k => shown.includes(k));
+    body = <Board data={data} keys={keys} tabs={tabs} wide={wide} dim={loading} onOperator={onOperator} />;
   }
 
   const toggle = key => {
@@ -122,8 +141,8 @@ export default function SnapshotPage({ status, dataVersion, onOperator }) {
   };
 
   return (
-    <ViewFrame full style={s.page}>
-      <div style={styleIf({}, wide, s.sticky)}>
+    <ViewFrame full style={styleIf(s.page, wide, s.pageFit)}>
+      <div>
         <PageHeader band title="Snapshot" sub={sub}>
           {provinceChips}
           <div style={s.group}>
@@ -189,33 +208,32 @@ function PanelsMenu({ panels, hidden, onToggle }) {
   );
 }
 
-// The lower panels' column spans on the 12-column grid: three a row; a last row of two shares it, one alone fills it
-function spans(count) {
+// A page's column spans on the 12-column grid: the chart beside the top operators; else three a row (four: two a row;
+// a last row of two shares it, one alone fills it). Returns [spans, rows].
+function layout(keys) {
+  const count = keys.length;
+  if (keys.includes("chart") && keys.includes("top")) return [[7, 5], 1];
+  if (count === 4) return [[6, 6, 6, 6], 2];
+  if (count <= 3) return [Array(count).fill(12 / Math.max(count, 1)), 1];
   const out = Array(count).fill(4);
   if (count % 3 === 2) { out[count - 1] = 6; out[count - 2] = 6; }
   if (count % 3 === 1) out[count - 1] = 12;
-  return out;
+  return [out, Math.ceil(count / 3)];
 }
 
-// The figures, then the chart and the top operators side by side, then the activity panels three a row
-function Board({ data, shown, wide, dim, onOperator }) {
+// The figures, the page tabs, then the page's panels filling the rest of the window (a phone stacks them)
+function Board({ data, keys, tabs, wide, dim, onOperator }) {
   const lists = activityPanels(data, onOperator);
-  const topRow = TOP_PANELS.map(([key]) => key).filter(key => shown.includes(key));
-  const lower = LOWER_PANELS.map(([key]) => key).filter(key => shown.includes(key));
-  const lowerSpans = spans(lower.length);
-  let topSpans = { chart: 7, top: 5 };
-  if (topRow.length === 1) topSpans = { chart: 12, top: 12 };
+  const [spans, rows] = layout(keys);
   let boardStyle = s.boardPhone;
-  if (wide) {
-    let rows = "";
-    if (topRow.length) rows = `${TOP_ROW_H}px`;
-    boardStyle = { ...s.board, gridTemplateRows: rows };
-  }
+  if (wide) boardStyle = { ...s.board, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` };
   let opacity = 1;
   if (dim) opacity = 0.5;
 
   const panel = (key, span) => {
     const common = { data, wide, span, onOperator };
+    if (key === "chart") return <ProductionPanel key={key} data={data} wide={wide} span={span} />;
+    if (key === "top") return <TopPanel key={key} {...common} />;
     if (key === "rising") return <MoverPanel key={key} {...common} title="Rising" items={data.rising} />;
     if (key === "declining") return <MoverPanel key={key} {...common} title="Declining" items={data.declining} />;
     if (key === "transfers") return <TransfersPanel key={key} {...common} />;
@@ -227,10 +245,9 @@ function Board({ data, shown, wide, dim, onOperator }) {
   return (
     <>
       <div style={{ ...s.figures, opacity }}><StatTiles segmented tiles={tilesOf(data)} /></div>
+      {tabs && <div style={s.tabs}>{tabs}</div>}
       <div style={{ ...boardStyle, opacity }}>
-        {topRow.includes("chart") && <ProductionPanel data={data} wide={wide} span={topSpans.chart} />}
-        {topRow.includes("top") && <TopPanel data={data} wide={wide} span={topSpans.top} onOperator={onOperator} />}
-        {lower.map((key, i) => panel(key, lowerSpans[i]))}
+        {keys.map((key, i) => panel(key, spans[i]))}
       </div>
     </>
   );
@@ -267,14 +284,11 @@ function tilesOf(data) {
   return tiles;
 }
 
-// a desktop's row heights: the chart and top operators, then each row of activity panels (their lists scroll inside)
-const TOP_ROW_H = 440;
-const LOWER_ROW_H = 300;
-
 const s = {
   page: { width: "100%", display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
-  // pinned under the top bar on a desktop; a phone lets it scroll away (it would take a third of the screen)
-  sticky: { position: "sticky", top: "var(--nav-h, 0px)", zIndex: 20, background: C.bg, padding: "4px 0 8px" },
+  // a desktop: the window's height, the panels taking what the header and figures leave
+  pageFit: { flex: 1, minHeight: 0 },
+  tabs: { flex: "none" },
   group: { display: "flex", alignItems: "center", gap: 6 },
   search: { ...ui.input, minWidth: 0, width: 170, padding: "4px 9px", display: "inline-flex", alignItems: "center", gap: 6,
             color: C.muted },
@@ -287,7 +301,7 @@ const s = {
   menuItem: { display: "flex", alignItems: "center", gap: 8, padding: "5px 4px", fontSize: 13, color: C.textSoft,
               whiteSpace: "nowrap", cursor: "pointer" },
   figures: { flex: "none", transition: "opacity 120ms" },
-  board: { display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", gridAutoRows: `${LOWER_ROW_H}px`, gap: 12,
+  board: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", gap: 12,
            transition: "opacity 120ms" },
   boardPhone: { display: "flex", flexDirection: "column", gap: 12, transition: "opacity 120ms" }
 };

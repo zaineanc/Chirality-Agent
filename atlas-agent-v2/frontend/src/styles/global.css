@@ -238,6 +238,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   /* colour keys that carry meaning (Compare's operators, its mix bars) keep their colour: set as --swatch inline */
   .print-keep { background: var(--swatch) !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .compare-print-head { display: block !important; font-size: 12px; margin-bottom: 8px; }
+  /* a one-screen page (App.js) runs onto as many sheets as it needs */
+  .app-shell { height: auto !important; overflow: visible !important; }
 }
 /* Compare's printed header (date and operators): only on paper */
 .compare-print-head { display: none; }

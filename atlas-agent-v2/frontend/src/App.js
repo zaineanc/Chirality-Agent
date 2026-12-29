@@ -179,7 +179,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   // shorter than --stage-min-h; on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
   const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents", "shared", "exports", "areas",
-                 "facilities", "land-sales", "well-rankings"].includes(page) && !phone;
+                 "facilities", "land-sales", "well-rankings", "snapshot", "compare"].includes(page) && !phone;
   // The update log: reloaded when an update job finishes here (and every two minutes, for updates run in the terminal);
   // a newer update than the one the app opened with shows a toast; the bell's dot until the user looks
   const updates = useUpdates();
@@ -244,7 +244,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   });
 
   return (
-    <div style={shellStyle}>
+    <div className="app-shell" style={shellStyle}>
       <Toaster theme="dark" position="bottom-right" toastOptions={{ style: TOAST }} />
       <TopNav overMap={page === "home"} bell={bell} account={account} onSignOut={onSignOut} onSearch={openSearch}
         onMenu={menuButton} />

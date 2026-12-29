@@ -6,19 +6,22 @@ import Icon from "../components/common/Icon";
 import { ViewFrame } from "../components/layout/Frame";
 import { monthLabel } from "../components/charts/TimeSeriesChart";
 import OperatorPicker from "../components/compare/OperatorPicker";
-import ComparePanels, { COLOURS, swatch } from "../components/compare/ComparePanels";
+import ComparePanels, { COLOURS, swatch, compareViews } from "../components/compare/ComparePanels";
+import Chips from "../components/common/Chips";
+import useRemembered from "../hooks/useRemembered";
 import { barButton } from "../components/benchmark/BenchmarkControls";
 import useCompareHistory, { hashFor, opsFromHash } from "../hooks/useCompareHistory";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { getCompare, getCompareOperators, getCompareStarters } from "../api/client";
 import { demoOn } from "../demo/anonymize";
-import { C, R, ui } from "../styles/theme";
+import { C, R, ui, styleIf } from "../styles/theme";
 
 // Compare (user, 2026-12-21; design docs/superpowers/specs/2026-12-21-compare-snapshot-public-design.md): 2-4 operators
 // (company groups, any of them) side by side on public data. Until two are picked the page offers the picker, the
 // starters (ready-made pairs from the latest data) and this browser's recent comparisons; then the dashboard
 // (components/compare/ComparePanels.js). The operators ride in the address (#/compare?op=A&op=B), so "Link" shares the
-// comparison and Back / a pasted link reopen it; "PDF" prints the page (print styles in global.css) as of today.
+// comparison and Back / a pasted link reopen it; "PDF" prints both pages (print styles in global.css) as of today.
+// On a desktop the page fits the window: the dashboard comes in two pages (Overview, Details).
 const MAX = 4;
 
 export default function ComparePage({ status, dataVersion, onOperator }) {
@@ -34,6 +37,18 @@ export default function ComparePage({ status, dataVersion, onOperator }) {
   let history = saved;
   if (demo) history = [];
   const phone = useMediaQuery("(max-width: 860px)");
+  const [savedView, setView] = useRemembered("atlas.compare.view", "overview");
+  const [printing, setPrinting] = useState(false);
+
+  // "PDF": both pages laid out, then the print dialog once they have drawn, then back to the page shown
+  useEffect(() => {
+    if (!printing) return undefined;
+    const timer = setTimeout(() => {
+      window.print();
+      setPrinting(false);
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [printing]);
 
   // a pasted link or Back while on the page
   useEffect(() => {
@@ -99,17 +114,32 @@ export default function ComparePage({ status, dataVersion, onOperator }) {
   } else {
     let opacity = 1;
     if (loading) opacity = 0.5;
-    body = <div style={{ opacity }}><ComparePanels data={data} wide={!phone} onOperator={onOperator} /></div>;
+    const views = compareViews(data);
+    let view = views[0]?.[0];
+    if (views.some(([key]) => key === savedView)) view = savedView;
+    if (printing) view = "all";
+    let tabs = null;
+    if (views.length > 1) {
+      tabs = <div className="no-print"><Chips compact label="Page" options={views} value={view} onChange={setView} /></div>;
+    }
+    body = (
+      <>
+        {tabs}
+        <div style={{ ...s.board, opacity }}>
+          <ComparePanels data={data} wide={!phone} view={view} onOperator={onOperator} />
+        </div>
+      </>
+    );
   }
 
   let sub = "";
   if (data) sub = `${monthLabel(data.production.months[data.production.months.length - 1])} · ${data.operators.length} operators`;
   return (
-    <ViewFrame full style={s.page}>
+    <ViewFrame full style={styleIf(s.page, !phone, s.pageFit)}>
       <PageHeader band title="Compare" sub={sub}>
         <span className="no-print" style={s.tools}>
           {history.length > 0 && <HistoryMenu history={history} onPick={choose} />}
-          {data && picked.length >= 2 && <ShareMenu />}
+          {data && picked.length >= 2 && <ShareMenu onPrint={() => setPrinting(true)} />}
         </span>
       </PageHeader>
       <div style={s.pick} className="no-print">
@@ -205,7 +235,7 @@ function HistoryMenu({ history, onPick }) {
   );
 }
 
-function ShareMenu() {
+function ShareMenu({ onPrint }) {
   const { open, setOpen, box } = useMenu();
   const copy = () => {
     setOpen(false);
@@ -215,7 +245,7 @@ function ShareMenu() {
   };
   const print = () => {
     setOpen(false);
-    window.print();
+    onPrint();
   };
   return (
     <span ref={box} style={s.menuWrap}>
@@ -237,6 +267,9 @@ const menu = { position: "absolute", top: "calc(100% + 4px)", zIndex: 30, displa
                boxShadow: C.shadowFloat };
 const s = {
   page: { display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
+  // a desktop: the window's height, the dashboard taking what the header and picker leave
+  pageFit: { flex: 1, minHeight: 0, width: "100%" },
+  board: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", transition: "opacity 120ms" },
   tools: { display: "inline-flex", gap: 6 },
   printName: { display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 14 },
   printSwatch: { width: 10, height: 10, borderRadius: 2, display: "inline-block" },

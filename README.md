@@ -11,11 +11,15 @@ This file sets Atlas up from a fresh clone and hands it over. More detail:
 | File | Covers |
 |---|---|
 | [`atlas-agent-v2/README.md`](atlas-agent-v2/README.md) | Menu, pages, data, error codes, storage, tests, code style |
+| [`atlas-agent-v2/backend/README.md`](atlas-agent-v2/backend/README.md) | The backend's parts and how they depend on each other; each part has its own README ([core](atlas-agent-v2/backend/core/README.md), [db](atlas-agent-v2/backend/db/README.md), [app](atlas-agent-v2/backend/app/README.md), [sharing](atlas-agent-v2/backend/sharing/README.md)) |
 | [`atlas-agent-v2/backend/pipeline/README.md`](atlas-agent-v2/backend/pipeline/README.md) | What an update does, step by step |
+| [`atlas-agent-v2/frontend/README.md`](atlas-agent-v2/frontend/README.md) | The web app's folders, adding a page, styling rules ([components](atlas-agent-v2/frontend/src/components/README.md)) |
+| [`atlas-agent-v2/tests/README.md`](atlas-agent-v2/tests/README.md) | What each test file covers and how to write a safe test |
 | [`atlas-agent-v2/business_context/README.md`](atlas-agent-v2/business_context/README.md) | Company profile and target list |
 | [`atlas-agent-v2/reference/README.md`](atlas-agent-v2/reference/README.md) | The company-links review file |
 | [`atlas-agent-v2/deploy/README.md`](atlas-agent-v2/deploy/README.md) | Running Atlas for the team: Docker, Tailscale for access from anywhere |
-| [`diagram.md`](diagram.md) | The data flow as a diagram |
+| [`docs/diagram.md`](docs/diagram.md) | The data flow as a diagram |
+| [`docs/README.md`](docs/README.md) | The project's record: history, briefs, research, plans (mostly kept out of git) |
 
 **With an AI coding agent** (e.g. Claude Code): ask it to follow sections 1–5 below. It should never send email,
 commit or change data sources during setup. (Agent instructions and working notes are kept out of git.)

@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-// Barlow (the interface) and Barlow Semi Condensed (titles, figures, the wordmark), bundled so no font is fetched from
-// the internet (user's choice, 2026-11-27; IBM Plex Sans before)
+// Inter (the interface, since 2026-12-04), Barlow (the base CSS and the map's pop-ups) and Barlow Semi Condensed (the
+// wordmark), bundled so no font is fetched from the internet
 import '@fontsource-variable/inter';
 import '@fontsource/barlow/400.css';
 import '@fontsource/barlow/500.css';

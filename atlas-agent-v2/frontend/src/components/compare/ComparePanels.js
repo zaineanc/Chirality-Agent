@@ -1,4 +1,5 @@
 import React from "react";
+import Fill from "../common/Fill";
 import TimeSeriesChart, { monthLabel } from "../charts/TimeSeriesChart";
 import { whole, compact, signedPct, BLUE, ORANGE, AQUA } from "../../utils/units";
 import { PROVINCES } from "../../constants/provinces";
@@ -8,7 +9,8 @@ import { C, R } from "../../styles/theme";
 // The Compare page's dashboard (pages/ComparePage.js) from GET /compare: one panel per part, each left out when none
 // of the picked operators has data for it (no data, no option). Each operator keeps its colour (COLOURS, by position)
 // on every panel. The side-by-side table is split into the section panels; the best value of a row is marked where
-// better is clear (the backend's `best`).
+// better is clear (the backend's `best`). The panels come in two pages (VIEWS) so each fits the window on a desktop:
+// Overview (the chart fills what the tables under it leave) and Details; `view="all"` lays out both, for paper.
 export const COLOURS = [BLUE, ORANGE, AQUA, "var(--series-5)"];
 const MIX = [["oil", "Oil", BLUE], ["condensate", "Cond.", AQUA], ["gas", "Gas", ORANGE]];
 
@@ -24,6 +26,9 @@ const SECTIONS = [
                               "ghgrp_venting_co2e_t", "ghgrp_fugitive_co2e_t", "flared_vented_share"]],
   ["Rights", "rights", ["tracts", "hectares", "expiring"]]
 ];
+// The pages and their panels, in order (a page with none of its panels is left out: compareViews)
+const VIEWS = [["overview", "Overview", ["chart", "mix", "provinces", "production", "deals"]],
+               ["details", "Details", ["wells", "incidents", "emissions", "rights"]]];
 const SHARES = new Set(["liquids_share", "flared_vented_share"]);
 
 function format(key, v) {
@@ -41,9 +46,9 @@ export const swatch = (style, colour) => ({ className: "print-keep", style: { ..
 
 const hasValue = v => (typeof v === "number" && v !== 0) || (typeof v === "string" && v !== "");
 
-function Panel({ title, area, wide, children }) {
+function Panel({ title, span, wide, children }) {
   let style = s.panel;
-  if (wide) style = { ...s.panel, gridArea: area };
+  if (wide) style = { ...s.panel, gridColumn: `span ${span}` };
   return (
     <section style={style} aria-label={title}>
       <h3 style={s.title}>{title}</h3>
@@ -107,24 +112,27 @@ function SectionTable({ names, rows, extra = [] }) {
   );
 }
 
-export default function ComparePanels({ data, wide, onOperator }) {
+// The panels with data, by key: { key: (span, fill) => <Panel> } (`fill`: the chart takes its panel's height)
+function panelsOf(data, wide, onOperator) {
   const names = data.operators.map(o => o.name);
   const byKey = Object.fromEntries(data.table.map(r => [r.key, r]));
-  const panels = [];
+  const out = {};
 
   const series = data.production.series.map((x, i) => ({ key: x.name, label: x.name, color: COLOURS[i], values: x.values }));
   if (series.some(x => x.values.some(v => v != null))) {
-    panels.push(
-      <Panel key="chart" title="Production" area="chart" wide={wide}>
+    out.chart = (span, fill) => (
+      <Panel key="chart" title="Production" span={span} wide={wide}>
         <Legend operators={data.operators} onOperator={onOperator} />
-        <TimeSeriesChart months={data.production.months} series={series} unit="avg boe/d" formatValue={whole}
-          formatEnd={compact} xTitle="Month" yTitle="avg boe/d" height={260} />
+        <Fill fixed={!fill} draw={h => (
+          <TimeSeriesChart months={data.production.months} series={series} unit="avg boe/d" formatValue={whole}
+            formatEnd={compact} xTitle="Month" yTitle="avg boe/d" height={h} />
+        )} />
       </Panel>
     );
   }
   if (data.mix.some(m => m.shares)) {
-    panels.push(
-      <Panel key="mix" title="Mix" area="mix" wide={wide}>
+    out.mix = span => (
+      <Panel key="mix" title="Mix" span={span} wide={wide}>
         <div style={s.mixLegend}>
           {MIX.map(([key, label, colour]) => (
             <span key={key} style={s.legendItem}><span {...swatch(s.swatch, colour)} />{label}</span>
@@ -143,43 +151,76 @@ export default function ComparePanels({ data, wide, onOperator }) {
   if (provinces.length) {
     const rows = provinces.map(p => ({ key: p, label: PROVINCES[p] || p, values: data.provinces.map(x => x.values[p] ?? null),
                                        best: null }));
-    panels.push(<Panel key="provinces" title="Provinces" area="provinces" wide={wide}><SectionTable names={names} rows={rows} /></Panel>);
+    out.provinces = span => (
+      <Panel key="provinces" title="Provinces" span={span} wide={wide}><SectionTable names={names} rows={rows} /></Panel>
+    );
   }
   const extras = {
     incidents: [{ label: "Top failure", values: data.incidents.map(x => x.top_failure) },
                 { label: "Top cause", values: data.incidents.map(x => x.top_cause) }],
     emissions: [{ label: "GHGRP year", values: data.emissions.map(x => x.year && String(x.year)) }]
   };
-  for (const [title, area, keys] of SECTIONS) {
+  for (const [title, key, keys] of SECTIONS) {
     const rows = keys.map(k => byKey[k]).filter(Boolean);
     if (!rows.some(r => r.values.some(hasValue))) continue;
-    const extra = (extras[area] || []).filter(r => r.values.some(Boolean));
-    panels.push(
-      <Panel key={area} title={title} area={area} wide={wide}><SectionTable names={names} rows={rows} extra={extra} /></Panel>
+    const extra = (extras[key] || []).filter(r => r.values.some(Boolean));
+    out[key] = span => (
+      <Panel key={key} title={title} span={span} wide={wide}><SectionTable names={names} rows={rows} extra={extra} /></Panel>
     );
+  }
+  return out;
+}
+
+// The pages with at least one panel: [[key, name]]
+export function compareViews(data) {
+  const panels = panelsOf(data, false, null);
+  return VIEWS.filter(([, , keys]) => keys.some(k => panels[k])).map(([key, name]) => [key, name]);
+}
+
+// Column spans on the 12-column grid: the chart beside the mix, then the tables three a row (four: two a row; a last
+// row of two shares it, one alone fills it)
+function spansFor(keys) {
+  const out = {};
+  let tables = keys;
+  if (keys.includes("chart") && keys.includes("mix")) {
+    out.chart = 8;
+    out.mix = 4;
+    tables = keys.filter(k => k !== "chart" && k !== "mix");
+  }
+  const count = tables.length;
+  const lastRow = count % 3;
+  tables.forEach((key, i) => {
+    let span = 4;
+    if (count === 4) span = 6;
+    else if (count < 3) span = 12 / count;
+    else if (lastRow && i >= count - lastRow) span = 12 / lastRow;
+    out[key] = span;
+  });
+  return out;
+}
+
+// `view`: a page's key, or "all" (both pages, the chart at its own height: printing)
+export default function ComparePanels({ data, wide, view, onOperator }) {
+  const panels = panelsOf(data, wide, onOperator);
+  let pages = VIEWS.filter(([key]) => key === view);
+  if (view === "all") pages = VIEWS;
+  const out = [];
+  let filling = false;
+  for (const [, , keys] of pages) {
+    const shown = keys.filter(k => panels[k]);
+    const spans = spansFor(shown);
+    for (const key of shown) {
+      // the chart fills its row on a desktop's Overview; on a phone or paper it keeps its own height
+      const fill = key === "chart" && wide && view !== "all";
+      if (fill) filling = true;
+      out.push(panels[key](spans[key] || 12, fill));
+    }
   }
 
   let boardStyle = s.boardPhone;
-  if (wide) {
-    const shown = new Set(panels.map(p => p.key));
-    boardStyle = { ...s.board, gridTemplateAreas: areasFor(shown) };
-  }
-  return <div style={boardStyle} className="compare-print">{panels}</div>;
-}
-
-// The grid's rows on a wide screen: the chart beside the mix, then the tables three to a row
-function areasFor(shown) {
-  const rows = [];
-  const top = ["chart", "mix"].filter(a => shown.has(a));
-  if (top.length === 2) rows.push(`"${"chart ".repeat(8)}${"mix ".repeat(4)}"`);
-  else if (top.length === 1) rows.push(`"${`${top[0]} `.repeat(12)}"`);
-  const rest = ["provinces", "production", "wells", "deals", "incidents", "emissions", "rights"].filter(a => shown.has(a));
-  for (let i = 0; i < rest.length; i += 3) {
-    const row = rest.slice(i, i + 3);
-    const span = 12 / row.length;
-    rows.push(`"${row.map(a => `${a} `.repeat(span)).join("")}"`);
-  }
-  return rows.map(r => r.replace(/ "$/, "\"")).join(" ");
+  if (wide && filling) boardStyle = { ...s.board, ...s.boardFill };
+  else if (wide) boardStyle = s.board;
+  return <div style={boardStyle} className="compare-print">{out}</div>;
 }
 
 function MixBar({ shares }) {
@@ -195,7 +236,9 @@ function MixBar({ shares }) {
 
 const s = {
   nameLink: { padding: 0, border: "none", background: "none", color: C.link, font: "inherit", cursor: "pointer" },
-  board: { display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", gap: 12 },
+  board: { display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", alignContent: "start", gap: 12 },
+  // the Overview fills the window: the chart's row takes what the tables' rows under it leave
+  boardFill: { flex: 1, minHeight: 0, gridTemplateRows: "minmax(0, 1fr)", alignContent: "stretch" },
   boardPhone: { display: "flex", flexDirection: "column", gap: 12 },
   panel: { display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", background: C.surface,
            border: `1px solid ${C.line}`, borderRadius: R.panel, minWidth: 0, boxSizing: "border-box",

@@ -138,3 +138,22 @@ def test_partial_update_logs_its_sources_and_retry_lists_failed_and_unchecked(te
     assert U.retry_sources(temp_pipeline) == ["sk_energy", "bcer"], "the failed and the never checked, in the update's order"
     assert U.covered(["petrinex_volumetric_sk", "sk_energy"]) == {"petrinex_volumetric_sk", "sk_energy"}
     assert U.covered(None) == {key for key, _, _ in U.SOURCES}
+
+
+def test_an_older_update_history_gains_the_new_columns(tmp_path):
+    """update_runs made before the step times and the build fingerprint (2026-12-29) gets both columns, empty, with
+    its rows kept; the history then reads."""
+    import sqlite3
+    from backend import db
+    from backend.pipeline import update_log as U
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as con:
+        con.execute("CREATE TABLE update_runs (run_id VARCHAR(19) PRIMARY KEY, finished_at VARCHAR(19), "
+                    "changed INTEGER NOT NULL, failed INTEGER NOT NULL, lines TEXT)")
+        con.execute("INSERT INTO update_runs VALUES ('2026-12-20T09:00:00', '2026-12-20T09:30:00', 2, 0, '[\"x\"]')")
+    db.get_engine.cache_clear()
+    engine = db.get_engine(f"sqlite:///{path.as_posix()}")
+    runs = U.history(engine)
+    assert runs[0]["lines"] == ["x"] and runs[0]["steps"] == []
+    assert U.last_inputs(engine) is None
+    db.get_engine.cache_clear()
