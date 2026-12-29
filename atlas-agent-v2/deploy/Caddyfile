@@ -3,7 +3,7 @@
 #
 # A password on the whole site, always: Atlas's own sign-in is a demo picker, not security, and AER / BCER data is
 # licensed for internal use only, as is the confidential target list the app shows. Replace this with real sign-in
-# (Entra / Auth0) before anyone outside Chirality uses it.
+# before anyone outside Chirality uses it.
 {$ATLAS_DOMAIN} {
 	basic_auth {
 		{$ATLAS_USER} {$ATLAS_PASSWORD_HASH}

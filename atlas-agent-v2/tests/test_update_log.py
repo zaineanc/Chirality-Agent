@@ -22,7 +22,9 @@ def test_update_log_records_what_changed(temp_pipeline):
         _load(conn, "petrinex_volumetric", "2026-09", "2026-10-26T09:05:00", 1100)
     failures = [Failure("bcer", "E102", "Connection failed", "download failed", "2026-10-26T09:06:00"),
                 Failure("operator_summary", "E900", "Unexpected error", "boom", "2026-10-26T09:07:00")]
-    U.finish(temp_pipeline, run, failures, now=datetime(2026, 10, 26, 9, 10, 0))
+    steps = [{"step": "Alberta (AER)", "seconds": 61.5, "failed": True},
+             {"step": "Company groups", "seconds": 4.0, "failed": False}]
+    U.finish(temp_pipeline, run, failures, now=datetime(2026, 10, 26, 9, 10, 0), steps=steps)
 
     runs = U.history(temp_pipeline)
     assert len(runs) == 1
@@ -37,6 +39,7 @@ def test_update_log_records_what_changed(temp_pipeline):
     assert last["lines"][0] == "Sep 2026 volumes added: Petrinex volumes, Alberta"
     assert any("BC Energy Regulator failed [E102]" in line for line in last["lines"])
     assert any("Operator and company summaries failed [E900]" in line for line in last["lines"]), "steps after the sources too"
+    assert last["steps"] == steps, "each step's time kept with the run"
 
     # a second update with nothing new
     run = U.start(temp_pipeline, now=datetime(2026, 10, 27, 9, 0, 0))
@@ -44,6 +47,27 @@ def test_update_log_records_what_changed(temp_pipeline):
     runs = U.history(temp_pipeline)
     assert [r["run_id"] for r in runs] == ["2026-10-27T09:00:00", "2026-10-26T09:00:00"], "newest first, history kept"
     assert runs[0]["lines"] == ["No new data: every source was unchanged"] and runs[0]["changed"] == 0
+    assert runs[0]["steps"] == [], "a run logged without step times"
+
+
+def test_step_log_times_each_step(capsys):
+    from backend.pipeline.step_log import StepLog
+
+    class Bar:
+        def item(self, label):
+            pass
+
+        def advance(self):
+            pass
+    log = StepLog(["Company groups", "Exports"], Bar())
+    failed = []
+    with log.step("Company groups", failed):
+        pass
+    with log.step("Exports", failed):
+        failed.append("exports")
+    timings = log.timings()
+    assert [(t["step"], t["failed"]) for t in timings] == [("Company groups", False), ("Exports", True)]
+    assert all(isinstance(t["seconds"], float) and t["seconds"] >= 0 for t in timings)
 
 
 def test_source_freshness_flags_overdue(temp_pipeline):

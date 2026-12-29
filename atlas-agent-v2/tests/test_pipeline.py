@@ -66,6 +66,36 @@ def test_bronze_keeps_latest_copy_and_spots_unchanged(temp_pipeline):
     assert not os.path.exists(bronze.path("demo", "file.csv") + ".part"), "no half-written file left"
 
 
+def test_bronze_keeps_text_files_gzipped(temp_pipeline):
+    """Text downloads (CSV, JSON, XML...) are kept gzipped; read() gives back the bytes as downloaded. A copy kept
+    plain before is gzipped the next time it is found unchanged; zips are kept as they are."""
+    import gzip
+    from backend.pipeline.common import bronze
+    content = b"a,b\n" + b"1,2\n" * 5000
+    bronze.save("demo", "big.csv", "http://x", content)
+    assert os.path.isfile(bronze.path("demo", "big.csv") + ".gz") and not os.path.exists(bronze.path("demo", "big.csv"))
+    assert os.path.getsize(bronze.path("demo", "big.csv") + ".gz") < len(content) / 10
+    assert bronze.read("demo", "big.csv") == content
+    assert bronze.records("demo")["big.csv"]["bytes"] == len(content), "the size as downloaded"
+    bronze.save("demo", "a.zip", "http://x", b"PK zipped")
+    assert os.path.isfile(bronze.path("demo", "a.zip")) and bronze.read("demo", "a.zip") == b"PK zipped"
+    # a plain copy from before: gzipped when an update finds it unchanged
+    plain = bronze.path("demo", "old.json")
+    bronze.save("demo", "old.json", "http://x", b'{"x": 1}')
+    os.replace(plain + ".gz", plain)
+    with open(plain, "wb") as f:
+        f.write(b'{"x": 1}')
+    assert bronze.read("demo", "old.json") == b'{"x": 1}', "a plain copy still reads"
+    assert bronze.save("demo", "old.json", "http://x", b'{"x": 1}') is False
+    assert not os.path.exists(plain) and gzip.decompress(open(plain + ".gz", "rb").read()) == b'{"x": 1}'
+    # or when the server answers "not modified" (no content: only marked as checked)
+    os.replace(plain + ".gz", plain + ".old")
+    with open(plain, "wb") as f:
+        f.write(b'{"x": 1}')
+    bronze.mark_checked("demo", "old.json")
+    assert not os.path.exists(plain) and bronze.read("demo", "old.json") == b'{"x": 1}'
+
+
 def test_ghgrp_to_silver(temp_pipeline):
     from backend.db import ghgrp_emissions, ghgrp_sources
     from backend.pipeline.step1_sources.ghgrp import GHGRPSource

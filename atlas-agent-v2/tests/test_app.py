@@ -143,6 +143,8 @@ def test_update_rebuilds_operator_summary_last(monkeypatch):
     monkeypatch.setattr(build_db, "build_conformed_safely", lambda: True)   # never the real database's conformed tables
     monkeypatch.setattr(build_db, "prepare_map", lambda: calls.append("map") or (True, 1.0))   # nor its map cache
     monkeypatch.setattr(build_db, "optimize_database", lambda: calls.append("stats") or 1.0)   # nor its statistics
+    monkeypatch.setattr(build_db, "tidy_database",                                            # nor its file
+                        lambda: {"compacted": False, "freed_mb": 0.0, "wal_mb": 0.0, "note": None})
     from backend.pipeline import update_log
     monkeypatch.setattr(update_log, "start", lambda engine, sources=None: None)   # no update log written to the real database
     monkeypatch.setattr(build_db, "write_candidates", lambda: (calls.append("candidates"), ("x", 0))[1])
@@ -184,6 +186,7 @@ def test_update_runs_only_the_sources_named(monkeypatch):
     monkeypatch.setattr(build_db, "build_conformed_safely", lambda: calls.append("conformed") or True)
     monkeypatch.setattr(build_db, "prepare_map", lambda: (False, 0.1))   # never the real database's map cache
     monkeypatch.setattr(build_db, "optimize_database", lambda: 0.1)        # nor its statistics
+    monkeypatch.setattr(build_db, "tidy_database", lambda: {"compacted": False, "freed_mb": 0.0, "wal_mb": 0.0, "note": None})
     monkeypatch.setattr(build_db, "check_health", lambda: {"status": "pass", "checks": []})   # nor its health check
     monkeypatch.setattr(build_db, "write_candidates", lambda: ("x", 0))
     monkeypatch.setattr(build_db, "update_petrinex_reference", lambda: calls.append("reference lists"))
@@ -999,3 +1002,92 @@ def test_cors_origins_add_the_deployments_to_the_dev_server():
     assert cors_origins(None) == ["http://localhost:3000"]
     assert cors_origins(" https://atlas.vercel.app/ , https://atlas.example.ca,https://atlas.vercel.app") == [
         "http://localhost:3000", "https://atlas.vercel.app", "https://atlas.example.ca"]
+
+
+def test_update_skips_the_later_steps_when_nothing_changed_since_the_last_full_build(monkeypatch, temp_pipeline):
+    """The steps after the sources rebuild from what is stored: with the same stored data, reference files, target list
+    and code as the last update that built them all, they are skipped (the health check still runs). A failed build is
+    never the reference: the next update builds again."""
+    from backend.pipeline import run_update as build_db
+    from backend.pipeline import update_log
+    calls = []
+    for name in ("build_companies", "build_gold", "build_target_monthly", "build_exports"):
+        monkeypatch.setattr(build_db, name, lambda name=name: calls.append(name))
+    monkeypatch.setattr(build_db, "build_conformed_safely", lambda: calls.append("conformed") or True)
+    monkeypatch.setattr(build_db, "prepare_map", lambda: calls.append("map") or (False, 0.1))
+    monkeypatch.setattr(build_db, "optimize_database", lambda: calls.append("stats") or 0.1)
+    monkeypatch.setattr(build_db, "tidy_database", lambda: {"compacted": False, "freed_mb": 0.0, "wal_mb": 0.0, "note": None})
+    monkeypatch.setattr(build_db, "check_health", lambda: calls.append("health") or {"status": "pass", "checks": []})
+    monkeypatch.setattr(build_db, "write_candidates", lambda: calls.append("candidates") or ("x", 0))
+    monkeypatch.setattr(update_log, "get_engine", lambda: temp_pipeline)
+    monkeypatch.setattr(build_db, "get_engine", lambda: temp_pipeline)
+    inputs = {"hash": "a"}
+    monkeypatch.setattr(build_db, "_inputs", lambda engine: inputs["hash"])
+
+    build_db.update_all_sources(keys=["nothing"])
+    assert "build_gold" in calls and calls[-1] == "health", "first update: everything built"
+    calls.clear()
+    build_db.update_all_sources(keys=["nothing"])
+    assert calls == ["health"], "nothing changed: only the health check"
+    calls.clear()
+    inputs["hash"] = "b"   # new data, a reference file, the target list or the code changed
+    build_db.update_all_sources(keys=["nothing"])
+    assert "build_gold" in calls
+    calls.clear()
+
+    def fail():
+        raise ValueError("boom")
+    monkeypatch.setattr(build_db, "build_gold", fail)
+    inputs["hash"] = "c"
+    assert build_db.update_all_sources(keys=["nothing"]) == ["operator_summary"]
+    monkeypatch.setattr(build_db, "build_gold", lambda: calls.append("build_gold"))
+    calls.clear()
+    build_db.update_all_sources(keys=["nothing"])
+    assert "build_gold" in calls, "after a failed build the same inputs build again"
+
+
+def test_update_inputs_fingerprint_follows_data_reference_and_code(temp_pipeline, monkeypatch, tmp_path):
+    from backend.pipeline import run_update as build_db
+    from sqlalchemy import insert
+    from backend import db
+    ref, code, ctx = tmp_path / "reference", tmp_path / "backend", tmp_path / "business_context"
+    for d in (ref, code, ctx):
+        d.mkdir()
+    (ref / "company_review.csv").write_text("a\n")
+    (code / "x.py").write_text("x = 1\n")
+    monkeypatch.setattr(build_db, "INPUT_FOLDERS", [(str(ref), ".csv"), (str(code), ".py"), (str(ctx), ".csv")])
+    first = build_db._inputs(temp_pipeline)
+    assert build_db._inputs(temp_pipeline) == first
+    (ref / "company_review.csv").write_text("b\n")
+    second = build_db._inputs(temp_pipeline)
+    assert second != first
+    (code / "x.py").write_text("x = 2\n")
+    third = build_db._inputs(temp_pipeline)
+    assert third != second
+    with temp_pipeline.begin() as conn:
+        conn.execute(insert(db.loads), [{"source": "bcer", "unit": "silver", "loaded_at": "2026-12-29T09:00:00", "rows": 5}])
+    assert build_db._inputs(temp_pipeline) != third, "newly stored data"
+
+
+def test_retired_tables_are_dropped(tmp_path):
+    """Tables of removed features (the in-situ presentations, removed with the vector search on 2026-11-30) are dropped
+    with their `loads` records; run again it does nothing."""
+    import sqlite3
+    from sqlalchemy import inspect, select
+    from backend import db
+    path = tmp_path / "old.db"
+    engine = db.get_engine(f"sqlite:///{path.as_posix()}")
+    with engine.begin() as conn:
+        conn.execute(db.loads.insert(), [{"source": "aer_insitu", "unit": "silver", "loaded_at": "2026-11-01", "rows": 1},
+                                         {"source": "bcer", "unit": "silver", "loaded_at": "2026-11-01", "rows": 1}])
+    engine.dispose()
+    with sqlite3.connect(path) as con:   # the table as an older Atlas left it
+        con.execute("CREATE TABLE insitu_presentations (id INTEGER PRIMARY KEY, title TEXT)")
+        con.execute("INSERT INTO insitu_presentations (title) VALUES ('x')")
+    db.get_engine.cache_clear()
+    engine = db.get_engine(f"sqlite:///{path.as_posix()}")
+    assert not inspect(engine).has_table("insitu_presentations")
+    with engine.connect() as conn:
+        assert [r.source for r in conn.execute(select(db.loads.c.source))] == ["bcer"]
+    db.get_engine.cache_clear()
+    db.get_engine(f"sqlite:///{path.as_posix()}")   # again: nothing to do

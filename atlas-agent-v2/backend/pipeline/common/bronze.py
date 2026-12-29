@@ -1,4 +1,5 @@
 import os
+import gzip
 import hashlib
 from datetime import datetime, timezone
 from email.utils import format_datetime
@@ -9,11 +10,15 @@ from ...db import get_engine, bronze_files
 
 # Bronze: every file exactly as downloaded, the latest copy of each, under data/bronze/<source>/. Silver is
 # always built from these files, so cleaning rules can change and silver be rebuilt without downloading again.
+# Text files are kept gzipped (<name>.gz; CSV, JSON and XML shrink 5-10 times); read() gives back the bytes as
+# downloaded, and the fingerprint is always of those bytes. Copies kept plain before 2026-12-29 still read, and are
+# gzipped the next time an update finds them unchanged.
 
 BRONZE_DIR = os.path.join(DATA_DIR, "bronze")
 # AER rejects Python's default User-Agent; every source gets the same descriptive one
 USER_AGENT = "MetaforAgent/1.0 (Chirality Research; oil and gas research tool)"
 ATTEMPTS = 2
+GZIPPED = (".csv", ".json", ".geojson", ".xml", ".rpt", ".html", ".txt")  # kept gzipped; zips and the rest as they are
 
 
 def _now():
@@ -22,6 +27,33 @@ def _now():
 
 def path(source, name):
     return os.path.join(BRONZE_DIR, source, name)
+
+
+def _kept_at(source, name):
+    """Where the file is kept: <name>.gz for text, else <name>."""
+    if name.lower().endswith(GZIPPED):
+        return path(source, name) + ".gz"
+    return path(source, name)
+
+
+def _stored(source, name):
+    """The kept copy's path, or a plain copy from before text was gzipped; None when there is neither."""
+    for candidate in (_kept_at(source, name), path(source, name)):
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def _write(target, content):
+    """Write `content` to `target` (gzipped when target ends .gz) through a temporary name, so a failed write never
+    leaves half a file."""
+    tmp = target + ".part"
+    with open(tmp, "wb") as f:
+        if target.endswith(".gz"):
+            f.write(gzip.compress(content, compresslevel=6))
+        else:
+            f.write(content)
+    os.replace(tmp, target)
 
 
 def records(source):
@@ -67,19 +99,21 @@ def last_fetched(previous, name):
 
 
 def save(source, name, url, content):
-    """Keep `content` as the source's latest copy of `name`. Returns True if it differs from the copy before.
-    The file is written to a temporary name first, so a failed write never leaves half a file."""
+    """Keep `content` as the source's latest copy of `name`. Returns True if it differs from the copy before."""
     fingerprint = hashlib.sha256(content).hexdigest()
     previous = records(source).get(name)
     now = _now()
-    if previous and previous["fingerprint"] == fingerprint and os.path.isfile(path(source, name)):
+    stored = _stored(source, name)
+    if previous and previous["fingerprint"] == fingerprint and stored:
+        if stored != _kept_at(source, name):  # a plain copy from before: gzip it now
+            _write(_kept_at(source, name), content)
+            os.remove(stored)
         mark_checked(source, name)
         return False
     os.makedirs(os.path.dirname(path(source, name)), exist_ok=True)
-    tmp = path(source, name) + ".part"
-    with open(tmp, "wb") as f:
-        f.write(content)
-    os.replace(tmp, path(source, name))
+    _write(_kept_at(source, name), content)
+    if stored and stored != _kept_at(source, name):
+        os.remove(stored)
     with get_engine().begin() as conn:
         conn.execute(delete(bronze_files).where((bronze_files.c.source == source) & (bronze_files.c.name == name)))
         conn.execute(insert(bronze_files).values(source=source, name=name, url=url, fingerprint=fingerprint,
@@ -88,15 +122,27 @@ def save(source, name, url, content):
 
 
 def mark_checked(source, name):
-    """Record that the source was checked and `name` hadn't changed."""
+    """Record that the source was checked and `name` hadn't changed (a plain copy from before is gzipped now)."""
+    stored = _stored(source, name)
+    if stored and stored != _kept_at(source, name):
+        with open(stored, "rb") as f:
+            _write(_kept_at(source, name), f.read())
+        os.remove(stored)
     with get_engine().begin() as conn:
         conn.execute(update(bronze_files).where((bronze_files.c.source == source) & (bronze_files.c.name == name))
                      .values(checked_at=_now()))
 
 
 def read(source, name):
-    with open(path(source, name), "rb") as f:
-        return f.read()
+    """The file's bytes as downloaded."""
+    stored = _stored(source, name)
+    if stored is None:
+        raise FileNotFoundError(path(source, name))
+    with open(stored, "rb") as f:
+        content = f.read()
+    if stored.endswith(".gz") and not name.lower().endswith(".gz"):
+        return gzip.decompress(content)
+    return content
 
 
 def fingerprint(source, names, rules_version):

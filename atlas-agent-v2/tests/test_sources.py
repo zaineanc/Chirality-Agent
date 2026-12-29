@@ -71,6 +71,42 @@ def test_update_flow_new_unchanged_failed_unpublished(temp_volumetric, monkeypat
     assert names.get("A5D4", "").startswith("CENOVUS") and set(cenovus.activity_id) == {"PROD"}
 
 
+def test_months_download_a_few_at_a_time_and_are_handled_in_order(monkeypatch):
+    """Downloads overlap (DOWNLOAD_WORKERS at once, never more), while each month is read and saved one at a time in
+    its order; a month that fails to download is noted and the rest go on."""
+    import threading
+    import time
+    from backend.pipeline.step1_sources import petrinex_volumes as V
+    state = {"now": 0, "most": 0}
+    lock = threading.Lock()
+
+    def fake_download(month, province="AB"):
+        with lock:
+            state["now"] += 1
+            state["most"] = max(state["most"], state["now"])
+        time.sleep(0.05)
+        with lock:
+            state["now"] -= 1
+        if month == "2026-03":
+            raise RuntimeError("simulated network error")
+        return None  # "not published"
+
+    class Bar:
+        def item(self, label):
+            pass
+
+        def advance(self):
+            pass
+    monkeypatch.setattr(V, "_download", fake_download)
+    monkeypatch.setattr(V.alerts, "record", lambda key, error: type("F", (), {"code": "E102"})())
+    todo = [f"2026-{m:02d}" for m in range(1, 11)]
+    new, updated, unchanged, unpublished, failed = [], [], [], [], []
+    V._download_months(todo, "AB", "petrinex_volumetric", {}, set(), Bar(), new, updated, unchanged, unpublished, failed)
+    assert failed == ["2026-03"]
+    assert unpublished == [m for m in todo if m != "2026-03"], "handled in their order"
+    assert 1 < state["most"] <= V.DOWNLOAD_WORKERS
+
+
 def test_saving_a_month_twice_replaces_it(temp_volumetric):
     import pandas as pd
     V, engine = temp_volumetric

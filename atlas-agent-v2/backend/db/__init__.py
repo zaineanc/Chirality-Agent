@@ -26,7 +26,7 @@ from .tables_housekeeping import (bronze_files, loads, quality_checks, update_ru
                                   dead_letter_decisions, shared_rows)
 from .rows import data_columns, unique_rows
 from .migrate import (ADDED_COLUMNS, _add_missing_columns, _add_missing_keys, _fix_text_columns,
-                      _recreate_stale_empty_tables)
+                      _recreate_stale_empty_tables, _drop_retired_tables)
 
 
 def optimize(engine=None):
@@ -47,6 +47,41 @@ def optimize(engine=None):
     return time.monotonic() - started
 
 
+COMPACT_SHARE = 0.10  # compact the SQLite file when at least this share of it is unused pages
+
+
+def tidy(engine=None):
+    """SQLite's housekeeping after an update: compact the file (VACUUM) when at least COMPACT_SHARE of it is unused
+    pages left by replaced tables, then write the WAL's pages into the database and empty it (it grows by the size of
+    every table an update rewrites). VACUUM needs the database to itself: while the app is reading, it is skipped with
+    a note and tried again next update. Other databases look after themselves. Returns {"compacted", "freed_mb",
+    "wal_mb" (the WAL's size before), "note"}."""
+    import os
+    from sqlalchemy.exc import OperationalError
+    engine = engine or get_engine()
+    done = {"compacted": False, "freed_mb": 0.0, "wal_mb": 0.0, "note": None}
+    if engine.dialect.name != "sqlite":
+        return done
+    path = engine.url.database
+    wal = f"{path}-wal"
+    if path and os.path.isfile(wal):
+        done["wal_mb"] = round(os.path.getsize(wal) / 1e6, 1)
+    with engine.connect() as conn:
+        page = conn.exec_driver_sql("PRAGMA page_size").scalar()
+        free = conn.exec_driver_sql("PRAGMA freelist_count").scalar() * page
+        size = conn.exec_driver_sql("PRAGMA page_count").scalar() * page
+    if size and free >= COMPACT_SHARE * size:
+        try:
+            with engine.connect() as conn:
+                conn.exec_driver_sql("VACUUM")
+            done["compacted"], done["freed_mb"] = True, round(free / 1e6, 1)
+        except OperationalError as e:  # another connection is reading: next time
+            done["note"] = f"not compacted ({e.orig})"
+    with engine.connect() as conn:
+        conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+    return done
+
+
 @lru_cache(maxsize=None)
 def get_engine(url=None):
     """The database connection, with any missing tables created on first use: the database chosen in .env
@@ -61,4 +96,5 @@ def get_engine(url=None):
     _recreate_stale_empty_tables(engine)
     _add_missing_keys(engine)
     _fix_text_columns(engine)
+    _drop_retired_tables(engine)
     return engine

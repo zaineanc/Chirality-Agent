@@ -147,7 +147,7 @@ ALTER ROLE db_datawriter ADD MEMBER [you@chiralityresearch.com];
 
 Then in `.env`: `DB_TYPE` (`sqlserver` / `azure_sql`), `DB_SERVER`, `DB_NAME`, `DB_AUTH` (SSMS's choices: `sql`,
 `windows`, `entra_mfa`, `entra_integrated`, `entra_managed_identity`, `entra_service_principal`), and `DB_USER` /
-`DB_PASSWORD` only if needed (prefer Entra: no password stored). Run menu **8**, then **3** (it loads the
+`DB_PASSWORD` only if needed. Run menu **8**, then **3** (it loads the
 volumes into the server). Connections are encrypted and certificates checked. Only tables move: bronze files, logs, exports, `business_context/` and `reference/` stay local; `operator_numbers` restart unless copied. Remove
 the `DB_` lines to go back to SQLite.
 

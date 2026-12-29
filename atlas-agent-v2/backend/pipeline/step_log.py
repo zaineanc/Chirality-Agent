@@ -60,7 +60,7 @@ class StepLog:
         self.plan, self.bar = plan, bar
         self.started = time.monotonic()
         self.at = 0
-        self.done = []  # (label, the failures it added)
+        self.done = []  # (label, the failures it added, seconds)
 
     def outline(self):
         print(f"==== Update started {datetime.now():%Y-%m-%d %H:%M}: {len(self.plan)} steps ====")
@@ -88,14 +88,23 @@ class StepLog:
         ended = "done"
         if added:
             ended = f"done with failures ({', '.join(added)})"
-        print(f"{tag}: {ended} in {clock(time.monotonic() - began)}, {self._since_start()} so far")
-        self.done.append((label, added))
+        seconds = time.monotonic() - began
+        print(f"{tag}: {ended} in {clock(seconds)}, {self._since_start()} so far")
+        self.done.append((label, added, seconds))
         self.bar.advance()
+
+    def timings(self):
+        """Each finished step's time, for the update log: [{"step", "seconds", "failed"}] in the order they ran."""
+        return [{"step": label, "seconds": round(seconds, 1), "failed": bool(added)}
+                for label, added, seconds in self.done]
 
     def summary(self, failed):
         """The last lines: when it finished, how long it took, how many steps finished, and what failed."""
-        with_failures = [label for label, added in self.done if added]
+        with_failures = [label for label, added, _ in self.done if added]
         print(f"\n==== Update finished {datetime.now():%H:%M} after {self._since_start()}: {len(self.done)} of "
               f"{len(self.plan)} steps, {len(with_failures)} with failures ====")
+        slowest = sorted(self.done, key=lambda d: d[2], reverse=True)[:3]
+        if slowest:
+            print("Slowest: " + ", ".join(f"{label} {clock(seconds)}" for label, _, seconds in slowest))
         if failed:
             print(f"Failed: {', '.join(failed)} (codes and what to do below)")

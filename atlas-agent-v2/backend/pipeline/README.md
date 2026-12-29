@@ -43,14 +43,20 @@ from them follows. The source steps are `step1_sources.SOURCE_STEPS`; what has t
 | 12 | Conformed tables: every province in one shape | `step3_conformed/conformed.py`, `conformed_map.py` | `incident_events`, `well_locations`, `facility_locations`, `pipeline_segments`, `inactive_well_events` |
 | 13 | Facility transfers, then operator and company summaries | `step4_summaries/` | `facility_transfers`, `well_transfers`, `transfer_pipelines` (the Transfers page's wells and pipelines), `operator_summary`, `company_summary`, `operator_numbers` |
 | 14 | Each target's monthly series | `step5_monthly/monthly.py` | `target_monthly` |
-| 15 | SQLite statistics, once every table is written | `db/` | |
+| 15 | SQLite statistics, once every table is written; then `tidy()`: the WAL file emptied, the file compacted when 10%+ is unused | `db/` | |
 | 16 | The Exports page's files (gzipped CSVs + `manifest.json`; completions, land and transfer wells in `completions.py`) | `step6_exports/exports.py` | `data/exports/latest/` |
 | 17 | Map cache | `app/pages/map_data.py prepare()` | `data/cache/map.pkl` + `.npy` |
 | 18 | The health check (a fail = E302) | `db/health.py` | `quality_checks` (`db_health`) |
 
 The Petrinex lists and volumes and the AER snapshots are older loaders that download and store in one go (no bronze
-copy). Volumes go to Parquet through `db/volume_store.py`; every other write is SQLAlchemy Core, delete-then-insert in
+copy). Petrinex months download 3 at a time (`DOWNLOAD_WORKERS`, up to 4 ahead) and are saved one at a time in order.
+Volumes go to Parquet through `db/volume_store.py`; every other write is SQLAlchemy Core, delete-then-insert in
 one transaction.
+
+**Skipping the rebuild.** Steps 10-17 build from what is stored. When everything they read is the same as for the last
+update that built them all (every source's `loads` records, `reference/*.csv`, the target list and the `backend/` code;
+`run_update._inputs`), they are skipped and only the health check runs. A failed build is never the reference.
+**Timings:** each step's seconds are kept with the run (`update_runs.steps`); the log ends with the three slowest.
 
 ## The pipeline source contract (steps 4-9)
 
@@ -58,7 +64,8 @@ A source is a `PipelineSource` (`common/base.py`) with `fetch`, `to_silver` and 
 
 1. **Fetch** (`common/bronze.py`): GET / POST, 2 attempts, Atlas's User-Agent, `If-Modified-Since` where the site
    supports it (a 304 = unchanged).
-2. **Bronze**: the file saved as `data/bronze/<source>/<file>` with its SHA-256 in `bronze_files` (latest copy only).
+2. **Bronze**: the file saved as `data/bronze/<source>/<file>` with its SHA-256 in `bronze_files` (latest copy only);
+   text files (CSV, JSON, XML...) gzipped as `<file>.gz`, `bronze.read()` gives back the bytes as downloaded.
 3. **Skip** when no file changed and the fingerprint (file hashes + `rules_version`) matches the last load. Bump
    `rules_version` when the cleaning changes: it rebuilds from bronze without downloading.
 4. **Clean** (`to_silver`): the silver tables plus company name links.

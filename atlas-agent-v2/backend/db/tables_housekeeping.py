@@ -47,6 +47,8 @@ update_runs = Table(
     Column("changed", Integer, nullable=False),              # sources whose stored data changed
     Column("failed", Integer, nullable=False),               # failures (sources and later steps)
     Column("lines", Text),                                   # JSON: the "what's new" lines, in order
+    Column("steps", Text),                                   # JSON: each step's time, [{"step", "seconds", "failed"}]
+    Column("inputs", String(64)),                            # what the later steps were built from, when all succeeded
 )
 
 update_log = Table(

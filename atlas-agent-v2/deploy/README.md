@@ -14,7 +14,7 @@ Teammate's laptop / phone ──Tailscale (encrypted, invited devices only)─�
 
 **Who may use it:** Atlas's own sign-in is a demo picker, not security: the tailnet is the gate, so invite only people
 allowed to see the data. AER and BCER data is licensed for internal use: no one outside Chirality until the AER and
-the Province of BC give permission and real sign-in (Entra or Auth0) exists. Only then, a public address (Caddy, the
+the Province of BC give permission and real sign-in exists. Only then, a public address (Caddy, the
 `public` profile, section 8).
 
 ## 1. The machine

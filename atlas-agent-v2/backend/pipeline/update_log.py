@@ -143,22 +143,33 @@ def _lines(rows, steps):
     return months + updated + failures or ["No new data: every source was unchanged"]
 
 
-def finish(engine, run, failures, now=None):
-    """Record the run: each source's result and the "what's new" lines, in one transaction."""
+def finish(engine, run, failures, now=None, steps=None):
+    """Record the run: each source's result, the "what's new" lines, each step's time (`steps`, StepLog.timings) and
+    the fingerprint of what its later steps were built from (run["inputs"], set only when they all succeeded), in one
+    transaction."""
     if run is None:
         return
     try:
         with engine.begin() as conn:
-            rows, steps = _entries(run["before"], _snapshot(conn), failures, run.get("covered"))
-            lines = _lines(rows, steps)
+            rows, failed_steps = _entries(run["before"], _snapshot(conn), failures, run.get("covered"))
+            lines = _lines(rows, failed_steps)
             conn.execute(delete(update_log).where(update_log.c.run_id == run["run_id"]))
             conn.execute(delete(update_runs).where(update_runs.c.run_id == run["run_id"]))
             conn.execute(insert(update_runs).values(
                 run_id=run["run_id"], finished_at=_now(now), changed=sum(r["result"] == "changed" for r in rows),
-                failed=sum(r["result"] == "failed" for r in rows) + len(steps), lines=json.dumps(lines)))
-            conn.execute(insert(update_log), [{"run_id": run["run_id"], **r} for r in rows])
+                failed=sum(r["result"] == "failed" for r in rows) + len(failed_steps), lines=json.dumps(lines),
+                steps=json.dumps(steps or []), inputs=run.get("inputs")))
+            if rows:  # an update of no source (a retry with nothing to retry) logs the run alone
+                conn.execute(insert(update_log), [{"run_id": run["run_id"], **r} for r in rows])
     except Exception as e:
         print(f"  update_log: could not record this update: {e}")
+
+
+def last_inputs(engine):
+    """The fingerprint of what the latest complete build of the later steps used (None: never recorded)."""
+    with engine.connect() as conn:
+        return conn.execute(select(update_runs.c.inputs).where(update_runs.c.inputs.is_not(None))
+                            .order_by(update_runs.c.run_id.desc()).limit(1)).scalar()
 
 
 def history(engine, limit=20):
@@ -176,7 +187,7 @@ def history(engine, limit=20):
                          key=lambda e: order.get(e["source"], 99))
         out.append({"run_id": r["run_id"], "started_at": r["run_id"], "finished_at": r["finished_at"],
                     "changed": r["changed"], "failed": r["failed"], "lines": json.loads(r["lines"] or "[]"),
-                    "sources": sources})
+                    "steps": json.loads(r["steps"] or "[]"), "sources": sources})
     return out
 
 

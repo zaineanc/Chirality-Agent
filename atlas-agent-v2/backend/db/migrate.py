@@ -1,6 +1,6 @@
 # Bringing an existing database up to the table definitions without losing its rows: columns added after a
 # table was made (ADDED_COLUMNS), primary keys declared later (2026-10-30) and text columns an older definition made
-# numbers (2026-12-22). get_engine() runs them all.
+# numbers (2026-12-22), and tables of removed features dropped (2026-12-29). get_engine() runs them all.
 from sqlalchemy import String, Text, inspect, text
 from .metadata import metadata
 from .rows import data_columns
@@ -103,6 +103,23 @@ def _rebuild(engine, inspector, table, columns, values, insert):
             conn.exec_driver_sql("ROLLBACK")
             raise
     return before, after
+
+
+# Tables of features that were removed, with the `loads` name they were recorded under: dropped on first use
+RETIRED_TABLES = [("insitu_presentations", "aer_insitu")]   # the in-situ presentations (vector search, 2026-11-30)
+
+
+def _drop_retired_tables(engine):
+    """Drop the tables in RETIRED_TABLES and their `loads` records, if the database still has them."""
+    inspector = inspect(engine)
+    for table, source in RETIRED_TABLES:
+        if not inspector.has_table(table):
+            continue
+        with engine.begin() as conn:
+            conn.execute(text(f'DROP TABLE "{table}"'))
+            if inspector.has_table("loads"):
+                conn.execute(text("DELETE FROM loads WHERE source = :source"), {"source": source})
+        print(f"[db] {table}: dropped (a removed feature's table)")
 
 
 def _recreate_stale_empty_tables(engine):

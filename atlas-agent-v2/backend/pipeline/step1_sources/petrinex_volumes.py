@@ -1,6 +1,8 @@
 import io
 import hashlib
 import zipfile
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 import requests
 import pandas as pd
@@ -24,6 +26,8 @@ URL = "https://www.petrinex.gov.ab.ca/publicdata/API/Files/{province}/Vol/{month
 FIRST_MONTH = "2022-01"  # earliest month Petrinex publishes
 REFRESH_MONTHS = 12      # most amendments land within a year
 DOWNLOAD_ATTEMPTS = 2
+DOWNLOAD_WORKERS = 3     # months downloading at once (each is read and saved one at a time, in order)
+DOWNLOAD_AHEAD = 4       # months downloaded ahead of the one being saved: memory stays a few files, even on a first build
 
 SOURCE = "petrinex_volumetric"  # this source's key in the `loads` table (Alberta; other provinces add a suffix)
 FACILITY_SOURCE = "petrinex_facility_volumes"  # the same for the facility-level totals (added 2026-10-05)
@@ -282,38 +286,59 @@ def update_volumetric(today=None, province="AB"):
 
 def _download_months(todo, province, label, manifest, facility_months, bar, new, updated, unchanged, unpublished,
                      failed):
-    """Download and save each month in `todo`, sorting each into the lists it belongs to."""
-    for month in todo:
-        bar.item(month)
-        try:
-            zip_bytes = _download(month, province)
-            if zip_bytes is None:
-                unpublished.append(month)
-                continue
-            sha = hashlib.sha256(zip_bytes).hexdigest()
-            if manifest.get(month, {}).get("zip_sha256") == sha and month in facility_months:
-                unchanged.append(month)
-                continue
-            df = _read(zip_bytes, month)
-            summary = _operator_totals(df)
-            facilities, details = _facility_totals(df)
-            wells = _well_totals(df)
-            # per month: an interrupted update keeps its work
-            save_month(month, summary, sha, province=province, facilities=facilities, details=details, wells=wells)
-            if month in manifest:
-                outcome = "updated"
-                updated.append(month)
-            else:
-                outcome = "new"
-                new.append(month)
-            say(label, f"{month} {outcome}, {len(summary):,} operator totals, {len(facilities):,} facility totals, "
-                       f"{len(wells):,} wells")
-        except Exception as e:
-            code = alerts.record(f"{label} {month}", e).code
-            say(label, f"{month} FAILED [{code}], kept the stored month: {e}")
-            failed.append(month)
-        finally:
-            bar.advance()  # every month counts, whatever happened to it
+    """Download and save each month in `todo`, sorting each into the lists it belongs to. The downloads overlap
+    (DOWNLOAD_WORKERS at once, up to DOWNLOAD_AHEAD ahead); reading and saving stay here, one month at a time in order,
+    so the database keeps one writer."""
+    with ThreadPoolExecutor(DOWNLOAD_WORKERS) as pool:
+        ahead = deque()
+        waiting = iter(todo)
+
+        def top_up():
+            for month in waiting:
+                ahead.append((month, pool.submit(_download, month, province)))
+                if len(ahead) >= DOWNLOAD_AHEAD:
+                    return
+        top_up()
+        while ahead:
+            month, download = ahead.popleft()
+            top_up()
+            _handle_month(month, download, province, label, manifest, facility_months, bar, new, updated, unchanged,
+                          unpublished, failed)
+
+
+def _handle_month(month, download, province, label, manifest, facility_months, bar, new, updated, unchanged,
+                  unpublished, failed):
+    """One month: its download's result (`download`, a future), read and saved unless unchanged or unpublished."""
+    bar.item(month)
+    try:
+        zip_bytes = download.result()
+        if zip_bytes is None:
+            unpublished.append(month)
+            return
+        sha = hashlib.sha256(zip_bytes).hexdigest()
+        if manifest.get(month, {}).get("zip_sha256") == sha and month in facility_months:
+            unchanged.append(month)
+            return
+        df = _read(zip_bytes, month)
+        summary = _operator_totals(df)
+        facilities, details = _facility_totals(df)
+        wells = _well_totals(df)
+        # per month: an interrupted update keeps its work
+        save_month(month, summary, sha, province=province, facilities=facilities, details=details, wells=wells)
+        if month in manifest:
+            outcome = "updated"
+            updated.append(month)
+        else:
+            outcome = "new"
+            new.append(month)
+        say(label, f"{month} {outcome}, {len(summary):,} operator totals, {len(facilities):,} facility totals, "
+                   f"{len(wells):,} wells")
+    except Exception as e:
+        code = alerts.record(f"{label} {month}", e).code
+        say(label, f"{month} FAILED [{code}], kept the stored month: {e}")
+        failed.append(month)
+    finally:
+        bar.advance()  # every month counts, whatever happened to it
 
 
 def operator_names():
