@@ -392,3 +392,5 @@ export const getIndustryWater = (params = {}) => request(`/industry/water?${quer
 export const getWaterDisclosure = ({ province, licence }) =>
   request(`/industry/water/disclosure?${query({ province, licence })}`);
 export const getWaterRoute = (params = {}) => request(`/industry/water/route?${query(params)}`);
+// The Playbook page: each use case's coverage for one formation and province, and the gaps (pages/playbook.py)
+export const getPlaybook = (params = {}) => request(`/playbook?${query(params)}`);
