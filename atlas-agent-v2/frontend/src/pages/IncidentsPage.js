@@ -156,7 +156,7 @@ export default function IncidentsPage({ status, dataVersion }) {
   return (
     <ViewFrame full style={pageStyle}>
       <PageHeader band title="Incidents" sub={sub}>
-        <OperatorSelect targets={albertan} value={target} onChange={setTarget} all inline />
+        <OperatorSelect targets={albertan} value={target} onChange={setTarget} all labelClassName="filter-label" />
       </PageHeader>
 
       {(error || pageError) && <div style={ui.alert}>{error || pageError}</div>}

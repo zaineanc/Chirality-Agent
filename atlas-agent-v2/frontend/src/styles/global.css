@@ -119,7 +119,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   /* The Data overview's sticky filter bar stays short on a phone: one row per filter, no labels or notes (the chips
      say what they are), and each row of chips scrolls sideways instead of wrapping */
   .data-filters > div { flex-direction: column; flex-wrap: nowrap !important; gap: 6px !important; padding: 6px 12px 8px !important; }
-  .data-filters > div > * { width: 100%; }
+  .data-filters > div > * { width: 100% !important; min-width: 0; }
+  /* a bar inside a page's window: the window already gives the side margins */
+  .filter-bar-in > div { padding: 0 0 10px !important; }
   .data-filters .filter-label { display: none !important; }
   .data-filters .filter-chips { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; }
   .data-filters select { min-width: 0 !important; width: 100%; }

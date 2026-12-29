@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { LayoutGrid } from "lucide-react";
+import { Filter } from "../components/layout/FilterBar";
 import PageHeader from "../components/common/PageHeader";
 import InfoTip from "../components/common/InfoTip";
 import Icon from "../components/common/Icon";
@@ -103,8 +104,12 @@ export default function SnapshotPage({ status, dataVersion, onOperator }) {
   const provinces = data?.provinces || [];
   let provinceChips = null;
   if (provinces.length > 1) {
-    provinceChips = <Chips compact label="Province" options={["All", ...provinces].map(p => [p, PROVINCES[p] || p])} value={province}
-      onChange={setProvince} />;
+    provinceChips = (
+      <Filter label="Province">
+        <Chips label="Province" options={["All", ...provinces].map(p => [p, PROVINCES[p] || p])} value={province}
+          onChange={setProvince} />
+      </Filter>
+    );
   }
   let sub = "";
   const all = data?.figures?.[0];
@@ -143,24 +148,24 @@ export default function SnapshotPage({ status, dataVersion, onOperator }) {
 
   return (
     <ViewFrame full style={styleIf(s.page, wide, s.pageFit)}>
-      <div>
-        <PageHeader band title="Snapshot" sub={sub}>
-          {provinceChips}
-          <div style={s.group}>
-            <Chips compact label="Rate" options={RATES} value={rate} onChange={setRate} />
-            <InfoTip label="About the rate">Petrinex reports monthly totals: daily = month total ÷ days in month.</InfoTip>
-          </div>
-          <Chips compact label="Window" options={WINDOWS} value={months} onChange={setWindow} />
-          <div style={s.group}>
-            <Chips compact label="Size" options={SIZES} value={size} onChange={setSize} />
-            <InfoTip label="About size">Latest month, avg boe/d: Large 10,000+, Mid 1,000–10,000, Small under 1,000.
-              Narrows the lists, not the totals.</InfoTip>
-          </div>
-          {hasListed && <Chips compact label="Type" options={KINDS} value={kind} onChange={setKind} />}
-          <SearchBox value={text} onChange={setText} placeholder="Operator" label="Find an operator" />
-          {present.length > 0 && <PanelsMenu panels={present} hidden={hidden} onToggle={toggle} />}
-        </PageHeader>
-      </div>
+      <PageHeader band title="Snapshot" sub={sub}
+        actions={present.length > 0 && <PanelsMenu panels={present} hidden={hidden} onToggle={toggle} />}>
+        {provinceChips}
+        <Filter label="Rate">
+          <Chips label="Rate" options={RATES} value={rate} onChange={setRate} />
+          <InfoTip label="About the rate">Petrinex reports monthly totals: daily = month total ÷ days in month.</InfoTip>
+        </Filter>
+        <Filter label="Window"><Chips label="Window" options={WINDOWS} value={months} onChange={setWindow} /></Filter>
+        <Filter label="Size">
+          <Chips label="Size" options={SIZES} value={size} onChange={setSize} />
+          <InfoTip label="About size">Latest month, avg boe/d: Large 10,000+, Mid 1,000–10,000, Small under 1,000.
+            Narrows the lists, not the totals.</InfoTip>
+        </Filter>
+        {hasListed && <Filter label="Type"><Chips label="Type" options={KINDS} value={kind} onChange={setKind} /></Filter>}
+        <Filter label="Search">
+          <SearchBox value={text} onChange={setText} placeholder="Operator" label="Find an operator" width={300} />
+        </Filter>
+      </PageHeader>
       {body}
     </ViewFrame>
   );
@@ -286,7 +291,6 @@ const s = {
   // a desktop: the window's height, the panels taking what the header and figures leave
   pageFit: { flex: 1, minHeight: 0 },
   tabs: { flex: "none" },
-  group: { display: "flex", alignItems: "center", gap: 6 },
   menuWrap: { position: "relative", display: "inline-flex" },
   menu: { position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 40, padding: 8, display: "grid",
           gridTemplateColumns: "repeat(2, max-content)", gap: "2px 16px", background: C.surface,

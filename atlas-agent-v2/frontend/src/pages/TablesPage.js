@@ -4,6 +4,7 @@ import Button from "../components/common/Button";
 import Chips from "../components/common/Chips";
 import DownloadIcon from "../components/common/DownloadIcon";
 import Figures from "../components/common/Figures";
+import { Filter } from "../components/layout/FilterBar";
 import PageHeader from "../components/common/PageHeader";
 import { ViewFrame } from "../components/layout/Frame";
 import { fileName } from "../components/tables/DataTable";
@@ -68,8 +69,11 @@ export default function TablesPage({ dataVersion }) {
   return (
     <ViewFrame full style={pageStyle}>
       <PageHeader band title="Tables" sub={picked?.purpose}>
-        {layers.length > 1 && <Chips compact label="Layer" options={layers.map(l => [l, l])} value={shownLayer}
-          onChange={setLayer} />}
+        {layers.length > 1 && (
+          <Filter label="Layer">
+            <Chips label="Layer" options={layers.map(l => [l, l])} value={shownLayer} onChange={setLayer} />
+          </Filter>
+        )}
       </PageHeader>
       {body}
     </ViewFrame>

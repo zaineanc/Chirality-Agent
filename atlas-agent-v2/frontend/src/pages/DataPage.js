@@ -26,6 +26,7 @@ import { ChartArea, ChartColumnStacked, ChartLine, ChevronLeft, ChevronRight, Ma
          PanelLeftOpen, Table2, X } from "lucide-react";
 import Icon from "../components/common/Icon";
 import { FrameBand, ViewFrame, ViewsPanel } from "../components/layout/Frame";
+import { FilterBar, Filter } from "../components/layout/FilterBar";
 import PublicTag from "../components/common/PublicTag";
 import InfoTip from "../components/common/InfoTip";
 
@@ -413,11 +414,6 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   // the filters: inside the view's window, under its title band, on a wide screen; above the page on a phone or
   // while there is no view to show (so the operator can always be changed)
   const inStage = !phone && !!current;
-  let barStyle = s.bar, barInnerStyle = s.barInner;
-  if (inStage) {
-    barStyle = s.barIn;
-    barInnerStyle = s.barInnerIn;
-  }
   // Pin keeps the operator in the sidebar's Pinned list (with its latest rate)
   const pinned = pins.includes(target);
   let pinLabel = "Pin", pinTitle = "Pin to the sidebar";
@@ -427,12 +423,28 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   }
   // The page's picks in one bar; on a phone each is a scrolling row with no label (global.css .data-filters)
   const filterBar = (
-    <div className="data-filters" style={barStyle} role="region" aria-label="Filters">
-      <div style={barInnerStyle}>
+    <FilterBar edge={!inStage} actions={(
+      <>
+        {target && !item && (
+          <Button variant="secondary" style={styleIf(s.exportButton, pinned, s.pinOn)} onClick={() => togglePin(target)}
+            aria-pressed={pinned} title={pinTitle}>
+            <Icon as={Pin} />{pinLabel}
+          </Button>
+        )}
+        {onShowOnMap && (
+          <Button variant="secondary" style={s.exportButton} disabled={!target}
+            onClick={showOnMap}>
+            <Icon as={MapPin} />Show on map
+          </Button>
+        )}
+        <Button variant="secondary" style={s.exportButton} onClick={exportMonthly} disabled={!data?.rows?.length}>
+          <DownloadIcon />Export CSV
+        </Button>
+      </>
+    )}>
         <OperatorSelect targets={targets} value={target} onChange={setTarget} labelClassName="filter-label" />
         <PublicTag name={data?.group_name} />
-        <div style={s.control}>
-          <span className="filter-label" style={ui.label}>Search</span>
+        <Filter label="Search">
           <div style={s.search}>
             <SearchBox key={`${target}|${searchKey}`} target={searchTarget} onChoose={setItem} />
             <InfoTip label="How to search">{SEARCH_HELP}</InfoTip>
@@ -441,43 +453,21 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
                 title={`Back to ${target}`}><Icon as={X} size={15} /></button>
             )}
           </div>
-        </div>
+        </Filter>
         {data && !item && (
           // Only the provinces the operator has data in (All only when there are several)
           data.provinces.length > 1 && (
-            <div style={s.control}>
-              <span className="filter-label" style={ui.label}>Province</span>
+            <Filter label="Province">
               <Chips options={["All", ...["AB", "SK", "BC"].filter(p => data.provinces.includes(p))].map(p => [p, PROVINCES[p]])}
                 value={province} onChange={setProvince} />
-            </div>
+            </Filter>
           )
         )}
-        <div style={s.control}>
-          <span className="filter-label" style={ui.label}>Rate</span>
-          <div style={s.rate}>
-            <Chips options={RATES} value={rate} onChange={setRate} />
-            <InfoTip label="About the rate">Petrinex reports monthly totals: daily = month total ÷ days in month.</InfoTip>
-          </div>
-        </div>
-        <div style={s.who}>
-          {target && !item && (
-            <Button variant="secondary" style={styleIf(s.exportButton, pinned, s.pinOn)} onClick={() => togglePin(target)}
-              aria-pressed={pinned} title={pinTitle}>
-              <Icon as={Pin} />{pinLabel}
-            </Button>
-          )}
-          {onShowOnMap && (
-            <Button variant="secondary" style={s.exportButton} disabled={!target}
-              onClick={showOnMap}>
-              <Icon as={MapPin} />Show on map
-            </Button>
-          )}
-          <Button variant="secondary" style={s.exportButton} onClick={exportMonthly} disabled={!data?.rows?.length}>
-            <DownloadIcon />Export CSV
-          </Button>
-        </div>
-      </div>
-    </div>
+        <Filter label="Rate">
+          <Chips options={RATES} value={rate} onChange={setRate} />
+          <InfoTip label="About the rate">Petrinex reports monthly totals: daily = month total ÷ days in month.</InfoTip>
+        </Filter>
+    </FilterBar>
   );
 
   return (
@@ -680,14 +670,6 @@ const s = {
   // Wide screens: the page fills the window under the top bar (App fixes the shell's height) and never scrolls
   page: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
   pagePhone: { display: "flex", flexDirection: "column" },
-  bar: { background: C.bg, borderBottom: `1px solid ${C.line}` },
-  barInner: { padding: "8px 24px 10px", display: "flex", flexWrap: "wrap",
-              gap: "8px 24px", alignItems: "flex-end" },
-  // the filters inside the view's window
-  barIn: { borderBottom: `1px solid ${C.line}`, flex: "none" },
-  barInnerIn: { padding: "0 0 12px", display: "flex", flexWrap: "wrap", gap: "8px 24px", alignItems: "flex-end" },
-  control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
-  who: { marginLeft: "auto", display: "flex", alignItems: "center", gap: 14, minWidth: 0 },
   whoText: { fontSize: 12, lineHeight: 1.5, color: C.muted, padding: "2px 12px 0" },
   whoGroup: { color: C.textSoft, fontWeight: 600, overflowWrap: "anywhere" },
   noProduction: { width: "100%", padding: "16px 24px", display: "flex",
@@ -696,7 +678,6 @@ const s = {
   itemName: { fontSize: 14, fontWeight: 600, color: C.text, overflowWrap: "anywhere" },
   itemSub: { fontSize: 12, lineHeight: 1.5, color: C.muted },
   search: { display: "flex", alignItems: "center", gap: 6, width: 300, maxWidth: "100%" },
-  rate: { display: "flex", alignItems: "center", gap: 6 },
   clearItem: { display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, flex: "none",
                border: `1px solid ${C.line}`, borderRadius: R.chip, background: C.raised, color: C.textSoft, cursor: "pointer" },
   exportButton: { padding: "6px 12px" },

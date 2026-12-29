@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { PROVINCES } from "../constants/provinces";
+import { Filter } from "../components/layout/FilterBar";
+import SearchBox from "../components/common/SearchBox";
 import PageHeader from "../components/common/PageHeader";
 import Chips from "../components/common/Chips";
 import InfoTip from "../components/common/InfoTip";
-import Icon from "../components/common/Icon";
 import { ViewFrame } from "../components/layout/Frame";
 import StatTiles from "../components/charts/StatTiles";
 import Sparkline from "../components/charts/Sparkline";
@@ -18,7 +19,7 @@ import useMediaQuery from "../hooks/useMediaQuery";
 import useRemembered from "../hooks/useRemembered";
 import { rateUnit } from "../utils/rate";
 import { getIndustryAreas } from "../api/client";
-import { C, R, ui, styleIf } from "../styles/theme";
+import { C, ui, styleIf } from "../styles/theme";
 
 // Areas: every area (Petrinex field, SK pool, BC area, else township) ranked across operators by each province's own
 // latest month (GET /industry/areas: operator names once, rows as arrays), with a 24-month sparkline, MoM, YoY, share,
@@ -80,7 +81,7 @@ export default function AreasPage({ status, dataVersion, onOperator, onShowOnMap
 
   const provinceOptions = [];
   if (provinces.length > 1) provinceOptions.push(["All", "All"]);
-  for (const p of provinces) provinceOptions.push([p, p]);
+  for (const p of provinces) provinceOptions.push([p, PROVINCES[p] || p]);
 
   let content = <div style={ui.muted}>Loading…</div>;
   if (error) content = <div style={ui.alert}>{error}</div>;
@@ -114,20 +115,25 @@ export default function AreasPage({ status, dataVersion, onOperator, onShowOnMap
   return (
     <ViewFrame full style={pageStyle}>
       <PageHeader band title="Areas" sub={stats && latestText(data, provinces, shownProvince)}>
-        {!open && !op && <Chips label="By" options={VIEWS} value={by} onChange={v => { setBy(v); setOpenOp(null); }} />}
-        {!open && provinceOptions.length > 1 && (
-          <Chips label="Province" options={provinceOptions} value={shownProvince} onChange={setProvince} />
+        {!open && !op && (
+          <Filter label="By">
+            <Chips label="By" options={VIEWS} value={by} onChange={v => { setBy(v); setOpenOp(null); }} />
+          </Filter>
         )}
-        <div style={s.rate}>
+        {!open && provinceOptions.length > 1 && (
+          <Filter label="Province">
+            <Chips label="Province" options={provinceOptions} value={shownProvince} onChange={setProvince} />
+          </Filter>
+        )}
+        <Filter label="Rate">
           <Chips label="Rate" options={RATES} value={rate} onChange={setRate} />
           <InfoTip label="About the rate">Daily = a month's boe ÷ its days. Each province from its own latest month.</InfoTip>
-        </div>
+        </Filter>
         {!open && !op && (
-          <label style={s.search}>
-            <Icon as={Search} size={14} />
-            <input style={s.searchInput} value={query} onChange={e => setQuery(e.target.value)}
-              placeholder="Area or operator" aria-label="Search areas or operators" />
-          </label>
+          <Filter label="Search">
+            <SearchBox value={query} onChange={setQuery} placeholder="Area or operator" label="Search areas or operators"
+              width={300} />
+          </Filter>
         )}
       </PageHeader>
       {content}
@@ -266,11 +272,6 @@ const s = {
   panel: panelStyle,
   listPanel: { flex: 1, minHeight: 0 },
   rate: { display: "flex", alignItems: "center", gap: 6 },
-  search: { display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", border: `1px solid ${C.line}`,
-            borderRadius: R.control, background: C.input, color: C.muted, width: 220, maxWidth: "100%",
-            boxSizing: "border-box" },
-  searchInput: { flex: 1, minWidth: 0, border: "none", outline: "none", background: "none", color: C.text, fontSize: 13,
-                 fontFamily: "inherit" },
   nameCell: { display: "flex", alignItems: "baseline", gap: 6, minWidth: 0 },
   name: { fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 },
   prov: { fontSize: 11, color: C.muted, flex: "none" },

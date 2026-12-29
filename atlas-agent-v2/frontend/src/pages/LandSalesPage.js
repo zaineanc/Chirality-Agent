@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { Filter } from "../components/layout/FilterBar";
+import { PROVINCES } from "../constants/provinces";
 import PageHeader from "../components/common/PageHeader";
 import InfoTip from "../components/common/InfoTip";
 import { ViewFrame } from "../components/layout/Frame";
@@ -60,7 +62,7 @@ export default function LandSalesPage({ status, dataVersion, onShowOnMap }) {
 
   const provinceOptions = [];
   if (provinces && provinces.length > 1) provinceOptions.push(["All", "All"]);
-  (provinces || []).forEach(p => provinceOptions.push([p, p]));
+  (provinces || []).forEach(p => provinceOptions.push([p, PROVINCES[p] || p]));
   const both = shownProvince === "All" && (provinces || []).length > 1;
 
   let content = <div style={ui.muted}>Loading…</div>;
@@ -82,14 +84,17 @@ export default function LandSalesPage({ status, dataVersion, onShowOnMap }) {
   if (phone) pageStyle = s.pagePhone;
   return (
     <ViewFrame full style={pageStyle}>
-      <PageHeader band title="Land Sales" sub={sub}>
-        {!open && provinceOptions.length > 1 && (
-          <Chips label="Province" options={provinceOptions} value={shownProvince} onChange={setProvince} />
-        )}
+      <PageHeader band title="Land Sales" sub={sub} actions={(
         <InfoTip label="About land sales">
           Crown P&amp;NG sales since 2024. SK by month (dispositions' issue dates). Figures: the 12 months to the latest
           sale. Buyers are often land brokers; joint bids split by share.
         </InfoTip>
+      )}>
+        {!open && provinceOptions.length > 1 && (
+          <Filter label="Province">
+            <Chips label="Province" options={provinceOptions} value={shownProvince} onChange={setProvince} />
+          </Filter>
+        )}
       </PageHeader>
       {content}
     </ViewFrame>

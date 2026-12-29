@@ -8,7 +8,8 @@ import { fileName } from "../components/tables/DataTable";
 import RankedTable, { saveTable } from "../components/areas/RankedTable";
 import { PanelHead, panelStyle } from "../components/areas/AreaDetail";
 import Chips from "../components/common/Chips";
-import SearchBox from "../components/common/SearchBox";
+import SearchSelect from "../components/benchmark/SearchSelect";
+import { Filter } from "../components/layout/FilterBar";
 import OperatorSelect from "../components/common/OperatorSelect";
 import { PROVINCES } from "../constants/provinces";
 import { compact, whole } from "../utils/units";
@@ -146,35 +147,44 @@ export default function WaterPage({ status, dataVersion, onShowOnMap }) {
   if (data?.figures) sub = `to ${data.figures.end}`;
   return (
     <ViewFrame full style={styleIf(s.pagePhone, wide, s.page)}>
-      <PageHeader band title="Water" sub={sub}>
-        {provinceOptions.length > 1 && (
-          <Chips compact label="Province" options={provinceOptions} value={shownProvince} onChange={setProvince} />
-        )}
-        <Chips compact label="Window" options={Object.entries(WINDOWS).map(([k, v]) => [Number(k), v])} value={years}
-          onChange={setYears} />
-        {(options.formations.length > 0 || formation) && (
-          <NamePicker id="water-formations" label="Formation" names={options.formations} value={formation}
-            onChange={setFormation} />
-        )}
-        {sourceOptions.length > 2 && <Chips compact label="Source" options={sourceOptions} value={source} onChange={setSource} />}
-        {options.listed && <Chips compact label="Type" options={TYPES} value={kind} onChange={setKind} />}
+      <PageHeader band title="Water" sub={sub} actions={(
+          <InfoTip label="About water">
+            Frac water as disclosed: AER disclosures and water sources (AB), BCER frac treatments (BC; the saline / non-saline
+            split filed since 2024, earlier jobs by base fluid). Haul: straight line from the filed source to the well
+            (AB). Window: the figures and tables cover the last 1, 3 or 5 years of filings, the latest counted in full.
+            Formation, Source and Type narrow the water, wells and jobs; Permits, Movements and Disposal take the
+            province only. Sharing: different
+            operators' jobs within 5 km and 30 days. Nearby: produced water within 10 km in the last 12 months.
+            Permits: BC short-term water use permits in force, against the BC frac water filed (other supply: saline
+            wells, licences, reuse). Movements: Petrinex deliveries (each counted once, by its deliverer). Disposal: AER
+            active disposal wells by Directive 051 class. Operators: company groups with 5+ wells completed in the window; Pctl = share of the groups at or below. Wells: Pctl among the province's wells completed the same
+            year. Road: NRN road km to the filed sources, by m³ (AB), plus the straight walk to the nearest road.
+            Nearest: road km to the closest point any job drew from in the last 5 years (AB) or a BC water use permit;
+            not necessarily open to the operator. Excess = Road − Nearest. boe 12-mo: the first 12 producing months of a
+            new well fracked once. Lake / river: CanVec permanent water bodies, straight line.
+          </InfoTip>
+      )}>
         {names.length > 0 && <OperatorSelect targets={names.map(name => ({ name }))} value={operator}
-          onChange={setOperator} all inline />}
-        <InfoTip label="About water">
-          Frac water as disclosed: AER disclosures and water sources (AB), BCER frac treatments (BC; the saline / non-saline
-          split filed since 2024, earlier jobs by base fluid). Haul: straight line from the filed source to the well
-          (AB). Window: the figures and tables cover the last 1, 3 or 5 years of filings, the latest counted in full.
-          Formation, Source and Type narrow the water, wells and jobs; Permits, Movements and Disposal take the
-          province only. Sharing: different
-          operators' jobs within 5 km and 30 days. Nearby: produced water within 10 km in the last 12 months.
-          Permits: BC short-term water use permits in force, against the BC frac water filed (other supply: saline
-          wells, licences, reuse). Movements: Petrinex deliveries (each counted once, by its deliverer). Disposal: AER
-          active disposal wells by Directive 051 class. Operators: company groups with 5+ wells completed in the window; Pctl = share of the groups at or below. Wells: Pctl among the province's wells completed the same
-          year. Road: NRN road km to the filed sources, by m³ (AB), plus the straight walk to the nearest road.
-          Nearest: road km to the closest point any job drew from in the last 5 years (AB) or a BC water use permit;
-          not necessarily open to the operator. Excess = Road − Nearest. boe 12-mo: the first 12 producing months of a
-          new well fracked once. Lake / river: CanVec permanent water bodies, straight line.
-        </InfoTip>
+          onChange={setOperator} all labelClassName="filter-label" />}
+        {provinceOptions.length > 1 && (
+          <Filter label="Province">
+            <Chips label="Province" options={provinceOptions} value={shownProvince} onChange={setProvince} />
+          </Filter>
+        )}
+        <Filter label="Window">
+          <Chips label="Window" options={Object.entries(WINDOWS).map(([k, v]) => [Number(k), v])} value={years}
+            onChange={setYears} />
+        </Filter>
+        {(options.formations.length > 0 || formation) && (
+          <SearchSelect label="Formation" value={formation} onChange={setFormation} width={200} placeholder="Formation"
+            options={[["", "All formations", null], ...options.formations.map(f => [f, f, null])]} />
+        )}
+        {sourceOptions.length > 2 && (
+          <Filter label="Source">
+            <Chips label="Source" options={sourceOptions} value={source} onChange={setSource} />
+          </Filter>
+        )}
+        {options.listed && <Filter label="Type"><Chips label="Type" options={TYPES} value={kind} onChange={setKind} /></Filter>}
       </PageHeader>
       {content}
     </ViewFrame>
@@ -244,21 +254,6 @@ function Table({ columns, rows, wide, onRow, picked, rowTitle }) {
 
 function since(data) {
   return `since ${data.window_start.slice(0, 4)}`;
-}
-
-// Type to pick a formation in the band's search field; a name from the list picks it, clearing the field = every one
-function NamePicker({ id, label, names, value, onChange }) {
-  const [text, setText] = useState(value);
-  useEffect(() => { setText(value); }, [value]);
-  const change = next => {
-    setText(next);
-    if (next === "" || names.includes(next)) onChange(next);
-  };
-  return (
-    <SearchBox value={text} onChange={change} placeholder={label} label={label} list={id} width={200}>
-      <datalist id={id}>{names.map(n => <option key={n} value={n} />)}</datalist>
-    </SearchBox>
-  );
 }
 
 const pctl = v => `Pctl ${whole(v)}`;

@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { Search } from "lucide-react";
+import { PROVINCES } from "../constants/provinces";
+import { Filter } from "../components/layout/FilterBar";
+import SearchBox from "../components/common/SearchBox";
 import PageHeader from "../components/common/PageHeader";
 import Chips from "../components/common/Chips";
 import InfoTip from "../components/common/InfoTip";
-import Icon from "../components/common/Icon";
 import { ViewFrame } from "../components/layout/Frame";
 import StatTiles from "../components/charts/StatTiles";
 import { fileName } from "../components/tables/DataTable";
@@ -18,7 +19,7 @@ import { RATES, rateUnit, daysIn } from "../utils/rate";
 import { getWellRankings } from "../api/client";
 import usePublicCompanies from "../hooks/usePublicCompanies";
 import { kindMatches } from "../components/common/PublicTag";
-import { C, R, ui, styleIf, tint } from "../styles/theme";
+import { C, ui, styleIf, tint } from "../styles/theme";
 
 // Well Rankings (user, 2026-12-04): every producing well across operators ranked by its 12-month average rate (the
 // map's Rate filter; GET /industry/well-rankings, built on the map cache), within the province, formation and field
@@ -78,7 +79,7 @@ export default function WellRankingsPage({ status, dataVersion, onOperator, onSh
   const provinces = PROVINCE_ORDER.filter(p => (data?.provinces || []).some(o => o[0] === p));
   const provinceOptions = [];
   if (provinces.length > 1) provinceOptions.push(["All", "All"]);
-  for (const p of provinces) provinceOptions.push([p, p]);
+  for (const p of provinces) provinceOptions.push([p, PROVINCES[p] || p]);
   const pickProvince = p => {
     setProvince(p);
     setFormation(ALL);
@@ -113,7 +114,11 @@ export default function WellRankingsPage({ status, dataVersion, onOperator, onSh
   return (
     <ViewFrame full style={pageStyle}>
       <PageHeader band title="Well Rankings" sub={sub}>
-        {provinceOptions.length > 1 && <Chips label="Province" options={provinceOptions} value={province} onChange={pickProvince} />}
+        {provinceOptions.length > 1 && (
+          <Filter label="Province">
+            <Chips label="Province" options={provinceOptions} value={province} onChange={pickProvince} />
+          </Filter>
+        )}
         {data && data.formations.length > 0 && (
           <SearchSelect label="Formation" value={formation} onChange={pickFormation} width={200} placeholder="Formation"
             options={[[ALL, "All formations", data.figures.wells], ...data.formations]} />
@@ -122,19 +127,18 @@ export default function WellRankingsPage({ status, dataVersion, onOperator, onSh
           <SearchSelect label="Field" value={field} onChange={setField} width={200} placeholder="Field"
             options={[[ALL, "All fields", data.figures.wells], ...data.fields]} />
         )}
-        <div style={s.rate}>
+        <Filter label="Rate">
           <Chips label="Rate" options={RATES} value={rate} onChange={setRate} />
           <InfoTip label="About the ranking">
             Ranked by the last 12 months' boe ÷ their days (the map's Rate). Latest = each province's last reported month.
             Injection wells (gas storage) are left out.
           </InfoTip>
-        </div>
-        {hasListed && <Chips label="Type" options={KINDS} value={kind} onChange={setKind} />}
-        <label style={s.search}>
-          <Icon as={Search} size={14} />
-          <input style={s.searchInput} value={query} onChange={e => setQuery(e.target.value)}
-            placeholder="Well, licence or operator" aria-label="Search wells" />
-        </label>
+        </Filter>
+        {hasListed && <Filter label="Type"><Chips label="Type" options={KINDS} value={kind} onChange={setKind} /></Filter>}
+        <Filter label="Search">
+          <SearchBox value={query} onChange={setQuery} placeholder="Well, licence or operator" label="Search wells"
+            width={300} />
+        </Filter>
       </PageHeader>
       {content}
     </ViewFrame>
@@ -267,12 +271,6 @@ const s = {
   pagePhone: { display: "flex", flexDirection: "column", gap: 12 },
   panel: panelStyle,
   listPanel: { flex: 1, minHeight: 0 },
-  rate: { display: "flex", alignItems: "center", gap: 6 },
-  search: { display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", border: `1px solid ${C.line}`,
-            borderRadius: R.control, background: C.input, color: C.muted, width: 220, maxWidth: "100%",
-            boxSizing: "border-box" },
-  searchInput: { flex: 1, minWidth: 0, border: "none", outline: "none", background: "none", color: C.text, fontSize: 13,
-                 fontFamily: "inherit" },
   wellCell: { display: "flex", flexDirection: "column", minWidth: 0, lineHeight: 1.25 },
   wellName: { fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 },
   wellSub: { fontSize: 11.5, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },

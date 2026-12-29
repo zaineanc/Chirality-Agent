@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { BOE_D } from "../utils/rate";
 import Figures from "../components/common/Figures";
 import OperatorSelect from "../components/common/OperatorSelect";
+import { Filter } from "../components/layout/FilterBar";
 import PageHeader from "../components/common/PageHeader";
 import useTargetPage from "../hooks/useTargetPage";
 import { fileName } from "../components/tables/DataTable";
@@ -283,8 +284,8 @@ export default function AcquisitionsPage({ status, dataVersion }) {
   return (
     <ViewFrame full style={pageStyle}>
       <PageHeader band title="Transfers" sub={`Petrinex${compared}`}>
-        <OperatorSelect targets={targets} value={target} onChange={setTarget} all inline />
-        {hasListed && <Chips compact label="Type" options={TYPES} value={kind} onChange={setKind} />}
+        <OperatorSelect targets={targets} value={target} onChange={setTarget} all labelClassName="filter-label" />
+        {hasListed && <Filter label="Type"><Chips label="Type" options={TYPES} value={kind} onChange={setKind} /></Filter>}
       </PageHeader>
 
       {error && <div style={ui.alert}>{error}</div>}

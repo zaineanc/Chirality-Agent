@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
+import { Filter } from "../components/layout/FilterBar";
 import PageHeader from "../components/common/PageHeader";
 import InfoTip from "../components/common/InfoTip";
 import Icon from "../components/common/Icon";
@@ -9,6 +10,7 @@ import StatTiles from "../components/charts/StatTiles";
 import { fileName } from "../components/tables/DataTable";
 import { monthLabel } from "../components/charts/TimeSeriesChart";
 import { whole } from "../utils/units";
+import { PROVINCES } from "../constants/provinces";
 import FacilityTable, { TYPE_COLOURS, saveFacilities } from "../components/facilities/FacilityTable";
 import FacilityDetail from "../components/facilities/FacilityDetail";
 import useMediaQuery from "../hooks/useMediaQuery";
@@ -90,12 +92,14 @@ export default function FacilitiesPage({ status, dataVersion, onOperator, onShow
     setDetail(null);
   };
 
-  let controls = <Chips label="Rate" options={RATES} value={rate} onChange={setRate} />;
+  let controls = <Filter label="Rate"><Chips label="Rate" options={RATES} value={rate} onChange={setRate} /></Filter>;
   if (!openId && list?.provinces.length > 1) {
     controls = (
       <>
-        <Chips label="Province" options={[["All", "All"], ...list.provinces.map(p => [p, p])]} value={shownProvince}
-          onChange={setProvince} />
+        <Filter label="Province">
+          <Chips label="Province" options={[["All", "All"], ...list.provinces.map(p => [p, PROVINCES[p] || p])]}
+            value={shownProvince} onChange={setProvince} />
+        </Filter>
         {controls}
       </>
     );

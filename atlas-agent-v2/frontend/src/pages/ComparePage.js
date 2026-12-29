@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { History, Share2 } from "lucide-react";
+import { Filter } from "../components/layout/FilterBar";
 import PageHeader from "../components/common/PageHeader";
 import Icon from "../components/common/Icon";
 import { ViewFrame } from "../components/layout/Frame";
@@ -136,16 +137,19 @@ export default function ComparePage({ status, dataVersion, onOperator }) {
   if (data) sub = `${monthLabel(data.production.months[data.production.months.length - 1])} · ${data.operators.length} operators`;
   return (
     <ViewFrame full style={styleIf(s.page, !phone, s.pageFit)}>
-      <PageHeader band title="Compare" sub={sub}>
+      <PageHeader band title="Compare" sub={sub} actions={(
         <span className="no-print" style={s.tools}>
           {history.length > 0 && <HistoryMenu history={history} onPick={choose} />}
           {data && picked.length >= 2 && <ShareMenu onPrint={() => setPrinting(true)} />}
         </span>
+      )}>
+        <Filter label="Operators" className="no-print">
+          <div style={s.pick}>
+            <OperatorPicker operators={operators} picked={picked} max={MAX} colours={colours} onChange={choose} />
+            {picked.length >= 2 && starters.length > 0 && <StarterChips starters={starters} onPick={choose} />}
+          </div>
+        </Filter>
       </PageHeader>
-      <div style={s.pick} className="no-print">
-        <OperatorPicker operators={operators} picked={picked} max={MAX} colours={colours} onChange={choose} />
-        {picked.length >= 2 && starters.length > 0 && <StarterChips starters={starters} onPick={choose} />}
-      </div>
       {body}
       {/* on paper only: the date and each operator with its colour (the tables' columns are keyed by colour) */}
       <div className="compare-print-head" aria-hidden="true">

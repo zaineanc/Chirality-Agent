@@ -1,21 +1,25 @@
 import React from "react";
 import { C, FONT_DISPLAY } from "../../styles/theme";
 import { FrameBand } from "../layout/Frame";
+import { FilterBar } from "../layout/FilterBar";
 
 // A page's title and one muted line under it, with controls (e.g. the operator picker) on the right
 // compact: a smaller title and no space under it (a one-screen page)
-// band: the title row of the page's ViewFrame (the slate band Operators and Benchmarks use): title and its line side by
-//   side, controls at the right end; the page itself is a <ViewFrame full>
-export default function PageHeader({ title, sub, children, compact = false, band = false }) {
+// band: the Operators page's top, for a page that is a <ViewFrame full>: the title band (title and its line side by
+//   side, the page's `actions` at the right end), then the filter bar with the page's filters (children: <Filter>s)
+export default function PageHeader({ title, sub, children, actions, compact = false, band = false }) {
   if (band) {
     return (
-      <FrameBand style={s.band}>
-        <div style={s.bandTitle}>
-          <h1 style={s.titleBand}>{title}</h1>
-          {sub && <span style={s.sub}>{sub}</span>}
-        </div>
-        {children && <div style={s.bandControls}>{children}</div>}
-      </FrameBand>
+      <>
+        <FrameBand style={s.band}>
+          <div style={s.bandTitle}>
+            <h1 style={s.titleBand}>{title}</h1>
+            {sub && <span style={s.sub}>{sub}</span>}
+          </div>
+          {actions && <div style={s.bandControls}>{actions}</div>}
+        </FrameBand>
+        {children && <FilterBar>{children}</FilterBar>}
+      </>
     );
   }
   let head = s.head, titleStyle = s.title;

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FilterBar, Filter } from "../components/layout/FilterBar";
 import OperatorSelect from "../components/common/OperatorSelect";
 import ViewList from "../components/common/ViewList";
 import DataTable, { fileName } from "../components/tables/DataTable";
@@ -454,14 +455,8 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   // the filters: inside the view's window, under its title band, on a wide screen; above the page on a phone or
   // while there is no view to show (so the operator can always be changed)
   const inStage = !phone && !!data && metrics.length > 0;
-  let barStyle = s.bar, barInnerStyle = s.barInner;
-  if (inStage) {
-    barStyle = s.barIn;
-    barInnerStyle = s.barInnerIn;
-  }
   const filterBar = (
-    <div className="data-filters bench-filters" style={barStyle} role="region" aria-label="Peer group">
-      <div style={barInnerStyle}>
+    <FilterBar edge={!inStage} label="Peer group" className="bench-filters">
         <OperatorSelect targets={targets} value={shown} onChange={setTarget} labelClassName="filter-label" />
         <SearchSelect label="Formation" value={g?.formation ?? formation} width={140}
           options={(data?.formations || []).map(([c, n, w]) => [c, n, w])}
@@ -472,9 +467,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
             onChange={v => { setField(v); setWell(""); }} />
         )}
         {yearOptions.length > 1 && (
-          <div style={s.control}>
-            <span className="filter-label" style={ui.label}>Years</span>
-            <span style={s.row}>
+          <Filter label="Years">
               <select style={s.select} aria-label="First spud year" value={g?.first_year ?? ""}
                 onChange={e => { setYears([Number(e.target.value), years[1] ?? g?.last_year]); setWell(""); }}>
                 {yearOptions.filter(y => y <= (g?.last_year ?? y)).map(y => <option key={y} value={y}>{y}</option>)}
@@ -484,25 +477,20 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
                 onChange={e => { setYears([years[0] ?? g?.first_year, Number(e.target.value)]); setWell(""); }}>
                 {yearOptions.filter(y => y >= (g?.first_year ?? y)).map(y => <option key={y} value={y}>{y}</option>)}
               </select>
-            </span>
-          </div>
+          </Filter>
         )}
         {ownWells.length > 0 && (
           <SearchSelect label="Well" value={well} width={160}
             options={[["", "All", ownWells.length], ...ownWells.map(w => [w.key, `${w.key} · ${w.label}`, null])]} onChange={setWell} />
         )}
-        <div className="bench-wide" style={s.control}>
-          <span className="filter-label" style={ui.label}>Peers</span>
-          <span style={s.row}>
-            <Chips compact options={[[true, "Named"], [false, "Anonymous"]]} value={names} onChange={setNames} label="Peers" />
+        <Filter label="Peers" className="bench-wide">
+            <Chips options={[[true, "Named"], [false, "Anonymous"]]} value={names} onChange={setNames} label="Peers" />
             {g?.operators < 5 && <span style={{ color: C.caution, fontSize: 12.5 }}>&lt;5 ops</span>}
             <InfoTip label="About the peer group">{peerHelp}</InfoTip>
             {data && <button type="button" style={barButton} onClick={() => setGuide(true)}><Icon as={BookOpen} />Guide</button>}
             {data && g && onShowOnMap && <MapButton peers name={shown} onPick={showOnMap} />}
-          </span>
-        </div>
-      </div>
-    </div>
+        </Filter>
+    </FilterBar>
   );
 
   return (
@@ -613,13 +601,6 @@ const rankText = c => {
 const s = {
   page: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" },
   pagePhone: { display: "flex", flexDirection: "column" },
-  bar: { background: C.bg, borderBottom: `1px solid ${C.line}`, flex: "none" },
-  barInner: { maxWidth: 1480, margin: "0 auto", padding: "6px 20px 8px", display: "flex", flexWrap: "wrap", gap: "6px 12px",
-              alignItems: "flex-end", boxSizing: "border-box" },
-  // the filters inside the view's window
-  barIn: { borderBottom: `1px solid ${C.line}`, flex: "none" },
-  barInnerIn: { padding: "4px 0 10px", display: "flex", flexWrap: "wrap", gap: "6px 12px", alignItems: "flex-end" },
-  control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 },
   row: { display: "inline-flex", alignItems: "center", gap: 6 },
   select: { ...ui.input, minWidth: 0, padding: "6px 10px", cursor: "pointer", maxWidth: "100%" },
   body: { flex: 1, minHeight: 0, width: "100%", padding: 0,   // the view's window reaches the page's edges
