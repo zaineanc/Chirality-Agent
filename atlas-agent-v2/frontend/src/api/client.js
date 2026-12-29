@@ -257,6 +257,24 @@ async function saveIncidents(query, export_, name) {
   saveBlob(name, await res.blob());
 }
 
+// Tables page: the silver, conformed and gold tables ({ tables: [{ name, layer, purpose, rows, updated }] }); one table's
+// columns and filter choices ({ ..., fields, kinds }); a page of its rows for the table's query (DataTable's server
+// mode); every row the query keeps as CSV or Parquet (format), the columns shown
+const tablePath = name => `/tables/${encodeURIComponent(name)}`;
+export const getTables = () => request("/tables");
+export const getTable = name => request(tablePath(name));
+export const postTableRows = (name, query) => request(`${tablePath(name)}/rows`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(realQuery(query))
+});
+export const downloadTable = (name, query, format, file) => track(labelFor("/export/"), saveTable(name, query, format, file));
+async function saveTable(name, query, format, file) {
+  const res = await fetch(`${API}${tablePath(name)}/export?format=${format}`, withAccount({
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(realQuery(query))
+  }));
+  if (!res.ok) throw new Error(`backend returned ${res.status}`);
+  saveBlob(file, await res.blob());
+}
+
 // Acquisitions page: every operator move (or one target's company group's), with production before / after vs typical.
 // { moves, buyers (each { fields, rows }), summary, range, group_name }
 export const getAcquisitions = target => request(`/data/acquisitions${targetQuery(real(target))}`);

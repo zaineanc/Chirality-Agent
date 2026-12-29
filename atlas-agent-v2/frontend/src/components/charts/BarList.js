@@ -7,9 +7,10 @@ import { C, R } from "../../styles/theme";
 // item ("Other") shows its value and share without a bar; an item with onClick opens it (click or Enter), e.g. on the map
 const CARD_W = 260;  // px: the card's width, for flipping it left of the pointer near the right edge
 
+//   color: the bars' colour (default the subject colour)
 //   shareOf: what a share is of, in the hover card ("of production"; "of wells", "of km" for counts and lengths)
 //   labelWidth: the names column in px (else up to 32% of the row)
-export default function BarList({ items, color, formatValue, unit, shareOf = "of production", labelWidth }) {
+export default function BarList({ items, color = C.subject, formatValue, unit, shareOf = "of production", labelWidth }) {
   const [hover, setHover] = useState(null);   // { key, x, y } (x, y in the window, for the card)
   // Scaled to the named items: a catch-all "Other" (muted) can be larger than any of them, so it gets no bar
   const max = Math.max(1, ...items.filter(i => !i.muted).map(i => i.value));

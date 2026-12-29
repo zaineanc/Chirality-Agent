@@ -13,6 +13,7 @@ import IncidentsPage from "./pages/IncidentsPage";
 import AcquisitionsPage from "./pages/AcquisitionsPage";
 import SourceInfo from "./pages/SourceInfo";
 import ExportsPage from "./pages/ExportsPage";
+import TablesPage from "./pages/TablesPage";
 import SnapshotPage from "./pages/SnapshotPage";
 import AreasPage from "./pages/AreasPage";
 import FacilitiesPage from "./pages/FacilitiesPage";
@@ -179,7 +180,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   // These pages fill the window on a wide screen (their panels scroll inside) and scroll down only when the window is
   // shorter than --stage-min-h; on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
-  const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents", "shared", "exports", "areas",
+  const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents", "shared", "exports", "tables", "areas",
                  "facilities", "land-sales", "water", "well-rankings", "snapshot", "compare"].includes(page) && !phone;
   // The update log: reloaded when an update job finishes here (and every two minutes, for updates run in the terminal);
   // a newer update than the one the app opened with shows a toast; the bell's dot until the user looks
@@ -273,6 +274,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
             {page === "incidents" && <IncidentsPage status={status} dataVersion={dataVersion} />}
             {page === "acquisitions" && <AcquisitionsPage status={status} dataVersion={dataVersion} />}
             {page === "exports" && <ExportsPage dataVersion={dataVersion} />}
+            {page === "tables" && <TablesPage dataVersion={dataVersion} />}
             {page === "snapshot" && <SnapshotPage status={status} dataVersion={dataVersion} onOperator={openOperator}
               onShowOnMap={showOnMap} />}
             {page === "areas" && <AreasPage status={status} dataVersion={dataVersion} onOperator={openOperator}

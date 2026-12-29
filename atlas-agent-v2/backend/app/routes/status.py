@@ -105,6 +105,11 @@ def _warm_pages(version=None):
             warm_assets()  # and the Shared page's Assets view (wells' UWIs, pipelines' licences: ~17 s)
         except Exception as e:
             print(f"[web] Map table extras not prepared: {e}")
+        try:   # and the Tables page's list (every table counted: ~12 s)
+            from ..pages.data_tables import catalog
+            catalog()
+        except Exception as e:
+            print(f"[web] Tables list not prepared: {e}")
     threading.Thread(target=warm, daemon=True).start()
 
 

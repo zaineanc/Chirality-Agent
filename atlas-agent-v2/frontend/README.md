@@ -10,7 +10,7 @@ port 8000; menu 2 runs it in developer mode on port 3000.
 |---|---|
 | `src/App.js` | The shell: sign-in, top bar, sidebar, and which page the address hash (`#/...`) shows. |
 | `src/index.js` | Start-up: fonts (bundled, nothing fetched from the internet) and the styles. |
-| `src/pages/` | One file per page (Map = `HomePage.js`, Operators = `DataPage.js`, Transfers = `AcquisitionsPage.js`, Snapshot, Areas, Facilities, Well Rankings, Land Sales, Compare, Incidents, Benchmarks, Shared, Exports, About the data = `SourceInfo.js`, the front page `LandingPage.js`, the mock `LoginPage.js`). |
+| `src/pages/` | One file per page (Map = `HomePage.js`, Operators = `DataPage.js`, Transfers = `AcquisitionsPage.js`, Snapshot, Areas, Facilities, Well Rankings, Land Sales, Compare, Incidents, Water, Benchmarks, Shared, Exports, Tables, About the data = `SourceInfo.js`, the front page `LandingPage.js`, the mock `LoginPage.js`). |
 | `src/components/` | The pieces pages are made of, one folder per feature. See [src/components/README.md](src/components/README.md). |
 | `src/api/client.js` | Every call to the backend, in one file. |
 | `src/hooks/` | Shared React hooks: the signed-in account, remembered choices (`useRemembered`, localStorage `atlas.*`), screen size, theme, the job and update status, a page's target operator (`useTargetPage`). |

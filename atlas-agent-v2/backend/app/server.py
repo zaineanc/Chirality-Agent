@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from ..core.config import PROJECT_ROOT
 from .routes import actions, auth, exports, map, sharing, status, wells
 from .routes import (areas, benchmarks, companies, compare, dead_letters, facilities, incidents, land_sales,
-                     logos, operators, snapshot, transfers, water, well_rankings)
+                     logos, operators, snapshot, tables, transfers, water, well_rankings)
 
 # The web app: its pages' data, plus the menu's data update (main.py menu 3) run in the background, the data's status
 # and the exports.
@@ -78,7 +78,8 @@ app.add_middleware(
 
 # one route file per app page, plus the shared ones (status, actions, exports, map, wells, auth, sharing, logos, ...)
 for routes in (status, actions, exports, map, wells, auth, sharing, operators, incidents, transfers, benchmarks, snapshot,
-               areas, facilities, land_sales, logos, well_rankings, dead_letters, companies, compare, water):
+               areas, facilities, land_sales, logos, well_rankings, dead_letters, companies, compare, water,
+               tables):
     app.include_router(routes.router)
 
 

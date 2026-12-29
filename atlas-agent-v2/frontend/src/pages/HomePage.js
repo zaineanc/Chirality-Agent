@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import MapView from "../components/map/MapView";
 import LayerRail from "../components/map/LayerRail";
 import WaterFilter from "../components/map/WaterFilter";
+import FilterSection from "../components/map/FilterSection";
 import DetailPanel from "../components/map/DetailPanel";
 import SelectionPanel from "../components/map/SelectionPanel";
 import MoreDetails from "../components/map/MoreDetails";
@@ -662,6 +663,11 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
   const onSearch = item => { setFlyTo({ lat: item.lat, lon: item.lon }); setPicked({ kind: item.kind, id: item.id }); };
   const facilityPicker = statusPicker("Facility status", FACILITY_STATUS, counts.facility_status, facilityStatuses, setFacilityStatuses);
   const pipelinePicker = statusPicker("Pipeline status", PIPELINE_STATUS, counts.pipeline_status, pipelineStatuses, setPipelineStatuses);
+  // each Filters group's count of filters set (its heading shows it, folded or not)
+  const countSet = list => list.filter(Boolean).length;
+  const whereChanged = pickedTargets.length + countSet([formation, field, mapProvince !== FIRST_PROVINCE]);
+  const wellsChanged = countSet([rateRange, top, dataKinds, waterRange]);
+  const statusChanged = countSet([shownFacilityStatuses, shownPipelineStatuses]);
   let changesNote = "No changes";
   if (activeFilters) changesNote = `${activeFilters} changed`;
   let defaultsStyle = { ...ui.chip };
@@ -673,42 +679,62 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
         <button type="button" onClick={clearFilters} disabled={!filtered} style={defaultsStyle}>
           <Icon as={RotateCcw} />Defaults</button>
       </div>
-      <div style={s.field}><span style={ui.label}>Operators</span>
-        <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators} max={MAP_TARGETS}
-          colours={OPERATOR_COLOURS} province={mapProvince} /></div>
-      <label style={s.field}><span style={ui.label}>Province</span>
-        <select style={s.select} value={mapProvince || ""} aria-label="Province" onChange={e => setMapProvince(e.target.value || null)}>
-          {MAP_PROVINCES.filter(([code]) => provinceHasData(code)).map(([code, label]) => (
-            <option key={label} value={code || ""}>{label}</option>
-          ))}
-        </select></label>
-      {show.facilities && facilityPicker && <div style={s.field}><span style={ui.label}>Facilities</span>{facilityPicker}</div>}
-      {show.pipelines && pipelinePicker && <div style={s.field}><span style={ui.label}>Pipelines</span>{pipelinePicker}</div>}
-      {(!summary || summary.formations?.length > 0 || formation) && <div style={s.field}><span style={ui.label}>Formation</span>
-        <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} /></div>}
-      {(!summary || summary.fields?.length > 0 || field) && <div style={s.field}><span style={ui.label}>Field</span>
-        <FieldPicker fields={summary?.fields} value={field} onChange={setField} /></div>}
-      {show.wells && <div style={s.field}><span style={ui.label}>Rate · 12-mo</span>
-        <RateFilter rate={rateRange} onRate={setRateRange} top={top} onTop={setTop} perMonth={rate === "month"}
-          onUnit={setRate} /></div>}
-      {show.wells && <div style={s.field}><span style={ui.label}>Data</span>
-        <DataFilter value={dataKinds} onChange={setDataKinds} province={mapProvince} /></div>}
-      {show.wells && mapProvince !== "SK" && <div style={s.field}><span style={ui.label}>Frac water · m³</span>
-        <WaterFilter value={waterRange} onChange={setWaterRange} /></div>}
       <div style={s.field}><span style={ui.label}>Search</span>
         <SearchBox target={target} province={mapProvince} preset={demoSearch} onChoose={onSearch} /></div>
-      <div style={s.field}><span style={ui.label}>Select</span>
-        <div style={s.tools} role="group" aria-label="Select">
-          <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
-            style={styleIf(ui.chip, !drawing, ui.chipOn)}><Icon as={MousePointer2} />Click</button>
-          <button type="button" aria-pressed={drawing} onClick={() => setDrawing(true)}
-            style={styleIf(ui.chip, drawing, ui.chipOn)}><Icon as={Lasso} />Draw area</button>
-          {(selecting || drawing) && <button type="button" onClick={clear} style={ui.chip}><Icon as={X} />Clear</button>}
-        </div></div>
-      <div style={s.field}><span style={ui.label}>Step through</span>
-        <div style={s.tools} role="group" aria-label="Filters">
-          <StepThrough total={stepTotal} at={stepAt} noun={stepNoun} busy={stepping.busy} onStep={stepBy} />
-        </div></div>
+      <FilterSection id="where" title="Where" changed={whereChanged}>
+        <div style={s.field}><span style={ui.label}>Operators</span>
+          <OperatorPicker targets={targets} value={pickedTargets} onChange={pickOperators} max={MAP_TARGETS}
+            colours={OPERATOR_COLOURS} province={mapProvince} /></div>
+        <label style={s.field}><span style={ui.label}>Province</span>
+          <select style={s.select} value={mapProvince || ""} aria-label="Province" onChange={e => setMapProvince(e.target.value || null)}>
+            {MAP_PROVINCES.filter(([code]) => provinceHasData(code)).map(([code, label]) => (
+              <option key={label} value={code || ""}>{label}</option>
+            ))}
+          </select></label>
+        {(!summary || summary.formations?.length > 0 || formation) && <div style={s.field}><span style={ui.label}>Formation</span>
+          <FormationPicker formations={summary?.formations} value={formation} onChange={setFormation} /></div>}
+        {(!summary || summary.fields?.length > 0 || field) && <div style={s.field}><span style={ui.label}>Field</span>
+          <FieldPicker fields={summary?.fields} value={field} onChange={setField} /></div>}
+      </FilterSection>
+      {show.wells && (
+        <FilterSection id="wells" title="Wells" changed={wellsChanged}>
+          <div style={s.field}>
+            <span style={{ ...ui.label, ...ui.iconRow }}>Production rate · 12-mo avg
+              <InfoTip label="Production rate">Each well's average over its last 12 months; Top keeps the N best of
+                the wells the other filters keep.</InfoTip></span>
+            <RateFilter rate={rateRange} onRate={setRateRange} top={top} onTop={setTop} perMonth={rate === "month"}
+              onUnit={setRate} /></div>
+          {mapProvince !== "SK" && (
+            <div style={s.field}>
+              <span style={{ ...ui.label, ...ui.iconRow }}>Frac water · m³ per well
+                <InfoTip label="Frac water">Water disclosed for the well's frac jobs, every job added up (AER and BCER
+                  disclosures). Saskatchewan files none.</InfoTip></span>
+              <WaterFilter value={waterRange} onChange={setWaterRange} /></div>
+          )}
+          <div style={s.field}><span style={ui.label}>Data</span>
+            <DataFilter value={dataKinds} onChange={setDataKinds} province={mapProvince} /></div>
+        </FilterSection>
+      )}
+      {((show.facilities && facilityPicker) || (show.pipelines && pipelinePicker)) && (
+        <FilterSection id="status" title="Status" changed={statusChanged}>
+          {show.facilities && facilityPicker && <div style={s.field}><span style={ui.label}>Facilities</span>{facilityPicker}</div>}
+          {show.pipelines && pipelinePicker && <div style={s.field}><span style={ui.label}>Pipelines</span>{pipelinePicker}</div>}
+        </FilterSection>
+      )}
+      <FilterSection id="tools" title="Tools">
+        <div style={s.field}><span style={ui.label}>Select</span>
+          <div style={s.tools} role="group" aria-label="Select">
+            <button type="button" aria-pressed={!drawing} onClick={() => setDrawing(false)}
+              style={styleIf(ui.chip, !drawing, ui.chipOn)}><Icon as={MousePointer2} />Click</button>
+            <button type="button" aria-pressed={drawing} onClick={() => setDrawing(true)}
+              style={styleIf(ui.chip, drawing, ui.chipOn)}><Icon as={Lasso} />Draw area</button>
+            {(selecting || drawing) && <button type="button" onClick={clear} style={ui.chip}><Icon as={X} />Clear</button>}
+          </div></div>
+        <div style={s.field}><span style={ui.label}>Step through</span>
+          <div style={s.tools}>
+            <StepThrough total={stepTotal} at={stepAt} noun={stepNoun} busy={stepping.busy} onStep={stepBy} />
+          </div></div>
+      </FilterSection>
     </div>
   );
   // a picked point's details: the side navbar's Details panel (a sheet on a phone), never opened by itself; with

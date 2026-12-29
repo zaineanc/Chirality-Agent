@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import RangeSlider, { rangeText, short } from "../common/RangeSlider";
 import { C, ui, styleIf } from "../../styles/theme";
 import { BOE_D, DAYS_PER_MONTH } from "../../utils/rate";
 
@@ -18,12 +19,6 @@ const STOPS = {
 const LAST = STOPS.day.length - 1;
 const TOPS = [10, 25, 100];
 const UNITS = [["day", BOE_D], ["month", "boe/mo"]];
-
-// a stop in few characters: "750", "1.5k", "150k"
-function short(v) {
-  if (v < 1000) return v.toLocaleString();
-  return `${(v / 1000).toLocaleString()}k`;
-}
 
 // a stop's label ("1.5k"; the last one open-ended: "5k+")
 function stopLabel(stops, i) {
@@ -71,23 +66,12 @@ function rateOf(stops, lo, hi, perMonth) {
   return `${a}-${b}`;
 }
 
-// the range as words above the slider: "Any", "500+", "< 1k", "500 – 1k"
-function rangeText(stops, lo, hi) {
-  if (lo === 0 && hi === LAST) return "Any";
-  if (hi === LAST) return `${stopLabel(stops, lo)}+`;
-  if (lo === 0) return `< ${stopLabel(stops, hi)}`;
-  return `${stopLabel(stops, lo)} – ${stopLabel(stops, hi)}`;
-}
-
 export default function RateFilter({ rate, onRate, top, onTop, perMonth = false, onUnit = null }) {
   let stops = STOPS.day;
   if (perMonth) stops = STOPS.month;
   const [range, setRange] = useState(stopsOf(stops, rate, perMonth));  // follows the handles while they move
   useEffect(() => { setRange(stopsOf(stops, rate, perMonth)); }, [rate, perMonth]);  // eslint-disable-line react-hooks/exhaustive-deps
   const [lo, hi] = range;
-  // a handle never passes the other (they may meet: a range of one step)
-  const moveLo = v => setRange([Math.min(v, hi), hi]);
-  const moveHi = v => setRange([lo, Math.max(v, lo)]);
   const commit = () => {
     const next = rateOf(stops, lo, hi, perMonth);
     if (next !== rate) onRate(next);
@@ -96,14 +80,13 @@ export default function RateFilter({ rate, onRate, top, onTop, perMonth = false,
     if (top === n) onTop(null);
     else onTop(n);
   };
-  const pct = i => `${(i / LAST) * 100}%`;
-  // the low handle sits on top when both are at the right end, so it can still be dragged back
-  let loLayer = 3;
-  if (lo === LAST) loLayer = 5;
+  const label = i => stopLabel(stops, i);
+  let unit = BOE_D;
+  if (perMonth) unit = "boe/mo";
   return (
     <>
       <div style={s.head}>
-        <span style={s.value} aria-live="polite">{rangeText(stops, lo, hi)}</span>
+        <span style={s.value} aria-live="polite">{rangeText(lo, hi, LAST, label, unit)}</span>
         <span style={s.headEnd}>
           {rate && <button type="button" style={s.clear} onClick={() => onRate(null)}>Clear</button>}
           {onUnit && (
@@ -119,19 +102,8 @@ export default function RateFilter({ rate, onRate, top, onTop, perMonth = false,
           )}
         </span>
       </div>
-      <div style={s.slider} className="rate-slider">
-        <div style={s.track} />
-        <div style={{ ...s.fill, left: pct(lo), width: `calc(${pct(hi)} - ${pct(lo)})` }} />
-        <input type="range" min={0} max={LAST} step={1} value={lo} aria-label="Minimum rate"
-          aria-valuetext={stopLabel(stops, lo)} style={{ ...s.input, zIndex: loLayer }}
-          onChange={e => moveLo(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
-        <input type="range" min={0} max={LAST} step={1} value={hi} aria-label="Maximum rate"
-          aria-valuetext={stopLabel(stops, hi)} style={{ ...s.input, zIndex: 4 }}
-          onChange={e => moveHi(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
-      </div>
-      <div style={s.ticks} aria-hidden="true">
-        {[0, 2, 4, 6, 8, LAST].map(i => <span key={i} style={{ ...s.tick, left: pct(i) }}>{stopLabel(stops, i)}</span>)}
-      </div>
+      <RangeSlider stops={stops} lo={lo} hi={hi} onMove={setRange} onCommit={commit} label="rate"
+        ticks={[0, 2, 4, 6, 8, LAST]} stopLabel={label} />
       <div style={s.topRow} role="group" aria-label="Top wells">
         <span style={s.topLabel}>Top</span>
         {TOPS.map(n => (
@@ -143,7 +115,6 @@ export default function RateFilter({ rate, onRate, top, onTop, perMonth = false,
   );
 }
 
-const THUMB = 16;
 const s = {
   head: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 },
   value: { fontSize: 13, fontWeight: 600, color: C.text, fontVariantNumeric: "tabular-nums" },
@@ -151,16 +122,6 @@ const s = {
   headEnd: { display: "flex", alignItems: "center", gap: 8 },
   units: { display: "flex", gap: 4 },
   unit: { ...ui.chip, padding: "1px 7px", fontSize: 11 },
-  // the two range inputs lie on one track; only their thumbs take the pointer (global.css .rate-slider)
-  slider: { position: "relative", height: THUMB + 4, margin: `0 ${THUMB / 2}px` },
-  track: { position: "absolute", left: 0, right: 0, top: "50%", height: 4, marginTop: -2, borderRadius: 2,
-           background: C.line },
-  fill: { position: "absolute", top: "50%", height: 4, marginTop: -2, borderRadius: 2, background: C.text },
-  input: { position: "absolute", left: -THUMB / 2, width: `calc(100% + ${THUMB}px)`, top: 0, height: "100%", margin: 0,
-           background: "transparent", pointerEvents: "none", appearance: "none", WebkitAppearance: "none" },
-  ticks: { position: "relative", height: 14, margin: `0 ${THUMB / 2}px` },
-  tick: { position: "absolute", transform: "translateX(-50%)", fontSize: 11, color: C.muted, whiteSpace: "nowrap",
-          fontVariantNumeric: "tabular-nums" },
   chip: { ...ui.chip, padding: "3px 10px" },
   topRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 4 },
   topLabel: { fontSize: 12, color: C.muted, marginRight: 2 }

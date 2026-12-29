@@ -31,6 +31,10 @@ const KINDS = { fresh_surface: "Surface", fresh_ground: "Groundwater", central: 
 const FACILITY_TYPES = { IF: "Injection / disposal", BT: "Battery", GS: "Gathering", GP: "Gas plant", WS: "Water source",
                          PL: "Pipeline", TM: "Terminal", CT: "Custom treating", hidden: "Not shown" };
 
+const WINDOWS = { 1: "1y", 3: "3y", 5: "5y" };
+const SOURCES = { fresh: "Fresh", ground: "Ground", saline: "Saline", reused: "Reused" };
+const TYPES = [["all", "All"], ["public", "Public"], ["private", "Private"]];
+
 const PAGES = [["operators", "Operators"], ["wells", "Wells"], ["peers", "Peers"], ["sources", "Sources"],
                ["efficiency", "Efficiency"], ["sharing", "Sharing"], ["permits", "Permits"], ["movements", "Movements"]];
 
@@ -69,6 +73,10 @@ export default function WaterPage({ status, dataVersion }) {
   const [province, setProvince] = useRemembered("atlas.water.province", "All");
   const [savedPage, setPage] = useRemembered("atlas.water.page", "operators");
   const [operator, setOperator] = useRemembered("atlas.water.operator", "");
+  const [years, setYears] = useRemembered("atlas.water.years", 3);
+  const [formation, setFormation] = useRemembered("atlas.water.formation", "");
+  const [source, setSource] = useRemembered("atlas.water.source", "all");
+  const [kind, setKind] = useRemembered("atlas.water.kind", "all");
   const [names, setNames] = useState([]);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -82,16 +90,21 @@ export default function WaterPage({ status, dataVersion }) {
     const params = {};
     if (shownProvince !== "All") params.province = shownProvince;
     if (operator) params.operator = operator;
+    params.years = years;
+    if (formation) params.formation = formation;
+    if (source !== "all") params.source = source;
+    if (kind !== "all") params.kind = kind;
     getIndustryWater(params)
       .then(d => {
         if (!live) return;
         setData(d);
         setProvinces(d.provinces);
-        setNames(d.ranking.map(r => r.name).sort());
+        const ranked = d.ranking.map(r => r.name);
+        if (ranked.length) setNames(ranked.sort());
       })
       .catch(e => { if (live) setError(e.message); });
     return () => { live = false; };
-  }, [shownProvince, operator, dataVersion]);
+  }, [shownProvince, operator, years, formation, source, kind, dataVersion]);
 
   const pick = name => {
     setOperator(name);
@@ -109,10 +122,16 @@ export default function WaterPage({ status, dataVersion }) {
   let page = savedPage;
   if (pages.length && !pages.some(([key]) => key === page)) page = pages[0][0];
 
+  let tabs = null;
+  if (pages.length > 1) tabs = <Chips compact scroll={phone} label="Page" options={pages} value={page} onChange={setPage} />;
   let content = <div style={ui.muted}>Loading…</div>;
   if (error) content = <div style={ui.alert}>{error}</div>;
-  else if (data && !pages.length) content = <div style={ui.muted}>No frac water filed.</div>;
-  else if (data) content = <Board data={data} page={page} wide={wide} province={shownProvince} onOperator={pick} />;
+  else if (data && !pages.length) content = <div style={ui.muted}>No frac water for these filters.</div>;
+  else if (data) content = <Board data={data} page={page} tabs={tabs} wide={wide} province={shownProvince} onOperator={pick} />;
+
+  // the filters offered (no data, no option): decided on the province's whole history by the backend
+  const options = data?.options || { formations: [], sources: [], listed: false };
+  const sourceOptions = [["all", "All"], ...options.sources.map(k => [k, SOURCES[k] || k])];
 
   let sub;
   if (data?.figures) sub = `to ${data.figures.end}`;
@@ -122,17 +141,26 @@ export default function WaterPage({ status, dataVersion }) {
         {provinceOptions.length > 1 && (
           <Chips label="Province" options={provinceOptions} value={shownProvince} onChange={setProvince} />
         )}
-        {names.length > 0 && <OperatorPicker names={names} value={operator} onChange={setOperator} />}
-        {pages.length > 1 && <Chips compact label="Page" options={pages} value={page} onChange={setPage} />}
+        <Chips compact label="Window" options={Object.entries(WINDOWS).map(([k, v]) => [Number(k), v])} value={years}
+          onChange={setYears} />
+        {(options.formations.length > 0 || formation) && (
+          <NamePicker id="water-formations" label="Formation" names={options.formations} value={formation}
+            onChange={setFormation} />
+        )}
+        {sourceOptions.length > 2 && <Chips compact label="Source" options={sourceOptions} value={source} onChange={setSource} />}
+        {options.listed && <Chips compact label="Type" options={TYPES} value={kind} onChange={setKind} />}
+        {names.length > 0 && <NamePicker id="water-operators" label="Operator" names={names} value={operator}
+          onChange={setOperator} />}
         <InfoTip label="About water">
           Frac water as filed: AER disclosures and water sources (AB), BCER frac treatments (BC; the saline / non-saline
           split filed since 2024, earlier jobs by base fluid). Haul: straight line from the filed source to the well
-          (AB). Figures: the 12 months to the latest filing; tables: since the start of the window. Sharing: different
+          (AB). Window: the figures and tables cover the last 1, 3 or 5 years of filings, the latest counted in full.
+          Formation, Source and Type narrow the water, wells and jobs; Permits, Movements and Disposal take the
+          province only. Sharing: different
           operators' jobs within 5 km and 30 days. Nearby: produced water within 10 km in the last 12 months.
           Permits: BC short-term water use permits in force, against the BC frac water filed (other supply: saline
           wells, licences, reuse). Movements: Petrinex deliveries (each counted once, by its deliverer). Disposal: AER
-          active disposal wells by Directive 051 class. Operators: company groups with 5+ wells completed in the last 3
-          years; Pctl = share of the groups at or below. Wells: Pctl among the province's wells completed the same
+          active disposal wells by Directive 051 class. Operators: company groups with 5+ wells completed in the window; Pctl = share of the groups at or below. Wells: Pctl among the province's wells completed the same
           year. Road: NRN road km to the filed sources, by m³ (AB), plus the straight walk to the nearest road.
           Nearest: road km to the closest point any job drew from in the last 5 years (AB) or a BC water use permit;
           not necessarily open to the operator. Excess = Road − Nearest. boe 12-mo: the first 12 producing months of a
@@ -144,13 +172,14 @@ export default function WaterPage({ status, dataVersion }) {
   );
 }
 
-function Board({ data, page, wide, province, onOperator }) {
+function Board({ data, page, tabs, wide, province, onOperator }) {
   const f = data.figures;
+  const span = `${data.years} yr`;
   let tiles = [];
-  if (data.operator?.figures) tiles = operatorTiles(data.operator.figures);
+  if (data.operator?.figures) tiles = operatorTiles(data.operator.figures, span);
   else if (f) {
-    tiles.push({ key: "water", label: "Water", value: compact(f.water_m3), sub: "m³, 12 mo" });
-    tiles.push({ key: "jobs", label: "Jobs", value: whole(f.jobs), sub: "12 mo" });
+    tiles.push({ key: "water", label: "Water", value: compact(f.water_m3), sub: `m³, ${span}` });
+    tiles.push({ key: "jobs", label: "Jobs", value: whole(f.jobs), sub: span });
     if (f.reused_pct !== null) tiles.push({ key: "reused", label: "Reused", value: pct(f.reused_pct), sub: "of water" });
     if (f.saline_pct !== null) tiles.push({ key: "saline", label: "Saline", value: pct(f.saline_pct), sub: "of water" });
     if (f.haul_km !== null) tiles.push({ key: "haul", label: "Haul", value: km(f.haul_km), sub: "P50, by m³" });
@@ -167,6 +196,7 @@ function Board({ data, page, wide, province, onOperator }) {
   return (
     <>
       {tiles.length > 0 && <div style={s.figures}><StatTiles segmented tiles={tiles} /></div>}
+      {tabs && <div style={s.tabs}>{tabs}</div>}
       {body}
     </>
   );
@@ -207,8 +237,8 @@ function since(data) {
   return `since ${data.window_start.slice(0, 4)}`;
 }
 
-// Type to narrow the company groups ranked; empty = every operator
-function OperatorPicker({ names, value, onChange }) {
+// Type to narrow a list (company groups, formations); empty = every one
+function NamePicker({ id, label, names, value, onChange }) {
   const [text, setText] = useState(value);
   useEffect(() => { setText(value); }, [value]);
   const change = e => {
@@ -218,10 +248,10 @@ function OperatorPicker({ names, value, onChange }) {
   };
   return (
     <label style={s.picker}>
-      <span style={ui.label}>Operator</span>
-      <input type="search" list="water-operators" value={text} onChange={change} placeholder="All"
-        style={{ ...ui.input, ...s.pickerInput }} aria-label="Operator" />
-      <datalist id="water-operators">{names.map(n => <option key={n} value={n} />)}</datalist>
+      <span style={ui.label}>{label}</span>
+      <input type="search" list={id} value={text} onChange={change} placeholder="All"
+        style={{ ...ui.input, ...s.pickerInput }} aria-label={label} />
+      <datalist id={id}>{names.map(n => <option key={n} value={n} />)}</datalist>
     </label>
   );
 }
@@ -229,12 +259,15 @@ function OperatorPicker({ names, value, onChange }) {
 const pctl = v => `Pctl ${whole(v)}`;
 const two = v => v.toFixed(2);
 
-function operatorTiles(o) {
-  const tiles = [{ key: "wells", label: "Wells", value: whole(o.wells), sub: "3 yr" }];
+function operatorTiles(o, span) {
+  const tiles = [{ key: "wells", label: "Wells", value: whole(o.wells), sub: span }];
   if (o.m3_per_well !== null) tiles.push({ key: "m3", label: "m³ / well", value: whole(o.m3_per_well), sub: pctl(o.pctl_m3_per_well) });
   if (o.boe_per_m3 !== null) tiles.push({ key: "boe", label: "boe / m³", value: two(o.boe_per_m3), sub: pctl(o.pctl_boe_per_m3) });
   if (o.road_km !== null) tiles.push({ key: "road", label: "Road", value: km(o.road_km), sub: pctl(o.pctl_road_km) });
   if (o.excess_km !== null) tiles.push({ key: "excess", label: "Excess", value: km(o.excess_km), sub: pctl(o.pctl_excess_km) });
+  if (o.excess_m3_km !== null) {
+    tiles.push({ key: "xmk", label: "Excess m³·km", value: compact(o.excess_m3_km), sub: pctl(o.pctl_excess_m3_km) });
+  }
   if (o.lake_km !== null) tiles.push({ key: "lake", label: "Lake", value: km(o.lake_km), sub: "P50" });
   return tiles;
 }
@@ -285,7 +318,7 @@ function OperatorsPage({ data, wide, province, onOperator }) {
   }
   return (
     <Rows wide={wide}
-      top={<Panel title="Ranking" count={`${rows.length} · 5+ wells · 3 yr`} wide={wide} grow={1.8}
+      top={<Panel title="Ranking" count={`${rows.length} · 5+ wells · ${data.years} yr`} wide={wide} grow={1.8}
         onSave={() => saveTable(fileName("water-ranking", province, data.figures?.end), columns, rows)}>
         <Table columns={columns} rows={rows} wide={wide} onRow={r => onOperator(r.name)} picked={chosen}
           rowTitle={r => `${r.name}: against its peers`} />
@@ -317,7 +350,7 @@ function WellsPage({ data, wide, province }) {
     { key: "id", label: "Well", width: 112, csv: w => w.id, render: w => <span style={s.strong}>{w.id}</span> },
     { key: "op", label: "Operator", csv: w => w.operator, render: w => <span title={w.operator}>{w.operator}</span>,
       hidden: one },
-    { key: "date", label: "Filed", width: 100, csv: w => w.last_date, render: w => w.last_date, optional: true },
+    { key: "date", label: "Filed", width: 112, csv: w => w.last_date, render: w => w.last_date, optional: true },
     { key: "form", label: "Formation", width: 120, csv: w => w.formation, render: w => dash(w.formation, x => x),
       optional: true },
     { key: "water", label: "Water (m³)", num: true, width: 96, sort: w => w.water_m3, csv: w => w.water_m3,
@@ -342,12 +375,11 @@ function WellsPage({ data, wide, province }) {
     pctlColumn("pb", "boe", "pctl_boe"),
     pctlColumn("ph", "Haul", "pctl_haul")
   ].filter(c => !c.hidden);
-  let count = `${whole(rows.length)} · 3 yr`;
-  if (rows.length === 500) count = "top 500 by water · 3 yr";
+  let count = `${whole(rows.length)} · ${data.years} yr`;
+  if (one) count = `${count} · longest excess first`;
+  else if (rows.length === 500) count = `top 500 by water · ${data.years} yr`;
   let mapTitle = "Haul";
   if (well) mapTitle = `Haul · ${well.id}`;
-  let mapCount;
-  if (well?.best_label) mapCount = `Nearest: ${well.best_label}`;
   return (
     <Rows wide={wide}
       top={<>
@@ -356,17 +388,12 @@ function WellsPage({ data, wide, province }) {
           <Table columns={columns} rows={rows} wide={wide} onRow={w => setPicked(w.key)} picked={well?.key} />
         </Panel>
         {well && (
-          <Panel title={mapTitle} count={mapCount} wide={wide}>
-            <RouteMap province={well.province} licence={well.licence} height={mapHeight(wide)} />
+          <Panel title={mapTitle} wide={wide}>
+            <RouteMap province={well.province} licence={well.licence} wide={wide} />
           </Panel>
         )}
       </>} />
   );
-}
-
-function mapHeight(wide) {
-  if (wide) return undefined;
-  return 320;
 }
 
 // ── Peers: one company group against the others, by year and well by well ──────────────────────────────────────
@@ -396,7 +423,7 @@ function PeersPage({ data, wide }) {
       draw={lines("road_km", "km", one)} />);
   }
   if (o.scatter.length > 0) {
-    panels.push(<ChartPanel key="wells" title="Wells" count="each well, 3 yr" legend={legend} wide={wide}
+    panels.push(<ChartPanel key="wells" title="Wells" count={`each well, ${data.years} yr`} legend={legend} wide={wide}
       draw={h => <ScatterChart points={points} groups={groups} height={h} xTitle="Water (m³)" yTitle="boe 12-mo" />} />);
   }
   return <Rows wide={wide} top={<>{panels.slice(0, 2)}</>} bottom={panels.length > 2 && <>{panels.slice(2)}</>} />;
@@ -416,7 +443,13 @@ function ChartPanel({ title, count, legend, wide, draw }) {
 
 function SourcesPage({ data, wide, province }) {
   const items = data.sources.map(x => ({ key: x.kind, label: kindLabel(x.kind), value: x.water_m3, share: x.share }));
-  const years = [...data.by_year].reverse().map(y => ({ ...y, key: y.year }));
+  // the chosen operator's years beside the industry's shares, else the industry's
+  const industry = Object.fromEntries(data.by_year.map(y => [y.year, y]));
+  const chosen = data.operator?.name;
+  let yearRows = data.by_year;
+  if (chosen && data.operator_years.length) yearRows = data.operator_years;
+  const years = [...yearRows].reverse().map(y => ({ ...y, key: y.year, all: industry[y.year] || {} }));
+  const versus = Boolean(chosen && data.operator_years.length);
   const yearColumns = [
     { key: "year", label: "Year", width: 60, csv: y => y.year, render: y => <span style={s.strong}>{y.year}</span> },
     { key: "water", label: "Water (m³)", num: true, sort: y => y.water_m3, csv: y => y.water_m3, render: y => whole(y.water_m3) },
@@ -425,8 +458,14 @@ function SourcesPage({ data, wide, province }) {
     { key: "saline", label: "Saline", num: true, width: 72, sort: y => y.saline_pct, csv: y => y.saline_pct,
       csvLabel: "Saline (%)", render: y => dash(y.saline_pct, pct) },
     { key: "haul", label: "Haul P50", num: true, width: 84, sort: y => y.haul_km, csv: y => y.haul_km,
-      csvLabel: "Haul P50 (km)", render: y => dash(y.haul_km, km) }
-  ];
+      csvLabel: "Haul P50 (km)", render: y => dash(y.haul_km, km) },
+    { key: "areused", label: "All reused", num: true, width: 84, sort: y => y.all.reused_pct, csv: y => y.all.reused_pct,
+      csvLabel: "Every operator: reused (%)", render: y => dash(y.all.reused_pct, pct), hidden: !versus, optional: true },
+    { key: "asaline", label: "All saline", num: true, width: 84, sort: y => y.all.saline_pct, csv: y => y.all.saline_pct,
+      csvLabel: "Every operator: saline (%)", render: y => dash(y.all.saline_pct, pct), hidden: !versus, optional: true }
+  ].filter(c => !c.hidden);
+  let yearTitle = "Years";
+  if (versus) yearTitle = `Years · ${chosen}`;
   const operators = data.operators.map(o => ({ ...o, key: o.name }));
   const opColumns = [
     { key: "name", label: "Operator", csv: o => o.name, render: o => <span style={s.strong} title={o.name}>{o.name}</span> },
@@ -450,7 +489,7 @@ function SourcesPage({ data, wide, province }) {
         <Panel title="Sources" count={since(data)} wide={wide}>
           <div style={s.scroll}><BarList items={items} formatValue={whole} unit="m³" shareOf="of water" /></div>
         </Panel>
-        <Panel title="Years" count={`${years.length}`} wide={wide}
+        <Panel title={yearTitle} count={`${years.length}`} wide={wide}
           onSave={() => saveTable(fileName("water-years", province, end), yearColumns, years)}>
           <Table columns={yearColumns} rows={years} wide={wide} />
         </Panel>
@@ -699,5 +738,6 @@ const s = {
   strong: { fontWeight: 600 },
   muted: { color: C.muted },
   picker: { display: "inline-flex", alignItems: "center", gap: 8 },
-  pickerInput: { width: 240, borderRadius: R.control, padding: "4px 8px" }
+  pickerInput: { width: 200, borderRadius: R.control, padding: "4px 8px" },
+  tabs: { flex: "none" }
 };

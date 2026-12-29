@@ -4,7 +4,7 @@ Each frac well comes from the gold table water_routes (step4_summaries/water_rou
 the nearest known source by road, the nearest lake and river), with its first 12 producing months from the map cache
 (the months from the first with production; none until 12 have passed), its company group and its formation.
 
-  - wells(...): one province's wells completed in the last WINDOW_YEARS, each with its percentile among the province's
+  - wells(...): one province's wells completed in the window (WINDOW_YEARS unless given), each with its percentile among the province's
     wells completed the same year (water, boe per m³, road haul);
   - operators(...): every company group with MIN_WELLS or more of those wells: medians and each one's percentile
     among the groups;
@@ -123,12 +123,13 @@ def well_frame(conn, names):
     return w
 
 
-def _recent(w):
-    """The wells completed in the last WINDOW_YEARS of filings (by year, the latest year counted in full)."""
+def _recent(w, years=WINDOW_YEARS, end=None):
+    """The wells completed in the last `years` of filings up to `end` (a year; the latest in `w` when None), the end
+    year counted in full."""
     if w.empty:
         return w
-    start = str(int(w.year.max()) - WINDOW_YEARS + 1)
-    return w[w.year >= start]
+    end = end or w.year.max()
+    return w[(w.year >= str(int(end) - years + 1)) & (w.year <= end)]
 
 
 WELL_FIELDS = ("id", "province", "licence", "operator", "last_date", "jobs", "formation", "water_m3", "m3_per_stage",
@@ -138,12 +139,15 @@ DIGITS = {"boe_per_m3": 2, "straight_km": 1, "road_km": 1, "best_road_km": 1, "e
           "lake_km2": 2, "river_km": 1}
 
 
-def wells(w, operator=None):
-    """The recent wells, one group's when named, most water first (at most WELL_ROWS)."""
-    recent = _recent(w)
+def wells(w, operator=None, years=WINDOW_YEARS, end=None):
+    """The window's wells, most water first (at most WELL_ROWS); one group's when named, then the longest excess haul
+    first (where its hauling could be shortest)."""
+    recent = _recent(w, years, end)
+    order = "water_m3"
     if operator:
         recent = recent[recent.operator == operator]
-    recent = recent.sort_values("water_m3", ascending=False).head(WELL_ROWS)
+        order = "excess_km"
+    recent = recent.sort_values(order, ascending=False, na_position="last").head(WELL_ROWS)
     out = []
     for r in recent.itertuples(index=False):
         row = {}
@@ -162,7 +166,7 @@ def _median(values, digits=0):
 
 
 OPERATOR_METRICS = (("wells", 0), ("water_m3", 0), ("m3_per_well", 0), ("boe_per_m3", 2), ("road_km", 1),
-                    ("best_road_km", 1), ("excess_km", 1), ("m3_km", 0), ("lake_km", 1))
+                    ("best_road_km", 1), ("excess_km", 1), ("m3_km", 0), ("excess_m3_km", 0), ("lake_km", 1))
 
 
 def _operator_rows(recent):
@@ -175,18 +179,21 @@ def _operator_rows(recent):
                      "water_m3": float(g.water_m3.sum()), "m3_per_well": g.water_m3.median(),
                      "boe_per_m3": g.boe_per_m3.median(), "road_km": routed.road_km.median(),
                      "best_road_km": g.best_road_km.median(), "excess_km": routed.excess_km.median(),
-                     "m3_km": float((routed.road_km * routed.routed_m3).sum()), "lake_km": g.lake_km.median()})
+                     "m3_km": float((routed.road_km * routed.routed_m3).sum()),
+                     "excess_m3_km": float((routed.excess_km * routed.routed_m3).sum()), "lake_km": g.lake_km.median()})
     return pd.DataFrame(rows)
 
 
-def operators(w):
-    """Each company group with MIN_WELLS or more recent wells: its medians and their percentiles among the groups,
-    most water first. m3_km: the water moved times its road km (AB, where sources are filed)."""
-    table = _operator_rows(_recent(w))
+def operators(w, years=WINDOW_YEARS, end=None):
+    """Each company group with MIN_WELLS or more wells in the window: its medians and their percentiles among the
+    groups, most water first. m3_km: the water moved times its road km; excess_m3_km: times the km beyond the nearest
+    known source (AB, where sources are filed)."""
+    table = _operator_rows(_recent(w, years, end))
     if table.empty:
         return []
-    if not (table.m3_km > 0).any():
-        table["m3_km"] = np.nan
+    for column in ("m3_km", "excess_m3_km"):
+        if not (table[column] > 0).any():
+            table[column] = np.nan
     for metric, _ in OPERATOR_METRICS:
         table[f"pctl_{metric}"] = (table[metric].rank(pct=True) * 100).round()
     table = table.sort_values("water_m3", ascending=False)
@@ -201,7 +208,7 @@ def operators(w):
     return out
 
 
-def operator(w, name, ranked):
+def operator(w, name, ranked, years=WINDOW_YEARS, end=None):
     """One group against the others: its figures with their percentiles (from the ranking), medians by year beside
     the others' and a scatter of water against boe (its wells and a sample of the others')."""
     mine = w[w.operator == name]
@@ -215,7 +222,7 @@ def operator(w, name, ranked):
                         "peer_m3_per_well": _median(peers.water_m3), "road_km": _median(own.road_km, 1),
                         "peer_road_km": _median(peers.road_km, 1), "boe_per_m3": _median(own.boe_per_m3, 2),
                         "peer_boe_per_m3": _median(peers.boe_per_m3, 2)})
-    recent = _recent(w).dropna(subset=["boe_12"])
+    recent = _recent(w, years, end).dropna(subset=["boe_12"])
     points = []
     others = recent[recent.operator != name]
     if len(others) > SAMPLE:
@@ -253,6 +260,16 @@ def _near_water(conn, province, lat, lon):
     return [{"kind": kind, "size": _number(size, 2), "paths": json.loads(geometry)} for kind, size, geometry in rows]
 
 
+def _line_km(line):
+    """A drawn path's length in km (great circle between its points); None without a path."""
+    if not line:
+        return None
+    xy = np.radians(np.asarray(line, dtype=float))
+    lon, lat = xy[:, 0], xy[:, 1]
+    a = np.sin(np.diff(lat) / 2) ** 2 + np.cos(lat[:-1]) * np.cos(lat[1:]) * np.sin(np.diff(lon) / 2) ** 2
+    return _number((2 * 6371.0 * np.arcsin(np.sqrt(a))).sum(), 1)
+
+
 def route(province, licence):
     """One well's place, its filed sources (AB) with their road paths, the nearest known source and its path, and the
     lakes and rivers around; None when the well has no row in water_routes."""
@@ -268,14 +285,15 @@ def route(province, licence):
                             .where(f.province == province, f.licence == licence, f.latitude.isnot(None)), conn)
         water = _near_water(conn, province, well["lat"], well["lon"])
     sources = []
-    places = filed.assign(lat=filed.latitude.round(3), lon=filed.longitude.round(3))
+    places = filed.assign(lat=filed.latitude.round(5), lon=filed.longitude.round(5))  # as filed (~1 m)
     for (lat, lon), g in places.groupby(["lat", "lon"]):
         label = next((s for s in g.supplier if isinstance(s, str) and s.strip()), None) or str(g.source_type.iat[0])
         line = None
         if roads is not None:
             line = road_path(roads, well["lat"], well["lon"], lat, lon)
         sources.append({"label": label, "kind": str(g.kind.iat[0]), "water_m3": _number(g.water_m3.sum()),
-                        "lat": float(lat), "lon": float(lon), "straight_km": _number(g.haul_km.iat[0], 1), "line": line})
+                        "lat": float(lat), "lon": float(lon), "straight_km": _number(g.haul_km.iat[0], 1),
+                        "road_km": _line_km(line), "line": line})
     sources.sort(key=lambda s: -(s["water_m3"] or 0))
     best = None
     if well["best_lat"] is not None and roads is not None:

@@ -3,9 +3,13 @@ efficiency, operators completing near each other, produced water near new comple
 facilities and operators. Every province through the conformed frac_water table, the map cache's monthly water per well
 and Petrinex's water movements. Built once per data build, then a few milliseconds a call. Read-only.
 
-water(province, operator): {provinces, by_year, sources, figures, operators, suppliers, efficiency, sharing, nearby,
-movements, permits, disposal, ranking, wells, operator}; each part empty when the data has nothing for it (no data, no
-option). Ranking, wells and operator (one company group against its peers) come from water_wells.py. Permits: BC's short-term water
+water(province, operator, years, formation, source, kind): {provinces, options, by_year, sources, figures, operators,
+suppliers, efficiency, sharing, nearby, movements, permits, disposal, ranking, wells, operator, operator_years}; each
+part empty when the data has nothing for it (no data, no option). Ranking, wells and operator (one company group
+against its peers) come from water_wells.py. The filters (the page's filter band): years = the window (1, 3 or 5);
+formation (BC target formation, AB pool formation); source = a group of water kinds (SOURCE_KINDS); kind = public or
+private company groups (Snapshot's list). Formation, source and kind narrow the frac water, the jobs and the wells;
+movements, permits and disposal take the province only. Permits: BC's short-term water
 use permits in force against the frac water each company used; disposal: Alberta's active disposal wells by holder and
 the distance from each recent job to the nearest."""
 import re
@@ -34,6 +38,10 @@ BOE_PER_M3_LIQUID = 6.2898
 BOE_PER_E3M3_GAS = 35.3147 / 6
 REUSED, SALINE = "reused", "saline"
 MOVES_MONTHS = 12
+YEARS = (1, 3, 5)         # the window choices
+SOURCE_KINDS = {"fresh": {"fresh_surface", "fresh", "municipal", "central"}, "ground": {"fresh_ground"},
+                "saline": {"saline"}, "reused": {"reused", "wastewater"}}
+FORMATION_MIN_WELLS = 10  # a formation offered as a filter needs this many frac wells
 
 _cache, _lock = {}, threading.Lock()
 
@@ -186,13 +194,12 @@ def _sources(fw, start):
     return out
 
 
-def _figures(fw, jobs):
-    """The last 12 months of filings: water, reused and saline shares, median haul (AB), jobs."""
+def _figures(fw, jobs, start):
+    """The window's filings (from `start`): water, reused and saline shares, median haul (AB), jobs."""
     end = fw.date.max()
-    start = (pd.Timestamp(end) - pd.DateOffset(years=1)).strftime("%Y-%m-%d")
-    year = fw[fw.date > start]
+    year = fw[fw.date >= start]
     total = float(year.water_m3.sum())
-    recent = jobs[jobs.date > pd.Timestamp(start)]
+    recent = jobs[jobs.date >= pd.Timestamp(start)]
     return {"start": start, "end": end, "water_m3": round(total), "jobs": int(len(recent)),
             "reused_pct": _pct(float(year.water_m3[year.kind == REUSED].sum()), total),
             "saline_pct": _pct(float(year.water_m3[year.kind == SALINE].sum()), total),
@@ -274,11 +281,11 @@ def _efficiency(conn, fw):
     return {"by_year": by_year, "formation": name, "quartiles": quartiles}
 
 
-def _sharing(jobs):
-    """Jobs of different operators within SHARE_KM and SHARE_DAYS of each other in the last SHARE_MONTHS: a summary
-    and the pairs of operators, most water first."""
+def _sharing(jobs, months=SHARE_MONTHS):
+    """Jobs of different operators within SHARE_KM and SHARE_DAYS of each other in the last `months`: a summary and
+    the pairs of operators, most water first."""
     end = jobs.date.max()
-    recent = jobs[(jobs.date > end - pd.DateOffset(months=SHARE_MONTHS)) & jobs.latitude.notna()]
+    recent = jobs[(jobs.date > end - pd.DateOffset(months=months)) & jobs.latitude.notna()]
     recent = recent.sort_values("date").reset_index(drop=True)
     lat, lon = recent.latitude.to_numpy(), recent.longitude.to_numpy()
     days = recent.date.to_numpy().astype("datetime64[D]").astype(np.int64)
@@ -311,7 +318,7 @@ def _sharing(jobs):
                      "date": pair["date"].strftime("%Y-%m-%d"), "water_m3": round(float(water[jobs].sum()))})
     rows.sort(key=lambda r: -r["water_m3"])
     return {"jobs": int(len(recent)), "paired": int(paired.sum()), "paired_m3": round(float(recent.water_m3[paired].sum())),
-            "pairs": len(rows), "rows": rows[:TOP], "km": SHARE_KM, "days": SHARE_DAYS, "months": SHARE_MONTHS}
+            "pairs": len(rows), "rows": rows[:TOP], "km": SHARE_KM, "days": SHARE_DAYS, "months": months}
 
 
 def _nearby(jobs):
@@ -479,15 +486,24 @@ def _build(conn):
     return {"fw": fw, "names": names, "by_name": by_name, "jobs": jobs, "efficiency": _efficiency(conn, fw),
             "moves": _movement_rows(conn, month_end), "disposal": _disposal_wells(conn),
             "permits": pd.read_sql(select(bc_water_permits), conn), "wells": water_wells.well_frame(conn, names),
-            "pages": {}}
+            "public": _public_groups(), "pages": {}}
 
 
-def _parts(fw, jobs, names):
+def _public_groups():
+    """The company groups Snapshot lists as public (none when that list can't be read)."""
+    from .snapshot_page import _public_names
+    try:
+        return _public_names()
+    except Exception as e:  # no list yet: no Type filter
+        print(f"[water] Public companies left out: {e}")
+        return set()
+
+
+def _parts(fw, jobs, names, start):
     if fw.empty:
         return None
-    end = fw.date.max()
-    start = f"{int(end[:4]) - WINDOW_YEARS + 1}-01-01"
-    out = {"by_year": _by_year(fw), "sources": _sources(fw, start), "figures": _figures(fw, jobs), "window_start": start,
+    out = {"by_year": _by_year(fw), "sources": _sources(fw, start), "figures": _figures(fw, jobs, start),
+           "window_start": start,
            "operators": _operators(fw, names, start)[:TOP * 2], "suppliers": _suppliers(fw, names, start)}
     if not (fw.kind == REUSED).any():  # BC files no reused water: no share rather than 0%
         for row in [out["figures"], *out["by_year"], *out["operators"]]:
@@ -495,9 +511,16 @@ def _parts(fw, jobs, names):
     return out
 
 
-def water(province=None, operator=None):
-    """The page's data for one province, or every province when None, and one company group's view when named (see
-    the module's notes); each kept with the build."""
+def water(province=None, operator=None, years=WINDOW_YEARS, formation=None, source=None, kind=None):
+    """The page's data for one province, or every province when None, one company group's view when named, narrowed
+    by the filters (see the module's notes); each answer kept with the build."""
+    if years not in YEARS:
+        years = WINDOW_YEARS
+    if source not in SOURCE_KINDS:
+        source = None
+    if kind not in ("public", "private"):
+        kind = None
+    ask = (province, operator, years, formation, source, kind)
     engine = map_data.get_engine()
     with engine.connect() as conn:
         key = _key(conn)
@@ -507,20 +530,63 @@ def water(province=None, operator=None):
                 _cache.update(key=key, built=_build(conn))
             built = _cache["built"]
     with _lock:
-        page = built["pages"].get((province, operator))
+        page = built["pages"].get(ask)
     if page is None:
-        page = _page(built, province, operator)
+        page = _page(built, *ask)
         with _lock:
-            built["pages"][(province, operator)] = page
+            built["pages"][ask] = page
     return page
 
 
-def _page(built, province, operator=None):
+def _options(fw, wells, public):
+    """What the filters offer for the province (decided on the whole history): formations with FORMATION_MIN_WELLS
+    frac wells or more, A-Z; the source groups filed; whether any company group is listed."""
+    formations = []
+    if len(wells):
+        counts = wells.formation.dropna().value_counts()
+        formations = sorted(str(f) for f, n in counts.items() if n >= FORMATION_MIN_WELLS)
+    sources = [key for key, kinds in SOURCE_KINDS.items() if fw.kind.isin(kinds).any()]
+    return {"years": list(YEARS), "formations": formations, "sources": sources, "listed": bool(public)}
+
+
+def _keys(frame):
+    return frame.province.astype(str) + "|" + frame.licence.astype(str)
+
+
+def _narrow(built, fw, jobs, wells, formation, source, kind):
+    """The frac water, jobs and wells narrowed by formation (the wells'), source (the water's kind; the jobs and wells
+    that drew any of it) and kind (public / private company groups)."""
+    if formation and len(wells):
+        keep = set(_keys(wells[wells.formation == formation]))
+        fw, jobs, wells = fw[_keys(fw).isin(keep)], jobs[_keys(jobs).isin(keep)], wells[_keys(wells).isin(keep)]
+    if source:
+        fw = fw[fw.kind.isin(SOURCE_KINDS[source])]
+        keep = set(_keys(fw))
+        jobs, wells = jobs[_keys(jobs).isin(keep)], wells[_keys(wells).isin(keep)]
+    if kind:
+        public = built["public"]
+        names = fw.operator_ba.map(built["names"]).fillna(fw.operator_ba)
+        listed = {"fw": names.isin(public), "jobs": jobs.operator.isin(public), "wells": wells.operator.isin(public)}
+        if kind == "private":
+            listed = {k: ~v for k, v in listed.items()}
+        fw, jobs = fw[listed["fw"]], jobs[listed["jobs"]]
+        if len(wells):
+            wells = wells[listed["wells"]]
+    return fw, jobs, wells
+
+
+def _page(built, province, operator=None, years=WINDOW_YEARS, formation=None, source=None, kind=None):
     fw, jobs, moves, wells = built["fw"], built["jobs"], built["moves"], built["wells"]
     provinces = set(fw.province.dropna().unique())
     if len(moves):
         provinces |= set(moves.province.unique())
     provinces = sorted(provinces)
+    end = fw.date.max()
+    start = None
+    end_year = None
+    if isinstance(end, str):
+        start = f"{int(end[:4]) - years + 1}-01-01"
+        end_year = end[:4]
     if province:
         fw = fw[fw.province == province]
         jobs = jobs[jobs.province == province]
@@ -528,28 +594,36 @@ def _page(built, province, operator=None):
             moves = moves[moves.province == province]
         if len(wells):
             wells = wells[wells.province == province]
-    out = {"provinces": provinces, "province": province, "by_year": [], "sources": [], "figures": None, "operators": [],
-           "suppliers": [], "efficiency": None, "sharing": None, "nearby": None, "movements": None,
-           "permits": None, "disposal": None, "ranking": [], "wells": [], "operator": None}
-    parts = _parts(fw, jobs, built["names"])
+    options = _options(fw, wells, built["public"])
+    fw, jobs, wells = _narrow(built, fw, jobs, wells, formation, source, kind)
+    out = {"provinces": provinces, "province": province, "options": options, "years": years, "by_year": [],
+           "sources": [], "figures": None, "operators": [], "suppliers": [], "efficiency": None, "sharing": None,
+           "nearby": None, "movements": None, "permits": None, "disposal": None, "ranking": [], "wells": [],
+           "operator": None, "operator_years": []}
+    parts = None
+    if start:
+        parts = _parts(fw, jobs, built["names"], start)
     if parts:
         out.update(parts)
-    if province in (None, "BC"):
+    if province in (None, "BC") and not (formation or source or kind):
         out["efficiency"] = built["efficiency"]
     if len(jobs):
-        out["sharing"] = _sharing(jobs)
+        out["sharing"] = _sharing(jobs, years * 12)
         out["nearby"] = _nearby(jobs)
     out["movements"] = _movements(moves, built["names"])
     if province in (None, "BC") and len(built["permits"]) and out["figures"]:
-        bc = fw[(fw.province == "BC") & (fw.date > out["figures"]["start"])]
+        bc = fw[(fw.province == "BC") & (fw.date >= out["figures"]["start"])]
         groups = bc.operator_ba.map(built["names"]).fillna(bc.operator_ba)
         used = bc.water_m3.groupby(groups).sum().to_dict()
         out["permits"] = _permits(built["permits"], built["by_name"], used, out["figures"]["start"], out["figures"]["end"])
     if province in (None, "AB") and len(built["disposal"]):
         out["disposal"] = _disposal(built["disposal"], built["by_name"], jobs)
     if len(wells):
-        out["ranking"] = water_wells.operators(wells)
-        out["wells"] = water_wells.wells(wells, operator)
+        out["ranking"] = water_wells.operators(wells, years, end_year)
+        out["wells"] = water_wells.wells(wells, operator, years, end_year)
         if operator:
-            out["operator"] = water_wells.operator(wells, operator, out["ranking"])
+            out["operator"] = water_wells.operator(wells, operator, out["ranking"], years, end_year)
+    if operator and len(fw):
+        mine = fw.operator_ba.map(built["names"]).fillna(fw.operator_ba) == operator
+        out["operator_years"] = _by_year(fw[mine])
     return out

@@ -142,12 +142,12 @@ def test_water_route_serves_the_page(monkeypatch):
     from backend.app.pages import water
     seen = []
 
-    def fake(province=None, operator=None):
-        seen.append((province, operator))
+    def fake(province=None, operator=None, years=3, formation=None, source=None, kind=None):
+        seen.append((province, operator, years, source))
         return {"provinces": ["AB"], "province": province, "mix": [], "figures": None}
     monkeypatch.setattr(water, "water", fake)
-    data = TestClient(server.app).get("/industry/water?province=AB&operator=Acme").json()
-    assert data["province"] == "AB" and seen == [("AB", "Acme")]
+    data = TestClient(server.app).get("/industry/water?province=AB&operator=Acme&years=5&source=saline").json()
+    assert data["province"] == "AB" and seen == [("AB", "Acme", 5, "saline")]
 
 
 def test_years_and_source_shares_are_computed_for_the_page():
@@ -169,7 +169,7 @@ def test_a_province_without_reused_water_has_no_reused_share():
                        "water_m3": [10.0, 30.0], "haul_km": [None, None], "operator_ba": ["BC1", "BC1"],
                        "supplier": [None, None]})
     jobs = pd.DataFrame({"date": pd.to_datetime(["2025-01-01"])})
-    out = _parts(fw, jobs, {"BC1": "Group"})
+    out = _parts(fw, jobs, {"BC1": "Group"}, "2023-01-01")
     assert out["figures"]["reused_pct"] is None and out["figures"]["saline_pct"] == 25.0
     assert out["by_year"][0]["reused_pct"] is None and out["operators"][0]["reused_pct"] is None
 
@@ -459,7 +459,10 @@ def test_one_group_against_its_peers_and_its_wells_only():
     assert {p["group"] for p in view["scatter"]} == {"own", "peer"}
     assert sum(p["group"] == "own" for p in view["scatter"]) == 6
     rows = wells(w, "A")
-    assert len(rows) == 6 and {r["operator"] for r in rows} == {"A"} and rows[0]["water_m3"] == 10005.0
+    assert len(rows) == 6 and {r["operator"] for r in rows} == {"A"}
+    c = wells(w, "C")
+    assert [r["excess_km"] for r in c] == sorted([r["excess_km"] for r in c], reverse=True), "longest excess haul first"
+    assert wells(w)[0]["water_m3"] == 40005.0, "every operator: most water first"
     assert operator(w, "Nobody", []) is None
 
 
@@ -494,3 +497,28 @@ def test_recycled_water_at_another_well_is_no_source_for_others():
                        "latitude": [55.0, 55.5], "longitude": [-118.0, -118.5], "water_m3": [900.0, 100.0],
                        "supplier": [None, "AQUA"], "source_type": ["Recycled Fracturing Water", "Surface Water - River"]})
     assert _ab_candidates(fw).label.tolist() == ["AQUA"]
+
+
+def test_filters_narrow_the_water_jobs_and_wells_by_formation_source_and_kind():
+    from backend.app.pages.water import _narrow, _options
+    fw = pd.DataFrame({"province": "AB", "licence": ["1", "1", "2", "3"], "operator_ba": ["A1", "A1", "B1", "C1"],
+                       "kind": ["fresh_surface", "saline", "fresh_ground", "reused"], "water_m3": [1.0, 2.0, 3.0, 4.0]})
+    jobs = pd.DataFrame({"province": "AB", "licence": ["1", "2", "3"], "operator": ["Acme", "Bee", "Cee"]})
+    wells = pd.DataFrame({"province": "AB", "licence": ["1", "2", "3"], "operator": ["Acme", "Bee", "Cee"],
+                          "formation": ["Montney", "Duvernay", "Montney"]})
+    built = {"public": {"Acme"}, "names": {"A1": "Acme", "B1": "Bee", "C1": "Cee"}}
+    f, j, w = _narrow(built, fw, jobs, wells, "Montney", None, None)
+    assert set(f.licence) == {"1", "3"} and list(j.licence) == ["1", "3"] and list(w.licence) == ["1", "3"]
+    f, j, w = _narrow(built, fw, jobs, wells, None, "saline", None)
+    assert f.water_m3.tolist() == [2.0] and list(w.licence) == ["1"], "only the saline water; wells that drew it"
+    f, j, w = _narrow(built, fw, jobs, wells, None, None, "private")
+    assert set(f.licence) == {"2", "3"} and list(w.operator) == ["Bee", "Cee"]
+    options = _options(fw, wells, {"Acme"})
+    assert options["sources"] == ["fresh", "ground", "saline", "reused"] and options["formations"] == []
+    assert options["listed"] and options["years"] == [1, 3, 5]
+
+
+def test_a_drawn_path_is_measured_along_its_points():
+    from backend.app.pages.water_wells import _line_km
+    assert _line_km(None) is None
+    assert _line_km([[-118.0, 55.0], [-118.0, 55.1], [-118.0, 55.2]]) == pytest.approx(22.2, abs=0.1)
