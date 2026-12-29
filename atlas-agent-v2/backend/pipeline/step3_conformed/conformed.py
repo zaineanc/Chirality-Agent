@@ -1,5 +1,5 @@
 # Conformed tables: one table per kind of data (incidents, the map's wells, facilities, pipelines and inactive wells,
-# BC's per-well production), rebuilt from each source's own table after the sources and company groups load, before
+# frac water by source, BC's per-well production), rebuilt from each source's own table after the sources and company groups load, before
 # gold. Each source keeps its own table as published (AER's `incidents` holds every column AER gives); the conformed
 # table holds the columns every source can fill, under `source` and `province`, so the report, the summaries, the
 # Incidents page and the map read one table and never branch by province. No heavy imports.
@@ -8,8 +8,9 @@ import pandas as pd
 from sqlalchemy import delete, insert, select
 from ...db import volume_store as VS
 from ...db import (get_engine, incidents, incident_events, loads, bc_incidents, company_links, well_locations,
-                  facility_locations, pipeline_segments, inactive_well_events, well_production)
+                  facility_locations, pipeline_segments, inactive_well_events, well_production, frac_water)
 from . import conformed_map as M
+from . import conformed_water as W
 from ..common.silver import records
 from ..step_log import result, failure
 
@@ -53,7 +54,8 @@ def _map_tables(conn):
     """The map's tables, every province: wells first (facilities without coordinates are placed at them)."""
     wells = M.well_location_rows(conn)
     return {well_locations: wells, facility_locations: M.facility_location_rows(conn, wells),
-            pipeline_segments: M.pipeline_rows(conn), inactive_well_events: M.inactive_rows(conn)}
+            pipeline_segments: M.pipeline_rows(conn), inactive_well_events: M.inactive_rows(conn),
+            frac_water: W.frac_water_rows(conn, wells)}  # the haul is measured to the wells' places
 
 
 def ensure_built(engine=None):

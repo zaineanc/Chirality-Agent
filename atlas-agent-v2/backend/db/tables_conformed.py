@@ -82,3 +82,29 @@ inactive_well_events = Table(
     Column("operator_ba", String(10)),
     Column("operator_name", String(150)),
 )
+
+
+# Every province's frac water by source, in one vocabulary (step3_conformed/conformed_water.py; design
+# docs/superpowers/specs/2026-12-29-water-design.md). AB: one row per filed water source of a job (AER frac water
+# sources), with the straight-line haul from the filed source point to the well; BC: per completion date, the saline
+# and fresh water pumped (the filed m³ split where given, else each stage's base fluid). No point, no haul.
+frac_water = Table(
+    "frac_water", metadata,
+    Column("province", String(2), primary_key=True),
+    Column("source_id", String(80), primary_key=True),     # AB "<uwi>|<seq>"; BC "<wa_num>|<date>|<kind>"
+    Column("licence", String(10)),                         # the join key (core.provinces.licence_key)
+    Column("uwi", String(30)),
+    Column("date", String(10)),                            # AB the filing date; BC the completion date
+    Column("operator_ba", String(10)),                     # AB the filer; BC the well's operator today
+    Column("kind", String(20)),                            # fresh_surface, fresh_ground, fresh, saline, reused, central,
+                                                           # wastewater, municipal, other
+    Column("source_type", String(120)),                    # as filed (AB source type; BC "filed split" / base fluid)
+    Column("water_m3", Float),
+    Column("latitude", Float),                             # the source point (AB)
+    Column("longitude", Float),
+    Column("haul_km", Float),                              # straight line, source point to well
+    Column("supplier", String(200)),
+    Column("permit_id", String(120)),                      # AB the water diversion authorization
+    Column("permit_type", String(120)),
+    Index("ix_frac_water_licence", "province", "licence"),
+)

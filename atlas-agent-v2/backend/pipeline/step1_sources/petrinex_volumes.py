@@ -7,7 +7,7 @@ from datetime import date, datetime
 import requests
 import pandas as pd
 from sqlalchemy import select, delete, insert
-from ...db import get_engine, volumes, loads, facility_volumes, volume_facilities, well_production
+from ...db import get_engine, volumes, loads, facility_volumes, volume_facilities, well_production, water_movements
 from ...db import volume_store as VS
 from ..step_log import say
 from ...core import alerts
@@ -18,7 +18,7 @@ from ...core.progress import progress
 # province; the provinces' operator codes never collide (Alberta: 4 characters, Saskatchewan: 5 digits).
 # Each month is totalled per operator × activity × product and stored in
 # the `volumes` table, and per reporting facility (for the activities the metrics use) in `facility_volumes`, with
-# each facility's type and location in `volume_facilities`. A month's rows are only ever replaced whole, in one
+# each facility's type and location in `volume_facilities`; the water moved between facilities in `water_movements`. A month's rows are only ever replaced whole, in one
 # transaction together with its `loads` records, so no month can be stored twice or half-written. The `loads`
 # records tell an update what is missing, and recent months are refreshed because operators amend volumes afterwards.
 
@@ -32,6 +32,7 @@ DOWNLOAD_AHEAD = 4       # months downloaded ahead of the one being saved: memor
 SOURCE = "petrinex_volumetric"  # this source's key in the `loads` table (Alberta; other provinces add a suffix)
 FACILITY_SOURCE = "petrinex_facility_volumes"  # the same for the facility-level totals (added 2026-10-05)
 WELL_SOURCE = "petrinex_well_volumes"  # the same for the per-well volumes (added 2026-10-26, the map)
+WATER_SOURCE = "petrinex_water_movements"  # the same for the water moved between facilities (added 2026-12-29)
 PROVINCES = {"AB": "Alberta", "SK": "Saskatchewan"}
 
 
@@ -57,6 +58,11 @@ def well_source_key(province="AB"):
     return _province_key(WELL_SOURCE, province)
 
 
+def water_source_key(province="AB"):
+    """The `loads` key of a province's water movements: petrinex_water_movements, ..._sk."""
+    return _province_key(WATER_SOURCE, province)
+
+
 KEY_COLUMNS = ["ProductionMonth", "OperatorBAID", "OperatorName", "ActivityID", "ProductID"]
 DB_COLUMNS = {"ProductionMonth": "production_month", "OperatorBAID": "operator_ba_id", "OperatorName": "operator_name",
               "ActivityID": "activity_id", "ProductID": "product_id", "Volume": "volume"}
@@ -74,6 +80,9 @@ WELL_COLUMNS = ["FromToID", "FromToIDType"]
 WELL_PRODUCTS = {("PROD", "OIL"): "oil_m3", ("PROD", "COND"): "cond_m3", ("PROD", "GAS"): "gas_e3m3",
                  ("PROD", "WATER"): "water_m3", ("INJ", "WATER"): "water_inj_m3", ("INJ", "GAS"): "gas_inj_e3m3",
                  ("INJ", "STEAM"): "steam_inj_m3"}
+# Water moved between facilities: receipts and deliveries of these products, with the other side (From/To)
+WATER_MOVES = ("REC", "DISP")
+WATER_PRODUCTS = ("WATER", "FSHWTR", "BRKWTR")
 
 
 def _months(first, last):
@@ -111,6 +120,11 @@ def load_well_manifest(province="AB"):
     return _manifest(well_source_key(province))
 
 
+def load_water_manifest(province="AB"):
+    """The same for the water movements (months stored before 2026-12-29 have none until re-downloaded)."""
+    return _manifest(water_source_key(province))
+
+
 def _records(df):
     return df.astype(object).where(df.notna(), None).to_dict("records")
 
@@ -131,9 +145,10 @@ def _save_facilities(conn, month, province, facilities, details):
         conn.execute(insert(volume_facilities), _records(fresh.assign(province=province, last_month=month)))
 
 
-def save_month(month, summary, sha, loaded_at=None, province="AB", facilities=None, details=None, wells=None):
+def save_month(month, summary, sha, loaded_at=None, province="AB", facilities=None, details=None, wells=None,
+               water=None):
     """Replace a province's month (its rows and `loads` records; with `facilities`, also its facility totals and
-    details; with `wells`, its per-well volumes) in one transaction: all of it is saved, or none. The per-facility and
+    details; with `wells`, its per-well volumes; with `water`, its water movements) in one transaction: all of it is saved, or none. The per-facility and
     per-well volumes go through the volume store: with Parquet files, a month's files are swapped in before the
     transaction commits, and if it doesn't, the month has no `loads` record and the next update writes it again."""
     records = _records(summary.rename(columns=DB_COLUMNS).assign(province=province))
@@ -148,6 +163,9 @@ def save_month(month, summary, sha, loaded_at=None, province="AB", facilities=No
         if wells is not None:
             VS.replace_month(conn, well_production, province, month, wells.assign(month=month))
             sources.append((well_source_key(province), len(wells)))
+        if water is not None:
+            VS.replace_month(conn, water_movements, province, month, water.assign(production_month=month))
+            sources.append((water_source_key(province), len(water)))
         for source, rows in sources:
             conn.execute(delete(loads).where((loads.c.source == source) & (loads.c.unit == month)))
             conn.execute(insert(loads).values(source=source, unit=month, rows=rows, fingerprint=sha, loaded_at=loaded_at))
@@ -228,23 +246,41 @@ def _well_totals(df):
     return wide[columns]
 
 
+def _water_movements(df):
+    """The month's water received and delivered per facility, operator, product and other side (From/To ID and type,
+    "" where blank), without zeros. Files without the From/To columns give an empty table."""
+    columns = ["facility_id", "operator_ba_id", "activity_id", "product_id", "from_to_id", "from_to_type", "volume"]
+    if "FromToIDType" not in df or "ReportingFacilityID" not in df:
+        return pd.DataFrame(columns=columns)
+    rows = df[df.ActivityID.isin(WATER_MOVES) & df.ProductID.isin(WATER_PRODUCTS) & df.ReportingFacilityID.notna()]
+    rows = rows.assign(FromToID=rows.FromToID.fillna(""), FromToIDType=rows.FromToIDType.fillna(""))
+    totals = (rows.groupby(["ReportingFacilityID", "OperatorBAID", "ActivityID", "ProductID", "FromToID", "FromToIDType"],
+                           as_index=False).Volume.sum()
+              .rename(columns={"ReportingFacilityID": "facility_id", "OperatorBAID": "operator_ba_id",
+                               "ActivityID": "activity_id", "ProductID": "product_id", "FromToID": "from_to_id",
+                               "FromToIDType": "from_to_type", "Volume": "volume"}))
+    return totals[totals.volume.fillna(0) != 0][columns]
+
+
 def _months_with_files(province):
-    """The months whose facility and per-well totals are both stored: a `loads` record for each, and, where that record
-    counts rows, the month's rows in the volume store (Parquet files can go missing while the records stay; such a
-    month is downloaded again)."""
+    """The months whose facility totals, per-well totals and water movements are all stored: a `loads` record for each,
+    and, where that record counts rows, the month's rows in the volume store (Parquet files can go missing while the
+    records stay; such a month is downloaded again)."""
     facility, well = load_facility_manifest(province), load_well_manifest(province)
+    water = load_water_manifest(province)
     with get_engine().connect() as conn:
         held = {facility_volumes.name: VS.partitions(conn, facility_volumes),
-                well_production.name: VS.partitions(conn, well_production)}
+                well_production.name: VS.partitions(conn, well_production),
+                water_movements.name: VS.partitions(conn, water_movements)}
     ok = lambda manifest, table, m: not manifest[m]["rows"] or (province, m) in held[table.name]
-    return {m for m in set(facility) & set(well)
-            if ok(facility, facility_volumes, m) and ok(well, well_production, m)}
+    return {m for m in set(facility) & set(well) & set(water)
+            if ok(facility, facility_volumes, m) and ok(well, well_production, m) and ok(water, water_movements, m)}
 
 
 def update_volumetric(today=None, province="AB"):
     """Download every month of a province that isn't stored yet, the stored months that have no facility-level or
     per-well totals yet (one-time backfills after 2026-10-05 and 2026-10-26), and re-download the last REFRESH_MONTHS
-    stored months.
+    stored months (and those without water movements, 2026-12-29).
     A month that fails keeps its previous data and is retried on the next update. Returns the months that failed."""
     manifest = load_manifest(province)
     facility_months = _months_with_files(province)
@@ -259,7 +295,7 @@ def update_volumetric(today=None, province="AB"):
     backfill = [m for m in stored if m not in facility_months and m not in refresh]
     backfilling = ""
     if backfill:
-        backfilling = f"{len(backfill)} for their facility and well totals, "
+        backfilling = f"{len(backfill)} for their facility, well and water totals, "
     say(label, f"{len(stored)} months stored; downloading {len(missing)} missing, {backfilling}"
                f"refreshing the last {len(refresh)}")
 
@@ -323,8 +359,10 @@ def _handle_month(month, download, province, label, manifest, facility_months, b
         summary = _operator_totals(df)
         facilities, details = _facility_totals(df)
         wells = _well_totals(df)
+        water = _water_movements(df)
         # per month: an interrupted update keeps its work
-        save_month(month, summary, sha, province=province, facilities=facilities, details=details, wells=wells)
+        save_month(month, summary, sha, province=province, facilities=facilities, details=details, wells=wells,
+                   water=water)
         if month in manifest:
             outcome = "updated"
             updated.append(month)
@@ -332,7 +370,7 @@ def _handle_month(month, download, province, label, manifest, facility_months, b
             outcome = "new"
             new.append(month)
         say(label, f"{month} {outcome}, {len(summary):,} operator totals, {len(facilities):,} facility totals, "
-                   f"{len(wells):,} wells")
+                   f"{len(wells):,} wells, {len(water):,} water movements")
     except Exception as e:
         code = alerts.record(f"{label} {month}", e).code
         say(label, f"{month} FAILED [{code}], kept the stored month: {e}")

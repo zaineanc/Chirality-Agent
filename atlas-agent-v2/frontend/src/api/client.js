@@ -14,7 +14,7 @@ const LABELS = [
   ["/map/selection/details", "more details"], ["/map/selection", "selection"], ["/map/export", "selection export"],
   ["/data/production", "production"], ["/data/breakdowns", "production splits"], ["/data/bc-benchmark", "benchmark"], ["/data/incidents", "incident log"],
   ["/data/acquisitions", "transfers"], ["/industry/snapshot", "snapshot"], ["/compare", "comparison"], ["/industry/areas", "areas"],
-  ["/industry/area", "area"], ["/industry/facilities", "facilities"], ["/industry/facility", "facility"], ["/industry/land-sales", "land sales"], ["/industry/land-sale", "land sale"], ["/industry/well-rankings", "well rankings"], ["/exports", "exports"], ["/updates", "update history"], ["/export/", "export"]
+  ["/industry/area", "area"], ["/industry/facilities", "facilities"], ["/industry/facility", "facility"], ["/industry/land-sales", "land sales"], ["/industry/land-sale", "land sale"], ["/industry/well-rankings", "well rankings"], ["/industry/water", "water"], ["/exports", "exports"], ["/updates", "update history"], ["/export/", "export"]
 ];
 const labelFor = path => LABELS.find(([prefix]) => path.startsWith(prefix))?.[1];
 
@@ -368,3 +368,4 @@ export const getIndustryLandSale = (params = {}) => request(`/industry/land-sale
 export const getLogos = () => call("/logos");
 // The Well Rankings page (backend routes/well_rankings.py)
 export const getWellRankings = (params = {}) => request(`/industry/well-rankings?${query(params)}`);
+export const getIndustryWater = (params = {}) => request(`/industry/water?${query(params)}`);

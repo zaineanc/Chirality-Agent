@@ -13,6 +13,7 @@ from .petrinex_well_infrastructure import WellInfrastructureSource
 from .frac_fluids import AERFracSource, BCERFracSource
 from .bcer_well_detail import BCERWellDetailSource
 from .aer_frac_water import AERFracWaterSource
+from .water_sources import AERDisposalWellsSource, BCWaterPermitsSource
 from .land_sales import ABLandSaleSource, SKLandSaleSource, BCLandSaleSource
 from .mineral_rights import ABRightsSource, SKRightsSource, BCRightsSource
 
@@ -38,6 +39,7 @@ SOURCE_STEPS = [
         AERSpatialSource(),       # Alberta's map: well, facility, release and pipeline locations
         AERFracSource(),          # each well's frac water, proppant and chemicals, as reported
         AERFracWaterSource(),     # each frac job's water sources
+        AERDisposalWellsSource(), # active disposal wells: where produced water can go
     ]),
     ("Saskatchewan", [
         SKEnergySource(),         # Saskatchewan's map: wells, incidents, pipelines
@@ -47,6 +49,7 @@ SOURCE_STEPS = [
         BCERRegistersSource(),    # incidents, dormant wells, pipeline incidents
         BCERFracSource(),         # frac disclosures (proppant tonnes estimated from mass shares)
         BCERWellDetailSource(),   # completion / workover events, frac treatments, tests, analyses, as filed
+        BCWaterPermitsSource(),   # short-term water use permits: who may take how much water, where (internal)
     ]),
     ("Federal (GHGRP, grants)", [
         GHGRPSource(),

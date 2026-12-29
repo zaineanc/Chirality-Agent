@@ -2,7 +2,7 @@
 // (user, 2026-12-04, after BarrelTrace's sidebar):
 //   research — the map, one operator, then the whole industry (Snapshot), the areas and facilities across operators
 //              (user: Map first, then Operators, then the rest);
-//   activity — what the industry is doing across operators (Land Sales; Drilling, Flaring, Water... planned);
+//   activity — what the industry is doing across operators (Land Sales, Water; Drilling, Flaring... planned);
 //   analysis — transfers, Compare (2-4 operators side by side), incidents;
 //   peers    — the operator against its peers (Benchmarks) and the data operators share for it (Shared);
 //   foot     — at the sidebar's foot: Exports and About the data (the Sources page).
@@ -10,7 +10,7 @@
 // before the label (lucide-react).
 import { ArrowLeftRight, Building2, ChartColumn, Database, Download, Factory, GitCompareArrows, Landmark, LayoutDashboard, Map,
          MapPinned, Share2,
-         TriangleAlert, Trophy } from "lucide-react";
+         TriangleAlert, Trophy, Droplets } from "lucide-react";
 
 export const PAGES = [
   { key: "home", label: "Map", path: "", group: "research", icon: Map },
@@ -20,6 +20,7 @@ export const PAGES = [
   { key: "facilities", label: "Facilities", path: "facilities", group: "research", icon: Factory },
   { key: "well-rankings", label: "Well Rankings", path: "well-rankings", group: "research", icon: Trophy },
   { key: "land-sales", label: "Land Sales", path: "land-sales", group: "activity", icon: Landmark },
+  { key: "water", label: "Water", path: "water", group: "activity", icon: Droplets },
   { key: "acquisitions", label: "Transfers", path: "acquisitions", group: "analysis", icon: ArrowLeftRight },
   { key: "compare", label: "Compare", path: "compare", group: "analysis", icon: GitCompareArrows },
   { key: "incidents", label: "Incidents", path: "incidents", group: "analysis", icon: TriangleAlert },

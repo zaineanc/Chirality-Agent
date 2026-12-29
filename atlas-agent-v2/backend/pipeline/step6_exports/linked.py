@@ -1,5 +1,6 @@
 import pandas as pd
 from sqlalchemy import select
+from ...core.provinces import WIDTH, licence_key  # noqa: F401  (exports and pages import them from here)
 from ..step4_summaries import operator_summary as S  # its get_engine, as every export uses (tests patch it there)
 from ...db import (well_infrastructure, well_locations, well_production, incidents, inactive_wells, bc_dormant_wells,
                    aer_frac_disclosures, bcer_frac_disclosures, bc_frac_stages, bc_well_metrics, bc_casings,
@@ -14,17 +15,7 @@ from . import completions as C
 # the same (an incident joins by its well licence; a BC incident, which has none, is not matched by distance). The team
 # does its own analysis. Read-only, from the stored tables.
 
-WIDTH = {"AB": 7, "SK": 7, "BC": 5}
 FIRST_WORKOVER_YEAR = "2000"  # a BC well whose only record is an older workover stays out (pre-2000 vertical wells)
-
-
-def licence_key(values, province):
-    """Licences in one written form: all-digit ones without leading zeros padded to the province's width ("123" and
-    "0000123" match); others (AB's "X0000095") as filed, trimmed."""
-    s = values.astype("string").str.strip()
-    digits = s.str.fullmatch(r"\d+").fillna(False)
-    padded = s.str.lstrip("0").str.zfill(WIDTH[province])
-    return s.where(~digits, padded)
 
 
 def _bc_licences(conn, table, column="wa_num", where=None):

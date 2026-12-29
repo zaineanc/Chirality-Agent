@@ -141,6 +141,25 @@ facility_volumes = Table(
     sqlite_with_rowid=False,
 )
 
+# Water moved between facilities (added 2026-12-29, docs/superpowers/specs/2026-12-29-water-design.md): Petrinex's
+# receipts (REC) and deliveries (DISP) of water (WATER, FSHWTR fresh, BRKWTR brackish) at each reporting facility, with
+# the other side (From/To ID and its type: IF injection / disposal, WS water source, BT battery...; "***" where Petrinex
+# hides it), per month. Each move is filed by both facilities when both report. Through the volume store, like
+# facility_volumes.
+water_movements = Table(
+    "water_movements", metadata,
+    Column("production_month", String(7), primary_key=True),
+    Column("facility_id", String(20), primary_key=True),
+    Column("operator_ba_id", String(10), primary_key=True),
+    Column("activity_id", String(10), primary_key=True),   # REC, DISP
+    Column("product_id", String(10), primary_key=True),    # WATER, FSHWTR, BRKWTR
+    Column("from_to_id", String(20), primary_key=True),    # the other facility or well, as filed ("***" hidden)
+    Column("from_to_type", String(4)),                     # its type, as filed ("" when hidden)
+    Column("province", String(2), nullable=False),
+    Column("volume", Float),                               # m³
+    sqlite_with_rowid=False,
+)
+
 # The reporting facilities in facility_volumes, as the latest month that reported them describes them
 volume_facilities = Table(
     "volume_facilities", metadata,

@@ -18,6 +18,7 @@ import AreasPage from "./pages/AreasPage";
 import FacilitiesPage from "./pages/FacilitiesPage";
 import WellRankingsPage from "./pages/WellRankingsPage";
 import LandSalesPage from "./pages/LandSalesPage";
+import WaterPage from "./pages/WaterPage";
 import ComparePage from "./pages/ComparePage";
 import usePage from "./hooks/usePage";
 import useStatus from "./hooks/useStatus";
@@ -179,7 +180,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
   // shorter than --stage-min-h; on a phone they scroll
   const phone = useMediaQuery("(max-width: 860px)");
   const fixed = ["data", "source-info", "benchmarks", "acquisitions", "incidents", "shared", "exports", "areas",
-                 "facilities", "land-sales", "well-rankings", "snapshot", "compare"].includes(page) && !phone;
+                 "facilities", "land-sales", "water", "well-rankings", "snapshot", "compare"].includes(page) && !phone;
   // The update log: reloaded when an update job finishes here (and every two minutes, for updates run in the terminal);
   // a newer update than the one the app opened with shows a toast; the bell's dot until the user looks
   const updates = useUpdates();
@@ -277,6 +278,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
             {page === "areas" && <AreasPage status={status} dataVersion={dataVersion} onOperator={openOperator}
               onShowOnMap={showOnMap} />}
             {page === "land-sales" && <LandSalesPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} />}
+            {page === "water" && <WaterPage status={status} dataVersion={dataVersion} />}
             {page === "facilities" && <FacilitiesPage status={status} dataVersion={dataVersion} onOperator={openOperator}
               onShowOnMap={showOnMap} />}
             {page === "well-rankings" && <WellRankingsPage status={status} dataVersion={dataVersion} onOperator={openOperator}

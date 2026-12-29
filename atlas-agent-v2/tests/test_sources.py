@@ -489,6 +489,58 @@ def test_facility_volumes_reconcile_and_backfill(temp_volumetric, monkeypatch):
     assert tuple(row) == ("GAS PLANT", "2026-07")
 
 
+def _move_row(month, facility, activity, product, other, other_type, volume, operator="T001"):
+    """A water receipt (REC) or delivery (DISP) between a facility and another (`other`, of type `other_type`)."""
+    return (f"{month},{operator},NORTHWIND RESOURCES LTD.,{facility},AB,BT,0000001,NORTHWIND BATTERY,322,BATTERY,"
+            f"01-02-050-01W5,01,02,50,1,5,{month}-20,{activity},{product},{other},AB,{other_type},1,{volume},,,,,,\n")
+
+
+def test_water_movements_are_kept_and_older_months_backfilled(temp_volumetric, monkeypatch):
+    """Petrinex's water receipts and deliveries between facilities (REC / DISP of WATER, FSHWTR, BRKWTR) with the other
+    facility, per facility, operator and month (water_movements, through the volume store); a month stored before
+    2026-12-29 is downloaded again once for them."""
+    from backend.db import water_movements, loads
+    from sqlalchemy import select
+    from helpers import _petrinex_zip, stored
+    V, engine = temp_volumetric
+    july = (VOLUME_HEADER + _volume_row("2026-07", "T001", "ABBT0000001", "PROD", "OIL", 100)
+            + _move_row("2026-07", "ABBT0000001", "DISP", "WATER", "ABIF0008797", "IF", 600)
+            + _move_row("2026-07", "ABBT0000001", "DISP", "WATER", "ABIF0008797", "IF", 23)     # summed
+            + _move_row("2026-07", "ABBT0000001", "REC", "FSHWTR", "ABWS0000005", "WS", 40)
+            + _move_row("2026-07", "ABBT0000001", "DISP", "WATER", "***", "", 5)                # the other side masked
+            + _move_row("2026-07", "ABBT0000001", "REC", "WATER", "ABBT0000002", "BT", 0)       # zero: left out
+            + _move_row("2026-07", "ABBT0000001", "REC", "OIL", "ABBT0000002", "BT", 9))        # not water
+    moves = V._water_movements(V._read(_petrinex_zip(july), "2026-07"))
+    assert sorted(zip(moves.activity_id, moves.product_id, moves.from_to_id, moves.from_to_type, moves.volume)) == [
+        ("DISP", "WATER", "***", "", 5.0), ("DISP", "WATER", "ABIF0008797", "IF", 623.0),
+        ("REC", "FSHWTR", "ABWS0000005", "WS", 40.0)]
+    assert set(moves.facility_id) == {"ABBT0000001"} and set(moves.operator_ba_id) == {"T001"}
+
+    # stored before water movements were kept: facility and well totals, no water
+    df = V._read(_petrinex_zip(july), "2026-07")
+    V.save_month("2026-07", V._operator_totals(df), "old-sha", facilities=V._facility_totals(df)[0],
+                 details=V._facility_totals(df)[1], wells=V._well_totals(df))
+    downloads = []
+
+    def fake_download(month, province="AB"):
+        downloads.append(month)
+        if month == "2026-07":
+            return _petrinex_zip(july)
+        return None
+    monkeypatch.setattr(V, "FIRST_MONTH", "2026-07")
+    monkeypatch.setattr(V, "REFRESH_MONTHS", 0)
+    monkeypatch.setattr(V, "_download", fake_download)
+    V.update_volumetric(date(2026, 8, 15))
+    assert "2026-07" in downloads, "downloaded again for its water movements"
+    assert sorted(stored(engine, water_movements).volume) == [5.0, 40.0, 623.0]
+    with engine.connect() as conn:
+        assert conn.execute(select(loads.c.rows).where((loads.c.source == "petrinex_water_movements")
+                                                       & (loads.c.unit == "2026-07"))).scalar() == 3
+    downloads.clear()
+    V.update_volumetric(date(2026, 8, 15))
+    assert "2026-07" not in downloads, "backfilled once"
+
+
 # ── The large volume tables through the volume store (backend/db/volume_store.py) ──
 
 def test_save_month_writes_volumes_files_and_loads_together(temp_volumetric, monkeypatch):

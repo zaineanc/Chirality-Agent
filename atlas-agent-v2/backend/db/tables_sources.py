@@ -552,3 +552,44 @@ mineral_rights = Table(
     Column("lon", Float),
     PrimaryKeyConstraint("province", "right_id"),
 )
+
+# Silver: water sources for the Water page (pipeline/step1_sources/water_sources.py, 2026-12-29). The AER's Active
+# Disposal Well List (one row per approval x production string, as filed; AER copyright, internal use with
+# attribution) and BC's oil and gas short-term water use permits (BC Geographic Warehouse, "Access Only": internal).
+ab_disposal_wells = Table(
+    "ab_disposal_wells", metadata,
+    Column("approval_no", String(12)),
+    Column("uwi", String(24)),                             # the production string, e.g. 00/03-34-010-15W4/0
+    Column("well_uwi", String(24)),
+    Column("holder", String(150)),                         # the approval holder, as filed
+    Column("scheme_status", String(20)),
+    Column("scheme_type", String(40)),                     # Disposal & Storage...
+    Column("sub_type", String(40)),                        # Class Ia, Ib, II, III (Directive 051)
+    Column("field", String(60)),
+    Column("well_status_date", String(10)),
+    Column("approval_date", String(10)),
+    Column("list_date", String(10)),                       # the list's own date
+    PrimaryKeyConstraint("approval_no", "uwi"),
+)
+
+bc_water_permits = Table(
+    "bc_water_permits", metadata,
+    Column("permit_id", Integer, primary_key=True),
+    Column("permit_number", String(14)),                   # the short-term water use number
+    Column("pod_number", String(40)),                      # point of diversion
+    Column("source_type", String(60)),                     # Surface Water, Groundwater...
+    Column("source_name", String(150)),
+    Column("purpose", String(60)),
+    Column("per_day_m3", Float),
+    Column("total_m3", Float),
+    Column("start_date", String(10)),
+    Column("end_date", String(10)),
+    Column("status", String(30)),
+    Column("approval_date", String(10)),
+    Column("cancel_date", String(10)),
+    Column("proponent", String(150)),
+    Column("authority", String(20)),
+    Column("land_type", String(40)),
+    Column("latitude", Float),
+    Column("longitude", Float),
+)

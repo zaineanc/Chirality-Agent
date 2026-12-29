@@ -1,5 +1,6 @@
-"""The volume store: the only code that reads or writes the two largest tables, the per-well monthly volumes
-(`well_production`, ~11.5M rows) and the per-facility monthly volumes (`facility_volumes`, ~5M rows).
+"""The volume store: the only code that reads or writes the largest tables, the per-well monthly volumes
+(`well_production`, ~11.5M rows), the per-facility monthly volumes (`facility_volumes`, ~5M rows) and the water moved
+between facilities (`water_movements`, added 2026-12-29).
 
 Two stores behind one interface:
 - **parquet** (SQLite and PostgreSQL installs): one Parquet file per table × province × month in a lake folder,
@@ -33,7 +34,8 @@ from sqlalchemy import Float, Integer, delete, func, insert, inspect, select
 
 from ..core.config import DATA_DIR
 
-LAKE_TABLES = {"well_production": "month", "facility_volumes": "production_month"}  # table -> its month column
+LAKE_TABLES = {"well_production": "month", "facility_volumes": "production_month",  # table -> its month column
+               "water_movements": "production_month"}
 ROW_GROUP = 10_000   # rows per Parquet row group: small enough that one well's or facility's rows are found quickly
 IN_CHUNK = 500       # values per IN (...) list against a database (SQL Server accepts 2,100 parameters per statement)
 INSERT_BATCH = 50_000
