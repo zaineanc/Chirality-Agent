@@ -296,3 +296,39 @@ def test_flaring_counts_sites_that_produce_nothing(long_run, monkeypatch):
     long_run._cache.clear()
     flaring = long_run.snapshot("All", "month", window=3)["flaring"]
     assert [f["operator"] for f in flaring] == ["SHRINKER"] and flaring[0]["delta"] > 0
+
+
+def test_rights_expiring_counts_a_tract_without_hectares_as_none(tmp_path):
+    """A tract filed without hectares (blank = NaN once read) adds no hectares, never NaN (JSON can't carry it)."""
+    import datetime
+    import json
+    from sqlalchemy import insert
+    from backend import db
+    from backend.app.pages.snapshot_activity import rights_expiring
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'rights.db').as_posix()}")
+    soon = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
+    with engine.begin() as conn:
+        conn.execute(insert(db.company_links), [{"source": "ab_rights", "published_name": "A LTD.", "ba_code": "A1"}])
+        conn.execute(insert(db.mineral_rights), [
+            {"province": "AB", "right_id": "1", "holder": "A LTD.", "expiry": soon, "hectares": None},
+            {"province": "AB", "right_id": "2", "holder": "A LTD.", "expiry": soon, "hectares": 64.0}])
+        rows = rights_expiring(conn, {"AB"}, {})
+    json.dumps(rows, allow_nan=False)
+    assert rows == [{"operator": "A1", "tracts": 2, "hectares": 64.0}]
+
+
+def test_compare_rights_count_a_tract_without_hectares_as_none(tmp_path):
+    """Compare's Rights panel: a tract filed without hectares adds none, never NaN."""
+    import json
+    from sqlalchemy import insert
+    from backend import db
+    from backend.app.pages.compare import _rights_by_group
+    engine = db.get_engine(f"sqlite:///{(tmp_path / 'rights.db').as_posix()}")
+    with engine.begin() as conn:
+        conn.execute(insert(db.company_links), [{"source": "ab_rights", "published_name": "A LTD.", "ba_code": "A1"}])
+        conn.execute(insert(db.mineral_rights), [
+            {"province": "AB", "right_id": "1", "holder": "A LTD.", "expiry": "2099-01-01", "hectares": None},
+            {"province": "AB", "right_id": "2", "holder": "A LTD.", "expiry": "2099-01-01", "hectares": 64.0}])
+        out = _rights_by_group(conn, {"A1": "Group A"})
+    json.dumps(out, allow_nan=False)
+    assert out == {"Group A": {"tracts": 2, "hectares": 64.0, "expiring": 0}}

@@ -174,3 +174,18 @@ def test_land_sale_parcels_and_routes(tmp_path, monkeypatch):
     assert [p["parcel"] for p in sale["parcels_list"]] == ["S1", "S2"] and sale["top_buyer"] == "B LTD."
     assert client.get("/industry/land-sale", params={"province": "SK", "key": "2025-01"}).status_code == 404
     assert client.get("/industry/land-sales").json()["provinces"] == ["SK"]
+
+
+def test_land_sales_page_with_blank_hectares_or_bonus_is_valid_json(tmp_path, monkeypatch):
+    """A sold parcel filed without hectares or a bonus (blank = NaN) counts as nothing, never as NaN, which JSON can't
+    carry (the page failed with "Out of range float values are not JSON compliant: nan")."""
+    from fastapi.testclient import TestClient
+    from backend.app import server
+    page = _page_with(tmp_path, monkeypatch, [("BC", "B1", "2026-10-06", "Sold", None, 3000.0, "A LTD."),
+                                              ("BC", "B2", "2026-10-06", "Sold", 10.0, None, "A LTD."),
+                                              ("BC", "B3", "2026-10-06", "Sold", 10.0, 1000.0, "B LTD.")])
+    data = page.land_sales()
+    json.dumps(data, allow_nan=False)
+    buyers = {b["name"]: b for b in data["buyers"]}
+    assert (buyers["A LTD."]["hectares"], buyers["A LTD."]["bonus"], buyers["A LTD."]["per_ha"]) == (10.0, 3000, 300.0)
+    assert TestClient(server.app).get("/industry/land-sales").status_code == 200

@@ -236,7 +236,8 @@ def rights_expiring(conn, scope, group_of_code):
         for g in groups:
             row = totals.setdefault(g, {"operator": g, "tracts": 0, "hectares": 0.0})
             row["tracts"] += 1
-            row["hectares"] += float(hectares or 0.0)
+            if not pd.isna(hectares):  # a blank is NaN here (`NaN or 0` is NaN, which JSON can't carry)
+                row["hectares"] += float(hectares)
     best = sorted(totals.values(), key=lambda x: -x["hectares"])
     for row in best:
         row["hectares"] = round(row["hectares"], 1)

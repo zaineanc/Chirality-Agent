@@ -91,7 +91,8 @@ def _rights_by_group(conn, group_of_code):
         for g in groups:
             row = out.setdefault(g, {"tracts": 0, "hectares": 0.0, "expiring": 0})
             row["tracts"] += 1
-            row["hectares"] += float(hectares or 0.0)
+            if not pd.isna(hectares):  # a blank is NaN here (`NaN or 0` is NaN, which JSON can't carry)
+                row["hectares"] += float(hectares)
             if expiring:
                 row["expiring"] += 1
     return out

@@ -97,6 +97,13 @@ def _sale(province, key, group, offered):
             "top_buyer": top}
 
 
+def _amount(value):
+    """A parcel's hectares or bonus to add up: 0 for a blank (None or NaN; `NaN or 0` is NaN, which JSON can't carry)."""
+    if value is None or pd.isna(value):
+        return 0.0
+    return float(value)
+
+
 def _buyers(sold):
     """The buyers of the sold parcels given, a joint bid's bonus and hectares split by its shares; largest bonus first."""
     totals = {}
@@ -105,8 +112,8 @@ def _buyers(sold):
             entry = totals.setdefault(name, {"name": name, "parcels": 0, "hectares": 0.0, "bonus": 0.0, "provinces": set(),
                                              "last": ""})
             entry["parcels"] += 1
-            entry["hectares"] += (row.hectares or 0) * share
-            entry["bonus"] += (row.bonus or 0) * share
+            entry["hectares"] += _amount(row.hectares) * share
+            entry["bonus"] += _amount(row.bonus) * share
             entry["provinces"].add(row.province)
             entry["last"] = max(entry["last"], row.sale_date)
     out = []
