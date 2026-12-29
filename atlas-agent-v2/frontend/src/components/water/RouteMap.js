@@ -68,7 +68,7 @@ export default function RouteMap({ province, licence, wide }) {
         <div ref={box} style={s.canvas} />
         <div style={s.legend}>
           <Key color={SELECTION_COLOUR} label="Well" dot />
-          {route?.sources?.length > 0 && <Key color={HAUL_COLOUR} label="Filed" />}
+          {route?.sources?.length > 0 && <Key color={HAUL_COLOUR} label="Disclosed" />}
           {route && apartBest(route)?.line && <Key color={NEAREST_HAUL_COLOUR} label="Nearest" dashed />}
           <Key color={WATER_BODY_COLOUR} label="Water" />
         </div>

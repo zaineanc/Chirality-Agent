@@ -522,3 +522,29 @@ def test_a_drawn_path_is_measured_along_its_points():
     from backend.app.pages.water_wells import _line_km
     assert _line_km(None) is None
     assert _line_km([[-118.0, 55.0], [-118.0, 55.1], [-118.0, 55.2]]) == pytest.approx(22.2, abs=0.1)
+
+
+def test_a_wells_disclosure_lists_its_frac_jobs_and_every_water_source_as_disclosed(temp_pipeline, monkeypatch):
+    from backend import db
+    from backend.app.pages import map_data
+    from backend.app.pages.water_wells import disclosure
+    monkeypatch.setattr(map_data, "get_engine", lambda: temp_pipeline)
+    with temp_pipeline.begin() as conn:
+        put(conn, db.aer_frac_disclosures, [
+            {"licence_number": "0000001", "uwi": "u1", "start_date": "2025-01-08", "end_date": "2025-01-10", "stages": 30,
+             "water_m3": 4000.0, "proppant_t": 900.0},
+            {"licence_number": "0000002", "uwi": "u2", "start_date": "2025-02-01", "water_m3": 10.0}])
+        put(conn, db.frac_water, [
+            {"province": "AB", "source_id": "a|1", "licence": "0000001", "date": "2025-01-10", "kind": "fresh_surface",
+             "source_type": "Surface Water - Runoff", "water_m3": 3000.0, "haul_km": 14.5, "supplier": "Water Co",
+             "permit_id": "00123456", "permit_type": "Temporary Diversion Licence"},
+            {"province": "AB", "source_id": "a|2", "licence": "0000001", "date": "2025-01-12", "kind": "reused",
+             "source_type": "Recycled", "water_m3": 1000.0}])
+    out = disclosure("AB", "0000001")
+    assert out["jobs"] == [{"start": "2025-01-08", "end": "2025-01-10", "stages": 30, "water_m3": 4000.0,
+                            "proppant_t": 900.0}]
+    assert [s["source_type"] for s in out["sources"]] == ["Surface Water - Runoff", "Recycled"], "oldest first"
+    first = out["sources"][0]
+    assert (first["supplier"], first["permit_id"], first["permit_type"], first["haul_km"]) == (
+        "Water Co", "00123456", "Temporary Diversion Licence", 14.5)
+    assert disclosure("AB", "9999999") == {"jobs": [], "sources": []}

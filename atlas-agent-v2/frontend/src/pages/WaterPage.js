@@ -18,6 +18,9 @@ import ScatterChart from "../components/charts/ScatterChart";
 import ChartLegend from "../components/charts/ChartLegend";
 import TimeSeriesChart from "../components/charts/TimeSeriesChart";
 import RouteMap from "../components/water/RouteMap";
+import WellDisclosure from "../components/water/WellDisclosure";
+import WellDetails from "../components/water/WellDetails";
+import Button from "../components/common/Button";
 
 // Water: frac water by source, haul, reuse and efficiency, operators completing near each other, produced water near
 // new completions and water moved between facilities (GET /industry/water; design
@@ -152,7 +155,7 @@ export default function WaterPage({ status, dataVersion }) {
         {names.length > 0 && <NamePicker id="water-operators" label="Operator" names={names} value={operator}
           onChange={setOperator} />}
         <InfoTip label="About water">
-          Frac water as filed: AER disclosures and water sources (AB), BCER frac treatments (BC; the saline / non-saline
+          Frac water as disclosed: AER disclosures and water sources (AB), BCER frac treatments (BC; the saline / non-saline
           split filed since 2024, earlier jobs by base fluid). Haul: straight line from the filed source to the well
           (AB). Window: the figures and tables cover the last 1, 3 or 5 years of filings, the latest counted in full.
           Formation, Source and Type narrow the water, wells and jobs; Permits, Movements and Disposal take the
@@ -214,12 +217,12 @@ function Rows({ wide, top, bottom }) {
 }
 
 // grow: the panel's share of its row's width (1 = an equal share)
-function Panel({ title, count, onSave, wide, grow = 1, children }) {
+function Panel({ title, count, onSave, actions, wide, grow = 1, children }) {
   let style = s.panel;
   if (wide) style = { ...s.panel, ...s.panelFill, flexGrow: grow };
   return (
     <section style={style} aria-label={title}>
-      <PanelHead title={title} count={count} onSave={onSave} />
+      <PanelHead title={title} count={count} onSave={onSave} actions={actions} />
       {children}
     </section>
   );
@@ -342,6 +345,8 @@ function groupOf(name, chosen) {
 
 function WellsPage({ data, wide, province }) {
   const [picked, setPicked] = useState(null);
+  const [view, setView] = useRemembered("atlas.water.wellView", "haul");  // the picked well's Haul map or Disclosure
+  const [details, setDetails] = useState(null);  // the map id of the well whose details window is open
   const one = Boolean(data.operator);
   const rows = rankedRows(data.wells, w => w.id);
   let well = rows.find(w => w.key === picked);
@@ -350,7 +355,7 @@ function WellsPage({ data, wide, province }) {
     { key: "id", label: "Well", width: 112, csv: w => w.id, render: w => <span style={s.strong}>{w.id}</span> },
     { key: "op", label: "Operator", csv: w => w.operator, render: w => <span title={w.operator}>{w.operator}</span>,
       hidden: one },
-    { key: "date", label: "Filed", width: 112, csv: w => w.last_date, render: w => w.last_date, optional: true },
+    { key: "date", label: "Disclosed", width: 112, csv: w => w.last_date, render: w => w.last_date, optional: true },
     { key: "form", label: "Formation", width: 120, csv: w => w.formation, render: w => dash(w.formation, x => x),
       optional: true },
     { key: "water", label: "Water (m³)", num: true, width: 96, sort: w => w.water_m3, csv: w => w.water_m3,
@@ -378,8 +383,17 @@ function WellsPage({ data, wide, province }) {
   let count = `${whole(rows.length)} · ${data.years} yr`;
   if (one) count = `${count} · longest excess first`;
   else if (rows.length === 500) count = `top 500 by water · ${data.years} yr`;
-  let mapTitle = "Haul";
-  if (well) mapTitle = `Haul · ${well.id}`;
+  let wellTitle = "Well";
+  if (well) wellTitle = well.id;
+  let wellBody = null;
+  if (well && view === "disclosure") wellBody = <WellDisclosure province={well.province} licence={well.licence} />;
+  else if (well) wellBody = <RouteMap province={well.province} licence={well.licence} wide={wide} />;
+  const wellActions = (
+    <>
+      <Chips compact label="Well view" options={WELL_VIEWS} value={view} onChange={setView} />
+      <Button variant="secondary" style={s.detailsButton} onClick={() => setDetails(well.id)}>Details</Button>
+    </>
+  );
   return (
     <Rows wide={wide}
       top={<>
@@ -387,11 +401,8 @@ function WellsPage({ data, wide, province }) {
           onSave={() => saveTable(fileName("water-wells", province, data.figures?.end), columns, rows)}>
           <Table columns={columns} rows={rows} wide={wide} onRow={w => setPicked(w.key)} picked={well?.key} />
         </Panel>
-        {well && (
-          <Panel title={mapTitle} wide={wide}>
-            <RouteMap province={well.province} licence={well.licence} wide={wide} />
-          </Panel>
-        )}
+        {well && <Panel title={wellTitle} wide={wide} actions={wellActions}>{wellBody}</Panel>}
+        {details && <WellDetails id={details} onClose={() => setDetails(null)} />}
       </>} />
   );
 }
@@ -725,7 +736,10 @@ function PermitsPage({ data, wide, province }) {
   );
 }
 
+const WELL_VIEWS = [["haul", "Haul"], ["disclosure", "Disclosure"]];
+
 const s = {
+  detailsButton: { padding: "4px 10px" },
   page: { flex: 1, minHeight: 0, width: "100%", display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" },
   pagePhone: { display: "flex", flexDirection: "column", gap: 12 },
   figures: { flex: "none" },

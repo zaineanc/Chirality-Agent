@@ -176,12 +176,14 @@ function topSub(o) {
   return `${o.share.toFixed(0)}% share`;
 }
 
-export function PanelHead({ title, count, onSave }) {
+// actions: more controls before the CSV button (optional)
+export function PanelHead({ title, count, onSave, actions = null }) {
   return (
     <div style={s.panelHead}>
       <h3 style={s.title}>{title}</h3>
       {count != null && <span style={s.count}>{count}</span>}
       <span style={s.spacer} />
+      {actions}
       {onSave && (
         <Button variant="secondary" style={s.csv} onClick={onSave}><DownloadIcon />CSV</Button>
       )}

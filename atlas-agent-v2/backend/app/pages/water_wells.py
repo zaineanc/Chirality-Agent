@@ -19,7 +19,8 @@ import pandas as pd
 from sqlalchemy import select
 
 from ...core.provinces import licence_key
-from ...db import bc_codes, bc_well_metrics, frac_water, water_bodies, water_routes
+from ...db import (aer_frac_disclosures, bc_codes, bc_well_metrics, bcer_frac_disclosures, frac_water,
+                   water_bodies, water_routes)
 from . import map_data
 
 WINDOW_YEARS = 3
@@ -303,3 +304,41 @@ def route(province, licence):
     return {"id": map_data.map_id(province, licence), "lat": well["lat"], "lon": well["lon"],
             "road_km": _number(well["road_km"], 1), "straight_km": _number(well["straight_km"], 1),
             "sources": sources, "best": best, "water": water}
+
+
+def _plain_rows(df):
+    """A frame's rows as dicts with blanks (NaN) as None."""
+    return [{k: _plain_value(v) for k, v in r.items()} for r in df.to_dict("records")]
+
+
+def _plain_value(v):
+    if isinstance(v, float) and np.isnan(v):
+        return None
+    if isinstance(v, (np.integer,)):
+        return int(v)
+    return v
+
+
+def disclosure(province, licence):
+    """One well's frac disclosure as filed with the regulator: its jobs (AB: AER frac disclosures with dates and stages;
+    BC: BCER disclosures, proppant tonnes estimated) and every water source disclosed for it (frac_water: type as filed,
+    supplier, diversion licence, m³, straight haul), oldest first. Empty lists for a well with none."""
+    forms = {licence, licence.lstrip("0")}  # the regulators' own tables keep the licence as filed (padded or not)
+    with map_data.get_engine().connect() as conn:
+        if province == "AB":
+            d = aer_frac_disclosures.c
+            jobs = pd.read_sql(select(d.start_date.label("start"), d.end_date.label("end"), d.stages, d.water_m3,
+                                      d.proppant_t).where(d.licence_number.in_(forms)).order_by(d.start_date), conn)
+        elif province == "BC":
+            d = bcer_frac_disclosures.c
+            jobs = pd.read_sql(select(d.frac_date.label("start"), d.water_m3, d.proppant_t)
+                               .where(d.wa_num.in_(forms)).order_by(d.frac_date), conn)
+        else:
+            jobs = pd.DataFrame()
+        f = frac_water.c
+        sources = pd.read_sql(select(f.date, f.kind, f.source_type, f.supplier, f.permit_id, f.permit_type, f.water_m3,
+                                     f.haul_km).where(f.province == province, f.licence == licence)
+                              .order_by(f.date, f.source_id), conn)
+    if "stages" in jobs:
+        jobs["stages"] = jobs.stages.astype("Int64").astype(object).where(jobs.stages.notna(), None)
+    return {"jobs": _plain_rows(jobs), "sources": _plain_rows(sources)}

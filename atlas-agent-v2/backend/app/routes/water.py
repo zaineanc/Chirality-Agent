@@ -26,3 +26,10 @@ def industry_water_route(request: Request, province: str, licence: str):
     if out is None:
         raise HTTPException(404, "No water route for that well")
     return _json(request, out)
+
+
+@router.get("/industry/water/disclosure")
+def industry_water_disclosure(request: Request, province: str, licence: str):
+    """One well's frac jobs and water sources as disclosed to the regulator."""
+    from ..pages.water_wells import disclosure
+    return _json(request, disclosure(province, licence))

@@ -387,4 +387,8 @@ export const getLogos = () => call("/logos");
 // The Well Rankings page (backend routes/well_rankings.py)
 export const getWellRankings = (params = {}) => request(`/industry/well-rankings?${query(params)}`);
 export const getIndustryWater = (params = {}) => request(`/industry/water?${query(params)}`);
+// One frac well's jobs and water sources as disclosed to the regulator: { jobs: [{ start, end, stages, water_m3,
+// proppant_t }], sources: [{ date, kind, source_type, supplier, permit_id, permit_type, water_m3, haul_km }] }
+export const getWaterDisclosure = ({ province, licence }) =>
+  request(`/industry/water/disclosure?${query({ province, licence })}`);
 export const getWaterRoute = (params = {}) => request(`/industry/water/route?${query(params)}`);
