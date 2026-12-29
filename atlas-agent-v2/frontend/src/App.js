@@ -280,7 +280,7 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
             {page === "areas" && <AreasPage status={status} dataVersion={dataVersion} onOperator={openOperator}
               onShowOnMap={showOnMap} />}
             {page === "land-sales" && <LandSalesPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} />}
-            {page === "water" && <WaterPage status={status} dataVersion={dataVersion} />}
+            {page === "water" && <WaterPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} />}
             {page === "facilities" && <FacilitiesPage status={status} dataVersion={dataVersion} onOperator={openOperator}
               onShowOnMap={showOnMap} />}
             {page === "well-rankings" && <WellRankingsPage status={status} dataVersion={dataVersion} onOperator={openOperator}

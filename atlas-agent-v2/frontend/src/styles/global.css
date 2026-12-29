@@ -341,38 +341,78 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* a Chirality Research link: its rule darkens and its arrow nudges on hover */
 .landing-discover { transition: border-color 160ms ease; }
 .landing-discover:hover { border-top-color: var(--ink) !important; }
-.landing-discover svg { transition: transform 160ms ease; }
-.landing-discover:hover svg { transform: translate(2px, -2px); }
-/* a video section: the video on the left on alternate rows; stacked (words first) under 900 px */
-.landing-split-flip .landing-split-text { order: 2; }
-.landing-split-flip { grid-template-columns: minmax(0, 8fr) minmax(0, 5fr) !important; }
-@media (max-width: 900px) {
-  .landing-split, .landing-split-flip { grid-template-columns: 1fr !important; gap: 24px !important; padding-top: 48px !important; }
-  .landing-split-flip .landing-split-text { order: 0; }
-}
+.landing-discover svg { transition: transform 160ms ease; color: var(--muted); }
+.landing-discover:hover svg { transform: translate(2px, -2px); color: var(--ink); }
 @media (max-width: 860px) {
-  .landing-more { grid-template-columns: 1fr !important; gap: 24px !important; }
-  .landing-grid { grid-template-columns: 1fr !important; }
+  .landing-more-row { grid-template-columns: 1fr !important; }
+  .landing-discover-box { grid-template-columns: 1fr !important; gap: 12px !important; }
+  .landing-discover { grid-template-columns: minmax(0, 1fr) auto !important; gap: 4px 16px !important; }
+  .landing-discover > span:nth-child(2) { grid-row: 2; }
   .landing-footer { grid-template-columns: 1fr 1fr !important; }
 }
 @media (max-width: 640px) {
   .landing-row { grid-template-columns: 1fr !important; }
 }
-/* the front page's motion: on load the headline, the line, the buttons and the tour come up in turn; each section
-   fades up once as it comes into view (.landing-reveal + .is-in, LandingPage.js useReveal) */
-@keyframes landing-up { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
 /* the sign-in page's backdrop collage (AppBackdrop): on a phone only the two corner screenshots */
 @media (max-width: 640px) { .backdrop-shot-extra { display: none; } }
+
+/* the front page's one load sequence: the headline's words rise out of a blur one after another (.landing-word, --i =
+   its place), then the line, the buttons and the tour come up in turn (.landing-in) */
+@keyframes landing-up { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes landing-rise { from { opacity: 0; transform: translateY(0.45em); filter: blur(10px); }
+  to { opacity: 1; transform: none; filter: none; } }
+.landing-word { display: inline-block; animation: landing-rise 800ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(120ms + var(--i) * 70ms); }
 .landing-in { animation: landing-up 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: 150ms; }
-.landing-in-2 { animation-delay: 280ms; }
-.landing-in-3 { animation-delay: 410ms; }
-.landing-in-4 { animation-duration: 1000ms; animation-delay: 560ms; }
-.landing-reveal { opacity: 0; transform: translateY(28px);
-  transition: opacity 700ms ease, transform 800ms cubic-bezier(0.2, 0.7, 0.2, 1); }
-.landing-reveal.is-in { opacity: 1; transform: none; }
+.landing-in-2 { animation-delay: 700ms; }
+.landing-in-3 { animation-delay: 820ms; }
+.landing-in-4 { animation-duration: 1100ms; animation-delay: 960ms; }
+/* the hero's words drift up and fade a little as the tour comes up over them */
+.landing-hero-fade { opacity: calc(1 - var(--hero-p) * 0.7); transform: translateY(calc(var(--hero-p) * -36px)); }
+
+/* the story (components/landing/Story.js): the window's screens stack in step order; the shown one is whole, those
+   before it sit under it dimmed and drawn back, those after it are clipped away below and wipe up as they come */
+.landing-layer { clip-path: inset(100% 0 0 0); transform: translateY(5%) scale(1.02);
+  transition: clip-path 750ms cubic-bezier(0.65, 0, 0.25, 1), transform 900ms cubic-bezier(0.2, 0.7, 0.2, 1),
+              filter 750ms ease; }
+.landing-layer.is-on { clip-path: inset(0 0 0 0); transform: none; }
+.landing-layer.is-past { clip-path: inset(0 0 0 0); transform: scale(0.96); filter: brightness(0.45); }
+/* a step's words: full strength on the reading line, quieter elsewhere */
+.landing-story-step { opacity: 0.32; transition: opacity 500ms ease; }
+.landing-story-step.is-on { opacity: 1; }
+/* a segment fills as the page scrolls through its step (--story-step, a fractional step index) */
+.landing-seg-fill { transform: scaleX(clamp(0, calc(var(--story-step, 0) - var(--i)), 1)); }
+/* on a phone the window pins under the top bar, fading into the page below it, and the words pass beneath */
+@media (max-width: 900px) {
+  .landing-story { grid-template-columns: minmax(0, 1fr) !important; gap: 0 !important; }
+  .landing-story-stage { grid-column: 1 !important; height: auto !important; padding: 10px 0 22px;
+    background: linear-gradient(var(--surface-ground) 86%, color-mix(in srgb, var(--surface-ground) 0%, transparent)); }
+  .landing-story > :last-child { grid-column: 1 !important; grid-row: 2 !important; }
+  .landing-story-step { min-height: 62vh !important; justify-content: flex-start !important; padding-top: 24px; }
+}
+@media (max-width: 640px) {
+  .landing-seg-label { display: none; }
+}
+
+/* the list of more pages: each name fills with ink from left to right as it scrolls up the window (where the browser
+   ties animations to scrolling; plain ink elsewhere) */
+@keyframes landing-fill { from { background-position: 100% 0; } to { background-position: 0 0; } }
+/* the closing sign-in grows into place as it scrolls into view (same condition) */
+@keyframes landing-grow { from { opacity: 0.15; transform: scale(0.9) translateY(40px); } to { opacity: 1; transform: none; } }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .landing-fill { color: transparent !important; -webkit-background-clip: text; background-clip: text;
+      background-image: linear-gradient(90deg, var(--ink) 50%, var(--line-control) 50%); background-size: 200% 100%;
+      animation: landing-fill linear both; animation-timeline: view(); animation-range: entry 40% cover 55%; }
+    .landing-grow { animation: landing-grow linear both; animation-timeline: view(); animation-range: entry 0% cover 45%; }
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .landing-in { animation: none !important; }
-  .landing-reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
+  .landing-in, .landing-word { animation: none !important; }
+  .landing-hero-fade { opacity: 1 !important; transform: none !important; }
+  .landing-layer { transition: none !important; }
+  .landing-layer.is-past { transform: none; }
+  .landing-story-step { transition: none !important; }
 }
 
 /* The front page's motion (components/landing/LandingMotion.js; scroll variables written by useScrollMotion).

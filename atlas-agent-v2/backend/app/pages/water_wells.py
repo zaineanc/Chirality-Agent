@@ -135,9 +135,9 @@ def _recent(w, years=WINDOW_YEARS, end=None):
 
 WELL_FIELDS = ("id", "province", "licence", "operator", "last_date", "jobs", "formation", "water_m3", "m3_per_stage",
                "boe_12", "boe_per_m3", "straight_km", "road_km", "best_road_km", "excess_km", "best_label", "lake_km",
-               "lake_km2", "river_km", "pctl_water", "pctl_boe", "pctl_haul")
+               "lake_km2", "river_km", "pctl_water", "pctl_boe", "pctl_haul", "lat", "lon")
 DIGITS = {"boe_per_m3": 2, "straight_km": 1, "road_km": 1, "best_road_km": 1, "excess_km": 1, "lake_km": 1,
-          "lake_km2": 2, "river_km": 1}
+          "lake_km2": 2, "river_km": 1, "lat": 5, "lon": 5}
 
 
 def wells(w, operator=None, years=WINDOW_YEARS, end=None):

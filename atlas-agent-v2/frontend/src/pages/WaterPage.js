@@ -21,6 +21,8 @@ import RouteMap from "../components/water/RouteMap";
 import WellDisclosure from "../components/water/WellDisclosure";
 import WellDetails from "../components/water/WellDetails";
 import Button from "../components/common/Button";
+import Icon from "../components/common/Icon";
+import { MapPin } from "lucide-react";
 
 // Water: frac water by source, haul, reuse and efficiency, operators completing near each other, produced water near
 // new completions and water moved between facilities (GET /industry/water; design
@@ -70,7 +72,7 @@ function pagesOf(data) {
   return PAGES.filter(([key]) => has[key]);
 }
 
-export default function WaterPage({ status, dataVersion }) {
+export default function WaterPage({ status, dataVersion, onShowOnMap }) {
   const phone = useMediaQuery(PHONE);
   const wide = !phone;
   const [province, setProvince] = useRemembered("atlas.water.province", "All");
@@ -130,7 +132,8 @@ export default function WaterPage({ status, dataVersion }) {
   let content = <div style={ui.muted}>Loading…</div>;
   if (error) content = <div style={ui.alert}>{error}</div>;
   else if (data && !pages.length) content = <div style={ui.muted}>No frac water for these filters.</div>;
-  else if (data) content = <Board data={data} page={page} tabs={tabs} wide={wide} province={shownProvince} onOperator={pick} />;
+  else if (data) content = <Board data={data} page={page} tabs={tabs} wide={wide} province={shownProvince} onOperator={pick}
+    onShowOnMap={onShowOnMap} />;
 
   // the filters offered (no data, no option): decided on the province's whole history by the backend
   const options = data?.options || { formations: [], sources: [], listed: false };
@@ -175,7 +178,7 @@ export default function WaterPage({ status, dataVersion }) {
   );
 }
 
-function Board({ data, page, tabs, wide, province, onOperator }) {
+function Board({ data, page, tabs, wide, province, onOperator, onShowOnMap }) {
   const f = data.figures;
   const span = `${data.years} yr`;
   let tiles = [];
@@ -187,7 +190,7 @@ function Board({ data, page, tabs, wide, province, onOperator }) {
     if (f.saline_pct !== null) tiles.push({ key: "saline", label: "Saline", value: pct(f.saline_pct), sub: "of water" });
     if (f.haul_km !== null) tiles.push({ key: "haul", label: "Haul", value: km(f.haul_km), sub: "P50, by m³" });
   }
-  const props = { data, wide, province, onOperator };
+  const props = { data, wide, province, onOperator, onShowOnMap };
   let body = <SourcesPage {...props} />;
   if (page === "operators") body = <OperatorsPage {...props} />;
   if (page === "wells") body = <WellsPage {...props} />;
@@ -343,7 +346,7 @@ function groupOf(name, chosen) {
 
 // ── Wells: each frac well's water, haul and production, with its haul on a map ─────────────────────────────────
 
-function WellsPage({ data, wide, province }) {
+function WellsPage({ data, wide, province, onShowOnMap }) {
   const [picked, setPicked] = useState(null);
   const [view, setView] = useRemembered("atlas.water.wellView", "haul");  // the picked well's Haul map or Disclosure
   const [details, setDetails] = useState(null);  // the map id of the well whose details window is open
@@ -392,6 +395,13 @@ function WellsPage({ data, wide, province }) {
     <>
       <Chips compact label="Well view" options={WELL_VIEWS} value={view} onChange={setView} />
       <Button variant="secondary" style={s.detailsButton} onClick={() => setDetails(well.id)}>Details</Button>
+      {onShowOnMap && (
+        <Button variant="secondary" style={s.detailsButton}
+          onClick={() => onShowOnMap({ targets: [], province: well.province,
+                                       pick: { kind: "well", id: well.id, lat: well.lat, lon: well.lon } })}>
+          <Icon as={MapPin} />Map
+        </Button>
+      )}
     </>
   );
   return (

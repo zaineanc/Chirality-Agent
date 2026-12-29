@@ -2,14 +2,14 @@ import React, { useEffect, useRef, useState } from "react";
 import { C, R } from "../../styles/theme";
 
 // A screen recording of Atlas on the front page, in a plain app window: muted, looping, inline, with its poster as the
-// first frame. It plays only while it is on screen (so three clips don't all decode at once) and never with reduced
+// first frame. It plays only while it is on screen (so the clips don't all decode at once) and never with reduced
 // motion: then the poster alone stands in. Clips and posters: public/landing/clip-<name>.webm / .jpg (dark theme,
 // recorded from the database copy; no target list, account list or client file in any frame).
 const src = (name, ext) => `${process.env.PUBLIC_URL}/landing/clip-${name}.${ext}`;
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
-function useReducedMotion() {
+export function useReducedMotion() {
   const [reduced, setReduced] = useState(() => window.matchMedia?.(REDUCED).matches || false);
   useEffect(() => {
     const list = window.matchMedia?.(REDUCED);
@@ -21,33 +21,42 @@ function useReducedMotion() {
   return reduced;
 }
 
-export default function DemoVideo({ name, title, label }) {
+// The recording alone, filling its box. `active` false keeps it paused even on screen (the story's stage stacks
+// several clips in one window and plays only the one showing)
+export function Clip({ name, label, active = true }) {
   const reduced = useReducedMotion();
   const video = useRef(null);
-  // play while at least a quarter of it is in view, pause otherwise
+  // play while at least a quarter of it is in view and it is the active one, pause otherwise
   useEffect(() => {
     const el = video.current;
     if (!el || reduced || typeof IntersectionObserver === "undefined") return undefined;
+    if (!active) {
+      el.pause();
+      return undefined;
+    }
     const seen = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting) el.play().catch(() => {});
       else el.pause();
     }, { threshold: 0.25 });
     seen.observe(el);
     return () => seen.disconnect();
-  }, [reduced]);
+  }, [reduced, active]);
 
-  let picture = (
+  if (reduced) return <img style={s.media} src={src(name, "jpg")} alt={label} />;
+  return (
     <video ref={video} style={s.media} src={src(name, "webm")} poster={src(name, "jpg")} muted loop playsInline
-      autoPlay preload="metadata" aria-label={label} />
+      preload="metadata" aria-label={label} />
   );
-  if (reduced) picture = <img style={s.media} src={src(name, "jpg")} alt={label} />;
+}
+
+export default function DemoVideo({ name, title, label }) {
   return (
     <figure style={s.window}>
       <div style={s.bar} aria-hidden="true">
         <span style={s.dots}><span style={s.dot} /><span style={s.dot} /><span style={s.dot} /></span>
         <span style={s.title}>{title}</span>
       </div>
-      <div style={s.stage}>{picture}</div>
+      <div style={s.stage}><Clip name={name} label={label} /></div>
     </figure>
   );
 }

@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { BASEMAP_STYLE, HAUL_COLOUR, HAUL_WELL_RING, NEAREST_HAUL_COLOUR, SELECTION_COLOUR, WATER_BODY_COLOUR }
   from "../../constants/map";
 import { getWaterRoute } from "../../api/client";
 import { whole } from "../../utils/units";
 import { C } from "../../styles/theme";
 
-// One frac well's water haul on a small map (GET /industry/water/route): the well as a labelled pin; each filed source
-// (AB) as a numbered marker at its filed point with its road there; the nearest known source ("N", dashed road); the
-// lakes and rivers around. Under the map, the sources by number: kind, m³, straight and road km. MapLibre loads with
-// the first map.
+// One frac well's water haul on a small map (GET /industry/water/route): the well as a labelled pin; each disclosed
+// source (AB) as a numbered marker at its disclosed point with its road there, the road km on the route; the nearest
+// known source ("N", dashed road); the lakes and rivers around; a scale bar and the pointer's latitude / longitude.
+// Under the map, the well and its sources by number: kind, m³, straight and road km, coordinates (click to copy); a
+// row flies the map to its point. MapLibre loads with the first map.
 const KINDS = { fresh_surface: "Surface", fresh_ground: "Groundwater", central: "Central", reused: "Reused",
                 wastewater: "Wastewater", municipal: "Municipal", saline: "Saline", fresh: "Fresh", other: "Other" };
 
@@ -27,6 +29,7 @@ export default function RouteMap({ province, licence, wide }) {
   const map = useRef(null);
   const [route, setRoute] = useState(null);
   const [error, setError] = useState(null);
+  const pointer = useRef(null);  // the pointer's coordinates, written straight into the box (no re-render per move)
 
   useEffect(() => {
     let live = true;
@@ -49,6 +52,13 @@ export default function RouteMap({ province, licence, wide }) {
                                      fitBoundsOptions: { padding: 48, maxZoom: 14 }, attributionControl: { compact: true } });
       map.current = m;
       m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+      m.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 100 }), "bottom-left");
+      m.on("mousemove", e => {
+        if (pointer.current) pointer.current.textContent = coords(e.lngLat.lat, e.lngLat.lng);
+      });
+      m.on("mouseout", () => {
+        if (pointer.current) pointer.current.textContent = "";
+      });
       m.on("load", () => {
         addLayers(m, route);
         addMarkers(maplibregl, m, route);
@@ -72,27 +82,29 @@ export default function RouteMap({ province, licence, wide }) {
           {route && apartBest(route)?.line && <Key color={NEAREST_HAUL_COLOUR} label="Nearest" dashed />}
           <Key color={WATER_BODY_COLOUR} label="Water" />
         </div>
+        <div ref={pointer} style={s.pointer} aria-hidden="true" />
       </div>
-      {route && <SourceList route={route} />}
+      {route && <SourceList route={route} onFly={place => map.current?.flyTo({ center: [place.lon, place.lat], zoom: 14 })} />}
     </div>
   );
 }
 
-// The sources by their numbers on the map, and the nearest known source
-function SourceList({ route }) {
+// The well, the sources by their numbers on the map, and the nearest known source
+function SourceList({ route, onFly }) {
   let nearestFiled = -1;
   if (route.best) nearestFiled = filedAt(route, route.best);
   const rows = route.sources.map((x, i) => {
     let kind = KINDS[x.kind] || x.kind;
     if (i === nearestFiled) kind = `${kind}, nearest`;
     return { key: `${i}`, mark: `${i + 1}`, color: HAUL_COLOUR, label: x.label, kind, m3: x.water_m3,
-             straight: x.straight_km, road: x.road_km };
+             straight: x.straight_km, road: x.road_km, lat: x.lat, lon: x.lon };
   });
+  rows.unshift({ key: "well", mark: "W", color: SELECTION_COLOUR, label: route.id, kind: "Well", m3: null, straight: null,
+                 road: null, lat: route.lat, lon: route.lon });
   if (apartBest(route)) {
     rows.push({ key: "best", mark: "N", color: NEAREST_HAUL_COLOUR, label: route.best.label, kind: "Nearest",
-                m3: null, straight: null, road: route.best.road_km });
+                m3: null, straight: null, road: route.best.road_km, lat: route.best.lat, lon: route.best.lon });
   }
-  if (!rows.length) return null;
   return (
     <div style={s.tableBox}>
     <table className="atlas-table" style={s.table}>
@@ -102,9 +114,13 @@ function SourceList({ route }) {
       </thead>
       <tbody>
         {rows.map(r => (
-          <tr key={r.key}>
+          <tr key={r.key} style={s.row} onClick={() => onFly(r)} title="Fly to">
             <td style={s.td}><span style={{ ...s.badge, background: r.color }}>{r.mark}</span></td>
-            <td style={{ ...s.td, ...s.name }} title={r.label}>{r.label}</td>
+            <td style={s.td}>
+              <div style={s.name} title={r.label}>{r.label}</div>
+              <button type="button" style={s.coords} title="Copy latitude, longitude"
+                onClick={e => { e.stopPropagation(); copy(coords(r.lat, r.lon)); }}>{coords(r.lat, r.lon)}</button>
+            </td>
             <td style={s.td}>{r.kind}</td>
             <td style={s.tdNum}>{dash(r.m3, whole)}</td>
             <td style={s.tdNum}>{dash(r.straight, kmText)}</td>
@@ -118,6 +134,16 @@ function SourceList({ route }) {
 }
 
 const kmText = v => `${v.toFixed(1)} km`;
+// latitude, longitude to 5 decimals (~1 m), the form a GPS or Google Maps takes
+const coords = (lat, lon) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+
+function copy(text) {
+  try {
+    navigator.clipboard.writeText(text).then(() => toast.success(`Copied ${text}`), () => toast.error("Copy failed"));
+  } catch {
+    toast.error("Copy failed");
+  }
+}
 function dash(value, format) {
   if (value === null || value === undefined) return "—";
   return format(value);
@@ -175,10 +201,38 @@ function addLayers(m, route) {
 // HTML markers over the lines: numbered sources, "N" for the nearest known source, the well's pin last (on top)
 function addMarkers(maplibregl, m, route) {
   const place = (el, lon, lat, anchor = "center") => new maplibregl.Marker({ element: el, anchor }).setLngLat([lon, lat]).addTo(m);
-  route.sources.forEach((x, i) => place(badge(`${i + 1}`, HAUL_COLOUR, `${i + 1}. ${x.label}`), x.lon, x.lat));
+  route.sources.forEach((x, i) => {
+    place(badge(`${i + 1}`, HAUL_COLOUR, `${i + 1}. ${x.label}`), x.lon, x.lat);
+    if (x.line && x.road_km != null) place(kmTag(x.road_km), ...middle(x.line));
+  });
   const best = apartBest(route);
   if (best) place(badge("N", NEAREST_HAUL_COLOUR, `Nearest: ${best.label}`), best.lon, best.lat);
+  if (best?.line && best.road_km != null) place(kmTag(best.road_km), ...middle(best.line));
   place(wellPin(route.id), route.lon, route.lat, "bottom");
+}
+
+// the point halfway along a path, by length (where its km label sits)
+function middle(line) {
+  const steps = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1]));
+  const half = steps.reduce((a, b) => a + b, 0) / 2;
+  let gone = 0;
+  for (let i = 0; i < steps.length; i++) {
+    if (gone + steps[i] >= half && steps[i] > 0) {
+      const f = (half - gone) / steps[i];
+      return [line[i][0] + f * (line[i + 1][0] - line[i][0]), line[i][1] + f * (line[i + 1][1] - line[i][1])];
+    }
+    gone += steps[i];
+  }
+  return line[0];
+}
+
+// a route's road km, a small tag on the line
+function kmTag(km) {
+  const el = document.createElement("div");
+  el.textContent = `${km.toFixed(1)} km`;
+  Object.assign(el.style, { background: HAUL_WELL_RING, color: SELECTION_COLOUR, font: "600 11px Inter, sans-serif",
+                            padding: "1px 5px", borderRadius: "4px", whiteSpace: "nowrap", pointerEvents: "none" });
+  return el;
 }
 
 function badge(text, color, title) {
@@ -225,8 +279,13 @@ const s = {
   thNum: { textAlign: "right", color: C.muted, fontWeight: 500, padding: "2px 6px" },
   td: { padding: "3px 6px", color: C.text },
   tdNum: { padding: "3px 6px", color: C.text, textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
-  name: { maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  name: { maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   badge: { display: "inline-flex", width: 18, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center",
            fontSize: 11, fontWeight: 700, color: HAUL_WELL_RING },
-  note: { fontSize: 13, color: C.muted }
+  note: { fontSize: 13, color: C.muted },
+  row: { cursor: "pointer" },
+  coords: { background: "none", border: "none", padding: 0, cursor: "copy", color: C.muted, fontSize: 11,
+            fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
+  pointer: { position: "absolute", right: 48, top: 10, padding: "1px 6px", borderRadius: 4, background: C.float,
+             color: C.textSoft, fontSize: 11, fontVariantNumeric: "tabular-nums", pointerEvents: "none" }
 };

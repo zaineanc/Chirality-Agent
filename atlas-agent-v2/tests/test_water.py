@@ -431,7 +431,8 @@ def _wells_frame():
     rows += [{"operator": "B", "water_m3": 20000.0, "boe_12": 1000.0, "road_km": 10.0, "excess_km": 1.0}] * 2
     w = pd.DataFrame(rows).assign(province="AB", year="2025", last_date="2025-05-01", best_road_km=3.0, lake_km=2.0,
                                   jobs=1, straight_km=4.0, lake_km2=1.0, river_km=1.0, formation=None,
-                                  m3_per_stage=None, best_label="x", pctl_water=50.0, pctl_boe=50.0, pctl_haul=50.0)
+                                  m3_per_stage=None, best_label="x", pctl_water=50.0, pctl_boe=50.0, pctl_haul=50.0,
+                                  lat=55.1234567, lon=-118.7654321)
     w["routed_m3"] = w.water_m3
     w["boe_per_m3"] = w.boe_12 / w.water_m3
     w["licence"] = [f"{i:07d}" for i in range(len(w))]
@@ -463,6 +464,7 @@ def test_one_group_against_its_peers_and_its_wells_only():
     c = wells(w, "C")
     assert [r["excess_km"] for r in c] == sorted([r["excess_km"] for r in c], reverse=True), "longest excess haul first"
     assert wells(w)[0]["water_m3"] == 40005.0, "every operator: most water first"
+    assert (wells(w)[0]["lat"], wells(w)[0]["lon"]) == (55.12346, -118.76543), "the well's place, to ~1 m (Show on map)"
     assert operator(w, "Nobody", []) is None
 
 

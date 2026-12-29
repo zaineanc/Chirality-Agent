@@ -5,6 +5,7 @@ import React, { useEffect, useMemo } from "react";
 //   --scroll-p  0 → 1 down the whole page (the progress bar under the top bar)
 //   --scroll-y  px scrolled, unitless (the backdrop's parallax)
 //   --hero-p    0 → 1 over the first HERO_PX (the hero video tilts flat and grows as it comes up)
+//   --bar-h     the sticky top bar's height in px (the story's window pins just under it)
 // Every transform reading them lives in global.css (.landing-progress, .landing-backdrop, .landing-tilt) and stops
 // with prefers-reduced-motion. Nothing re-renders on scroll.
 const HERO_PX = 420;
@@ -23,6 +24,8 @@ export function useScrollMotion(rootRef) {
       root.style.setProperty("--scroll-p", progress.toFixed(4));
       root.style.setProperty("--scroll-y", y.toFixed(0));
       root.style.setProperty("--hero-p", Math.min(1, y / HERO_PX).toFixed(4));
+      const bar = root.querySelector("header");
+      if (bar) root.style.setProperty("--bar-h", `${bar.offsetHeight}px`);
     };
     const onScroll = () => {
       if (!frame) frame = window.requestAnimationFrame(write);
