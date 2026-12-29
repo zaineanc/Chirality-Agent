@@ -3,6 +3,7 @@ import { sortedTargets } from "../../utils/targets";
 import Card from "../common/Card";
 import Button from "../common/Button";
 import DownloadIcon from "../common/DownloadIcon";
+import OperatorSelect from "../common/OperatorSelect";
 import { C, ui } from "../../styles/theme";
 import { downloadSummary, downloadMonthly, downloadOperatorMonthly } from "../../api/client";
 
@@ -86,11 +87,7 @@ export default function ExportsCard({ id, status, compact = false }) {
             <div style={s.title}>Monthly</div>
             <div style={s.sub}>{monthlyNote}</div>
             <div style={s.actions}>
-              <select style={s.select} value={monthlyTarget} disabled={!hasTargets || !!exporting}
-                onChange={e => setMonthlyTarget(e.target.value)} aria-label="Target for the monthly export">
-                <option value="">All targets (zip)</option>
-                {targets.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
-              </select>
+              <OperatorSelect targets={targets} value={monthlyTarget} onChange={setMonthlyTarget} all inline />
               {button("monthly", "Download", hasTargets, () => downloadMonthly(monthlyTarget || null))}
             </div>
           </section>

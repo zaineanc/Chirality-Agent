@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { AlertTriangle, Box, Download, MapPin, Search, Upload, X } from "lucide-react";
 import Icon from "../common/Icon";
 import FillTable from "../tables/FillTable";
-import OperatorPicker from "./OperatorPicker";
+import OperatorSelect from "../common/OperatorSelect";
 import { fileName } from "../tables/DataTable";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import lazyWithReload from "../../utils/lazyWithReload";
@@ -152,8 +152,7 @@ export default function FilesView({ mode, version, onChanged, onShowOnMap, canUp
   return (
     <div style={s.view}>
       {pickable && (
-        <OperatorPicker value={operator} allLabel="All operators" onChange={setOperator}
-          options={organizations.map(o => [o, titleCase(o)])} />
+        <OperatorSelect targets={organizations.map(name => ({ name }))} value={operator} onChange={setOperator} all />
       )}
       <div style={s.tools} role="search">
         <label style={s.search} htmlFor="file-search">

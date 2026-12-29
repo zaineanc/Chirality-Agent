@@ -6,7 +6,7 @@ import { getSharingAssets } from "../../api/client";
 import { C, FONT_DISPLAY, ui, styleIf } from "../../styles/theme";
 import { BOE_D } from "../../utils/rate";
 import AssetPanel from "./AssetPanel";
-import OperatorPicker from "./OperatorPicker";
+import OperatorSelect from "../common/OperatorSelect";
 import { count, titleCase } from "./format";
 
 // The Shared page's Assets view: the operator's wells, facilities and pipelines as the public data has them today, one
@@ -159,8 +159,7 @@ export default function AssetsView({ account, operators, version, onChanged, onS
       <div style={s.operatorRow}>
         {admin && !operators?.length && <span style={s.ownLabel}>Loading operators…</span>}
         {admin && operators?.length > 0 && (
-          <OperatorPicker value={operator} allLabel="All operators"
-            options={(operators || []).map(o => [o.name, o.name])}
+          <OperatorSelect targets={operators} value={operator} all
             onChange={v => { pickedOperator.current = true; examples.current = {}; setOperator(v); setPicked(null); }} />
         )}
         {!admin && (

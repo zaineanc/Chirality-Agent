@@ -9,6 +9,7 @@ import RankedTable, { saveTable } from "../components/areas/RankedTable";
 import { PanelHead, panelStyle } from "../components/areas/AreaDetail";
 import Chips from "../components/common/Chips";
 import SearchBox from "../components/common/SearchBox";
+import OperatorSelect from "../components/common/OperatorSelect";
 import { PROVINCES } from "../constants/provinces";
 import { compact, whole } from "../utils/units";
 import useMediaQuery from "../hooks/useMediaQuery";
@@ -157,8 +158,8 @@ export default function WaterPage({ status, dataVersion, onShowOnMap }) {
         )}
         {sourceOptions.length > 2 && <Chips compact label="Source" options={sourceOptions} value={source} onChange={setSource} />}
         {options.listed && <Chips compact label="Type" options={TYPES} value={kind} onChange={setKind} />}
-        {names.length > 0 && <NamePicker id="water-operators" label="Operator" names={names} value={operator}
-          onChange={setOperator} />}
+        {names.length > 0 && <OperatorSelect targets={names.map(name => ({ name }))} value={operator}
+          onChange={setOperator} all inline />}
         <InfoTip label="About water">
           Frac water as disclosed: AER disclosures and water sources (AB), BCER frac treatments (BC; the saline / non-saline
           split filed since 2024, earlier jobs by base fluid). Haul: straight line from the filed source to the well
@@ -245,8 +246,7 @@ function since(data) {
   return `since ${data.window_start.slice(0, 4)}`;
 }
 
-// Type to pick from a list (company groups, formations) in the band's search field, as on Snapshot; a name from the
-// list picks it, clearing the field = every one
+// Type to pick a formation in the band's search field; a name from the list picks it, clearing the field = every one
 function NamePicker({ id, label, names, value, onChange }) {
   const [text, setText] = useState(value);
   useEffect(() => { setText(value); }, [value]);
