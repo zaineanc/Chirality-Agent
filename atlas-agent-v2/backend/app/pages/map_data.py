@@ -765,25 +765,32 @@ HAS_KINDS = ("files", "drilling", "frac", "casing")  # the data a well can be fi
 @dataclass(frozen=True)
 class Has:
     """The Data filter: wells that have every kind of data in `kinds` (HAS_KINDS); `files` = the map ids of the wells with
-    shared files the account may see (the routes work it out from the account, sharing.file_counts)."""
+    shared files the account may see (the routes work it out from the account, sharing.file_counts); `water` = (lo, hi)
+    m³ of frac water as disclosed (AB and BC; either end None), from a "water:lo-hi" item."""
     kinds: tuple
     files: frozenset = frozenset()
+    water: tuple = None
 
 
 def has_filter(text, file_wells=()):
-    """A Has from "frac,files" (unknown kinds dropped, in HAS_KINDS order), None when no kind is asked for."""
+    """A Has from "frac,files" (unknown kinds dropped, in HAS_KINDS order) and a "water:lo-hi" range (m³), None when
+    nothing is asked for."""
     asked = set()
     if text:
         if isinstance(text, str):
             text = text.split(",")
         asked = {k.strip() for k in text}
     kinds = tuple(k for k in HAS_KINDS if k in asked)
-    if not kinds:
+    water = None
+    for item in asked:
+        if item.startswith("water:"):
+            water = rate_range(item[len("water:"):])
+    if not kinds and water is None:
         return None
     files = frozenset()
     if "files" in kinds:
         files = frozenset(file_wells)
-    return Has(kinds, files)
+    return Has(kinds, files, water)
 
 
 def _has_kind(d, kind, has):
@@ -819,6 +826,28 @@ def _has_mask(d, has):
         if key not in masks:
             masks[key] = _has_kind(d, kind, has)
         keep = keep & masks[key]
+    if has.water is not None:
+        key = ("water", has.water)
+        if key not in masks:
+            masks[key] = _water_kept(d, has.water)
+        keep = keep & masks[key]
+    return keep
+
+
+def _water_kept(d, bounds):
+    """A bool per cached well: its disclosed frac water (map_well_facts.frac_fluid_totals, the details window's figure)
+    at least lo and below hi; a well without any is never kept."""
+    from .map_well_facts import frac_fluid_totals
+    w = d["wells"]
+    water = {f"{p}|{lic}": f.get("water_m3") for (p, lic), f in frac_fluid_totals(d).items() if f.get("water_m3")}
+    keys = w.province.astype(str) + "|" + w.licence_number.astype(str)
+    values = keys.map(water).to_numpy(dtype=float)
+    keep = ~np.isnan(values)
+    lo, hi = bounds
+    if lo is not None:
+        keep &= values >= lo
+    if hi is not None:
+        keep &= values < hi
     return keep
 
 

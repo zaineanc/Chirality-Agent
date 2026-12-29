@@ -1052,3 +1052,22 @@ def test_more_details_mix_breakdowns():
     pipes = pd.DataFrame({"length_m": [1500.0, 500.0, 2000.0], "status_group": ["in_service", "in_service", "abandoned"]})
     assert map_selection._km_by(pipes, pipes.status_group) == [["abandoned", 2.0], ["in_service", 2.0]] or \
         map_selection._km_by(pipes, pipes.status_group) == [["in_service", 2.0], ["abandoned", 2.0]]
+
+
+def test_water_filter_keeps_wells_whose_frac_water_is_in_the_range(map_db):
+    """The water range rides in the Data filter ("water:lo-hi", m³ of frac water as disclosed, the details window's
+    figure): at least lo and below hi; wells without disclosed water never kept; it combines with the data kinds."""
+    d = map_db._data()
+    d["_bc_facts"] = {"00002": {"frac_stages": 30}}
+    d["_frac_fluids"] = {("BC", "00001"): {"water_m3": 4000.0}, ("BC", "00002"): {"water_m3": 25000.0},
+                         ("BC", "00003"): {"water_m3": None}}
+    d.pop("has_masks", None)
+    ids = lambda has: set(d["wells"].id.values[map_db._has_mask(d, has)])
+    assert map_db.has_filter("water:-5000").water == (None, 5000.0)
+    assert map_db.has_filter("water:nonsense") is None, "an unreadable range is no filter"
+    assert ids(map_db.has_filter("water:-5000")) == {"00001"}
+    assert ids(map_db.has_filter("water:20000-")) == {"00002"}
+    assert ids(map_db.has_filter("water:0-")) == {"00001", "00002"}, "no water disclosed: not kept"
+    assert ids(map_db.has_filter(["frac", "water:-5000"])) == {"00001"}, "every part asked"
+    assert ids(map_db.has_filter(["drilling", "water:-5000"])) == set()
+    assert map_db.layers(has=map_db.has_filter("water:20000-"))["counts"]["wells"] == 1
