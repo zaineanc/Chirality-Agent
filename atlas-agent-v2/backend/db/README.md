@@ -15,7 +15,7 @@ check. Code elsewhere imports tables from `backend.db` (this package re-exports 
 | `tables_sources.py` | Cleaned per-source ("silver") tables. |
 | `tables_well_detail.py` | BC well detail and AER frac water, kept as filed. |
 | `tables_companies.py` | Company groups, identifiers, published names linked to BA codes. |
-| `tables_conformed.py` | One table per kind of thing across provinces (incidents, wells, facilities, pipelines). |
+| `tables_conformed.py` | One table per kind of thing across provinces (incidents, wells, facilities, pipelines, frac water). |
 | `tables_summaries.py` | Transfers, operator and company summaries, operator numbers, monthly series. |
 | `tables_housekeeping.py` | Raw-download records, load times, quality checks, update history, dead letters. |
 | `migrate.py` | Up-dating an existing database: added columns, later primary keys, text columns once made numbers, retired tables dropped. |

@@ -31,7 +31,7 @@ from them follows. The source steps are `step1_sources.SOURCE_STEPS`; what has t
 | # | Step | Code | Writes |
 |---|---|---|---|
 | 1 | Petrinex reference lists (the BA and Facility ID PDFs, read into rows) | `step1_sources/petrinex_reference.py` | `petrinex_ba`, `petrinex_facilities` |
-| 2-3 | Petrinex monthly volumes, Alberta then Saskatchewan (missing months + the last 12, since Petrinex revises them) | `step1_sources/petrinex_volumes.py` | `volumes`, `facility_volumes`, `volume_facilities`, `well_production` |
+| 2-3 | Petrinex monthly volumes, Alberta then Saskatchewan (missing months + the last 12, since Petrinex revises them) | `step1_sources/petrinex_volumes.py` | `volumes`, `facility_volumes`, `volume_facilities`, `well_production`, `water_movements` (water REC / DISP rows with From/To, lake; own `loads` manifest, so a stored month without it is downloaded again once) |
 | 4 | Petrinex lists: business associates, facility operator history, well infrastructure | pipeline sources | see below |
 | 5 | Alberta (AER): the AER snapshots (licences, releases, inactive wells; skipped when unchanged), then locations, frac, frac water | `step1_sources/aer.py`, pipeline sources | `well_licences`, `incidents`, `inactive_wells`; see below |
 | 6 | Saskatchewan: well, incident and pipeline locations | pipeline source | see below |
@@ -40,7 +40,7 @@ from them follows. The source steps are `step1_sources.SOURCE_STEPS`; what has t
 | 9 | Land: land sales and mineral rights, AB, SK, BC | pipeline sources | see below |
 | 10 | Company groups | `step2_companies/company_ids.py` | `companies`, `company_identifiers` |
 | 11 | Company link suggestions (never applied) | `step2_companies/company_candidates.py` | `data/company_candidates.csv` |
-| 12 | Conformed tables: every province in one shape | `step3_conformed/conformed.py`, `conformed_map.py` | `incident_events`, `well_locations`, `facility_locations`, `pipeline_segments`, `inactive_well_events` |
+| 12 | Conformed tables: every province in one shape | `step3_conformed/conformed.py`, `conformed_map.py` | `incident_events`, `well_locations`, `facility_locations`, `pipeline_segments`, `inactive_well_events`, `frac_water` (`conformed_water.py`: AB water sources + BC frac treatments in one kind vocabulary, AB haul km) |
 | 13 | Facility transfers, then operator and company summaries | `step4_summaries/` | `facility_transfers`, `well_transfers`, `transfer_pipelines` (the Transfers page's wells and pipelines), `operator_summary`, `company_summary`, `operator_numbers` |
 | 14 | Each target's monthly series | `step5_monthly/monthly.py` | `target_monthly` |
 | 15 | SQLite statistics, once every table is written; then `tidy()`: the WAL file emptied, the file compacted when 10%+ is unused | `db/` | |
@@ -88,11 +88,13 @@ name two codes share is left out; nothing is guessed.
 | `aer_spatial` | ST37 wells, ST102 facilities, release points, pipelines | `ab_well_locations`, `ab_facility_locations`, `ab_release_locations`, `ab_pipelines` |
 | `aer_frac` | AER SummaryChemical-WaterUse.csv | `aer_frac_disclosures`, `frac_chemicals` (AB) |
 | `aer_frac_water` | AER WaterSourceData.csv | `aer_frac_water_sources` (licence by UWI from the AER disclosures, so after `aer_frac`) |
+| `aer_disposal_wells` | AER ActiveDisposalWellList.xlsx | `ab_disposal_wells` (as filed) |
 | `sk_energy` | Saskatchewan's ArcGIS layers | `sk_well_locations`, `sk_incidents`, `sk_pipelines` |
 | `bcer` (BC) | BCER `prod_csv.zip`, `drill_csv.zip`, `facindex.csv` | BC rows of `volumes`, `well_infrastructure`, `facility_operator_history`, `business_associates`, `facility_volumes`; `bc_well_production`, `bc_well_injection`, `bc_completions`, `bc_frac_stages`, `bc_well_metrics`, `bc_casings`, `bc_codes`, `bc_well_locations`, `bc_facilities` |
 | `bcer_registers` | Pipeline incidents, dormant wells, pipeline segments | `bc_incidents`, `bc_dormant_wells`, `bc_pipelines` |
 | `bcer_frac` | BCER FracFocus export | `bcer_frac_disclosures`, `frac_chemicals` (BC) |
 | `bcer_well_detail` | BCER drill_csv.zip (own copy) + IRIS hydraulic_fracture_csv.zip | 16 as-filed `bc_*` tables (`db/tables_well_detail.py` FILED): frac treatments, perforations, completion / workover events, status histories, tests, pay zones, cores, plugs, fluid analyses, logs |
+| `bc_water_permits` | BCGW layer OG_WATER_SOURCE_PERMIT_SP (map service) | `bc_water_permits` (internal: Access Only) |
 | `ghgrp` | ECCC Data Mart CSVs | `ghgrp_emissions`, `ghgrp_sources` |
 | `federal_grants` | open.canada.ca datastore (one query for every operator name) | `federal_grants` |
 | `ab_land_sales`, `sk_land_sales`, `bc_land_sales` | Alberta Energy notices + results; SK dispositions; BC shapefiles | `land_sale_parcels` |
