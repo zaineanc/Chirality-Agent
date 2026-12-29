@@ -15,6 +15,7 @@ import { getIndustryWater } from "../api/client";
 import { C, ui, styleIf, R } from "../styles/theme";
 import Fill from "../components/common/Fill";
 import ScatterChart from "../components/charts/ScatterChart";
+import ChartLegend from "../components/charts/ChartLegend";
 import TimeSeriesChart from "../components/charts/TimeSeriesChart";
 import RouteMap from "../components/water/RouteMap";
 
@@ -276,8 +277,12 @@ function OperatorsPage({ data, wide, province, onOperator }) {
   ];
   const points = data.ranking.map(r => ({ key: r.name, label: r.name, x: r.m3_per_well, y: r.boe_per_m3,
                                            group: groupOf(r.name, chosen) }));
-  const groups = { peer: { color: C.peer, label: "Operators", radius: 4 } };
-  if (chosen) groups.own = { color: C.subject, label: chosen, radius: 6 };
+  const groups = { peer: { color: C.peer, radius: 4 } };
+  const legend = [{ key: "peer", label: "Operators", color: C.peer }];
+  if (chosen) {
+    groups.own = { color: C.subject, radius: 6 };
+    legend.unshift({ key: "own", label: chosen, color: C.subject });
+  }
   return (
     <Rows wide={wide}
       top={<Panel title="Ranking" count={`${rows.length} · 5+ wells · 3 yr`} wide={wide} grow={1.8}
@@ -286,12 +291,11 @@ function OperatorsPage({ data, wide, province, onOperator }) {
           rowTitle={r => `${r.name}: against its peers`} />
       </Panel>}
       bottom={points.some(p => p.x && p.y) && (
-        <Panel title="Water against production" count="P50 per operator" wide={wide}>
-          <Fill fixed={!wide} draw={h => (
-            <ScatterChart points={points} groups={groups} height={h - 24} xTitle="m³ / well" yTitle="boe 12-mo / m³"
+        <ChartPanel title="Water against production" count="P50 per operator" legend={legend} wide={wide}
+          draw={h => (
+            <ScatterChart points={points} groups={groups} height={h} xTitle="m³ / well" yTitle="boe 12-mo / m³"
               formatY={two} onPoint={p => onOperator(p.key)} picked={chosen} />
           )} />
-        </Panel>
       )} />
   );
 }
@@ -370,35 +374,41 @@ function mapHeight(wide) {
 function PeersPage({ data, wide }) {
   const o = data.operator;
   const years = o.by_year.map(y => y.year);
+  const legend = [{ key: "own", label: o.name, color: C.subject }, { key: "peer", label: "Peers", color: C.peer }];
   const line = field => [
     { key: "own", label: o.name, color: C.subject, values: o.by_year.map(y => y[field]) },
     { key: "peer", label: "Peers P50", color: C.peer, values: o.by_year.map(y => y[`peer_${field}`]) }
   ];
-  const chart = (field, yTitle, format) => (
-    <Fill fixed={!wide} draw={h => (
-      <TimeSeriesChart months={years} series={line(field)} unit={yTitle} formatValue={format} formatEnd={format}
-        xTitle="Year" yTitle={yTitle} height={h} />
-    )} />
+  const lines = (field, yTitle, format) => h => (
+    <TimeSeriesChart months={years} series={line(field)} unit={yTitle} formatValue={format} formatEnd={format}
+      xTitle="Year" yTitle={yTitle} height={h} />
   );
   const points = o.scatter.map(p => ({ key: p.id, label: p.id, x: p.x, y: p.y, group: p.group }));
-  const groups = { peer: { color: C.peer, label: "Peers", radius: 3 }, own: { color: C.subject, label: o.name, radius: 4 } };
-  const hasRoad = o.by_year.some(y => y.road_km !== null);
+  const groups = { peer: { color: C.peer, radius: 3 }, own: { color: C.subject, radius: 4 } };
+  const panels = [
+    <ChartPanel key="m3" title="m³ / well" count="P50 by year" legend={legend} wide={wide}
+      draw={lines("m3_per_well", "m³ / well", whole)} />,
+    <ChartPanel key="boe" title="boe / m³" count="P50 by year" legend={legend} wide={wide}
+      draw={lines("boe_per_m3", "boe / m³", two)} />
+  ];
+  if (o.by_year.some(y => y.road_km !== null)) {
+    panels.push(<ChartPanel key="road" title="Road haul" count="P50 by year" legend={legend} wide={wide}
+      draw={lines("road_km", "km", one)} />);
+  }
+  if (o.scatter.length > 0) {
+    panels.push(<ChartPanel key="wells" title="Wells" count="each well, 3 yr" legend={legend} wide={wide}
+      draw={h => <ScatterChart points={points} groups={groups} height={h} xTitle="Water (m³)" yTitle="boe 12-mo" />} />);
+  }
+  return <Rows wide={wide} top={<>{panels.slice(0, 2)}</>} bottom={panels.length > 2 && <>{panels.slice(2)}</>} />;
+}
+
+// A chart's panel: its legend row, then the chart filling the rest (every chart on the page the same way)
+function ChartPanel({ title, count, legend, wide, draw }) {
   return (
-    <Rows wide={wide}
-      top={<>
-        <Panel title="m³ / well" count="P50 by year" wide={wide}>{chart("m3_per_well", "m³ / well", whole)}</Panel>
-        {o.scatter.length > 0 && (
-          <Panel title="Wells" count="water · first 12 mo" wide={wide} grow={1.3}>
-            <Fill fixed={!wide} draw={h => (
-              <ScatterChart points={points} groups={groups} height={h - 24} xTitle="Water (m³)" yTitle="boe 12-mo" />
-            )} />
-          </Panel>
-        )}
-      </>}
-      bottom={<>
-        <Panel title="boe / m³" count="P50 by year" wide={wide}>{chart("boe_per_m3", "boe / m³", two)}</Panel>
-        {hasRoad && <Panel title="Road haul" count="P50 by year" wide={wide}>{chart("road_km", "km", one)}</Panel>}
-      </>} />
+    <Panel title={title} count={count} wide={wide}>
+      <ChartLegend items={legend} />
+      <Fill fixed={!wide} draw={draw} />
+    </Panel>
   );
 }
 

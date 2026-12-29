@@ -1,12 +1,14 @@
 import React, { useCallback, useRef, useState } from "react";
-import { AxisTitles } from "./TimeSeriesChart";
+import { AxisTitles, END_ROOM, X_TITLE, Y_TITLE } from "./TimeSeriesChart";
 import { compact } from "../../utils/units";
 import { C } from "../../styles/theme";
 
 // A scatter of points on log scales (water, production: both span orders of magnitude). points: [{ key, x, y, group,
-// label }]; groups: { group: { color, label, radius } } drawn in that order (the last on top); points at or below zero
+// label }]; groups: { group: { color, radius } } drawn in that order (the last on top); points at or below zero
 // are left out. onPoint(point) on a click; picked: a point's key, ringed. xTitle / yTitle: the axes' titles.
-const M = { top: 12, right: 16, bottom: 44, left: 64 };
+// Margins, ticks and axis titles as TimeSeriesChart's, so charts side by side line up; the legend sits outside
+// (ChartLegend), as for the line charts.
+const M = { top: 14, right: END_ROOM, bottom: 40 + X_TITLE, left: 56 + Y_TITLE };
 const STEPS = [1, 2, 5];
 
 export default function ScatterChart({ points, groups, xTitle, yTitle, height = 260, onPoint, picked,
@@ -49,11 +51,14 @@ export default function ScatterChart({ points, groups, xTitle, yTitle, height = 
           {yTicks.map(t => (
             <g key={`y${t}`}>
               <line x1={M.left} x2={M.left + innerW} y1={y(t)} y2={y(t)} stroke={C.grid} />
-              <text x={M.left - 6} y={y(t) + 4} textAnchor="end" style={s.tick}>{formatY(t)}</text>
+              <text x={M.left - 8} y={y(t)} dy="0.32em" textAnchor="end" style={s.tick}>{formatY(t)}</text>
             </g>
           ))}
           {xTicks.map(t => (
-            <text key={`x${t}`} x={x(t)} y={M.top + innerH + 16} textAnchor="middle" style={s.tick}>{formatX(t)}</text>
+            <g key={`x${t}`}>
+              <line x1={x(t)} x2={x(t)} y1={M.top + innerH} y2={M.top + innerH + 4} stroke={C.axis} />
+              <text x={x(t)} y={M.top + innerH + 18} textAnchor="middle" style={s.tick}>{formatX(t)}</text>
+            </g>
           ))}
           <AxisTitles left={M.left} right={M.left + innerW} top={M.top} bottom={M.top + innerH} height={height}
             x={xTitle} y={yTitle} />
@@ -71,11 +76,6 @@ export default function ScatterChart({ points, groups, xTitle, yTitle, height = 
         </svg>
       )}
       {tip}
-      <div style={s.legend}>
-        {order.map(k => (
-          <span key={k} style={s.key}><span style={{ ...s.dot, background: groups[k].color }} />{groups[k].label}</span>
-        ))}
-      </div>
     </div>
   );
 }
@@ -114,11 +114,8 @@ function ticks([lo, hi], room) {
 
 const s = {
   wrap: { position: "relative", width: "100%" },
-  tick: { fill: C.muted, fontSize: 11 },
+  tick: { fill: C.muted, fontSize: 12, fontVariantNumeric: "tabular-nums" },
   tip: { position: "absolute", pointerEvents: "none", background: C.surface, border: `1px solid ${C.line}`,
          borderRadius: 6, padding: "6px 8px", fontSize: 12, color: C.text, boxShadow: C.shadowFloat, maxWidth: 180 },
-  tipName: { fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  legend: { display: "flex", gap: 14, fontSize: 12, color: C.textSoft, paddingLeft: M.left },
-  key: { display: "inline-flex", alignItems: "center", gap: 6 },
-  dot: { width: 8, height: 8, borderRadius: 4, display: "inline-block" }
+  tipName: { fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }
 };

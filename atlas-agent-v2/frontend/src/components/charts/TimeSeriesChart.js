@@ -14,7 +14,7 @@ const DEFAULT_HEIGHT = 320;
 const MARK_TOP = 28;                        // the plot's top margin when there are marks: room for their flags
 const M = { top: 14, right: 18, bottom: 40, left: 56 };
 export const Y_TITLE = 18, X_TITLE = 14;     // px more on the left / bottom for an axis title
-const END_ROOM = 58;                        // right margin for the latest values at the lines' ends
+export const END_ROOM = 58;                       // right margin for the latest values at the lines' ends
 const END_GAP = 14;                         // end labels at least this far apart vertically
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
