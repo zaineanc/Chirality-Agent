@@ -4,12 +4,11 @@
 //              (user: Map first, then Operators, then the rest);
 //   activity — what the industry is doing across operators (Land Sales, Water; Drilling, Flaring... planned);
 //   analysis — transfers, Compare (2-4 operators side by side), incidents;
-//   peers    — the operator against its peers (Benchmarks), the data operators share for it (Shared) and the JIP's
-//              Montney playbook, how far public data goes per use case (Playbook);
+//   peers    — the operator against its peers (Benchmarks) and the data operators share for it (Shared);
 //   foot     — at the sidebar's foot: Exports, Tables (the stored tables to filter and export) and About the data.
 // `path` is the part after "#/" in the address ("" = Home, labelled Map, the page the app opens on); `icon` the glyph
 // before the label (lucide-react).
-import { ArrowLeftRight, Building2, ChartColumn, ClipboardList, Database, Download, Factory, GitCompareArrows, Landmark, LayoutDashboard, Map,
+import { ArrowLeftRight, Building2, ChartColumn, Database, Download, Factory, GitCompareArrows, Landmark, LayoutDashboard, Map,
          MapPinned, Share2, Table2,
          TriangleAlert, Trophy, Droplets } from "lucide-react";
 
@@ -27,7 +26,6 @@ export const PAGES = [
   { key: "incidents", label: "Incidents", path: "incidents", group: "analysis", icon: TriangleAlert },
   { key: "benchmarks", label: "Benchmarks", path: "benchmarks", group: "peers", icon: ChartColumn },
   { key: "shared", label: "Shared", path: "shared", group: "peers", icon: Share2 },
-  { key: "playbook", label: "Playbook", path: "playbook", group: "peers", icon: ClipboardList },
   { key: "exports", label: "Exports", path: "exports", group: "foot", icon: Download },
   { key: "tables", label: "Tables", path: "tables", group: "foot", icon: Table2 },
   { key: "source-info", label: "About the data", path: "sources", group: "foot", icon: Database }

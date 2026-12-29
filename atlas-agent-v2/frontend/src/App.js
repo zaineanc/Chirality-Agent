@@ -20,7 +20,6 @@ import FacilitiesPage from "./pages/FacilitiesPage";
 import WellRankingsPage from "./pages/WellRankingsPage";
 import LandSalesPage from "./pages/LandSalesPage";
 import WaterPage from "./pages/WaterPage";
-import PlaybookPage from "./pages/PlaybookPage";
 import ComparePage from "./pages/ComparePage";
 import usePage from "./hooks/usePage";
 import useStatus from "./hooks/useStatus";
@@ -282,7 +281,6 @@ function AtlasApp({ account, signedIn, onDemoAccount, onSignOut }) {
               onShowOnMap={showOnMap} />}
             {page === "land-sales" && <LandSalesPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} />}
             {page === "water" && <WaterPage status={status} dataVersion={dataVersion} onShowOnMap={showOnMap} />}
-            {page === "playbook" && <PlaybookPage dataVersion={dataVersion} />}
             {page === "facilities" && <FacilitiesPage status={status} dataVersion={dataVersion} onOperator={openOperator}
               onShowOnMap={showOnMap} />}
             {page === "well-rankings" && <WellRankingsPage status={status} dataVersion={dataVersion} onOperator={openOperator}

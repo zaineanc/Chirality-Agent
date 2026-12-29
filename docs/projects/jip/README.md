@@ -24,38 +24,45 @@ codes 5000, 4990, 4995, 4997).
 
 ## Views and features
 
-Every view works for any formation and province Atlas covers; Montney is the first selection, not a hard-coded one.
+No new page: each use case goes into the page that already holds its data, with the filters that page already has
+(Province, Formation, Window, Operator). Every view works for any formation and province Atlas covers; Montney is the
+first selection, not a hard-coded one. How much data a view has (wells, samples, years) shows in its own panel counts.
 
-### V0 Playbook (new page, sidebar group Peers)
-The hub: one row per use case with its coverage computed from the data (wells, samples, years), the label of each
-figure (Observed / Derived), a button into the view that answers it, and a **Gaps** table the data itself reveals (e.g.
-Alberta wells with no formation). Filters: Formation, Province.
+| Use case | Where it goes | What is added |
+|---|---|---|
+| Week 1 data check | Exports, Tables | A "Data check" export; the Tables page already shows rows and columns |
+| 1 Completions and production | Benchmarks; Water → Wells | Per-metre metrics, fluid window, minimum wells, grouping switch |
+| 2 Water and money | Water → Movements (balance), Water → Wells (haul map) | Area balance, reuse potential, cost range |
+| 3 Chemistry and blending | Water → new Chemistry tab; the map's well Details window | Ion ranges, quality screen, PHREEQC export |
+| 4 Chemistry change | Water → Chemistry; the well Details window | Repeat samples, a well's ions over time beside its rate |
+| 5 Decision support | Water → Wells haul map, Compare | Nothing new: the mock-up uses 1–4's results |
 
-### V1 Benchmarks: completions per metre (use case 1)
-- New metrics: frac water per metre, proppant per metre, 6-mo boe per 100 m, IP90 (first 90 producing days).
-- Filters: fluid window (dry gas, liquids-rich gas, oil; from the gas-to-liquids ratio), minimum wells per group
-  (20 for the playbook).
-- Robustness: switch the grouping (field, area, vintage band) and compare the answer side by side.
-- Plots: water intensity against production per group (the Water page's scatter).
+### Benchmarks (use case 1)
+- New metrics beside the drilling and completion ones: frac water per metre, proppant per metre, 6-mo boe per 100 m,
+  IP90 (first 90 producing days).
+- Filters in the Peer group bar: fluid window (dry gas, liquids-rich gas, oil; from the gas-to-liquids ratio),
+  minimum wells per group (20 for the playbook).
+- Grouping switch (field, area, vintage band) to check the answer holds.
+- Water → Wells already plots water against production per well (boe / m³, Pctl).
 
-### V2 Water → Balance (use case 2)
-- Balance by area and month: frac water demand, produced water, disposal and the unexplained remainder (Derived).
-- Map of surplus and demand by area.
-- Reuse potential: the smaller of demand and produced water in the same area and window, less what is already reused.
-- Cost calculator (every price Assumed, editable, low / base / high): disposal $10, fresh $1, treatment $6 per m³,
-  blended disposal $15–25, trucking from road haul km. Savings = volume × extra blend share × (disposal + fresh −
-  treatment). Python computes the result from the prices sent.
+### Water → Movements: balance (use case 2)
+- Balance by area and month: frac water demand, produced water, disposal and the remainder (Derived).
+- Map of surplus and demand by area; reuse potential = the smaller of demand and produced water in the same area and
+  window, less what is already reused.
+- Cost range (every price Assumed, editable, low / base / high): disposal $10, fresh $1, treatment $6 per m³, blended
+  disposal $15–25, trucking from the road haul km Water → Wells already computes. Python computes the result.
 
-### V3 Water → Chemistry (use cases 3 and 4)
-- Coverage map of samples by area and age (the holes are a result).
-- Quality screen: charge balance within ±5%, duplicates, drilling-fluid contamination flag; dropped samples counted.
-- Ion ranges (P10 / P50 / P90) for Na, K, Ca, Mg, Ba, Sr, Fe, Cl, SO₄, HCO₃, TDS, pH by area.
-- Repeat samples: wells sampled on 2+ dates, by sample point, and a well's ions over time beside its monthly rate.
-- Export of quality-screened samples for PHREEQC (blend screening stays outside Atlas).
+### Water → Chemistry, and the well Details window (use cases 3 and 4)
+- A Chemistry tab on the Water page (same filter band): samples by area and age on a map, ion ranges (P10 / P50 /
+  P90) for Na, K, Ca, Mg, Ba, Sr, Fe, Cl, SO₄, HCO₃, TDS, pH, and wells sampled on 2+ dates.
+- Quality screen: charge balance within ±5%, duplicates, drilling-fluid flag; dropped samples counted.
+- The map's More details window gets the well's water analyses and, for repeats, its ions over time beside its
+  monthly rate.
+- Export of the screened samples for PHREEQC (blend screening stays outside Atlas).
 
-### V4 Data check export (week 1)
+### Exports: data check (week 1)
 One row per dataset: source, pull date, years, province, rows, join key, % of the formation's wells matched, known
-problems (the dead-letter queue's counts), licence terms. In Exports.
+problems (the dead-letter queue's counts), licence terms.
 
 ### Across every view
 - Labels: each figure tagged Observed, Derived or Assumed (`Badge`). Synthetic data never enters Atlas.
@@ -83,8 +90,7 @@ before they are added.
 
 | View | Status |
 |---|---|
-| V0 Playbook | Scaffolded 2026-12-29: page, coverage, gaps |
-| V1 Benchmarks additions | Planned |
-| V2 Water → Balance | Planned |
-| V3 Water → Chemistry | Planned |
-| V4 Data check export | Planned |
+| Benchmarks additions | Planned |
+| Water → Movements balance | Planned |
+| Water → Chemistry, well Details analyses | Planned |
+| Exports data check | Planned |
