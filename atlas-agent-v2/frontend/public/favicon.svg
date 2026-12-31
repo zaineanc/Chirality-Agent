@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -4 40 40">
-  <style>
-    .land { stroke: #15191e; } .sun { fill: #b8860b; }
-    @media (prefers-color-scheme: dark) { .land { stroke: #eceef0; } .sun { fill: #f2c230; } }
-  </style>
-  <path class="land" d="M2 25 H13 L20 13 L27 25 H38" fill="none" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle class="sun" cx="31" cy="9" r="4"/>
-</svg>
