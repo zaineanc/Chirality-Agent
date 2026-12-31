@@ -130,10 +130,8 @@ def map_view(request: Request, bbox: str, target: list[str] | None = Query(None)
 def _group_codes(name):
     """The BA codes of the company group named `name` (the Snapshot page's operators); an empty set if none."""
     from ..pages import map_data
-    from ..pages.incident_log import _group_names
-    with map_data.get_engine().connect() as conn:
-        groups = _group_names(conn)
-    return {code for code, group in groups.items() if group == name}
+    from ..pages.groups import codes_of
+    return codes_of(name, map_data.get_engine())
 
 
 @router.get("/map/search")

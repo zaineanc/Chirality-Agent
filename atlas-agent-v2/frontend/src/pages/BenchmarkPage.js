@@ -18,6 +18,7 @@ import { MapButton, LegendKey, Help, barButton } from "../components/benchmark/B
 import Chips from "../components/common/Chips";
 import { BookOpen, ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import useRemembered from "../hooks/useRemembered";
+import useSiteOperator, { targetFor, groupFor } from "../hooks/useSiteOperator";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { getBcBenchmark, getMapSearch, getBenchDashboard, saveBenchDashboard, resetBenchDashboard } from "../api/client";
 import { toast } from "sonner";
@@ -59,7 +60,9 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const phone = useMediaQuery(PHONE);
   const all = useMemo(() => status?.target_operators || [], [status]);
   const targets = useMemo(() => all.filter(t => (t.provinces || []).includes("BC")), [all]);
-  const [target, setTarget] = useRemembered("atlas.data.operator", "");
+  const [siteOperator, setSiteOperator] = useSiteOperator();  // the site's operator (hooks/useSiteOperator.js)
+  const target = targetFor(targets, siteOperator);
+  const setTarget = name => setSiteOperator(groupFor(targets, name));
   // every visit opens on the Dashboard (user, 2026-12-21), not the last view
   const [metric, setMetric] = useState(DASHBOARD);
   const [tiles, setTiles] = useState(null);         // the account's dashboard (null while it loads)
@@ -80,7 +83,7 @@ export default function BenchmarkPage({ status, dataVersion, account, tour = nul
   const [loading, setLoading] = useState(false);
   const [canvasRef, canvas] = useBox();
 
-  // the remembered operator when it has BC wells, else the first that does
+  // the site's operator when it has BC wells, else the first that does
   let shown = targets[0]?.name;
   if (targets.some(t => t.name === target)) shown = target;
   useEffect(() => { setFormation(null); setField(""); setYears([null, null]); setWell(""); }, [shown]);

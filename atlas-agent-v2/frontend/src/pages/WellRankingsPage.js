@@ -15,6 +15,8 @@ import { PanelHead, panelStyle } from "../components/areas/AreaDetail";
 import SearchSelect from "../components/benchmark/SearchSelect";
 import useMediaQuery from "../hooks/useMediaQuery";
 import useRemembered from "../hooks/useRemembered";
+import useSiteOperator, { shownIn } from "../hooks/useSiteOperator";
+import OperatorSelect from "../components/common/OperatorSelect";
 import { RATES, rateUnit, daysIn } from "../utils/rate";
 import { getWellRankings } from "../api/client";
 import usePublicCompanies from "../hooks/usePublicCompanies";
@@ -45,6 +47,10 @@ export default function WellRankingsPage({ status, dataVersion, onOperator, onSh
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [operator, setOperator] = useSiteOperator();  // the site's operator (hooks/useSiteOperator.js)
+  // not among the province's operators: every operator, still chosen (no data yet: ask with it)
+  let shownOperator = operator;
+  if (data) shownOperator = shownIn(data.names, operator);
 
   useEffect(() => {
     const wait = setTimeout(() => setWords(query.trim()), SEARCH_WAIT_MS);
@@ -57,13 +63,14 @@ export default function WellRankingsPage({ status, dataVersion, onOperator, onSh
     if (province !== "All") params.province = province;
     if (formation) params.formation = formation;
     if (field) params.field = field;
+    if (shownOperator) params.operator = shownOperator;
     setLoading(true);
     getWellRankings(params)
       .then(d => { if (live) { setData(d); setError(null); } })
       .catch(e => { if (live) setError(e.message); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [province, formation, field, words, dataVersion]);
+  }, [province, formation, field, words, shownOperator, dataVersion]);
 
   // a remembered province, or a formation / field the narrower data no longer has: back to All (no data, no option)
   useEffect(() => {
@@ -118,6 +125,10 @@ export default function WellRankingsPage({ status, dataVersion, onOperator, onSh
           <Filter label="Province">
             <Chips label="Province" options={provinceOptions} value={province} onChange={pickProvince} />
           </Filter>
+        )}
+        {data && data.names.length > 0 && (
+          <OperatorSelect targets={data.names.map(name => ({ name }))} value={shownOperator}
+            onChange={name => { setOperator(name); setFormation(ALL); setField(ALL); }} all labelClassName="filter-label" />
         )}
         {data && data.formations.length > 0 && (
           <SearchSelect label="Formation" value={formation} onChange={pickFormation} width={200} placeholder="Formation"

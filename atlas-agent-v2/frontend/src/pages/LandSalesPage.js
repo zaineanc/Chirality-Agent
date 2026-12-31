@@ -4,6 +4,7 @@ import { PROVINCES } from "../constants/provinces";
 import PageHeader from "../components/common/PageHeader";
 import InfoTip from "../components/common/InfoTip";
 import OperatorSelect from "../components/common/OperatorSelect";
+import useSiteOperator from "../hooks/useSiteOperator";
 import { ViewFrame } from "../components/layout/Frame";
 import StatTiles from "../components/charts/StatTiles";
 import ColumnChart from "../components/charts/ColumnChart";
@@ -34,7 +35,7 @@ export default function LandSalesPage({ status, dataVersion, onShowOnMap }) {
   const wide = !phone;
   const [province, setProvince] = useRemembered("atlas.landSales.province", "All");
   const [measure, setMeasure] = useRemembered("atlas.landSales.measure", "bonus");
-  const [operator, setOperator] = useRemembered("atlas.landSales.operator", "");
+  const [operator, setOperator] = useSiteOperator();  // the site's operator (hooks/useSiteOperator.js)
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(null);  // the sale shown, else the page

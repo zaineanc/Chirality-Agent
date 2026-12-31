@@ -40,6 +40,7 @@ import { PAGES } from "./constants/pages";
 import { getAccounts, getBcBenchmark, prepareDemo, setAccount } from "./api/client";
 import LandingPage from "./pages/LandingPage";
 import { AccountContext } from "./hooks/useAccount";
+import { SiteOperatorProvider } from "./hooks/useSiteOperator";
 import { ThemeContext, useThemeState } from "./hooks/useTheme";
 import { setDemo } from "./demo/anonymize";
 const DEMO_WELL = `AB-${DEMO_LICENCE}`;  // the example well's map id (client data: its 3D view)
@@ -88,7 +89,9 @@ function Gate() {
   const current = demoAs || account;
   return (
     <AccountContext.Provider value={current}>
-      <AtlasApp account={current} signedIn={account} onDemoAccount={actAs} onSignOut={signOut} />
+      <SiteOperatorProvider>
+        <AtlasApp account={current} signedIn={account} onDemoAccount={actAs} onSignOut={signOut} />
+      </SiteOperatorProvider>
     </AccountContext.Provider>
   );
 }

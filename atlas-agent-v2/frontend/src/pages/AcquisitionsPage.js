@@ -139,8 +139,7 @@ function figureItems(sum, target) {
 }
 
 export default function AcquisitionsPage({ status, dataVersion }) {
-  const { targets, target, setTarget, data, loading, error } = useTargetPage(status, "atlas.acquisitions.operator",
-                                                                            getAcquisitions, dataVersion);
+  const { targets, target, setTarget, data, loading, error } = useTargetPage(status, getAcquisitions, dataVersion);
   // Type: once a listed company is known (no data, no option); a move stays when either side is of the kind
   const listed = usePublicCompanies();
   const hasListed = Object.keys(listed).length > 0;

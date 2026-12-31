@@ -149,8 +149,8 @@ def group_provinces(codes):
 
 
 def _target_provinces(targets):
-    """The target list, each with the provinces its company group has data in; kept until the company groups or the
-    volumes load again."""
+    """The target list, each with the provinces its company group has data in and that group's name (`group`: how the
+    site's chosen operator names it, pages/groups.py); kept until the company groups or the volumes load again."""
     from sqlalchemy import select
     from ...db import get_engine, loads
     from ...pipeline.step5_monthly.monthly import target_groups
@@ -160,15 +160,24 @@ def _target_provinces(targets):
             .order_by(loads.c.source, loads.c.unit)).all())
     names = tuple(t["name"] for t in targets)
     if _provinces_cache.get("key") != (key, names):
-        found = {}
+        found, group_of = {}, {}
         try:
+            from ..pages.groups import by_code, names_of
+            groups = by_code()
+            own = {t["name"]: t.get("ba_code", "") for t in targets}
             for name, _, codes in target_groups(targets):
                 found[name] = group_provinces(codes)
+                # its own BA code's group, else the one group its codes belong to
+                group_of[name] = groups.get(own.get(name))
+                mine = names_of(codes)
+                if not group_of[name] and len(mine) == 1:
+                    group_of[name] = mine[0]
         except Exception:  # no data yet (a fresh clone): no provinces known, every list shows every operator
-            found = {}
+            found, group_of = {}, {}
         _provinces_cache.clear()
-        _provinces_cache.update(key=(key, names), found=found)
-    return [{"name": t["name"], "provinces": _provinces_cache["found"].get(t["name"], [])} for t in targets]
+        _provinces_cache.update(key=(key, names), found=found, group_of=group_of)
+    return [{"name": t["name"], "provinces": _provinces_cache["found"].get(t["name"], []),
+             "group": _provinces_cache["group_of"].get(t["name"]) or t["name"]} for t in targets]
 
 
 @router.get("/status")

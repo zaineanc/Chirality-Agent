@@ -6,6 +6,7 @@ import InfoTip from "../components/common/InfoTip";
 import Icon from "../components/common/Icon";
 import SearchBox from "../components/map/SearchBox";
 import OperatorSelect from "../components/common/OperatorSelect";
+import useSiteOperator from "../hooks/useSiteOperator";
 import PublicTag from "../components/common/PublicTag";
 import { ViewFrame } from "../components/layout/Frame";
 import StatTiles from "../components/charts/StatTiles";
@@ -61,7 +62,7 @@ export default function SnapshotPage({ status, dataVersion, onOperator, onShowOn
   const [savedKind, setKind] = useRemembered("atlas.snap.kind", "all");
   const [savedHidden, setHidden] = useRemembered("atlas.snap.panels", []);
   const [savedGroup, setGroup] = useRemembered("atlas.snap.page", "overview");
-  const [operator, setOperator] = useRemembered("atlas.snap.operator", "");
+  const [operator, setOperator] = useSiteOperator();  // the site's operator (hooks/useSiteOperator.js)
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -77,7 +78,7 @@ export default function SnapshotPage({ status, dataVersion, onOperator, onShowOn
   if (hasListed) kind = oneOf(savedKind, KINDS, "all");
   let hidden = [];
   if (Array.isArray(savedHidden)) hidden = savedHidden;
-  // a remembered operator no longer among the names (another province, size or type): All
+  // the site's operator when it isn't among the names (another province, size or type): All, still chosen
   const names = data?.names || [];
   let shownOperator = operator;
   if (data && !names.includes(operator)) shownOperator = "";

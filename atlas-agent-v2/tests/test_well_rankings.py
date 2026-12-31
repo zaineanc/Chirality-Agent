@@ -30,6 +30,9 @@ def _cache(monkeypatch):
          "operators": {"A1": ["ALPHA OIL LTD.", None], "B2": ["BETA ENERGY INC.", None], "BC00001": ["GAMMA CORP.", None]}}
     monkeypatch.setattr(map_data, "_data", lambda report=None: d)
     monkeypatch.setattr(industry, "targets_by_code", lambda: {"B2": "Beta Energy"})
+    from backend.app.pages import groups  # company groups by BA code (never the real database's)
+    monkeypatch.setattr(groups, "by_code", lambda engine=None: {"A1": "ALPHA GROUP", "B2": "BETA GROUP",
+                                                                 "BC00001": "ALPHA GROUP"})
 
 
 def test_wells_ranked_by_12_month_rate_without_storage_or_idle_wells(monkeypatch):
@@ -64,3 +67,21 @@ def test_well_rankings_route(monkeypatch):
     client = TestClient(server.app)
     data = client.get("/industry/well-rankings", params={"province": "BC"}).json()
     assert [r["id"] for r in data["rows"]] == ["BC-3"]
+
+
+def test_the_sites_operator_narrows_the_ranking_and_lists_the_groups(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.app import server
+    from backend.app.pages.well_rankings import rankings
+    _cache(monkeypatch)
+    assert rankings()["names"] == ["ALPHA GROUP", "BETA GROUP"], "the groups with producing wells, A-Z"
+    assert rankings("BC")["names"] == ["ALPHA GROUP"], "the province's only"
+    alpha = rankings(operator="ALPHA GROUP")
+    assert [(r["id"], r["rank"]) for r in alpha["rows"]] == [("BC-3", 1), ("AB-1", 2)], "both provinces, ranked among its own"
+    assert alpha["figures"]["wells"] == 2 and alpha["names"] == ["ALPHA GROUP", "BETA GROUP"], "names before narrowing"
+    assert alpha["fields"] == [["HERITAGE", "HERITAGE", 1], ["PEMBINA", "PEMBINA", 1]], "the next filters follow it"
+    assert rankings(operator="NO SUCH GROUP")["rows"] == []
+    client = TestClient(server.app)
+    data = client.get("/industry/well-rankings", params={"operator": "BETA GROUP"}).json()
+    assert [r["id"] for r in data["rows"]] == ["AB-2"]
+

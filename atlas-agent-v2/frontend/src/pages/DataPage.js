@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Card from "../components/common/Card";
 import OperatorSelect from "../components/common/OperatorSelect";
 import useRemembered from "../hooks/useRemembered";
+import useSiteOperator, { targetFor, groupFor } from "../hooks/useSiteOperator";
 import useMediaQuery from "../hooks/useMediaQuery";
 import usePins from "../hooks/usePins";
 import Button from "../components/common/Button";
@@ -89,7 +90,11 @@ function useHeight() {
 export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget }) {
   const targets = useMemo(() => status?.target_operators || [], [status]);
   const phone = useMediaQuery(PHONE);
-  const [target, setTarget] = useRemembered("atlas.data.operator", "");
+  // the site's operator (hooks/useSiteOperator.js) when it is on the target list, else the list's first
+  const [siteOperator, setSiteOperator] = useSiteOperator();
+  let target = targetFor(targets, siteOperator);
+  if (!target && targets.length) target = targets[0].name;
+  const setTarget = name => setSiteOperator(groupFor(targets, name));
   const [view, setView] = useRemembered("atlas.data.view", "summary");
   // the views list (desktop): it floats over the stage, whose contents keep the whole width
   const [railOpen, setRailOpen] = useRemembered("atlas.data.rail", false);
@@ -139,10 +144,7 @@ export default function DataPage({ status, dataVersion, onShowOnMap, demoTarget 
   }, [item, dataVersion]);
   useEffect(() => { setItem(null); }, [target]);  // another operator: back to its whole data
 
-  useEffect(() => {  // start on the target list's first row (or the last pick, while it is still on the list)
-    if (targets.length && !targets.some(t => t.name === target)) setTarget(targets[0].name);
-  }, [targets, target]);  // eslint-disable-line react-hooks/exhaustive-deps
-  // the guided demo shows the operator it runs as (after the check above, so it wins in the same pass)
+  // the guided demo shows the operator it runs as
   useEffect(() => { if (demoTarget) setTarget(demoTarget); }, [demoTarget, targets]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

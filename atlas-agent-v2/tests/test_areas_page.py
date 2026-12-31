@@ -87,3 +87,12 @@ def test_one_areas_operators_and_facilities(areas, industry_data):  # noqa: F811
     assert pembina["name"] == "Pembina" and pembina["map"] is True, "any case; a field opens on the map"
     assert pembina["facilities"][0]["wells"] == 2
     assert client.get("/industry/area", params={"name": "Nowhere", "province": "AB"}).status_code == 404
+
+
+def test_each_operator_name_carries_its_company_groups(areas, industry_data):  # noqa: F811
+    data = areas.area_list()
+    names = _names(industry_data)
+    groups = dict(zip(data["operators"], data["groups"]))
+    assert groups[names["T001"]] == ["NORTHWIND RESOURCES LTD."] and groups[names["T002"]] == ["BLUEFIELD ENERGY INC."]
+    assert len(data["groups"]) == len(data["operators"]), "one entry per operator name, in the same order"
+

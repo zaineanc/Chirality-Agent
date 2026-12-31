@@ -64,7 +64,7 @@ const GROUPS = [
 ];
 
 export default function IncidentsPage({ status, dataVersion }) {
-  const { targets, target, setTarget, data, loading, error } = useTargetPage(status, "atlas.incidents.operator", getIncidents, dataVersion);
+  const { targets, target, setTarget, data, loading, error } = useTargetPage(status, getIncidents, dataVersion);
   const phone = useMediaQuery("(max-width: 860px)");  // a phone: the page scrolls, the table keeps a set height
   const fill = !phone;
   // the log is AER's (Alberta) only: just the operators with Alberta data (all of them while the provinces are unknown,

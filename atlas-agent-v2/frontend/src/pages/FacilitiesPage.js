@@ -15,12 +15,14 @@ import FacilityTable, { TYPE_COLOURS, saveFacilities } from "../components/facil
 import FacilityDetail from "../components/facilities/FacilityDetail";
 import useMediaQuery from "../hooks/useMediaQuery";
 import useRemembered from "../hooks/useRemembered";
+import useSiteOperator, { shownIn } from "../hooks/useSiteOperator";
+import OperatorSelect from "../components/common/OperatorSelect";
 import { RATES, rateUnit } from "../utils/rate";
 import { getIndustryFacilities, getIndustryFacility } from "../api/client";
 import { C, R, ui, styleIf } from "../styles/theme";
 
 // Facilities: every facility that produced, every operator's, ranked by its latest month (GET /industry/facilities:
-// the first LIMIT rows for the province, asset type and search, with how many match); a row opens the facility in the
+// the first LIMIT rows for the province, the site's operator, asset type and search, with how many match); a row opens the facility in the
 // same frame (GET /industry/facility). One screen on a desktop (the table scrolls inside), stacked on a phone.
 const LIMIT = 300;
 const SEARCH_WAIT_MS = 250;  // the search waits for a pause in typing
@@ -31,6 +33,7 @@ export default function FacilitiesPage({ status, dataVersion, onOperator, onShow
   const [province, setProvince] = useRemembered("atlas.facilities.province", "All");
   const [rate, setRate] = useRemembered("atlas.facilities.rate", "day");
   const [type, setType] = useState("All");
+  const [operator, setOperator] = useSiteOperator();  // the site's operator (hooks/useSiteOperator.js)
   const [query, setQuery] = useState("");
   const [words, setWords] = useState("");
   const [list, setList] = useState(null);
@@ -50,19 +53,23 @@ export default function FacilitiesPage({ status, dataVersion, onOperator, onShow
   if (list?.provinces.includes(province)) shownProvince = province;
   let shownType = "All";
   if (list?.types.includes(type)) shownType = type;
+  // not among the province's operators: every operator, still chosen (no list yet: ask with it)
+  let shownOperator = operator;
+  if (list) shownOperator = shownIn(list.names, operator);
 
   useEffect(() => {
     let live = true;
     const params = { rate, limit: LIMIT, q: words };
     if (province !== "All") params.province = province;
     if (type !== "All") params.type = type;
+    if (shownOperator) params.operator = shownOperator;
     setListLoading(true);
     getIndustryFacilities(params)
       .then(data => { if (live) { setList(data); setError(null); } })
       .catch(e => { if (live) setError(e.message); })
       .finally(() => { if (live) setListLoading(false); });
     return () => { live = false; };
-  }, [province, type, words, rate, dataVersion]);
+  }, [province, type, words, rate, shownOperator, dataVersion]);
 
   useEffect(() => {
     if (list && province !== "All" && !list.provinces.includes(province)) setProvince("All");
@@ -93,6 +100,15 @@ export default function FacilitiesPage({ status, dataVersion, onOperator, onShow
   };
 
   let controls = <Filter label="Rate"><Chips label="Rate" options={RATES} value={rate} onChange={setRate} /></Filter>;
+  if (!openId && list?.names.length > 0) {
+    controls = (
+      <>
+        <OperatorSelect targets={list.names.map(name => ({ name }))} value={shownOperator} onChange={setOperator} all
+          labelClassName="filter-label" />
+        {controls}
+      </>
+    );
+  }
   if (!openId && list?.provinces.length > 1) {
     controls = (
       <>

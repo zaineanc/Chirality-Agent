@@ -83,3 +83,23 @@ def test_one_facility(client):
     assert figures["rank"] == 2 and figures["of"] == 4, "its place in its province"
     assert abs(figures["water"] - 100 / 31) < 0.06, "produced water in m3/d"
     assert client.get("/industry/facility", params={"id": "NOPE"}).status_code == 404
+
+
+def test_the_sites_operator_narrows_the_list_by_company_group(client):
+    get = lambda **p: client.get("/industry/facilities", params=p).json()  # noqa: E731
+    every = get(rate="month")
+    assert every["names"] == ["BLUEFIELD ENERGY INC.", "NORTHWIND RESOURCES LTD."], "the operating groups, A-Z"
+    north = get(rate="month", operator="NORTHWIND RESOURCES LTD.")
+    assert [r["id"] for r in north["rows"]] == ["ABGP0000003", "ABBT0000001", "ABBT0000002"], "T001 and T004: one group"
+    assert north["names"] == every["names"] and north["matched"] == 3
+    shares = {r["id"]: r["share"] for r in every["rows"]}
+    assert all(r["share"] == shares[r["id"]] for r in north["rows"]), "shares stay of the whole province"
+    assert north["figures"]["producing"] == 3
+    assert [r["id"] for r in get(operator="BLUEFIELD ENERGY INC.")["rows"]] == ["ABBT0000009"]
+    assert get(operator="NO SUCH GROUP")["rows"] == []
+
+
+def test_each_target_carries_its_company_group(client):
+    targets = client.get("/status").json()["target_operators"]
+    assert targets == [{"name": "Northwind", "provinces": ["AB"], "group": "NORTHWIND RESOURCES LTD."}]
+

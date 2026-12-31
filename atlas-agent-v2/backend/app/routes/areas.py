@@ -8,8 +8,8 @@ router = APIRouter()
 
 @router.get("/industry/areas")
 def industry_areas(request: Request, province: str | None = None):
-    """Every area ranked by its province's latest month, compactly (operator names once, rows as arrays); one province
-    when given; gzipped."""
+    """Every area ranked by its province's latest month, compactly (operator names once, rows as arrays, each name's
+    company groups); one province when given; gzipped."""
     from ..pages.areas_page import area_list
     return _json(request, area_list(province or None))
 

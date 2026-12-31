@@ -126,12 +126,18 @@ def _target_of(names, codes):
 
 def area_list(province=None):
     """Every area that produced in its province's last SPARK_MONTHS months (see the module's docstring), largest
-    first; one province only when given."""
+    first; one province only when given. groups = each operator name's company groups (pages/groups.py; a name filed
+    under several codes can be in more than one), for the site's chosen operator: the page narrows its lists by it
+    itself, so the shares stay of the whole province."""
+    from .groups import by_code
     d = _data()
     rows = d["rows"]
     if province:
         rows = [r for r in rows if r[1] == province]
+    by = by_code()
+    groups = [sorted({by.get(c) for c in d["codes"].get(name, [])} - {None}) for name in d["names"]]
     return {"provinces": d["spark"], "operators": d["names"], "targets": _target_of(d["names"], d["codes"]),
+            "groups": groups,
             "fields": ["name", "province", "values", "facilities", "operators", "operator_boe"], "rows": rows}
 
 

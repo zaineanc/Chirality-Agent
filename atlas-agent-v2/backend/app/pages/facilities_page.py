@@ -121,8 +121,11 @@ def _province_mask(board, province):
     return np.ones(len(board), dtype=bool)
 
 
-def ranked(province="All", asset_type="", q="", rate="day", limit=LIMIT):
-    """The page's list: {latest: {province: month}, provinces, types, matched, figures, rows: [...]} (module docstring)."""
+def ranked(province="All", asset_type="", q="", rate="day", limit=LIMIT, operator=""):
+    """The page's list: {latest: {province: month}, provinces, types, names, matched, figures, rows: [...]} (module
+    docstring). operator = a company group's name (the site's chosen operator): only its facilities; names = the
+    company groups operating the province's facilities."""
+    from .groups import codes_of, names_of
     d = _data()
     board = d["board"]
     values = _in_unit(d, rate)
@@ -131,7 +134,10 @@ def ranked(province="All", asset_type="", q="", rate="day", limit=LIMIT):
     scope = _province_mask(board, province)
     present = set(board.asset_type[scope])
     out["types"] = [t for t in TYPE_ORDER if t in present]
+    out["names"] = names_of(set(board.operator_ba[scope].dropna()))
     total = float(now[scope].sum())
+    if operator:
+        scope = scope & board.operator_ba.isin(codes_of(operator)).to_numpy()
     if asset_type:
         scope = scope & (board.asset_type == asset_type).to_numpy()
     out["figures"] = _figures(board, now, scope)

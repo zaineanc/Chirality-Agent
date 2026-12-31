@@ -14,10 +14,11 @@ def _rate(rate):
 
 
 @router.get("/industry/facilities")
-def industry_facilities(province: str = "All", type: str = "", q: str = "", rate: str = "day", limit: int = F.LIMIT):
-    """Every facility that produced, ranked by its latest month; the first `limit` that match the province, asset type
-    and search (name, facility ID, operator, area)."""
-    return F.ranked(province=province, asset_type=type, q=q, rate=_rate(rate), limit=limit)
+def industry_facilities(province: str = "All", type: str = "", q: str = "", rate: str = "day", limit: int = F.LIMIT,
+                        operator: str = ""):
+    """Every facility that produced, ranked by its latest month; the first `limit` that match the province, operator
+    (a company group), asset type and search (name, facility ID, operator, area)."""
+    return F.ranked(province=province, asset_type=type, q=q, rate=_rate(rate), limit=limit, operator=operator)
 
 
 @router.get("/industry/facility")

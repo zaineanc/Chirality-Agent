@@ -11,6 +11,7 @@ import Chips from "../components/common/Chips";
 import SearchSelect from "../components/benchmark/SearchSelect";
 import { Filter } from "../components/layout/FilterBar";
 import OperatorSelect from "../components/common/OperatorSelect";
+import useSiteOperator, { shownIn } from "../hooks/useSiteOperator";
 import { PROVINCES } from "../constants/provinces";
 import { compact, whole } from "../utils/units";
 import useMediaQuery from "../hooks/useMediaQuery";
@@ -81,7 +82,7 @@ export default function WaterPage({ status, dataVersion, onShowOnMap }) {
   const wide = !phone;
   const [province, setProvince] = useRemembered("atlas.water.province", "All");
   const [savedPage, setPage] = useRemembered("atlas.water.page", "operators");
-  const [operator, setOperator] = useRemembered("atlas.water.operator", "");
+  const [operator, setOperator] = useSiteOperator();  // the site's operator (hooks/useSiteOperator.js)
   const [years, setYears] = useRemembered("atlas.water.years", 3);
   const [formation, setFormation] = useRemembered("atlas.water.formation", "");
   const [source, setSource] = useRemembered("atlas.water.source", "all");
@@ -92,13 +93,14 @@ export default function WaterPage({ status, dataVersion, onShowOnMap }) {
   const [provinces, setProvinces] = useState(null);
   let shownProvince = province;
   if (provinces && !provinces.includes(province)) shownProvince = "All";
+  const shownOperator = shownIn(names, operator);  // not ranked here: every operator, still chosen
 
   useEffect(() => {
     let live = true;
     setError(null);
     const params = {};
     if (shownProvince !== "All") params.province = shownProvince;
-    if (operator) params.operator = operator;
+    if (shownOperator) params.operator = shownOperator;
     params.years = years;
     if (formation) params.formation = formation;
     if (source !== "all") params.source = source;
@@ -113,7 +115,7 @@ export default function WaterPage({ status, dataVersion, onShowOnMap }) {
       })
       .catch(e => { if (live) setError(e.message); });
     return () => { live = false; };
-  }, [shownProvince, operator, years, formation, source, kind, dataVersion]);
+  }, [shownProvince, shownOperator, years, formation, source, kind, dataVersion]);
 
   const pick = name => {
     setOperator(name);
@@ -164,7 +166,7 @@ export default function WaterPage({ status, dataVersion, onShowOnMap }) {
             new well fracked once. Lake / river: CanVec permanent water bodies, straight line.
           </InfoTip>
       )}>
-        {names.length > 0 && <OperatorSelect targets={names.map(name => ({ name }))} value={operator}
+        {names.length > 0 && <OperatorSelect targets={names.map(name => ({ name }))} value={shownOperator}
           onChange={setOperator} all labelClassName="filter-label" />}
         {provinceOptions.length > 1 && (
           <Filter label="Province">

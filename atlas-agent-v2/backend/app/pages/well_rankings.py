@@ -42,8 +42,11 @@ def _counts(values):
     return [[names[i], names[i], int(counts[i])] for i in order]
 
 
-def rankings(province=None, formation=None, field=None, q=None, limit=LIMIT):
-    """The page's data (see the module's docstring). Filters cascade: province, then formation, then field."""
+def rankings(province=None, formation=None, field=None, q=None, limit=LIMIT, operator=None):
+    """The page's data (see the module's docstring). Filters cascade: province, operator (a company group's name: the
+    site's chosen operator), then formation, then field. names = the company groups with producing wells in the
+    province."""
+    from .groups import codes_of, names_of
     d = M._data()
     wells = d["wells"]
     boe_day = wells.boe_day.values
@@ -53,6 +56,10 @@ def rankings(province=None, formation=None, field=None, q=None, limit=LIMIT):
     keep = producing.copy()
     if province:
         keep &= wells.province.astype(object).values == province
+    owners = wells.operator.astype(object).values
+    names = names_of(set(owners[keep]), M.get_engine())
+    if operator:
+        keep &= np.isin(owners, list(codes_of(operator, M.get_engine())))
     # the formations of the wells kept so far; a well in several formations counts in each (the map's formation filter)
     wf = d["well_formations"]
     in_province = wf[keep[wf.row.values]]
@@ -88,7 +95,7 @@ def rankings(province=None, formation=None, field=None, q=None, limit=LIMIT):
             hit[k] = needle in "".join(ch for ch in text.lower() if ch.isalnum())
         rows, rank = rows[hit], rank[hit]
     rows, rank = rows[:limit], rank[:limit]
-    return {"provinces": provinces, "formations": formations, "fields": fields, "figures": figures,
+    return {"provinces": provinces, "names": names, "formations": formations, "fields": fields, "figures": figures,
             "latest": d["latest"], "rows": _rows(d, wells, rows, rank, formation)}
 
 

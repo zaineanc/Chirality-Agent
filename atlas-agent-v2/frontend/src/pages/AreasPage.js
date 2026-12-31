@@ -17,6 +17,8 @@ import { atRate, roundPct } from "../components/areas/areaRates";
 import { rankOperators, OperatorList, OperatorAreas } from "../components/areas/OperatorBoard";
 import useMediaQuery from "../hooks/useMediaQuery";
 import useRemembered from "../hooks/useRemembered";
+import useSiteOperator, { shownIn } from "../hooks/useSiteOperator";
+import OperatorSelect from "../components/common/OperatorSelect";
 import { rateUnit } from "../utils/rate";
 import { getIndustryAreas } from "../api/client";
 import { C, ui, styleIf } from "../styles/theme";
@@ -44,6 +46,7 @@ export default function AreasPage({ status, dataVersion, onOperator, onShowOnMap
   const [by, setBy] = useRemembered("atlas.areas.by", "areas");
   const [open, setOpen] = useState(null);  // { name, province } of the area shown, else the list
   const [openOp, setOpenOp] = useState(null);  // the operator whose areas are shown (Operators view)
+  const [operator, setOperator] = useSiteOperator();  // the site's operator (hooks/useSiteOperator.js)
 
   useEffect(() => {
     let live = true;
@@ -72,8 +75,12 @@ export default function AreasPage({ status, dataVersion, onOperator, onShowOnMap
     return rankOperators(data, shownProvince, rate);
   }, [data, shownProvince, rate, by]);
 
-  const shown = useMemo(() => matching(stats, query), [stats, query]);
-  const shownOps = useMemo(() => matching(opStats, query), [opStats, query]);
+  // the site's operator narrows the lists (not the totals or the shares) when the province has it, else every operator
+  const names = useMemo(() => groupNames(data, shownProvince), [data, shownProvince]);
+  const shownOperator = shownIn(names, operator);
+  const shown = useMemo(() => ofGroup(data, matching(stats, query), shownOperator), [data, stats, query, shownOperator]);
+  const shownOps = useMemo(() => ofGroup(data, matching(opStats, query), shownOperator),
+    [data, opStats, query, shownOperator]);
   let op = null;
   if (opStats && openOp) op = opStats.list.find(o => o.name === openOp) || null;
 
@@ -125,6 +132,10 @@ export default function AreasPage({ status, dataVersion, onOperator, onShowOnMap
             <Chips label="Province" options={provinceOptions} value={shownProvince} onChange={setProvince} />
           </Filter>
         )}
+        {!open && !op && names.length > 0 && (
+          <OperatorSelect targets={names.map(name => ({ name }))} value={shownOperator} onChange={setOperator} all
+            labelClassName="filter-label" />
+        )}
         <Filter label="Rate">
           <Chips label="Rate" options={RATES} value={rate} onChange={setRate} />
           <InfoTip label="About the rate">Daily = a month's boe ÷ its days. Each province from its own latest month.</InfoTip>
@@ -175,7 +186,7 @@ function rankAreas(data, province, rate) {
     const area = {
       key: `${name}|${p}`, name, province: p, values, latest: values[last],
       mom: pctChange(values[last], values[last - 1]), yoy: pctChange(values[last], values[last - 12]),
-      facilities: r[f.facilities], operators: ids.length, top: operators[0], topTarget: data.targets[ids[0]],
+      facilities: r[f.facilities], operators: ids.length, ids, top: operators[0], topTarget: data.targets[ids[0]],
       topShare, search: `${name}\n${operators.join("\n")}`.toLowerCase()
     };
     total += Math.max(0, area.latest);
@@ -190,6 +201,28 @@ function rankAreas(data, province, rate) {
   const producing = list.filter(a => a.latest > 0);
   const topFive = producing.slice(0, TOP_AREAS).reduce((t, a) => t + a.share, 0);
   return { list, total, producing: producing.length, topFive, top: producing[0], latest };
+}
+
+// the company groups producing in the province's areas (data.groups: each operator name's groups), A–Z
+function groupNames(data, province) {
+  if (!data?.groups) return [];
+  const f = Object.fromEntries(data.fields.map((name, i) => [name, i]));
+  const found = new Set();
+  for (const r of data.rows) {
+    if (province !== "All" && r[f.province] !== province) continue;
+    for (const id of r[f.operators]) (data.groups[id] || []).forEach(g => found.add(g));
+  }
+  return [...found].sort((a, b) => a.localeCompare(b));
+}
+
+// the rows of one company group: areas it produces in (row.ids), or its operator names (row.id); all without one
+function ofGroup(data, rows, group) {
+  if (!group || !data?.groups) return rows;
+  const mine = id => (data.groups[id] || []).includes(group);
+  return rows.filter(row => {
+    if (row.ids) return row.ids.some(mine);
+    return mine(row.id);
+  });
 }
 
 // the list's rows whose names (area or operator) hold the search text
