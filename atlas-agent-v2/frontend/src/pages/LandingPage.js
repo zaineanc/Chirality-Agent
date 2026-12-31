@@ -172,7 +172,7 @@ export default function LandingPage({ onSignIn }) {
       {body}
       <Footer onGo={go} />
     </div>
-    {signingIn && <SignInDialog theme={theme} onSignIn={onSignIn} onClose={() => setSigningIn(false)} />}
+    {signingIn && <SignInDialog onSignIn={onSignIn} onClose={() => setSigningIn(false)} />}
     </>
   );
 }

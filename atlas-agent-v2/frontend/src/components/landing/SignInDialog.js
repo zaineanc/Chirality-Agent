@@ -5,35 +5,19 @@ import { X } from "lucide-react";
 import Icon from "../common/Icon";
 import Logo from "../common/Logo";
 
-// The mock sign-in (backend/app/routes/auth.py) as a popup over the front page (user, 2026-12-31: "make the sign page a
-// popup on the home page ... in the style of the home page"). The page blurs behind a collage of Atlas on a laptop, a
-// tablet and a phone (the front page's own stills, public/landing/, no company named) that drifts in around the card.
-// The form signs in a test account by its email (no password check); the list below signs one in with a click. Real
-// sign-in replaces both. Esc, the close button or a click outside closes it; motion in global.css (.signin-*), still
-// with reduced motion.
+// The mock sign-in (backend/app/routes/auth.py) as a popup card over the front page (user, 2026-12-31: "a popup card
+// that is animated only with the same background"): the front page stays behind, softly blurred; only the card moves
+// (global.css .signin-card, still with reduced motion). The form signs in a test account by its email (no password
+// check); the list below signs one in with a click. Real sign-in replaces both. Esc, the X or a click outside closes.
 //   onSignIn(account), onClose()
 const OUT_MS = 220;
-// the collage: each still, where it rests and its turn coming in (--i); `extra` ones are left out on a phone
-const SHOTS = [
-  { file: "desk-snapshot", themed: true, frame: "laptop", style: { left: "-5%", top: "7%", width: "37%" } },
-  { file: "desk-incidents", themed: true, frame: "laptop", style: { right: "-7%", top: "-5%", width: "35%" }, extra: true },
-  { file: "desk-landsales", themed: true, frame: "laptop", style: { left: "-2%", bottom: "-12%", width: "33%" }, extra: true },
-  { file: "tablet-operators", themed: true, frame: "tablet", style: { right: "-3%", bottom: "-10%", width: "24%" } },
-  { file: "phone-map-dark", themed: false, frame: "phone", style: { right: "25%", bottom: "-20%", width: "9%" }, extra: true }
-];
 const ROLE_WORD = { admin: "Admin", intermediary: "Intermediary", reviewer: "Reviewer", member: "Member" };
 
 function reducedMotion() {
   return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 }
 
-function shotSource(shot, theme) {
-  let name = shot.file;
-  if (shot.themed) name = `${shot.file}-${theme}`;
-  return `${process.env.PUBLIC_URL}/landing/${name}.jpg`;
-}
-
-export default function SignInDialog({ theme, onSignIn, onClose }) {
+export default function SignInDialog({ onSignIn, onClose }) {
   const [accounts, setAccounts] = useState(null);
   const [email, setEmail] = useState("");
   const [error, setError] = useState(null);
@@ -82,18 +66,6 @@ export default function SignInDialog({ theme, onSignIn, onClose }) {
   return (
     <div className={layerClass} style={s.layer}>
       <div style={s.scrim} className="signin-scrim" onClick={close} aria-hidden="true" />
-      <div style={s.collage} className="signin-collage" aria-hidden="true">
-        <div style={s.glow} className="signin-glow" />
-        {SHOTS.map((shot, i) => {
-          let className = `signin-shot signin-${shot.frame}`;
-          if (shot.extra) className = `${className} signin-extra`;
-          return (
-            <div key={shot.file} className={className} style={{ ...s.shot, ...s[shot.frame], ...shot.style, "--i": i }}>
-              <img src={shotSource(shot, theme)} alt="" draggable={false} style={s.img} />
-            </div>
-          );
-        })}
-      </div>
 
       <div role="dialog" aria-modal="true" aria-labelledby="signin-title" style={s.card} className="signin-card">
         <button type="button" style={s.close} onClick={close} aria-label="Close"><Icon as={X} size={18} /></button>
@@ -137,16 +109,8 @@ export default function SignInDialog({ theme, onSignIn, onClose }) {
 const s = {
   layer: { position: "fixed", inset: 0, zIndex: 200, display: "grid", placeItems: "center", padding: "24px 16px",
            boxSizing: "border-box", overflowY: "auto" },
-  scrim: { position: "fixed", inset: 0, background: tint(C.bg, 72), backdropFilter: "blur(14px)",
-           WebkitBackdropFilter: "blur(14px)" },
-  collage: { position: "fixed", inset: 0, overflow: "hidden", pointerEvents: "none" },
-  glow: { position: "absolute", left: "50%", top: "50%", width: "60vmax", height: "60vmax", borderRadius: "50%",
-          background: `radial-gradient(circle, ${tint(C.brand, 22)} 0%, ${tint(C.brand, 0)} 62%)` },
-  shot: { position: "absolute", background: C.bezel, boxShadow: C.shadowFloat, overflow: "hidden" },
-  laptop: { borderRadius: R.float, padding: 6, border: `1px solid ${C.line}` },
-  tablet: { borderRadius: 18, padding: 10 },
-  phone: { borderRadius: 22, padding: 6 },
-  img: { display: "block", width: "100%", height: "auto", borderRadius: R.control },
+  scrim: { position: "fixed", inset: 0, background: tint(C.bg, 45), backdropFilter: "blur(6px)",
+           WebkitBackdropFilter: "blur(6px)" },
   card: { position: "relative", width: "min(400px, 100%)", boxSizing: "border-box", padding: "30px 28px 26px",
           display: "flex", flexDirection: "column", gap: 18, background: tint(C.surface, 88),
           backdropFilter: "blur(18px)", WebkitBackdropFilter: "blur(18px)", border: `1px solid ${C.line}`,
