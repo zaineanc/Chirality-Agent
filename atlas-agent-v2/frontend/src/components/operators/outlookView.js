@@ -3,6 +3,7 @@ import TimeSeriesChart, { monthLabel, niceStep, tickLabel, AxisTitles, Y_TITLE, 
 import Sparkline from "../charts/Sparkline";
 import InfoTip from "../common/InfoTip";
 import { C, R, ui, styleIf, FONT_DISPLAY } from "../../styles/theme";
+import { formatOrNull } from "./viewHelpers";
 import { BBL_PER_M3, BOE_PER_E3M3, BLUE, AQUA, ORANGE, TOTAL, whole, compact, signedPct, pctChange, boeOf, perRate,
          rangeRate, unitFor, changeColor, changeGlyph } from "../../utils/units";
 
@@ -285,7 +286,7 @@ export function quarters(ctx) {
   });
   return {
     key: "quarters", label: "Quarters",
-    rail: { value: formatOr(now?.total, whole), sub: `${unit} · ${formatOr(now?.quarter, quarterLabel)}` },
+    rail: { value: formatOrNull(now?.total, whole), sub: `${unit} · ${formatOrNull(now?.quarter, quarterLabel)}` },
     has: rows.some(r => boeOf(r) > 0),
     kpis: [],
     flow: true,
@@ -312,11 +313,6 @@ const pctOr = (q, other) => {
   if (!other) return null;
   return pctChange(q.total, other.total);
 };
-const formatOr = (v, format) => {
-  if (v == null) return null;
-  return format(v);
-};
-
 // --- Outlook ------------------------------------------------------------------------------------------------------
 
 const HORIZONS = [["12", "1Y"], ["24", "2Y"]];
@@ -461,7 +457,7 @@ export function outlook(ctx) {
         ahead. New wells follow the group's average well since 2023.</InfoTip>}>
         {f.decline != null && <FigureRow label="Base decline" value={`${(f.decline * 100).toFixed(1)}%`} unit="/yr" />}
         <FigureRow label="Wells forecast" value={whole(f.wells)} />
-        {n && <FigureRow label="First-year wells" value={whole(n.new_rate)} unit={formatOr(firstYear, v => `${v.toFixed(0)}%`)} />}
+        {n && <FigureRow label="First-year wells" value={whole(n.new_rate)} unit={formatOrNull(firstYear, v => `${v.toFixed(0)}%`)} />}
         {n && <FigureRow label="New wells, 12-mo" value={whole(n.wells_12)} />}
         {curve && <FigureRow label="New well, mo 3" value={whole(curve[2])} unit="boe/d" trend={curve.slice(0, 24)} />}
         {curve && <FigureRow label="New well, mo 12" value={whole(curve[11])} unit="boe/d" />}
@@ -482,7 +478,7 @@ export function outlook(ctx) {
   };
   return {
     ...base,
-    rail: { value: formatOr(pctChange(endWith, nowRate), signedPct), sub: `est. to ${endLabel}` },
+    rail: { value: formatOrNull(pctChange(endWith, nowRate), signedPct), sub: `est. to ${endLabel}` },
     flow: true,
     legend,
     render: height => (

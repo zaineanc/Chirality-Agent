@@ -11,6 +11,16 @@ export const BOE_PER_E3M3 = MCF_PER_E3M3 / 6; // gas: 6 Mcf = 1 boe (energy, not
 export const BLUE = "var(--series-blue)", ORANGE = "var(--series-orange)", AQUA = "var(--series-green)", TOTAL = "var(--series-total)";
 
 export const whole = v => Math.round(v).toLocaleString();
+// a whole number, "—" for a missing one
+export const wholeOrDash = v => {
+  if (v == null) return "—";
+  return whole(v);
+};
+// a small rate keeps one decimal (under 10), a larger one is whole
+export const rateFigure = v => {
+  if (Math.abs(v) < 10) return Number(v).toFixed(1);
+  return whole(v);
+};
 // The sign follows the rounded value, so a tiny drop shows as 0.0%, not −0.0%
 const sign = r => {
   if (r > 0) return "+";

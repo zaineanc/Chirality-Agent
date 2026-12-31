@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import Fill from "../common/Fill";
-import { ChartArea, ChartColumnStacked, ChartLine, Search } from "lucide-react";
+import { Search } from "lucide-react";
+import { KIND_ICONS } from "./viewHelpers";
 import Sparkline from "../charts/Sparkline";
 import TimeSeriesChart, { monthLabel } from "../charts/TimeSeriesChart";
 import { areaStats } from "./AreasBoard";
@@ -15,7 +16,6 @@ import { whole, compact, signedPct, changeColor, changeGlyph, BLUE, ORANGE, AQUA
 //   (township and range). Every split comes from /data/breakdowns (facility volumes); the products from the page's rows.
 // Wide (a height given): two rows filling it, the lower panels' tables scrolling inside. Phone: stacked.
 
-const KIND_ICONS = { line: ChartLine, area: ChartArea, stack: ChartColumnStacked };
 const KIND_NAMES = { line: "Line", area: "Area", stack: "Stacked" };
 const SPLITS = [["product", "Product"], ["type", "Type"], ["area", "Area"]];
 const TOP_SERIES = 5;  // a split by area draws the 5 largest areas, the rest as Other

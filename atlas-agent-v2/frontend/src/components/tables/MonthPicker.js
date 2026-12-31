@@ -2,16 +2,16 @@ import React, { useEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import Icon from "../common/Icon";
 import { C, R, ui, tint } from "../../styles/theme";
+import { MONTHS, monthLabel } from "../charts/TimeSeriesChart";
 
 // A month chosen on a small calendar instead of a long list: the button shows the month; it opens the year (‹ 2025 ›)
 // over its twelve months, months without data greyed out, the chosen range (rangeFrom–rangeTo) tinted. Arrow keys move
 // a month (↑ ↓ a row), Enter picks, Esc closes (without closing the panel around it).
 //   value / options / rangeFrom / rangeTo: "YYYY-MM"; options = the months that can be picked
-const NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // The button's text: "Jan 2025", or "Month" when none is chosen
 const labelOf = m => {
   if (!m) return "Month";
-  return `${NAMES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+  return monthLabel(m);
 };
 const ym = (y, i) => `${y}-${String(i + 1).padStart(2, "0")}`;
 
@@ -79,7 +79,7 @@ export default function MonthPicker({ value, options, onChange, label, rangeFrom
               onClick={() => setYear(y => y + 1)}><Icon as={ChevronRight} /></button>
           </div>
           <div ref={grid} style={s.grid} role="grid">
-            {NAMES.map((name, i) => {
+            {MONTHS.map((name, i) => {
               const m = ym(year, i);
               const has = available.has(m), on = m === value;
               const inRange = Boolean(rangeFrom && rangeTo && m >= rangeLo && m <= rangeHi);

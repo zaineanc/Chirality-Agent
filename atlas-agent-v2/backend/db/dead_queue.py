@@ -169,15 +169,6 @@ def listing(visible, origin=None, key=None, status=None, check=None, page=0):
     return {"rows": rows[start:start + PAGE_ROWS], "total": len(rows), "options": options}
 
 
-def counts(visible):
-    """{origin_key: open letters} among those `visible` allows (the Sources page's counts)."""
-    out = {}
-    for r in all_letters():
-        if r["status"] == "open" and visible(r):
-            out[r["origin_key"]] = out.get(r["origin_key"], 0) + r["occurrences"]
-    return out
-
-
 def get(letter_id_):
     for r in all_letters():
         if r["id"] == letter_id_:

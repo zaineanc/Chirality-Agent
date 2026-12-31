@@ -1,6 +1,7 @@
 import React from "react";
 import Sparkline from "../charts/Sparkline";
-import { Panel, anyValue } from "./DetailPanel";
+import { Panel } from "./DetailPanel";
+import { anyValue } from "../../utils/rows";
 import { STATUS } from "../../constants/map";
 import { C, ui } from "../../styles/theme";
 import { Download, Table2, X } from "lucide-react";

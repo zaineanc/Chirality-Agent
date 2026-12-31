@@ -104,8 +104,8 @@ def test_every_export_the_api_serves_is_credited():
         assert credits.sources_of(export.key), f"{export.key} has no sources in core/credits.EXPORT_SOURCES"
         credits.credit_line(export.key).encode("latin-1")  # an HTTP header carries Latin-1 only
     assert set(credits.EXPORT_SOURCES) <= {e.key for e in EXPORTS}, "no credits for exports that no longer exist"
-    assert not credits.outside_ok("wells") and credits.outside_ok("nothing") is False
-    assert credits.outside_ok("operator_summary") is False, "AER / BCER data stays internal"
+    assert not all(s["outside"] for s in credits.sources_of("wells")), "AER / BCER data stays internal"
+    assert not all(s["outside"] for s in credits.sources_of("operator_summary"))
 
 
 def test_one_download_of_each_export_a_day(client, keys):

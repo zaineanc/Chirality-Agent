@@ -3,6 +3,7 @@ from datetime import datetime
 import pandas as pd
 from sqlalchemy import select, delete, insert
 from ...db import get_engine, loads, facility_operator_history, facility_transfers, companies, petrinex_ba
+from ..common.silver import records
 from ..step_log import say
 
 # Facilities moving from one operator to another, per month, from Petrinex Facility Operator History. Many facilities
@@ -23,15 +24,6 @@ _amalgamated = re.compile(r"^(\S+) .*? (?:CONTINUED OUT/AMALGAMATED|AMALGAMATED)
 
 def _months_apart(a, b):
     return abs((int(a[:4]) * 12 + int(a[5:7])) - (int(b[:4]) * 12 + int(b[5:7])))
-
-
-def _plain(value):
-    """numpy/pandas values as plain Python values (None for missing), so any database driver accepts them."""
-    if pd.isna(value):
-        return None
-    if hasattr(value, "item"):  # a numpy scalar
-        return value.item()
-    return value
 
 
 def compute_transfers():
@@ -98,13 +90,13 @@ def _merger_months():
 def build_transfers():
     """Rebuild facility_transfers and its `loads` record in one transaction. Returns the number of rows."""
     df = compute_transfers()
-    records = [{k: _plain(v) for k, v in r.items()} for r in df.to_dict("records")]
+    rows = records(df)
     with get_engine().begin() as conn:
         conn.execute(delete(facility_transfers))
-        if records:
-            conn.execute(insert(facility_transfers), records)
+        if rows:
+            conn.execute(insert(facility_transfers), rows)
         conn.execute(delete(loads).where(loads.c.source == SOURCE))
-        conn.execute(insert(loads).values(source=SOURCE, unit="table", rows=len(records), fingerprint=None,
+        conn.execute(insert(loads).values(source=SOURCE, unit="table", rows=len(rows), fingerprint=None,
                                           loaded_at=datetime.now().isoformat(timespec="seconds")))
     deals = df[(df.kind != "internal") & (df.facilities >= DEAL_FACILITIES)]
     say("transfers", f"built, {len(df):,} operator moves, {len(deals):,} deals of {DEAL_FACILITIES}+ facilities")

@@ -16,7 +16,7 @@ const M = { top: 14, right: 18, bottom: 40, left: 56 };
 export const Y_TITLE = 18, X_TITLE = 14;     // px more on the left / bottom for an axis title
 export const END_ROOM = 58;                       // right margin for the latest values at the lines' ends
 const END_GAP = 14;                         // end labels at least this far apart vertically
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 // A month ("2026-03" → "Mar 2026"); a year ("2026", yearly charts) stays as it is
 export const monthLabel = m => {

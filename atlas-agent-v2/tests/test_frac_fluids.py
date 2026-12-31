@@ -2,8 +2,15 @@
 FracFocus export, one row per well disclosure. Made-up rows in each regulator's own layout."""
 import pandas as pd
 import pytest
-from backend.pipeline.step1_sources.frac_fluids import aer_disclosures, bcer_disclosures, aer_tables, \
-    bcer_tables, purpose_of
+from backend.pipeline.step1_sources.frac_fluids import aer_tables, bcer_tables, purpose_of
+
+
+def aer_disclosures(content):
+    return aer_tables(content)[0]
+
+
+def bcer_disclosures(content):
+    return bcer_tables(content)[0]
 
 AER_HEAD = "\n".join(["﻿AER||Hydraulic Fracturing Summary Chemical and Water Use Data||", "Disclaimer||", "a||", "b||",
                       "c||", "d||", "||"])

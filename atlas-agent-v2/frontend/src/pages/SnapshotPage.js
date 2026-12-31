@@ -11,7 +11,7 @@ import PublicTag from "../components/common/PublicTag";
 import { ViewFrame } from "../components/layout/Frame";
 import StatTiles from "../components/charts/StatTiles";
 import { monthLabel } from "../components/charts/TimeSeriesChart";
-import { PROVINCES } from "../constants/provinces";
+import { PROVINCES, provinceOrNull } from "../constants/provinces";
 import { whole, signedPct } from "../utils/units";
 import { barButton } from "../components/benchmark/BenchmarkControls";
 import Chips from "../components/common/Chips";
@@ -187,12 +187,6 @@ export default function SnapshotPage({ status, dataVersion, onOperator, onShowOn
       {body}
     </ViewFrame>
   );
-}
-
-// "All" = every province (null), else the province's code
-function provinceOrNull(province) {
-  if (province === "All") return null;
-  return province;
 }
 
 // The panels with something to show (no data, no option), in the page's order: [[key, name]]

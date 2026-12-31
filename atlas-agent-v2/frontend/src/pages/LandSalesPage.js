@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Filter } from "../components/layout/FilterBar";
-import { PROVINCES } from "../constants/provinces";
+import { PROVINCES, provinceOrNull } from "../constants/provinces";
 import PageHeader from "../components/common/PageHeader";
 import InfoTip from "../components/common/InfoTip";
 import OperatorSelect from "../components/common/OperatorSelect";
@@ -187,7 +187,7 @@ function BuyersPanel({ data, wide, province, onShowOnMap }) {
   const save = () => saveTable(fileName("land-sale-buyers", province, data.figures.latest), [
     ...columns, { key: "ha", label: "ha", csv: b => b.hectares }, { key: "prov", label: "Provinces", csv: b => b.provinces.join(" ") },
     { key: "last", label: "Last sale", csv: b => b.last }], rows);
-  const openBuyer = b => onShowOnMap({ targets: [], province: provinceOf(province), land: { period: "year", buyer: b.name } });
+  const openBuyer = b => onShowOnMap({ targets: [], province: provinceOrNull(province), land: { period: "year", buyer: b.name } });
   return (
     <section style={styleIf(s.panel, wide, s.buyerPanel)} aria-label="Buyers">
       <PanelHead title="Buyers" count={`${rows.length.toLocaleString()} · 12 mo`} onSave={save} />
@@ -198,11 +198,6 @@ function BuyersPanel({ data, wide, province, onShowOnMap }) {
       {!rows.length && <div style={ui.muted}>No sales in the last 12 months.</div>}
     </section>
   );
-}
-
-function provinceOf(province) {
-  if (province === "All") return null;
-  return province;
 }
 
 function SalesPanel({ data, wide, both, province, onOpen }) {

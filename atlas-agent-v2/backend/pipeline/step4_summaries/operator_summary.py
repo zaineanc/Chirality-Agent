@@ -12,6 +12,7 @@ from ...db import (get_engine, loads, operator_summary, volumes, petrinex_ba, pe
                  incident_events, inactive_wells, company_links, ghgrp_emissions, ghgrp_sources, federal_grants,
                  companies, company_identifiers, company_summary, operator_numbers, facility_transfers,
                  well_infrastructure, bc_facilities)
+from ..common.silver import records
 from ..step_log import say
 
 # The operator dataset: one row per operator (BA code), with totals from every table in the database.
@@ -251,7 +252,6 @@ def _company_columns(conn, today):
                          "parent_ba_code": rows.parent_company_id.map(c.main_ba_code), "relation": rows.relation})
 
 
-
 def _months_back(today, months):
     """The production month `months` before today's, as "YYYY-MM"."""
     index = today.year * 12 + today.month - 1 - months
@@ -407,15 +407,6 @@ def assign_operator_ids(df):
     return len(new)
 
 
-def _plain(value):
-    """numpy/pandas values as plain Python values (None for missing), so any database driver accepts them."""
-    if pd.isna(value):
-        return None
-    if hasattr(value, "item"):  # a numpy scalar
-        return value.item()
-    return value
-
-
 def _schema_current(engine, table=operator_summary):
     """True if the stored table has exactly the columns defined in backend/db (the database can't add columns to an
     existing table, so a table from before new columns were added needs recreating)."""
@@ -521,7 +512,7 @@ def compute_company_summary(df, today=None):
 
 
 def _records(df, built_at):
-    return [{k: _plain(v) for k, v in row.items()} for row in df.assign(built_at=built_at).to_dict("records")]
+    return records(df.assign(built_at=built_at))
 
 
 def build_operator_summary(today=None):

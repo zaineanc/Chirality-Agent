@@ -6,7 +6,7 @@ import StatTiles from "../charts/StatTiles";
 import TimeSeriesChart, { monthLabel } from "../charts/TimeSeriesChart";
 import { TYPE_COLOURS, Operator } from "./FacilityTable";
 import { C, R, ui, styleIf } from "../../styles/theme";
-import { whole, compact, BLUE, ORANGE, AQUA } from "../../utils/units";
+import { whole, compact, wholeOrDash, BLUE, ORANGE, AQUA } from "../../utils/units";
 
 // One facility on the Facilities page (GET /industry/facility): "‹ Facilities" back, its name and type, Show on map;
 // the figures strip; production by product (oil, condensate, gas as boe; stacked) beside its facts. Wide: the chart
@@ -27,13 +27,13 @@ export default function FacilityDetail({ data, unit, waterUnit, wide, loading, o
   const fig = data.figures;
   const series = data.series.map(x => ({ ...x, color: PRODUCT_COLOURS[x.key] }));
   const tiles = [
-    { key: "latest", label: "Latest", value: formatNumber(fig.latest), sub: `${unit} · ${monthLabel(fig.month)}` },
+    { key: "latest", label: "Latest", value: wholeOrDash(fig.latest), sub: `${unit} · ${monthLabel(fig.month)}` },
     { key: "mom", label: "MoM", change: { pct: fig.mom } },
     { key: "yoy", label: "YoY", change: { pct: fig.yoy } }
   ];
   if (fig.share != null) tiles.push({ key: "share", label: "Share", value: `${fig.share.toFixed(2)}%`, sub: f.province });
   if (fig.rank != null) tiles.push({ key: "rank", label: "Rank", value: `#${whole(fig.rank)}`, sub: `of ${whole(fig.of)} in ${f.province}` });
-  if (fig.water > 0) tiles.push({ key: "water", label: "Water", value: formatNumber(fig.water), sub: waterUnit });
+  if (fig.water > 0) tiles.push({ key: "water", label: "Water", value: wholeOrDash(fig.water), sub: waterUnit });
 
   let showOnMap = null;
   if (onShowOnMap && f.lat != null && f.lon != null) {
@@ -87,7 +87,7 @@ export default function FacilityDetail({ data, unit, waterUnit, wide, loading, o
             <Fact name="Area" value={f.area} />
             <Fact name="Location" value={f.location} />
             <Fact name="Province" value={PROVINCE_NAMES[f.province] || f.province} />
-            <Fact name="Wells" value={formatNumber(f.wells)} />
+            <Fact name="Wells" value={wholeOrDash(f.wells)} />
             <Fact name="Since" value={monthLabel(fig.first)} />
           </dl>
         </aside>
@@ -127,11 +127,6 @@ function Previous({ operators, current, onOperator }) {
       </span>
     } />
   );
-}
-
-function formatNumber(v) {
-  if (v == null) return "—";
-  return whole(v);
 }
 
 const s = {

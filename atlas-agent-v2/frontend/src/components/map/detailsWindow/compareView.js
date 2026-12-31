@@ -7,7 +7,9 @@ import AlignedChart from "../../home/AlignedChart";
 import { FigureTable, PlaceLine, Legend as SideLegend, figureRows, alignedMeasures, alignedSides, alignedUnit, sideTitle, MEASURES } from "../../home/compareFigures";
 import { ui, styleIf } from "../../../styles/theme";
 import { num } from "../format";
-import { daysIn, statusLabel, NARROW, useSize, anyValue, List } from "./parts";
+import { statusLabel, NARROW, useSize, List } from "./parts";
+import { daysIn } from "../../../utils/rate";
+import { anyValue } from "../../../utils/rows";
 import { s } from "./styles";
 
 // Compare's window: the two operators' wells as the map shows them (/map/compare with details), side by side: each

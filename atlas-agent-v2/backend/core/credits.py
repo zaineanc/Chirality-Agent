@@ -78,9 +78,3 @@ def sources_of(export_key):
 def credit_line(export_key):
     """The export's credit lines joined in one line (the X-Atlas-Credit header)."""
     return " ".join(source["credit"] for source in sources_of(export_key))
-
-
-def outside_ok(export_key):
-    """True when every publisher in the export allows use outside Chirality (none does for AER / BCER data)."""
-    sources = sources_of(export_key)
-    return bool(sources) and all(source["outside"] for source in sources)

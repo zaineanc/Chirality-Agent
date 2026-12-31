@@ -238,13 +238,3 @@ def update_aer(keys=None):
                 result(key, outcome, load_record(key).get("rows"), time.time() - started)
             bar.advance()
     return failed
-
-
-def operator_rows(key, ba_codes):
-    """The dataset's stored rows for these BA codes (the columns the stored table has: one added to backend/db appears
-    after the next update)."""
-    table = DATASETS[key][3]
-    with get_engine().connect() as conn:
-        stored = _stored_columns(conn, table)
-        columns = [c for c in table.columns if c.name in stored]
-        return pd.read_sql(select(*columns).where(table.c.ba_code.in_(list(ba_codes))), conn)

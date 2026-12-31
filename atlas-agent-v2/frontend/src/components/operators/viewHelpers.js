@@ -1,3 +1,4 @@
+import { ChartArea, ChartColumnStacked, ChartLine } from "lucide-react";
 import { monthLabel } from "../charts/TimeSeriesChart";
 import { dealMarks } from "../../utils/deals";
 import { C } from "../../styles/theme";
@@ -41,6 +42,7 @@ export const rateSuffix = rate => {
 };
 // The chart kinds a view can offer (the chart panel's icons, DataPage): lines, lines over a soft fill, stacked areas
 export const KIND_LABELS = { line: "Line", area: "Area", stack: "Stack" };
+export const KIND_ICONS = { line: ChartLine, area: ChartArea, stack: ChartColumnStacked };
 export const LINE_KINDS = ["line", "area"];
 export const STACK_KINDS = ["line", "area", "stack"];
 // The kind picked (opts.chart) when this view offers it, else a line

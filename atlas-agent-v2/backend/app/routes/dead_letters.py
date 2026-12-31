@@ -38,14 +38,6 @@ def dead_letter_list(request: Request, origin: str | None = None, key: str | Non
     return found
 
 
-@router.get("/dead-letters/counts")
-def dead_letter_counts(request: Request):
-    """{source key or record id: open letters} the account may see."""
-    from ...db import dead_queue
-    _, visible = _filters(require_account(request))
-    return dead_queue.counts(visible)
-
-
 class Decision(BaseModel):
     status: str
     note: str = ""

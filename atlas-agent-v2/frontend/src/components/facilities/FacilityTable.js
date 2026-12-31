@@ -5,7 +5,7 @@ import OperatorLogo from "../common/OperatorLogo";
 import useWidth from "../../hooks/useWidth";
 import { C, R, tint } from "../../styles/theme";
 import PublicTag from "../common/PublicTag";
-import { whole, signedPct, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "../../utils/units";
+import { wholeOrDash, signedPct, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "../../utils/units";
 
 // The Facilities page's ranked table: the rows /industry/facilities sent (largest latest month first), sortable by any
 // figure (a header click: largest first, again to reverse, a third time back to the rank), a row opens the facility,
@@ -122,11 +122,11 @@ export default function FacilityTable({ rows, unit, height, onOpen, onOperator }
               <td style={s.tdSoft} title={r.area || ""}>{r.area || "—"}</td>
               <td style={s.tdSoft}>{r.province}</td>
               {kept.has("trend") && <td style={s.tdSpark}><Sparkline values={r.trend} width={60} height={18} zero={false} /></td>}
-              <td style={s.tdNum}>{formatNumber(r.latest)}</td>
+              <td style={s.tdNum}>{wholeOrDash(r.latest)}</td>
               {kept.has("mom") && <td style={s.tdNum}><Change pct={r.mom} /></td>}
               <td style={s.tdNum}><Change pct={r.yoy} /></td>
               <td style={s.tdNum}><ShareBar share={r.share} top={topShare} /></td>
-              <td style={s.tdNum}>{formatNumber(r.wells)}</td>
+              <td style={s.tdNum}>{wholeOrDash(r.wells)}</td>
             </tr>
           ))}
         </tbody>
@@ -166,11 +166,6 @@ function ShareBar({ share, top }) {
       <span style={s.barText}>{share.toFixed(2)}%</span>
     </span>
   );
-}
-
-function formatNumber(v) {
-  if (v == null) return "—";
-  return whole(v);
 }
 
 const cut = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { C } from "../../styles/theme";
+import { MONTHS } from "./TimeSeriesChart";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const short = m => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`;
 
 // A small trend line that can be read honestly next to others:

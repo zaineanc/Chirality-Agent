@@ -54,10 +54,6 @@ def aer_tables(content, source=None):
     return disclosures, _aer_chemicals(rows, water, source)
 
 
-def aer_disclosures(content):
-    return aer_tables(content)[0]
-
-
 def _aer_frame(content):
     """Every AER row with a licence, UWI and start date, as text."""
     parts = []
@@ -127,10 +123,6 @@ def _repeated_filings(rows, source=None):
     kept = dead.drop(source, rows, extra, "repeated_filing", "frac_chemicals",
                      "the job's every row is filed again on the same date: one copy kept")
     return kept.reset_index(drop=True)
-
-
-def bcer_disclosures(content):
-    return bcer_tables(content)[0]
 
 
 def _bcer_frame(content):

@@ -13,17 +13,17 @@ import ViewList from "../components/common/ViewList";
 import StatTiles, { FigureList } from "../components/charts/StatTiles";
 import RangeBrush from "../components/charts/RangeBrush";
 import { VIEWS, ITEM_VIEWS } from "../components/operators/views";
-import { KIND_LABELS } from "../components/operators/viewHelpers";
+import { KIND_ICONS, KIND_LABELS } from "../components/operators/viewHelpers";
 import { itemTiles } from "../components/operators/summaryView";
 import { areaTotals } from "../components/operators/areasView";
-import { PROVINCES } from "../constants/provinces";
+import { PROVINCES, provinceOrNull } from "../constants/provinces";
 import SearchBox from "../components/map/SearchBox";
 import { itemRows } from "../utils/itemRows";
 import { BBL_PER_M3, MCF_PER_E3M3, BOE_PER_E3M3, boeOf, perRate } from "../utils/units";
 import { getProduction, getBreakdowns, getFracs, getDrilling, getOutlook, getAcquisitions, getMapLayers, getMapDetail, downloadMonthly } from "../api/client";
 import { namedRows } from "../utils/rows";
 import { C, FONT_DISPLAY, R, ui, styleIf } from "../styles/theme";
-import { ChartArea, ChartColumnStacked, ChartLine, ChevronLeft, ChevronRight, MapPin, Maximize2, Pin, Minimize2, PanelLeftClose,
+import { ChartLine, ChevronLeft, ChevronRight, MapPin, Maximize2, Pin, Minimize2, PanelLeftClose,
          PanelLeftOpen, Table2, X } from "lucide-react";
 import Icon from "../components/common/Icon";
 import { FrameBand, ViewFrame, ViewsPanel } from "../components/layout/Frame";
@@ -61,12 +61,6 @@ const PHONE_CHART = 320;
 // Chart / Table, the stage's two ways to show a view
 const SHOW_AS = [[false, "Chart", ChartLine], [true, "Table", Table2]];
 // The chart kinds' icons in a chart panel's head (views.js KIND_LABELS)
-const KIND_ICONS = { line: ChartLine, area: ChartArea, stack: ChartColumnStacked };
-// The province as the backend takes it: null for all of them
-const provinceOrNull = province => {
-  if (province === "All") return null;
-  return province;
-};
 // A legend's line: dashed for the deal marks, else a solid bar in the series' colour
 function lineKeyStyle(x) {
   if (x.dashed) return { ...s.lineKey, background: "none", borderTop: `2px dashed ${x.color}`, height: 0 };

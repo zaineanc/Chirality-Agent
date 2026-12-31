@@ -6,7 +6,8 @@ import { DEAL_FACILITIES } from "../../../utils/deals";
 import { BOE_D } from "../../../utils/rate";
 import { ui } from "../../../styles/theme";
 import { num } from "../format";
-import { statusLabel, anyValue, onlyOne, Rows, List, PIPELINE_STATUS_NAME, Bars, Shares } from "./parts";
+import { anyValue } from "../../../utils/rows";
+import { statusLabel, onlyOne, Rows, List, PIPELINE_STATUS_NAME, Bars, Shares } from "./parts";
 import { s } from "./styles";
 
 // The More details window's content for a selection (POST /map/selection/details)

@@ -9,6 +9,15 @@ import pytest
 REAL_ZIP_JULY = os.environ.get("PETRINEX_SAMPLE_ZIP", "")
 
 
+def _stored(table, column, values, engine):
+    """The stored rows of `table` whose `column` is one of `values` (read back after an update; always the test's
+    own engine, never the real database)."""
+    import pandas as pd
+    from sqlalchemy import select
+    with engine.connect() as conn:
+        return pd.read_sql(select(table).where(table.c[column].in_(list(values))), conn)
+
+
 # ---------- volumetric (temp database, fake downloader) ----------
 
 def _count(engine, month=None):
@@ -28,14 +37,14 @@ def test_months_across_years():
 
 @pytest.mark.skipif(not os.path.exists(REAL_ZIP_JULY), reason="set PETRINEX_SAMPLE_ZIP to a Petrinex monthly zip")
 def test_summarize_real_file_and_reject_wrong_month():
-    from backend.pipeline.step1_sources.petrinex_volumes import _summarize
+    from backend.pipeline.step1_sources.petrinex_volumes import _operator_totals, _read
     data = open(REAL_ZIP_JULY, "rb").read()
-    summary = _summarize(data, "2026-07")
+    summary = _operator_totals(_read(data, "2026-07"))
     assert len(summary) > 10000 and set(summary.ProductionMonth) == {"2026-07"}
     with pytest.raises(ValueError, match="expected only 2026-06"):
-        _summarize(data, "2026-06")
+        _read(data, "2026-06")
     with pytest.raises(Exception):
-        _summarize(b"not a zip", "2026-07")
+        _read(b"not a zip", "2026-07")
 
 
 @pytest.mark.skipif(not os.path.exists(REAL_ZIP_JULY), reason="set PETRINEX_SAMPLE_ZIP to a Petrinex monthly zip")
@@ -66,9 +75,8 @@ def test_update_flow_new_unchanged_failed_unpublished(temp_volumetric, monkeypat
     assert V.update_volumetric(today) == ["2026-07"]
     assert V.load_manifest() == manifest and _count(engine) == manifest["2026-07"]["rows"]
 
-    names = V.operator_names()
-    cenovus = V.operator_volumes({"A5D4"}, {"PROD"})
-    assert names.get("A5D4", "").startswith("CENOVUS") and set(cenovus.activity_id) == {"PROD"}
+    cenovus = _stored(V.volumes, "operator_ba_id", {"A5D4"}, engine)
+    assert cenovus.operator_name.iloc[-1].startswith("CENOVUS") and "PROD" in set(cenovus.activity_id)
 
 
 def test_months_download_a_few_at_a_time_and_are_handled_in_order(monkeypatch):
@@ -181,7 +189,7 @@ def test_aer_update_flow(temp_aer, monkeypatch):
         aer.update_dataset(key)
     monkeypatch.setattr(aer, "fetch", lambda url, since=None: (_ for _ in ()).throw(RuntimeError("network down")))
     assert aer.update_aer([key]) == [key]
-    assert aer.load_record(key)["rows"] == 3 and len(aer.operator_rows(key, {"T001"})) == 2, "old snapshot kept"
+    assert aer.load_record(key)["rows"] == 3 and len(_stored(aer.DATASETS[key][3], "ba_code", {"T001"}, aer.get_engine())) == 2, "old snapshot kept"
     # a new address for the dataset: downloaded whatever the old file's date (no "not modified" from the old load)
     asked = []
     monkeypatch.setattr(aer, "fetch", lambda url, since=None: asked.append(since) or LICENCES)
@@ -283,8 +291,8 @@ def test_aer_table_with_new_columns_is_rebuilt_on_the_next_update(temp_aer, monk
         conn.execute(insert(aer.loads).values(source=key, unit="snapshot", rows=1, loaded_at="2026-10-16T13:00:00",
                                               fingerprint=hashlib.sha256(RELEASES_CSV).hexdigest()))
     assert aer.columns_changed(aer.incidents)
-    before = aer.operator_rows(key, {"T001"})
-    assert before.incident_number.tolist() == ["OLD1"] and "location" not in before, "reads the columns it has"
+    before = _stored(old, "ba_code", {"T001"}, aer.get_engine())
+    assert before.incident_number.tolist() == ["OLD1"]
 
     asked = []
     def fetch(url, since=None):  # AER: "not modified" to a conditional request
@@ -296,7 +304,7 @@ def test_aer_table_with_new_columns_is_rebuilt_on_the_next_update(temp_aer, monk
     monkeypatch.setattr(aer, "DATASETS", {key: aer.DATASETS[key][:5] + (1,)})
     assert aer.update_dataset(key) == "updated" and asked == [None], "same file, but loaded again for the new columns"
     assert not aer.columns_changed(aer.incidents)
-    after = aer.operator_rows(key, {"T001", "T002"}).set_index("incident_number")
+    after = _stored(aer.incidents, "ba_code", {"T001", "T002"}, aer.get_engine()).set_index("incident_number")
     assert sorted(after.index) == ["19940265", "20262640"], "the file's rows replaced the old ones; no licensee: skipped"
     assert after.loc["20262640", "location"] == "06-28-001-06W4"
     assert aer.update_dataset(key) == "unchanged" and asked[-1] is not None, "back to conditional requests"
@@ -398,7 +406,7 @@ def test_volumes_are_kept_per_province(temp_volumetric):
     V.save_month("2026-01", rows, "ab1")
     V.save_month("2026-01", rows.assign(OperatorBAID="10001", Volume=40.0), "sk1", province="SK")
     V.save_month("2026-01", rows.assign(Volume=120.0), "ab2")  # replacing Alberta's month leaves Saskatchewan's
-    got = V.operator_volumes({"T001", "10001"}).set_index("operator_ba_id")
+    got = _stored(V.volumes, "operator_ba_id", {"T001", "10001"}, engine).set_index("operator_ba_id")
     assert (got.loc["T001", "volume"], got.loc["T001", "province"]) == (120.0, "AB")
     assert (got.loc["10001", "volume"], got.loc["10001", "province"]) == (40.0, "SK")
     assert V.load_manifest()["2026-01"]["zip_sha256"] == "ab2" and V.load_manifest("SK")["2026-01"]["zip_sha256"] == "sk1"

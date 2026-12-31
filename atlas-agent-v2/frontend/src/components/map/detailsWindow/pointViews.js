@@ -6,7 +6,9 @@ import { drillingRows, completionRows, fluidRows, casingRows } from "../../../ut
 import WellChemicals from "../WellChemicals";
 import { ui } from "../../../styles/theme";
 import { num } from "../format";
-import { daysIn, statusLabel, anyValue, FilesSection, productionCharts, sum, peak, Rows, List } from "./parts";
+import { statusLabel, FilesSection, productionCharts, sum, peak, Rows, List } from "./parts";
+import { daysIn } from "../../../utils/rate";
+import { anyValue } from "../../../utils/rows";
 import { s } from "./styles";
 
 // The More details window's content for one well or one facility (from its /map/detail)

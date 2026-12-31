@@ -2,7 +2,8 @@ import React, { useCallback, useRef, useState } from "react";
 import Sparkline from "../charts/Sparkline";
 import TimeSeriesChart from "../charts/TimeSeriesChart";
 import { C, R, tint, styleIf } from "../../styles/theme";
-import { whole, signed, signedPct, pctChange, changeColor, changeGlyph, BLUE, ORANGE, AQUA } from "../../utils/units";
+import { whole, signed, signedPct, pctChange, changeColor, BLUE, ORANGE, AQUA } from "../../utils/units";
+import { ChangeText } from "../areas/RankedTable";
 
 // The Operators page's Areas view (BarrelTrace's area pages as the model, user 2026-12-04): every area the operator
 // produced from (Alberta field, Saskatchewan pool, else township-range; from facility volumes) ranked by its latest
@@ -187,15 +188,6 @@ function SortHead({ label, k, sort, onSort }) {
 }
 
 // A change in %, green or red, with its arrow; a dash when there is none
-function ChangeText({ pct }) {
-  if (pct == null) return <span style={s.none}>—</span>;
-  const color = changeColor(pct, true);
-  return (
-    <span style={{ ...s.change, ...(color && { color }) }}>
-      <span aria-hidden="true" style={s.glyph}>{changeGlyph(pct)}</span>{signedPct(pct)}
-    </span>
-  );
-}
 
 function Movers({ label, items }) {
   if (!items.length) return null;
@@ -286,9 +278,6 @@ const s = {
                 verticalAlign: "middle", overflow: "hidden" },
   shareBar: { display: "block", height: "100%", background: tint(C.subject, 75), borderRadius: 3 },
   shareText: { display: "inline-block", minWidth: 40, textAlign: "right", color: C.textSoft },
-  change: { fontWeight: 600 },
-  glyph: { fontSize: 10, marginRight: 3 },
-  none: { color: C.muted },
   movers: { display: "flex", flexDirection: "column", gap: 2, paddingTop: 4, flex: "none" },
   moversHead: { fontSize: 12.5, fontWeight: 600, color: C.text, padding: "2px 0 4px" },
   mover: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto 64px", gap: 10, alignItems: "baseline",

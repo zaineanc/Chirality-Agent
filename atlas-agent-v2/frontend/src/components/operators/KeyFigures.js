@@ -1,6 +1,6 @@
 import React from "react";
 import { C, FONT_DISPLAY, R, ui } from "../../styles/theme";
-import { whole, compact, signed, signedPct, changeColor, changeGlyph } from "../../utils/units";
+import { wholeOrDash, compact, signed, signedPct, changeColor, changeGlyph } from "../../utils/units";
 
 // A figure shortened (1.2M, 45.6k), or a dash: the cards' Avg column is narrow
 function compactOrDash(v) {
@@ -9,11 +9,6 @@ function compactOrDash(v) {
 }
 
 // A figure as a whole number, or a dash when there is none
-function wholeOrDash(v) {
-  if (v == null) return "—";
-  return whole(v);
-}
-
 // The key figures as cards, one per product, side by side (one per row on a phone): the last month shown (and its
 // line under it), then MoM, YoY and the range's average as three segments. `month` names the last month shown.
 export function KpiCards({ rows, month, phone }) {

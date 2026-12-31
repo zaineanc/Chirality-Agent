@@ -206,11 +206,6 @@ def _read(zip_bytes, month):
     return df
 
 
-def _summarize(zip_bytes, month):
-    """Total one month's volumes per operator × activity × product."""
-    return _operator_totals(_read(zip_bytes, month))
-
-
 def _operator_totals(df):
     return df.groupby(KEY_COLUMNS, as_index=False)["Volume"].sum()
 
@@ -377,21 +372,3 @@ def _handle_month(month, download, province, label, manifest, facility_months, b
         failed.append(month)
     finally:
         bar.advance()  # every month counts, whatever happened to it
-
-
-def operator_names():
-    """{BA code: the operator name it reported under most recently}."""
-    query = select(volumes.c.operator_ba_id, volumes.c.operator_name, volumes.c.production_month).distinct()
-    with get_engine().connect() as conn:
-        names = pd.read_sql(query, conn)
-    latest = names.sort_values("production_month").drop_duplicates("operator_ba_id", keep="last")
-    return dict(zip(latest["operator_ba_id"], latest["operator_name"]))
-
-
-def operator_volumes(ba_codes, activities=None):
-    """The stored totals for these BA codes (optionally only these activities), without loading the rest."""
-    query = select(volumes).where(volumes.c.operator_ba_id.in_(list(ba_codes)))
-    if activities:
-        query = query.where(volumes.c.activity_id.in_(list(activities)))
-    with get_engine().connect() as conn:
-        return pd.read_sql(query, conn)

@@ -3,12 +3,11 @@ import useAccount, { isAdmin } from "../../hooks/useAccount";
 import JobCard from "../run/JobCard";
 import ExportsCard from "../status/ExportsCard";
 import { C, FONT_DISPLAY, ui } from "../../styles/theme";
+import { monthLabel } from "../charts/TimeSeriesChart";
 import { Download, RefreshCw } from "lucide-react";
 import Icon from "../common/Icon";
 import InfoTip from "../common/InfoTip";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const monthName = ym => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 
 // Home's Data panel, floating over the map: the data's age and the dataset in one row, the admin's update, exports on
 // demand, the running or last update (condensed; its log on demand), and the data's credit line.
@@ -29,7 +28,7 @@ export default function StatusPanel({ status, statusError, running, job, onUpdat
   let dataDot = C.muted;
   if (status) {
     dataValue = "None";
-    if (through) dataValue = monthName(through);
+    if (through) dataValue = monthLabel(through);
     dataDot = C.good;
     if (warnings.length) dataDot = C.caution;
   }

@@ -8,7 +8,7 @@ import useTargetPage from "../hooks/useTargetPage";
 import { fileName } from "../components/tables/DataTable";
 import { namedRows } from "../utils/rows";
 import { monthLabel } from "../components/charts/TimeSeriesChart";
-import { whole, signedPct } from "../utils/units";
+import { whole, signedPct, rateFigure } from "../utils/units";
 import DealTimeline, { timelineMoves } from "../components/transfers/DealTimeline";
 import { downloadTransferAssets, downloadTransferWells, getAcquisitions, getProduction, getTransferAssets,
          getTransferWells } from "../api/client";
@@ -36,11 +36,6 @@ const KINDS = { "asset transfer": "Asset transfer", merger: "Merger", internal: 
 const pct = v => signedPct(v);
 const avg = v => whole(v);
 // a well's rate: one decimal under 10 (small wells), else whole
-const wellRate = v => {
-  if (Math.abs(v) < 10) return Number(v).toFixed(1);
-  return whole(v);
-};
-
 const col = (key, label, format, digits) => ({ key, label, value: r => r.get(key), format, digits });
 // a company column: its ticker after the name when listed
 const company = (key, label) => ({ ...col(key, label), tag: true });
@@ -58,8 +53,8 @@ const WELL_COLUMNS = [
   col("month", "Month", monthLabel), company("from_name", "Seller"), company("to_name", "Buyer"), col("province", "Prov."),
   col("licence_number", "Licence"), col("uwi", "UWI"), col("surface_location", "Surface location"),
   col("bh_location", "BH location"),
-  col("boe_d_before", `Before (${BOE_D})`, wellRate, 1), col("boe_d_after", `After (${BOE_D})`, wellRate, 1),
-  col("boe_d_latest", `Latest (${BOE_D})`, wellRate, 1),
+  col("boe_d_before", `Before (${BOE_D})`, rateFigure, 1), col("boe_d_after", `After (${BOE_D})`, rateFigure, 1),
+  col("boe_d_latest", `Latest (${BOE_D})`, rateFigure, 1),
   col("pipe_count", "Pipelines", whole, 0), col("licensee", "Licensee now"), col("side", "Now")];
 // one row per facility and move: what it is, where, how many of the move's wells report to it, who operates it today
 const FACILITY_COLUMNS = [

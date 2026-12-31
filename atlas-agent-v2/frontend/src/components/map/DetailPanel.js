@@ -10,6 +10,7 @@ import { briefRows } from "../../utils/wellFacts";
 import PublicTag from "../common/PublicTag";
 import { monthAtRate, rateUnit } from "../../utils/rate";
 import { num } from "./format";
+import { anyValue } from "../../utils/rows";
 
 // The right-hand panel for one clicked point: a well, a facility, a pipeline, an incident or a Crown land sale parcel
 // (GET /map/detail; a parcel's "Wells inside" selects its outline as an area, onSelectArea(rings)). Related points
@@ -86,7 +87,6 @@ function Links({ title, items, onOpen }) {
 }
 
 // a series with no volume in any month (all zero or blank) is left out
-export const anyValue = values => (values || []).some(v => v != null && Number(v) !== 0);
 
 function Trend({ title, months, values, unit, digits = 0 }) {
   if (!months?.length || !anyValue(values)) return null;

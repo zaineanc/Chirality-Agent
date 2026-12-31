@@ -26,6 +26,7 @@ from ...db import (ab_disposal_wells, aer_frac_disclosures, bc_codes, bc_water_p
 from ...db import volume_store as VS
 from ...db.volume_store import Range
 from . import map_data, water_wells
+from .water_wells import _number
 
 FIRST_YEAR = "2014"       # frac water filings are thin before
 WINDOW_YEARS = 3          # the operator and supplier tables: the last three years of filings
@@ -77,13 +78,6 @@ def _share(part, whole):
     if not whole:
         return None
     return round(part / whole, 4)
-
-
-def _number(value, digits=0):
-    """A number for JSON: None for a blank."""
-    if value is None or pd.isna(value):
-        return None
-    return round(float(value), digits)
 
 
 def _plain_name(name):

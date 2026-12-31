@@ -6,7 +6,7 @@ import StatTiles from "../../charts/StatTiles";
 import RangeBrush from "../../charts/RangeBrush";
 import { BLUE, AQUA, ORANGE, TOTAL, BBL_PER_M3, BOE_PER_E3M3, whole, compact } from "../../../utils/units";
 import { STATUS, PIPELINE_STATUS, markStyle } from "../../../constants/map";
-import { BOE_D } from "../../../utils/rate";
+import { BOE_D, daysIn } from "../../../utils/rate";
 import WellFiles, { useWellFiles } from "../WellFiles";
 import { C, ui, styleIf } from "../../../styles/theme";
 import { ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
@@ -15,7 +15,6 @@ import { num } from "../format";
 import { s } from "./styles";
 
 // The More details window's (MoreDetails.js) building blocks: the rate switch, the pages' layouts, charts, lists and bars
-export const daysIn = m => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
 // a month's total from its per-day average (a missing month stays missing)
 const monthTotal = (v, month) => {
   if (v == null) return null;
@@ -57,7 +56,6 @@ export function useSize() {
   return [setEl, size];
 }
 // a value there and not zero in any month (a chart or tile with nothing to show)
-export const anyValue = values => (values || []).some(v => v != null && Number(v) !== 0);
 // Overview: the tiles, then the first chart (its lines only) beside the facts; on a narrow screen the tiles only (the
 // chart has the Charts page, where it gets the room)
 export function Overview({ view, facts, narrow, rate, onRate }) {
