@@ -9,8 +9,9 @@ import { C, ui } from "../../styles/theme";
 // matches, picking one flies there and opens it.
 const WAIT = 220;  // ms after the last key before asking
 
+// target: target-list names, or operator: a company group's name (Snapshot), keeps one operator's wells and facilities
 // preset: { text, at } typed into the box with its matches open (the guided demo); null clears what it typed
-export default function SearchBox({ target, province, onChoose, preset }) {
+export default function SearchBox({ target, operator, province, onChoose, preset }) {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -28,13 +29,13 @@ export default function SearchBox({ target, province, onChoose, preset }) {
     const n = ++asked.current;
     setBusy(true);
     const timer = setTimeout(() => {
-      getMapSearch(q, target || null, province || null)
+      getMapSearch(q, target || null, province || null, operator || null)
         .then(found => { if (n === asked.current) setMatches(found); })
         .catch(() => { if (n === asked.current) setMatches([]); })
         .finally(() => { if (n === asked.current) setBusy(false); });
     }, WAIT);
     return () => clearTimeout(timer);
-  }, [q, target, province]);
+  }, [q, target, operator, province]);
 
   const choose = item => {
     setOpen(false);

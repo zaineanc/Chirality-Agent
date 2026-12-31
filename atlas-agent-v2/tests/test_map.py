@@ -207,6 +207,16 @@ def map_client(map_db, monkeypatch):
     return TestClient(server.app)
 
 
+def test_map_search_for_one_company_group(map_client, monkeypatch):
+    """operator = a company group's name (the Snapshot page's picker): only that group's wells and facilities."""
+    from backend.app.pages import incident_log
+    monkeypatch.setattr(incident_log, "_group_names", lambda conn: {"BC00010": "NORTHWIND", "T001": "ALBERTA CO"})
+    every = map_client.get("/map/search", params={"q": "well"}).json()
+    mine = map_client.get("/map/search", params={"q": "well", "operator": "NORTHWIND"}).json()
+    assert {f["id"] for f in mine} == {"00001", "00002"} and len(every) > len(mine)
+    assert map_client.get("/map/search", params={"q": "well", "operator": "NOBODY"}).json() == []
+
+
 def test_map_endpoints(map_client):
     layers = map_client.get("/map/layers", headers={"Accept-Encoding": "gzip"})
     assert layers.status_code == 200 and layers.headers.get("content-encoding") == "gzip"

@@ -52,7 +52,8 @@ export default function OperatorSelect({ targets, value, onChange, all = false, 
 const s = {
   control: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0, maxWidth: "100%" },
   row: { display: "flex", alignItems: "stretch", gap: 4, minWidth: 0 },
-  select: { ...ui.input, minWidth: 240, maxWidth: "100%", flex: "1 1 auto", padding: "6px 10px" },
+  // capped: a native select is as wide as its longest name (Snapshot's and Land Sales' lists hold long ones)
+  select: { ...ui.input, minWidth: 240, maxWidth: "min(100%, 420px)", flex: "1 1 auto", padding: "6px 10px" },
   selectInline: { padding: "3px 10px", fontSize: 13, width: 280, minWidth: 0 },  // not the longest name's width: fits a phone band
   step: {
     background: C.raised, color: C.textSoft, border: `1px solid ${C.line}`, borderRadius: 2, padding: "0 10px", fontFamily: "inherit",

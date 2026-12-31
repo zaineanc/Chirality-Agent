@@ -3,6 +3,7 @@ import { Filter } from "../components/layout/FilterBar";
 import { PROVINCES } from "../constants/provinces";
 import PageHeader from "../components/common/PageHeader";
 import InfoTip from "../components/common/InfoTip";
+import OperatorSelect from "../components/common/OperatorSelect";
 import { ViewFrame } from "../components/layout/Frame";
 import StatTiles from "../components/charts/StatTiles";
 import ColumnChart from "../components/charts/ColumnChart";
@@ -21,7 +22,7 @@ import { C, ui, styleIf } from "../styles/theme";
 
 // Land Sales: Crown P&NG land sales across Alberta, BC and Saskatchewan (GET /industry/land-sales): the last 12 months'
 // figures, the bonus (or hectares, or $/ha) sold per month, the buyers of the last 12 months and every sale since 2024
-// (the next ones first). A sale opens its parcels in the same frame (components/landsales/SaleDetail.js); a buyer opens
+// (the next ones first); the Operator picker (OperatorSelect, the buyers as filed) narrows it all to one buyer. A sale opens its parcels in the same frame (components/landsales/SaleDetail.js); a buyer opens
 // Home's land layer filtered to it. One screen on a wide window (App's fixed pages); a phone stacks and scrolls.
 const PHONE = "(max-width: 860px)";
 const MEASURES = [["bonus", "Bonus"], ["ha", "ha"], ["perha", "$/ha"]];
@@ -33,6 +34,7 @@ export default function LandSalesPage({ status, dataVersion, onShowOnMap }) {
   const wide = !phone;
   const [province, setProvince] = useRemembered("atlas.landSales.province", "All");
   const [measure, setMeasure] = useRemembered("atlas.landSales.measure", "bonus");
+  const [operator, setOperator] = useRemembered("atlas.landSales.operator", "");
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(null);  // the sale shown, else the page
@@ -42,21 +44,27 @@ export default function LandSalesPage({ status, dataVersion, onShowOnMap }) {
   let shownProvince = province;
   if (provinces && !provinces.includes(province)) shownProvince = "All";
   if (provinces && provinces.length === 1) shownProvince = provinces[0];
+  // the province's buyers (every sale since 2024); a remembered one that bought nothing there goes back to All
+  const [names, setNames] = useState(null);
+  let shownOperator = operator;
+  if (names && !names.includes(operator)) shownOperator = "";
 
   useEffect(() => {
     let live = true;
     setError(null);
     const params = {};
     if (shownProvince !== "All") params.province = shownProvince;
+    if (shownOperator) params.operator = shownOperator;
     getIndustryLandSales(params)
       .then(d => {
         if (!live) return;
         setData(d);
         setProvinces(d.provinces);
+        setNames(d.names);
       })
       .catch(e => { if (live) setError(e.message); });
     return () => { live = false; };
-  }, [shownProvince, dataVersion]);
+  }, [shownProvince, shownOperator, dataVersion]);
 
   if (!status) return <div style={ui.page}><div style={ui.muted}>Loading…</div></div>;
 
@@ -87,9 +95,13 @@ export default function LandSalesPage({ status, dataVersion, onShowOnMap }) {
       <PageHeader band title="Land Sales" sub={sub} actions={(
         <InfoTip label="About land sales">
           Crown P&amp;NG sales since 2024. SK by month (dispositions' issue dates). Figures: the 12 months to the latest
-          sale. Buyers are often land brokers; joint bids split by share.
+          sale. Buyers are often land brokers; joint bids split by share. Operator: the buyer as filed.
         </InfoTip>
       )}>
+        {!open && names && names.length > 0 && (
+          <OperatorSelect targets={names.map(name => ({ name }))} value={shownOperator} onChange={setOperator} all
+            labelClassName="filter-label" />
+        )}
         {!open && provinceOptions.length > 1 && (
           <Filter label="Province">
             <Chips label="Province" options={provinceOptions} value={shownProvince} onChange={setProvince} />

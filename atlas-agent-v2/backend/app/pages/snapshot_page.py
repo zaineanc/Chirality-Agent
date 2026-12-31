@@ -7,8 +7,9 @@ facility and month (pages/industry.py), for every province or one, as a daily or
 - A MoM / YoY needs its earlier month inside the data (else None).
 - Activity (pages/snapshot_activity.py, 2026-12-21): rising / declining, buyers / sellers, new wells, drilling,
   entrants / exits, flaring, incidents and rights over the chosen window (3, 6 or 12 months).
-- Filters: size (by the latest month's avg boe/d), kind (public / private: core/public_companies.py) and q (a name's
-  part) narrow the operator lists only; the figures and the production chart stay industry-wide (user's choice).
+- Filters: size (by the latest month's avg boe/d), kind (public / private: core/public_companies.py) and operator (a
+  company group's exact name, the page's picker) narrow the operator lists only; the figures and the production chart
+  stay industry-wide (user's choice). `names` = every operator in the lists the size and kind leave (the picker's).
 - Operators are company groups (industry.production().operator); `target` is the target list's name when any code of
   the group is on it (industry.targets_by_code()), so the page links only those to the Operators page.
 - Transfers: the Transfers page's moves (acquisitions), internal ones left out, from the last TRANSFER_MONTHS months,
@@ -303,17 +304,17 @@ LISTS = {"top": TOP_OPERATORS, "rising": A.TOP, "declining": A.TOP, "buyers": A.
          "new_wells": A.NEW_WELLS}
 
 
-def _narrowed(answer, size, kind, q):
-    """The answer with every operator list narrowed by size, kind and q, then cut to its length (LISTS); transfers
-    kept when either side matches. Figures, the chart and land sales untouched."""
+def _narrowed(answer, size, kind, operator):
+    """The answer with every operator list narrowed by size, kind and operator, then cut to its length (LISTS);
+    transfers kept when either side matches. Figures, the chart and land sales untouched. Adds `names`: the operators
+    the size and kind leave in any list (before the operator's narrowing), A-Z."""
     low, high = SIZES[size]
     public = set()
     if kind != "all":
         public = _public_names()
-    words = q.lower().split()
     sizes = answer["_size"]
 
-    def keep(name):
+    def fits(name):
         if not isinstance(name, str):
             return False
         if size != "all" and not low <= sizes.get(name, 0.0) < high:
@@ -322,13 +323,24 @@ def _narrowed(answer, size, kind, q):
             return False
         if kind == "private" and name in public:
             return False
-        return all(w in name.lower() for w in words)
+        return True
 
+    def keep(name):
+        if operator and name != operator:
+            return False
+        return fits(name)
+
+    names = set()
+    for key in LISTS:
+        names.update(row["operator"] for row in answer[key] if fits(row["operator"]))
+    for t in answer["transfers"]:
+        names.update(n for n in (t["buyer"], t["seller"]) if fits(n))
     out = {k: v for k, v in answer.items() if k != "_size"}
+    out["names"] = sorted(names)
     for key, length in LISTS.items():
         out[key] = [row for row in answer[key] if keep(row["operator"])][:length]
     moves = answer["transfers"]
-    if size != "all" or kind != "all" or words:
+    if size != "all" or kind != "all" or operator:
         moves = [t for t in moves if keep(t["buyer"]) or keep(t["seller"])]
     out["transfers"] = moves[:TRANSFERS_SHOWN]
     return out
@@ -336,13 +348,13 @@ def _narrowed(answer, size, kind, q):
 
 def _empty(province, rate, window):
     out = {"province": province, "rate": rate, "unit": RATES[rate], "window": window, "provinces": [], "latest": {},
-           "figures": [], "months": [], "series": [], "transfers": [], "land_sales": []}
+           "figures": [], "months": [], "series": [], "transfers": [], "land_sales": [], "names": []}
     for key in LISTS:
         out[key] = []
     return out
 
 
-def snapshot(province="All", rate="day", window=12, size="all", kind="all", q=""):
+def snapshot(province="All", rate="day", window=12, size="all", kind="all", operator=""):
     """The page's data (see the module's docstring). Raises ValueError for an unknown rate, window, size or kind and
     LookupError for a province without data."""
     if rate not in RATES:
@@ -372,4 +384,4 @@ def snapshot(province="All", rate="day", window=12, size="all", kind="all", q=""
     sales = _land_sales()
     if province != "All":
         sales = [s for s in sales if s["province"] == province]
-    return {**_narrowed(answer, size, kind, q or ""), "land_sales": sales}
+    return {**_narrowed(answer, size, kind, operator or ""), "land_sales": sales}

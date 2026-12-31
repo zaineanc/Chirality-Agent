@@ -7,11 +7,11 @@ router = APIRouter()
 
 
 @router.get("/industry/land-sales")
-def industry_land_sales(request: Request, province: str | None = None):
+def industry_land_sales(request: Request, province: str | None = None, operator: str | None = None):
     """Every sale since 2024 (offered first), the bonus and hectares sold per month, the last 12 months' figures and
-    buyers; one province when given; gzipped."""
+    buyers, every buyer's name; one province when given; one buyer's parcels when `operator` names one; gzipped."""
     from ..pages.land_sales_page import land_sales
-    return _json(request, land_sales(province or None))
+    return _json(request, land_sales(province or None, operator or None))
 
 
 @router.get("/industry/land-sale")

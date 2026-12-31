@@ -223,11 +223,15 @@ def test_buyers_and_sellers_in_the_window(synthetic):
 def test_filters_narrow_lists_not_totals(synthetic, monkeypatch):
     from backend.app.pages import snapshot_page
     whole = synthetic.snapshot("All", "month")
-    grown = synthetic.snapshot("All", "month", q="grow")
+    grown = synthetic.snapshot("All", "month", operator="GROWER")
     assert [t["operator"] for t in grown["top"]] == ["GROWER"]
+    assert "GROWER" in whole["names"] and whole["names"] == sorted(whole["names"]), "the picker's names, A-Z"
+    assert grown["names"] == whole["names"], "picking one keeps every name to pick from"
+    assert synthetic.snapshot("All", "month", operator="GROW")["top"] == [], "the exact name, not a part"
     assert grown["figures"] == whole["figures"] and grown["series"] == whole["series"], "totals stay industry-wide"
     assert [b["operator"] for b in grown["buyers"]] == ["GROWER"]
-    assert synthetic.snapshot("All", "month", size="large")["top"] == [], "every seeded operator is small"
+    large = synthetic.snapshot("All", "month", size="large")
+    assert large["top"] == [] and large["names"] == [], "every seeded operator is small: none to pick either"
     assert len(synthetic.snapshot("All", "month", size="small")["top"]) == len(whole["top"])
     monkeypatch.setattr(snapshot_page, "_public_names", lambda: {"SHRINKER"})
     assert [t["operator"] for t in synthetic.snapshot("All", "month", kind="public")["top"]] == ["SHRINKER"]
@@ -265,8 +269,8 @@ def test_transfers_narrowed_before_the_cut(synthetic, monkeypatch):
     from backend.app.pages import snapshot_page
     monkeypatch.setattr(snapshot_page, "TRANSFERS_SHOWN", 1)
     assert [m["facilities"] for m in synthetic.snapshot("All", "month")["transfers"]] == [40]
-    found = synthetic.snapshot("All", "month", q="x1")["transfers"]
-    assert [m["seller"] for m in found] == ["X1"], "a search finds an older move, not only those in the first cut"
+    found = synthetic.snapshot("All", "month", operator="X1")["transfers"]
+    assert [m["seller"] for m in found] == ["X1"], "an operator finds an older move, not only those in the first cut"
 
 
 def test_drilling_counts_wells_not_events_in_the_window():

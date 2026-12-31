@@ -164,6 +164,37 @@ def test_land_sales_page_sales_figures_and_buyers(tmp_path, monkeypatch):
     assert [m["province"] for m in page.land_sales("SK")["monthly"]] == ["SK"]
 
 
+def test_land_sales_page_for_one_buyer(tmp_path, monkeypatch):
+    """The Operator picker: the buyers to pick from (every sale since 2024, the province's), and the page narrowed to one
+    buyer, a joint bid counted at its share; offered sales (no buyer yet) left out."""
+    from fastapi.testclient import TestClient
+    from backend.app import server
+    page = _page_with(tmp_path, monkeypatch, [
+        ("AB", "A1", "2026-11-18", "Sold", 10.0, 1000.0, "A LTD. (60%); B LTD. (40%)"),
+        ("AB", "A2", "2026-11-18", "Sold", 20.0, 4000.0, "A LTD."),
+        ("AB", "A3", "2026-11-18", "No bid", 20.0, None, None),
+        ("AB", "A4", "2027-01-13", "Offered", 5.0, None, None),
+        ("SK", "S1", "2026-10-06", "Sold", 30.0, 3000.0, "B LTD."),
+        ("SK", "S0", "1999-05-01", "Sold", 99.0, 99.0, "OLD LTD.")])
+    assert page.land_sales()["names"] == ["A LTD.", "B LTD."], "nothing before 2024"
+    assert page.land_sales("SK")["names"] == ["B LTD."]
+
+    data = page.land_sales(buyer="B LTD.")
+    assert [(x["province"], x["key"], x["offered"]) for x in data["sales"]] == [
+        ("AB", "2026-11-18", False), ("SK", "2026-10", False)], "only the sales it bought in; no offered sale"
+    ab = data["sales"][0]
+    assert (ab["parcels"], ab["sold"], ab["no_bid"], ab["hectares"], ab["bonus"]) == (1, 1, 0, 4.0, 400), "its 40%"
+    f = data["figures"]
+    assert (f["parcels"], f["bonus"], f["hectares"], f["next"]) == (2, 3400, 34.0, None)
+    assert [b["name"] for b in data["buyers"]] == ["B LTD."]
+    assert data["names"] == ["A LTD.", "B LTD."], "the picker keeps every buyer"
+    assert page.land_sales(buyer="NOBODY")["sales"] == []
+
+    client = TestClient(server.app)
+    res = client.get("/industry/land-sales", params={"province": "AB", "operator": "A LTD."}).json()
+    assert res["figures"]["bonus"] == 4600 and res["names"] == ["A LTD.", "B LTD."]
+
+
 def test_land_sale_parcels_and_routes(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from backend.app import server

@@ -118,7 +118,8 @@ export const getMapView = ({ bbox, target, statuses, layers, province, formation
 // The wells and facilities the map's filters keep, one at a time (`index` wraps; none = the counts only)
 export const getMapStep = ({ index, target, statuses, layers, province, formation, field, rate, top, has, facility_statuses, signal }) =>
   request(`/map/step?${query({ index, target, statuses, layers, province, formation, field, rate, top, has, facility_statuses })}`, { signal });
-export const getMapSearch = (q, target, province) => track(null, call(`/map/search?${query({ q, target, province })}`));
+export const getMapSearch = (q, target, province, operator) =>
+  track(null, call(`/map/search?${query({ q, target, province, operator })}`));
 export const getMapPipelines = ({ target, bbox, limit, province, zoom, pipeline_statuses, signal }) =>
   request(`/map/pipelines?${query({ target, bbox, limit, province, zoom, pipeline_statuses })}`, { signal });
 export const getMapDetail = (kind, id) => request(`/map/detail?kind=${kind}&id=${encodeURIComponent(id)}`);

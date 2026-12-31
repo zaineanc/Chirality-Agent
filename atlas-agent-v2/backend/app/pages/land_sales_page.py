@@ -4,8 +4,9 @@ and buyers.
 A sale = a province's parcels with one sale date (Alberta, BC); Saskatchewan's dates are each disposition's issue date,
 spread over the days after a sale, so its sales are grouped by month. Sales from FIRST_DAY (Alberta's results start
 there; Saskatchewan's list goes back to 1993 but holds only the dispositions still in force, not every sale).
-land_sales(province): the figures (last 12 months up to the latest sale held), the bonus and hectares sold per month
-and province, every sale (offered ones first) and the buyers of the last 12 months. land_sale(province, key): one
+land_sales(province, buyer): the figures (last 12 months up to the latest sale held), the bonus and hectares sold per
+month and province, every sale (offered ones first), the buyers of the last 12 months and every buyer's name (the
+Operator picker); with a buyer, all of it for that buyer's parcels alone, a joint bid at its share. land_sale(province, key): one
 sale's parcels. Read once per load of the land sale sources (~14k rows, no outlines), then a few milliseconds a call."""
 import re
 import threading
@@ -125,15 +126,46 @@ def _buyers(sold):
     return out
 
 
-def land_sales(province=None):
-    """The page's data for one province, or every province when None (see the module's docstring)."""
+def _names(held):
+    """Every buyer of the sold parcels given, A-Z (a joint bid's partners each)."""
+    names = set()
+    for cell in held[held.status == "Sold"].buyer:
+        for name, _ in buyer_shares(cell):
+            names.add(name)
+    return sorted(names)
+
+
+def _bought_by(held, buyer):
+    """The sold parcels `buyer` has a share of, their hectares and bonus scaled to that share, filed as its alone."""
+    shares = []
+    for status, cell in zip(held.status, held.buyer):
+        share = 0.0
+        if status == "Sold":
+            share = sum(s for name, s in buyer_shares(cell) if name == buyer)
+        shares.append(share)
+    mine = held.assign(share=shares)
+    mine = mine[mine.share > 0].copy()
+    mine["hectares"] = mine.hectares * mine.share
+    mine["bonus"] = mine.bonus * mine.share
+    mine["buyer"] = buyer   # already its share: the buyers list and a sale's top buyer must not split it again
+    return mine
+
+
+def land_sales(province=None, buyer=None):
+    """The page's data for one province, or every province when None; one buyer's parcels when given (see the
+    module's docstring)."""
     frame = _rows()
     provinces = [p for p in PROVINCE_ORDER if (frame.province == p).any()]
     if province:
         frame = frame[frame.province == province]
     held = frame[(frame.status != "Offered") & (frame.sale_date >= FIRST_DAY)]
     offered = frame[frame.status == "Offered"]
-    out = {"provinces": provinces, "months": [], "monthly": [], "sales": [], "buyers": [], "figures": None}
+    names = _names(held)
+    if buyer:
+        held = _bought_by(held, buyer)
+        offered = offered.iloc[0:0]   # an offered parcel has no buyer yet
+    out = {"provinces": provinces, "names": names, "months": [], "monthly": [], "sales": [], "buyers": [],
+           "figures": None}
     if not len(held) and not len(offered):
         return out
 

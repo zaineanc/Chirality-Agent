@@ -4,7 +4,9 @@ import { Filter } from "../components/layout/FilterBar";
 import PageHeader from "../components/common/PageHeader";
 import InfoTip from "../components/common/InfoTip";
 import Icon from "../components/common/Icon";
-import SearchBox from "../components/common/SearchBox";
+import SearchBox from "../components/map/SearchBox";
+import OperatorSelect from "../components/common/OperatorSelect";
+import PublicTag from "../components/common/PublicTag";
 import { ViewFrame } from "../components/layout/Frame";
 import StatTiles from "../components/charts/StatTiles";
 import { monthLabel } from "../components/charts/TimeSeriesChart";
@@ -23,14 +25,14 @@ import { C, R, ui, styleIf } from "../styles/theme";
 
 // Snapshot: the whole industry at a glance and what moved in the last 3, 6 or 12 months (GET /industry/snapshot;
 // design docs/superpowers/specs/2026-12-21-compare-snapshot-public-design.md). Province and rate are asked of the
-// backend (each province uses its own latest month, which the page can't add up itself). Size, Type and the search box
-// narrow the operator lists only: the figures and the chart stay industry-wide. On a desktop the page fits the window:
-// the panels come in pages (GROUPS) that fill what the figures leave, and each panel's list scrolls inside.
+// backend (each province uses its own latest month, which the page can't add up itself). Size, Type and the operator
+// narrow the operator lists only: the figures and the chart stay industry-wide. Search = the Operators page's wells and
+// facilities search (the picked operator's, else every one's), a pick opening on the Map. On a desktop the page fits the
+// window: the panels come in pages (GROUPS) that fill what the figures leave, and each panel's list scrolls inside.
 
 const WINDOWS = [[3, "3-mo"], [6, "6-mo"], [12, "12-mo"]];
 const SIZES = [["all", "All"], ["large", "Large"], ["mid", "Mid"], ["small", "Small"]];
 const KINDS = [["all", "All"], ["public", "Public"], ["private", "Private"]];
-const SEARCH_WAIT_MS = 300;
 
 // Every panel, in the page's order, with its Panels menu name: the two at the top, then the activity lists
 const TOP_PANELS = [["chart", "Production"], ["top", "Top operators"]];
@@ -51,7 +53,7 @@ function oneOf(value, options, fallback) {
   return fallback;
 }
 
-export default function SnapshotPage({ status, dataVersion, onOperator }) {
+export default function SnapshotPage({ status, dataVersion, onOperator, onShowOnMap }) {
   const [province, setProvince] = useRemembered("atlas.snapshot.province", "All");
   const [rate, setRate] = useRemembered("atlas.snapshot.rate", "day");
   const [savedWindow, setWindow] = useRemembered("atlas.snap.window", 12);
@@ -59,8 +61,7 @@ export default function SnapshotPage({ status, dataVersion, onOperator }) {
   const [savedKind, setKind] = useRemembered("atlas.snap.kind", "all");
   const [savedHidden, setHidden] = useRemembered("atlas.snap.panels", []);
   const [savedGroup, setGroup] = useRemembered("atlas.snap.page", "overview");
-  const [text, setText] = useState("");
-  const [q, setQ] = useState("");
+  const [operator, setOperator] = useRemembered("atlas.snap.operator", "");
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -76,18 +77,18 @@ export default function SnapshotPage({ status, dataVersion, onOperator }) {
   if (hasListed) kind = oneOf(savedKind, KINDS, "all");
   let hidden = [];
   if (Array.isArray(savedHidden)) hidden = savedHidden;
-
-  // the search box asks the backend once typing pauses
-  useEffect(() => {
-    const timer = setTimeout(() => setQ(text.trim()), SEARCH_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [text]);
+  // a remembered operator no longer among the names (another province, size or type): All
+  const names = data?.names || [];
+  let shownOperator = operator;
+  if (data && !names.includes(operator)) shownOperator = "";
 
   useEffect(() => {
     if (!status) return undefined;
     let live = true;
     setLoading(true);
-    getSnapshot({ province, rate, window: months, size, kind, q })
+    const params = { province, rate, window: months, size, kind };
+    if (shownOperator) params.operator = shownOperator;
+    getSnapshot(params)
       .then(d => { if (live) { setData(d); setError(""); } })
       .catch(e => {
         if (!live) return;
@@ -97,7 +98,7 @@ export default function SnapshotPage({ status, dataVersion, onOperator }) {
       })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [status, dataVersion, province, rate, months, size, kind, q]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [status, dataVersion, province, rate, months, size, kind, shownOperator]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!status) return <div style={ui.page}><div style={ui.muted}>Loading…</div></div>;
 
@@ -141,6 +142,13 @@ export default function SnapshotPage({ status, dataVersion, onOperator }) {
     body = <Board data={data} keys={keys} tabs={tabs} wide={wide} dim={loading} onOperator={onOperator} />;
   }
 
+  // a well or facility from the search: shown and opened on the Map
+  const openPick = item => {
+    if (!onShowOnMap) return;
+    const pick = { kind: item.kind, id: item.id, lat: item.lat, lon: item.lon };
+    onShowOnMap({ targets: [], province: provinceOrNull(province), pick });
+  };
+
   const toggle = key => {
     if (hidden.includes(key)) setHidden(hidden.filter(k => k !== key));
     else setHidden([...hidden, key]);
@@ -162,13 +170,28 @@ export default function SnapshotPage({ status, dataVersion, onOperator }) {
             Narrows the lists, not the totals.</InfoTip>
         </Filter>
         {hasListed && <Filter label="Type"><Chips label="Type" options={KINDS} value={kind} onChange={setKind} /></Filter>}
+        {names.length > 0 && (
+          <OperatorSelect targets={names.map(name => ({ name }))} value={shownOperator} onChange={setOperator} all
+            labelClassName="filter-label" />
+        )}
+        {shownOperator && <PublicTag name={shownOperator} />}
         <Filter label="Search">
-          <SearchBox value={text} onChange={setText} placeholder="Operator" label="Find an operator" width={300} />
+          <div style={s.search}>
+            <SearchBox key={shownOperator} operator={shownOperator} province={provinceOrNull(province)} onChoose={openPick} />
+            <InfoTip label="How to search">Wells and fac. of the operator picked, else every one: 2+ characters of a name,
+              number, code or location. Opens on the Map.</InfoTip>
+          </div>
         </Filter>
       </PageHeader>
       {body}
     </ViewFrame>
   );
+}
+
+// "All" = every province (null), else the province's code
+function provinceOrNull(province) {
+  if (province === "All") return null;
+  return province;
 }
 
 // The panels with something to show (no data, no option), in the page's order: [[key, name]]
@@ -291,6 +314,7 @@ const s = {
   // a desktop: the window's height, the panels taking what the header and figures leave
   pageFit: { flex: 1, minHeight: 0 },
   tabs: { flex: "none" },
+  search: { display: "flex", alignItems: "center", gap: 6, width: 300, maxWidth: "100%" },
   menuWrap: { position: "relative", display: "inline-flex" },
   menu: { position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 40, padding: 8, display: "grid",
           gridTemplateColumns: "repeat(2, max-content)", gap: "2px 16px", background: C.surface,

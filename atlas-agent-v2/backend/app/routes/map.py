@@ -127,11 +127,24 @@ def map_view(request: Request, bbox: str, target: list[str] | None = Query(None)
                                formation or None, field or None, rate or None, top or None, _has(request, has), facility_statuses=_list(facility_statuses)))
 
 
+def _group_codes(name):
+    """The BA codes of the company group named `name` (the Snapshot page's operators); an empty set if none."""
+    from ..pages import map_data
+    from ..pages.incident_log import _group_names
+    with map_data.get_engine().connect() as conn:
+        groups = _group_names(conn)
+    return {code for code, group in groups.items() if group == name}
+
+
 @router.get("/map/search")
-def map_search(q: str, target: list[str] | None = Query(None), province: str | None = None):
-    """Wells and facilities matching a name, id, licence or location (at most 20)."""
+def map_search(q: str, target: list[str] | None = Query(None), province: str | None = None, operator: str | None = None):
+    """Wells and facilities matching a name, id, licence or location (at most 20); target (target-list names) or
+    operator (a company group's name) keeps one operator's."""
     from ..pages.map_data import search
-    return search(q, _map_codes(target), province=_province(province))
+    codes = _map_codes(target)
+    if operator:
+        codes = _group_codes(operator)
+    return search(q, codes, province=_province(province))
 
 
 def _table_args(target, statuses, province, formation, field, rate, top, bbox, facility_statuses=None, has=None):
