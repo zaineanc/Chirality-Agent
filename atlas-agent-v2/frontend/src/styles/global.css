@@ -383,8 +383,35 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       animation-timeline: view(); animation-range: entry 0% cover 40%; }
   }
 }
-/* the sign-in page's backdrop collage (AppBackdrop): on a phone only the two corner screenshots */
-@media (max-width: 640px) { .backdrop-shot-extra { display: none; } }
+/* The sign-in popup (components/landing/SignInDialog.js): the page blurs, the stills fly in one after another (--i)
+   from below with a tilt and then float, the card rises out of a blur; .signin-leaving plays it back quickly. Still
+   with reduced motion. On a phone only the laptop and the tablet show. */
+@keyframes signin-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes signin-shot-in { from { opacity: 0; transform: translateY(90px) rotate(-5deg) scale(0.92); }
+  to { opacity: 0.6; transform: none; } }
+@keyframes signin-float { from { translate: 0 0; } to { translate: 0 -10px; } }
+@keyframes signin-card-in { from { opacity: 0; transform: translateY(24px) scale(0.94); filter: blur(8px); }
+  to { opacity: 1; transform: none; filter: none; } }
+@keyframes signin-glow { from { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+.signin-glow { transform: translate(-50%, -50%); }
+.signin-shot { opacity: 0.6; }
+.signin-card.signin-card { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .signin-scrim { animation: signin-fade 260ms ease-out both; }
+  .signin-glow { animation: signin-glow 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .signin-shot { animation: signin-shot-in 640ms cubic-bezier(0.2, 0.7, 0.2, 1) both,
+    signin-float 5s ease-in-out infinite alternate;
+    animation-delay: calc(60ms + var(--i) * 70ms), calc(700ms + var(--i) * 400ms); }
+  .signin-card.signin-card { animation: signin-card-in 420ms cubic-bezier(0.2, 0.7, 0.2, 1) 120ms both; }
+  .signin-leaving .signin-scrim, .signin-leaving .signin-collage, .signin-leaving .signin-card.signin-card {
+    animation: signin-fade 220ms ease-in reverse both; }
+}
+@media (max-width: 640px) {
+  .signin-extra { display: none; }
+  .signin-shot.signin-laptop { width: 92% !important; left: -30% !important; top: -3% !important; }
+  .signin-shot.signin-tablet { width: 62% !important; right: -18% !important; bottom: -5% !important; }
+}
 
 /* the front page's one load sequence: the headline's words rise out of a blur one after another (.landing-word, --i =
    its place), then the line, the buttons and the tour come up in turn (.landing-in) */

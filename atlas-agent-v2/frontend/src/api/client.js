@@ -18,7 +18,7 @@ const LABELS = [
 ];
 const labelFor = path => LABELS.find(([prefix]) => path.startsWith(prefix))?.[1];
 
-// The signed-in test account (mock sign-in, pages/LoginPage.js): sent with every call; the backend limits a member's data
+// The signed-in test account (mock sign-in, components/landing/SignInDialog.js): sent with every call; the backend limits a member's data
 let accountId = null;
 export const setAccount = id => { accountId = id; };
 const withAccount = options => {

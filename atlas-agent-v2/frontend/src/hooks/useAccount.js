@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 
-// The signed-in test account (mock sign-in: pages/LoginPage.js, backend/app/routes/auth.py), shared with every page:
+// The signed-in test account (mock sign-in: components/landing/SignInDialog.js, backend/app/routes/auth.py), shared with every page:
 // { id, name, email, role: "admin" | "intermediary" | "reviewer" | "member", organization, operator }. Only the admin
 // updates the data; the admin, intermediaries and reviewers review shared files (backend/sharing/roles.py).
 export const AccountContext = createContext(null);

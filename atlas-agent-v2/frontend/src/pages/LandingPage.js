@@ -10,6 +10,7 @@ import { LandingBackdrop, ScrollProgress, useScrollMotion } from "../components/
 import Story from "../components/landing/Story";
 import Devices from "../components/landing/Devices";
 import Spotlight from "../components/landing/Spotlight";
+import SignInDialog from "../components/landing/SignInDialog";
 
 // The public front page, before signing in. Redesigned 2026-12-29 (user: "more modern", "avoid a boring grid style
 // design", "get creative with the animations and how the application scrolls") as one scrolled story instead of rows of
@@ -21,7 +22,8 @@ import Spotlight from "../components/landing/Spotlight";
 // motion). Stills: public/landing/<name>-<theme>.jpg (whole app windows from the database copy, light and dark). The
 // shared file in the footage is sample data on a real Canadian Natural well (the user's choice), said in one line under
 // the videos. Footer pages: About, Contact, Privacy, Terms are placeholders; Data sources lists the real credits.
-// "Sign in" opens the sign-in page (onSignIn), then the app's Map. Motion lives in global.css (.landing-*) and
+// "Sign in" opens the sign-in popup over the page (components/landing/SignInDialog.js); signing in (onSignIn) opens
+// the app's Map. Motion lives in global.css (.landing-*) and
 // components/landing/LandingMotion.js (scroll variables, backdrop, progress bar); with reduced motion everything stands
 // still and shows at once.
 const DISCLAIMER = "Demo footage. The shared file shown is sample data, not a file shared by Canadian Natural Resources.";
@@ -132,6 +134,8 @@ const scrollTo = id => document.getElementById(id)?.scrollIntoView({ behavior: s
 
 export default function LandingPage({ onSignIn }) {
   const { theme } = useTheme();
+  const [signingIn, setSigningIn] = useState(false);  // the sign-in popup is open
+  const openSignIn = () => setSigningIn(true);
   const [page, setPage] = useState(null);  // a footer page's key, or null for the front page
   const root = useRef(null);
   useScrollMotion(root);
@@ -148,8 +152,9 @@ export default function LandingPage({ onSignIn }) {
 
   let body;
   if (page) body = <FooterPage page={PAGES[page]} onBack={() => setPage(null)} />;
-  else body = <Front theme={theme} onSignIn={onSignIn} />;
+  else body = <Front theme={theme} onSignIn={openSignIn} />;
   return (
+    <>
     <div ref={root} style={s.page} className="landing-page">
       <LandingBackdrop />
       <header style={s.bar} className="nav-chrome">
@@ -158,7 +163,7 @@ export default function LandingPage({ onSignIn }) {
         </button>
         <span style={s.barEnd}>
           <ThemeToggle />
-          <button type="button" style={{ ...ui.button, ...ui.buttonSecondary, ...s.barButton }} onClick={onSignIn}>
+          <button type="button" style={{ ...ui.button, ...ui.buttonSecondary, ...s.barButton }} onClick={openSignIn}>
             Sign in
           </button>
         </span>
@@ -167,6 +172,8 @@ export default function LandingPage({ onSignIn }) {
       {body}
       <Footer onGo={go} />
     </div>
+    {signingIn && <SignInDialog theme={theme} onSignIn={onSignIn} onClose={() => setSigningIn(false)} />}
+    </>
   );
 }
 
@@ -201,7 +208,7 @@ function Front({ theme, onSignIn }) {
       <div style={s.heroVideo} className="landing-in landing-in-4">
         <div className="landing-tilt">
           <DemoVideo name="tour" title="Atlas"
-            label="Recording: a tour of Atlas from the map through Operators, Snapshot, Areas, Benchmarks and Shared" />
+            label="Recording: a tour of Atlas from the map through Operators, Snapshot, Water, Land Sales, Benchmarks and Shared" />
         </div>
         <p style={s.disclaimer}>{DISCLAIMER}</p>
       </div>

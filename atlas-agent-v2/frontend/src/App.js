@@ -38,7 +38,6 @@ import DemoTour from "./demo/DemoTour";
 import { STEPS, DEMO_LICENCE } from "./demo/steps";
 import { PAGES } from "./constants/pages";
 import { getAccounts, getBcBenchmark, prepareDemo, setAccount } from "./api/client";
-import LoginPage from "./pages/LoginPage";
 import LandingPage from "./pages/LandingPage";
 import { AccountContext } from "./hooks/useAccount";
 import { ThemeContext, useThemeState } from "./hooks/useTheme";
@@ -61,7 +60,7 @@ const UPDATE_KINDS = ["update"];
 
 // Page layout: the top navigation bar, the current page and the footer. The backend status and the running or last job
 // (a data update) live here, so every page shares them.
-// The public front page first (pages/LandingPage.js), its Sign in opens the mock sign-in (pages/LoginPage.js), and a
+// The public front page first (pages/LandingPage.js), its Sign in opens the mock sign-in as a popup over it, and a
 // signed-in account lands on Home (the map). Nothing else loads until an account is picked; not kept across page loads
 // The guided demo runs as a member account (`demoAs`): the whole app acts as it until the demo ends.
 export default function App() {
@@ -72,7 +71,6 @@ export default function App() {
 function Gate() {
   const [account, setAccountState] = useState(null);
   const [demoAs, setDemoAs] = useState(null);
-  const [signingIn, setSigningIn] = useState(false);  // past the front page, on the sign-in page
   // a shared Compare link (#/compare?op=...) opened before signing in still opens after it; anything else lands on Home
   const [arrivedAt] = useState(() => window.location.hash);
   const signIn = a => {
@@ -83,11 +81,10 @@ function Gate() {
     window.location.hash = next;
   };
   const signOut = () => {
-    setAccount(null); setDemoAs(null); setAccountState(null); setSigningIn(false); window.location.hash = "#/";
+    setAccount(null); setDemoAs(null); setAccountState(null); window.location.hash = "#/";
   };
   const actAs = a => { setAccount((a || account).id); setDemoAs(a); };
-  if (!account && !signingIn) return <LandingPage onSignIn={() => setSigningIn(true)} />;
-  if (!account) return <LoginPage onSignIn={signIn} onBack={() => setSigningIn(false)} />;
+  if (!account) return <LandingPage onSignIn={signIn} />;
   const current = demoAs || account;
   return (
     <AccountContext.Provider value={current}>
