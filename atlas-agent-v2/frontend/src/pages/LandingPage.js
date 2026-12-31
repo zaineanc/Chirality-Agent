@@ -24,7 +24,6 @@ import Story from "../components/landing/Story";
 // still and shows at once.
 const DISCLAIMER = "Demo footage. The shared file shown is sample data, not a file shared by Canadian Natural Resources.";
 const HEADLINE = ["Western", "Canada's", "oil", "and", "gas", "data."];
-const HEADLINE_SOFT = ["Sorted", "by", "operator."];
 const SOURCES = ["Petrinex", "Alberta Energy Regulator", "BC Energy Regulator", "Government of Saskatchewan",
                  "Crown land sales", "Government of Canada"];
 // the story's steps, one per page of Atlas, in the order the window shows them
@@ -167,7 +166,6 @@ function Front({ theme, onSignIn }) {
       <section style={s.hero} className="landing-hero-fade" aria-labelledby="landing-title">
         <h1 id="landing-title" style={s.title}>
           <span style={s.titleLine}><Words words={HEADLINE} from={0} /></span>
-          <span style={{ ...s.titleLine, ...s.titleSoft }}><Words words={HEADLINE_SOFT} from={HEADLINE.length} /></span>
         </h1>
         <p style={s.lead} className="landing-in landing-in-2">
           Production, wells, transfers and land sales from Petrinex, the AER, the BCER and Saskatchewan, matched to the
@@ -309,7 +307,6 @@ const s = {
   title: { margin: 0, fontFamily: FONT_DISPLAY, fontWeight: 700, color: C.text, fontSize: "clamp(36px, 6.4vw, 76px)",
            lineHeight: 1.02, letterSpacing: "-0.035em", display: "flex", flexDirection: "column" },
   titleLine: { display: "block", textWrap: "balance" },
-  titleSoft: { color: C.muted },
   lead: { margin: 0, fontSize: 18, lineHeight: 1.55, color: C.textSoft, maxWidth: 620 },
   heroActions: { display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 12, marginTop: 6 },
   cta: { padding: "11px 24px", fontSize: 15 },
