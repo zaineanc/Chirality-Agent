@@ -131,3 +131,20 @@ def test_a_key_can_have_a_larger_daily_allowance(client, keys):
     key = keys.add("Pipeline", daily=2)
     codes = [client.get("/api/v1/exports/wells", headers=_auth(key)).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
+
+def test_target_list_never_served_even_if_credited(client, keys, monkeypatch):
+    """The target list is kept out by NOT_SERVED itself, not only by having no credits."""
+    from backend.core import credits
+    assert credits.NOT_SERVED <= {"targets_monthly", "target_operators", "target_companies"}
+    monkeypatch.setitem(credits.EXPORT_SOURCES, "target_companies", ["petrinex"])
+    key = keys.add("Script")
+    assert "target_companies" not in client.get("/api/v1/exports", headers=_auth(key)).json()["exports"]
+    assert client.get("/api/v1/exports/target_companies", headers=_auth(key)).status_code == 404
+
+
+def test_refused_tries_dont_use_up_the_allowance(keys):
+    """Only downloads that went through count: a key given a larger allowance later the same day can still use it."""
+    entry = {"name": "Script", "daily": 1}
+    assert keys.take_download(entry, "wells", "csv")
+    assert not keys.take_download(entry, "wells", "csv") and not keys.take_download(entry, "wells", "csv")
+    assert keys.take_download({**entry, "daily": 2}, "wells", "csv"), "1 download so far, 2 allowed"

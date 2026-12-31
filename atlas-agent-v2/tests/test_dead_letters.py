@@ -116,3 +116,21 @@ def test_a_failed_load_adds_a_load_letter_and_keeps_the_row_letters(temp_pipelin
     good.rules_version = 3
     runner.run_source(good)
     assert [r["kind"] for r in Q.listing(lambda r: True)["rows"]] == ["row"], "a good load clears the load letter"
+
+
+def test_drop_and_blank_change_the_frame_and_report_each_row():
+    """drop removes the rows, blank empties the column there; the input frame is untouched and each row is reported."""
+    from backend.pipeline.common import dead
+
+    class Source:
+        key = "fake"
+    source = Source()
+    frame = pd.DataFrame({"name": ["a", "b", "c"], "value": [1.0, -5.0, 500.0]})
+    kept = dead.drop(source, frame, frame["value"] < 0, "value below zero", "fake_table")
+    assert kept.name.tolist() == ["a", "c"] and len(frame) == 3, "the input frame stays whole"
+    blanked = dead.blank(source, kept, kept["value"] > 100, "value", "value over 100", "fake_table")
+    assert blanked.value.iloc[0] == 1.0 and pd.isna(blanked.value.iloc[1]), "only the flagged value is emptied"
+    assert kept.value.tolist() == [1.0, 500.0], "blank works on a copy"
+    assert [(d["check_name"], d["kind"]) for d in source.dead] == [("value below zero", "row"),
+                                                                   ("value over 100", "field")]
+
