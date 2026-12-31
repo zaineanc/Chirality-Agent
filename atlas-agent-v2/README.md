@@ -48,6 +48,32 @@ with a light theme (sun / moon in the top bar). Pages sit in a left sidebar that
 | Foot | **Exports** | Monthly, yearly, registers, linked (every completed well's public data on province + licence), completions, land; each file with a description of every column; the large ones also as Parquet |
 | | **About the data** | Every source, its licence, freshness and update history |
 
+### API (internal)
+
+The exports are also served to scripts at `/api/v1`, with a key. Keys are for Chirality staff only for now: AER, BCER
+and BC land sale data are internal use until they agree.
+
+```
+PYTHONPATH=. python -m backend.app.api_keys add "Jane Doe" --until 2027-06-30   # prints the key once (--daily N)
+PYTHONPATH=. python -m backend.app.api_keys list                               # names, hints and end dates
+PYTHONPATH=. python -m backend.app.api_keys revoke "Jane Doe"
+PYTHONPATH=. python -m backend.app.api_keys usage                              # the last 30 days of downloads
+```
+
+| Call | Returns |
+|---|---|
+| `GET /api/v1/exports` | Every export built at the last update: rows, size, columns described, its sources and credit |
+| `GET /api/v1/exports/{key}` | One export as CSV (`?format=parquet` for the large ones); the credit in `X-Atlas-Credit` |
+| `GET /api/v1/licences` | Every source's credit line and terms |
+
+Send the key as `Authorization: Bearer <key>`; `curl --compressed` saves plain CSV. Keys are kept hashed in
+`data/api_keys.json` (never commit or share it). A key works through its end date. Each key may download each export
+once a day (`--daily N` allows more): a second try gets 429 with `Retry-After` until midnight; listing and licences don't
+count. Every download, refused ones too, is logged in `data/api_usage.jsonl`. Use the API over HTTPS or Tailscale
+only: a key sent over plain HTTP can be read on the way. Whoever passes a file on keeps its
+credit line with it. The target-list exports are never served. The interactive reference is at `/docs` on a running
+server.
+
 Operator logos (internal use; they are the companies' trademarks) are fetched by hand, not by the update:
 `python -m backend.app.pages.logos` (add `--force` to fetch again). Names without a logo show initials.
 

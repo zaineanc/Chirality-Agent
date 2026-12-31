@@ -9,8 +9,9 @@ receive requests and answer; the work behind each page is in `pages/`, so it can
 |---|---|
 | `server.py` | The FastAPI app: includes every route file, serves `frontend/build`. |
 | `launcher.py` | Starts the server for menu 1 / 2 (building the frontend first when it is stale). |
+| `api_keys.py` | The API's keys (`data/api_keys.json`, hashed, each with an end date) and their command line: `add`, `list`, `revoke`. |
 | `jobs.py` | Runs the menu's actions (Update data) from the web panel in a background thread, one at a time, holding the run lock. |
-| `routes/` | One file per page or feature: `operators`, `incidents`, `transfers`, `benchmarks`, `snapshot`, `areas`, `facilities`, `land_sales`, `compare`, `well_rankings`, `water`, `tables`, `sharing`, `map`, plus `status`, `actions`, `exports`, `auth` (the mock sign-in), `companies`, `logos`, `dead_letters`, `wells` (prototype). `common.py` holds shared helpers (gzipped JSON, a target's company group). |
+| `routes/` | One file per page or feature: `operators`, `incidents`, `transfers`, `benchmarks`, `snapshot`, `areas`, `facilities`, `land_sales`, `compare`, `well_rankings`, `water`, `tables`, `sharing`, `map`, plus `status`, `actions`, `exports`, `api` (`/api/v1`: the exports with a key and their credit, `core/credits.py`), `auth` (the mock sign-in), `companies`, `logos`, `dead_letters`, `wells` (prototype). `common.py` holds shared helpers (gzipped JSON, a target's company group). |
 | `pages/` | The computation behind each page. The map is `map_data.py` (cache, filters, layers, view, search) plus `map_well_facts`, `map_table`, `map_selection`, `map_compare`, `map_pipelines`, `map_details`. `industry.py` (every operator's production by facility) feeds Snapshot, Areas and Facilities. |
 
 ## Maintenance

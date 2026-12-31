@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from ..core.config import PROJECT_ROOT
-from .routes import actions, auth, exports, map, sharing, status, wells
+from .routes import actions, api, auth, exports, map, sharing, status, wells
 from .routes import (areas, benchmarks, companies, compare, dead_letters, facilities, incidents, land_sales,
                      logos, operators, snapshot, tables, transfers, water, well_rankings)
 
@@ -14,8 +14,9 @@ from .routes import (areas, benchmarks, companies, compare, dead_letters, facili
 # and the exports.
 # This file makes the app (startup, error answers, CORS) and serves the built pages; the endpoints are in routes/, one
 # file per app page (operators, incidents, transfers, benchmarks, snapshot, areas, facilities, land_sales, compare,
-# well_rankings, water, sharing) plus status.py (warm-up, /status, /updates), actions.py (/jobs), exports.py (downloads) and
-# map.py (/map/...). The computations behind the pages are in pages/ (the map's in map_data.py and its map_*.py parts).
+# well_rankings, water, sharing) plus status.py (warm-up, /status, /updates), actions.py (/jobs), exports.py (downloads),
+# api.py (/api/v1: the exports with a key) and map.py (/map/...). The computations behind the pages are in pages/
+# (the map's in map_data.py and its map_*.py parts).
 
 
 @asynccontextmanager
@@ -73,13 +74,13 @@ app.add_middleware(
     allow_origins=cors_origins(os.getenv("ATLAS_CORS_ORIGINS")),
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Content-Disposition"],  # the monthly export's file name
+    expose_headers=["Content-Disposition", "X-Atlas-Credit"],  # an export's file name; the API's credit
 )
 
 # one route file per app page, plus the shared ones (status, actions, exports, map, wells, auth, sharing, logos, ...)
 for routes in (status, actions, exports, map, wells, auth, sharing, operators, incidents, transfers, benchmarks, snapshot,
                areas, facilities, land_sales, logos, well_rankings, dead_letters, companies, compare, water,
-               tables):
+               tables, api):
     app.include_router(routes.router)
 
 
