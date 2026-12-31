@@ -79,10 +79,23 @@ def confirm(choice, ask=None):
 
 
 def main():
-    print(menu_text())
-    choice = choose()
-    if choice is None or not confirm(choice):
-        return
+    """The menu, shown again after each option (run or cancelled) until q, Ctrl+C at the prompt, or the end of piped
+    input (`printf '3\\ny\\n' | python main.py` runs once, then quits)."""
+    while True:
+        print(menu_text())
+        try:
+            choice = choose()
+        except KeyboardInterrupt:
+            choice = None
+        if choice is None:
+            return
+        if confirm(choice):
+            act(choice)
+
+
+def act(choice):
+    """Run one confirmed option: the data-changing ones under the shared run lock, the ones in RUN_LABELS with their
+    failures summarized at the end."""
     lock = None
     if choice in LOCKED:
         from backend.core.run_lock import RunLock, Busy

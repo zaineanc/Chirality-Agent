@@ -47,10 +47,10 @@ export function styleIf(base, when, extra) {
 
 // Inter for everything, titles and figures included (one family; the panel dashboard look, user 2026-12-04), bundled in
 // index.js (no font is fetched from the internet). FONT_DISPLAY stays a name so titles can differ later. The landing
-// page's wordmark keeps Barlow Semi Condensed (BRAND_FONT).
+// ATLAS wordmark is Syncopate Bold (BRAND_FONT, 2026-12-31).
 export const FONT = "'Inter Variable', 'Inter', 'Segoe UI', sans-serif";
 export const FONT_DISPLAY = FONT;
-export const BRAND_FONT = "'Barlow Semi Condensed', 'Arial Narrow', sans-serif";
+export const BRAND_FONT = "'Syncopate', 'Segoe UI', sans-serif";
 
 // Corners by what a thing is: panels and what floats 10, controls and chips 6 (the panel dashboard look, 2026-12-04)
 export const R = { float: 10, panel: 10, control: 6, chip: 6 };

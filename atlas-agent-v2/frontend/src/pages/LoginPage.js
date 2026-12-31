@@ -31,7 +31,7 @@ export default function LoginPage({ onSignIn, onBack = null }) {
       {onBack && <button type="button" style={s.back} onClick={onBack}><Icon as={ChevronLeft} />Atlas</button>}
       <div style={s.toggle}><ThemeToggle /></div>
       <div style={s.card}>
-        <div style={s.brand}><Logo size={30} fontSize={32} byline /></div>
+        <div style={s.brand}><Logo fontSize={32} byline /></div>
         <form onSubmit={submit} style={s.form}>
           <label style={s.field} htmlFor="login-email"><span style={ui.label}>Email</span>
             <input id="login-email" type="email" autoComplete="username" value={email} style={s.input}

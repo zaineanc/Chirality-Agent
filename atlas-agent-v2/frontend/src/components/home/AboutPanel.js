@@ -14,7 +14,7 @@ const PARTS = [
 export default function AboutPanel() {
   return (
     <div style={s.stack}>
-      <Logo size={22} fontSize={18} byline />
+      <Logo fontSize={18} byline />
       <p style={s.lead}>
         A research and benchmarking tool for oil and gas operators, and a platform for sharing their data.
       </p>

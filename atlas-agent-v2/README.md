@@ -9,7 +9,7 @@ queries. (The LLM operator report and the FAISS vector search were removed on 20
 
 Each choice says what it will do and asks `Continue? [y/n]` (pipe it: `printf '9\ny\n' | python main.py`). Actions that
 change data take a shared lock (`data/atlas.lock`): one at a time across the terminal and the app. Numbered 1-10 in four groups (App, Data, Export
-database, Database); `q` quits.
+database, Database). After each choice (run or cancelled) the menu comes back; `q` quits (piped input quits at its end).
 
 | # | Does |
 |---|---|

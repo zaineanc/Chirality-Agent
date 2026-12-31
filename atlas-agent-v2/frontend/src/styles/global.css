@@ -98,6 +98,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .side-bar-link { transition: background-color 120ms ease, color 120ms ease; }
 .side-bar-link:not([aria-current]):hover { background-color: var(--hover) !important; color: var(--ink) !important; }
 .topnav-search:hover { border-color: var(--line-control) !important; color: var(--ink-soft) !important; }
+/* On a phone the top bar's search is its icon alone (a cut-off "S…" otherwise) */
+@media (max-width: 640px) { .topnav-search-text { display: none; } }
 /* The Data overview's phone layout (DataPage PHONE): the view header is the title and Chart / Table, then the view's
    picks on their own full rows, each row of chips scrolling sideways */
 @media (max-width: 860px) {

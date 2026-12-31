@@ -136,7 +136,7 @@ export default function LandingPage({ onSignIn }) {
       <LandingBackdrop />
       <header style={s.bar} className="nav-chrome">
         <button type="button" style={s.home} onClick={() => setPage(null)} aria-label="Atlas, front page">
-          <Logo size={22} fontSize={22} byline="logo" />
+          <Logo fontSize={22} byline="logo" />
         </button>
         <span style={s.barEnd}>
           <ThemeToggle />

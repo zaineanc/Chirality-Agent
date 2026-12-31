@@ -730,7 +730,7 @@ def test_menu_records_a_stopped_export(monkeypatch, capsys):
 
     def stopped(*args, **kwargs):
         raise alerts.AtlasError("E701", "No data has been ingested yet")
-    replies = iter(["5", "y"])  # the option, then yes to "Continue?"
+    replies = iter(["5", "y", "q"])  # the option, yes to "Continue?", then quit at the menu
     monkeypatch.setattr("builtins.input", lambda prompt="": next(replies))
     monkeypatch.setattr(operator_summary, "export_csv", stopped)
     monkeypatch.setattr(alerts, "finish_run", lambda label, ask=None: asked.append((label, [f.code for f in alerts.failures()])))
@@ -791,13 +791,32 @@ def test_menu_options_ask_to_confirm(monkeypatch, capsys):
 
     ran = []
     monkeypatch.setattr(main, "run", lambda choice: ran.append(choice))
-    replies = iter(["3", "n"])
+    replies = iter(["3", "n", "q"])
     monkeypatch.setattr("builtins.input", lambda _="": next(replies))
     main.main()
     assert ran == [], "cancelled: the option never runs"
-    replies = iter(["6", "y"])
+    replies = iter(["6", "y", "q"])
     main.main()
     assert ran == ["6"]
+
+
+def test_menu_returns_after_each_option_until_quit(monkeypatch, capsys):
+    import main
+    ran = []
+    monkeypatch.setattr(main, "run", lambda choice: ran.append(choice))
+    replies = iter(["9", "y", "3", "n", "8", "y", "q"])
+    monkeypatch.setattr("builtins.input", lambda _="": next(replies))
+    main.main()
+    assert ran == ["9", "8"], "back to the menu after a run and after a cancel"
+    assert capsys.readouterr().out.count("Atlas by Chirality") == 4, "the menu again after each option"
+
+    def eof(_=""):
+        raise EOFError
+    ran.clear()
+    replies = iter(["9", "y"])
+    monkeypatch.setattr("builtins.input", lambda _="": next(replies, None) or eof())
+    main.main()
+    assert ran == ["9"], "piped input (printf '9\\ny\\n' | python main.py) runs once, then quits at the end of input"
 
 
 # ---------- Shared run lock: one action at a time across the terminal and the web panel ----------
@@ -837,11 +856,11 @@ def test_menu_and_web_jobs_wait_for_the_run_lock(monkeypatch, capsys):
     ran = []
     monkeypatch.setattr(main, "run", lambda choice: ran.append(choice))
     with RunLock("update", "web panel"):
-        replies = iter(["3", "y"])
+        replies = iter(["3", "y", "q"])
         monkeypatch.setattr("builtins.input", lambda _="": next(replies))
         main.main()
         assert ran == [] and "Another Atlas action is running (update from the web panel" in capsys.readouterr().out
-        replies = iter(["9", "y"])
+        replies = iter(["9", "y", "q"])
         main.main()
         assert ran == ["9"], "read-only options don't need the lock"
         with pytest.raises(RuntimeError, match="Another Atlas action is running"):

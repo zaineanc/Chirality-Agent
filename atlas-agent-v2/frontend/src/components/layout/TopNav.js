@@ -41,12 +41,12 @@ export default function TopNav({ overMap = false, bell = null, account = null, o
         {onMenu && (
           <button type="button" style={s.iconBtn} onClick={onMenu} aria-label="Pages"><Icon as={Menu} size={18} /></button>
         )}
-        {onMenu && <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo size={20} fontSize={20} byline="logo" /></a>}
+        {onMenu && <a href="#/" style={s.brand} aria-label="Atlas, Home"><Logo fontSize={20} byline="logo" /></a>}
       </div>
 
       <button type="button" className="topnav-search" style={s.search} onClick={onSearch} aria-label="Search (Ctrl K)">
         <Icon as={Search} size={15} />
-        <span style={s.searchText}>Search operators and pages</span>
+        <span className="topnav-search-text" style={s.searchText}>Search operators and pages</span>
         <kbd style={s.kbd} className="topnav-kbd">Ctrl K</kbd>
       </button>
 
