@@ -4,7 +4,7 @@ import { C, R } from "../../styles/theme";
 import { PAGES, GROUPS } from "../../constants/pages";
 import Icon from "../common/Icon";
 import OperatorLogo from "../common/OperatorLogo";
-import Logo, { Initial } from "../common/Logo";
+import Logo, { CompanyMark } from "../common/Logo";
 import useRemembered from "../../hooks/useRemembered";
 import usePins from "../../hooks/usePins";
 import { getProduction } from "../../api/client";
@@ -75,7 +75,7 @@ export default function SideBar({ active, phone, open, onClose, updated, dataThr
   if (expanded && !phone) barStyle = { ...barStyle, ...s.overlay };
   if (phone) barStyle = { ...s.bar, ...s.drawer };
   let brand = <Logo fontSize={20} byline="logo" />;
-  if (narrow) brand = <Initial fontSize={20} />;
+  if (narrow) brand = <CompanyMark size={28} />;
   let pinsIcon = ChevronRight;
   if (pinsOpen) pinsIcon = ChevronDown;
   // a pick closes the phone's drawer (on a desktop the list folds when the pointer leaves)

@@ -20,9 +20,13 @@ export default function Logo({ fontSize = 18, byline = false }) {
   );
 }
 
-// The folded sidebar rail (60 px) has no room for the word: its first letter in the same face
-export function Initial({ fontSize = 20 }) {
-  return <span style={{ ...s.word, fontSize }} aria-hidden="true">A</span>;
+// The folded sidebar rail (60 px) has no room for the word: Chirality Research's mark (the atom from its logo, cut
+// from the first frame of chirality-logo-white.gif into a still 96 px PNG; user 2026-12-31)
+export function CompanyMark({ size = 28 }) {
+  return (
+    <img src={`${process.env.PUBLIC_URL}/chirality-mark-white.png`} alt="Chirality Research" width={size} height={size}
+      style={s.mark} />
+  );
 }
 
 const s = {
@@ -33,5 +37,6 @@ const s = {
   byLogo: { display: "inline-flex", alignItems: "center", gap: 5, fontFamily: FONT, fontSize: 12, fontWeight: 500,
             color: C.muted, marginTop: 4, lineHeight: 1 },
   // the logo is white artwork: the theme's --company-logo filter darkens it on a light ground
-  company: { height: 15, display: "block", opacity: 0.85, filter: "var(--company-logo)" }
+  company: { height: 15, display: "block", opacity: 0.85, filter: "var(--company-logo)" },
+  mark: { display: "block", flex: "none", opacity: 0.95, filter: "var(--company-logo)" }
 };
