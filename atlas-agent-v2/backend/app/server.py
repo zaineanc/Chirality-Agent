@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from ..core.config import PROJECT_ROOT
+from . import signin
 from .routes import actions, api, auth, exports, map, sharing, status, wells
 from .routes import (areas, benchmarks, companies, compare, dead_letters, facilities, incidents, land_sales,
                      logos, operators, snapshot, tables, transfers, water, well_rankings)
@@ -55,6 +56,9 @@ class ErrorsAsJson:
 
 
 app.add_middleware(ErrorsAsJson)  # added before CORS, so CORS wraps it and adds its headers to the error too
+# the real sign-in's gate (ATLAS_SIGN_IN=passwords; off otherwise): every request but the built app's own files and the
+# sign-in routes needs a signed-in person (backend/app/signin.py)
+app.add_middleware(signin.Gate, build_dir=os.path.join(PROJECT_ROOT, "frontend", "build"))
 
 
 def cors_origins(extra):

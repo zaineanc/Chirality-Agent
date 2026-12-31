@@ -37,7 +37,7 @@ import { C, FONT } from "./styles/theme";
 import DemoTour from "./demo/DemoTour";
 import { STEPS, DEMO_LICENCE } from "./demo/steps";
 import { PAGES } from "./constants/pages";
-import { getAccounts, getBcBenchmark, prepareDemo, setAccount } from "./api/client";
+import { getAccounts, getBcBenchmark, getSession, logout, prepareDemo, setAccount, SIGNED_OUT } from "./api/client";
 import LandingPage from "./pages/LandingPage";
 import { AccountContext } from "./hooks/useAccount";
 import { SiteOperatorProvider } from "./hooks/useSiteOperator";
@@ -61,8 +61,10 @@ const UPDATE_KINDS = ["update"];
 
 // Page layout: the top navigation bar, the current page and the footer. The backend status and the running or last job
 // (a data update) live here, so every page shares them.
-// The public front page first (pages/LandingPage.js), its Sign in opens the mock sign-in as a popup over it, and a
-// signed-in account lands on Home (the map). Nothing else loads until an account is picked; not kept across page loads
+// The public front page first (pages/LandingPage.js), its Sign in opens the sign-in as a popup over it, and a
+// signed-in account lands on Home (the map). Nothing else loads until someone signs in. Two sign-ins
+// (backend/app/routes/auth.py): the demo's test accounts (not kept across page loads) or, with ATLAS_SIGN_IN=passwords,
+// email and password (the session cookie keeps the browser signed in; a refused call returns it to the front page)
 // The guided demo runs as a member account (`demoAs`): the whole app acts as it until the demo ends.
 export default function App() {
   const theme = useThemeState();
@@ -72,6 +74,8 @@ export default function App() {
 function Gate() {
   const [account, setAccountState] = useState(null);
   const [demoAs, setDemoAs] = useState(null);
+  // the sign-in in use; null until the backend answers (nothing shows meanwhile, so a signed-in browser skips the front page)
+  const [mode, setMode] = useState(null);
   // a shared Compare link (#/compare?op=...) opened before signing in still opens after it; anything else lands on Home
   const [arrivedAt] = useState(() => window.location.hash);
   const signIn = a => {
@@ -81,11 +85,30 @@ function Gate() {
     if (arrivedAt.startsWith("#/compare?")) next = arrivedAt;
     window.location.hash = next;
   };
-  const signOut = () => {
+  const leave = () => {
     setAccount(null); setDemoAs(null); setAccountState(null); window.location.hash = "#/";
   };
+  const signOut = () => {
+    if (mode === "passwords") logout().catch(() => {});
+    leave();
+  };
   const actAs = a => { setAccount((a || account).id); setDemoAs(a); };
-  if (!account) return <LandingPage onSignIn={signIn} />;
+
+  useEffect(() => {
+    getSession().then(session => {
+      setMode(session.mode);
+      if (session.account) signIn(session.account);
+    }).catch(() => setMode("demo"));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // passwords: a session that ended (signed out elsewhere, end date passed) returns to the front page
+  useEffect(() => {
+    window.addEventListener(SIGNED_OUT, leave);
+    return () => window.removeEventListener(SIGNED_OUT, leave);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!mode) return null;
+  if (!account) return <LandingPage mode={mode} onSignIn={signIn} />;
   const current = demoAs || account;
   return (
     <AccountContext.Provider value={current}>

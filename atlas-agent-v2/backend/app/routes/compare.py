@@ -2,7 +2,7 @@
 here, from the account's operator, so pages/compare.py never reads the target list."""
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from .auth import HEADER, accounts
+from .auth import current_account
 
 router = APIRouter()
 
@@ -19,8 +19,7 @@ def compare_starters(request: Request):
     """Ready-made comparisons; a member also gets its own group against the nearest in size."""
     from ..pages import compare
     own = None
-    wanted = request.headers.get(HEADER)
-    account = next((a for a in accounts() if wanted and a.get("id") == wanted), None)
+    account = current_account(request)
     if account and account.get("role") == "member" and account.get("operator"):
         from .common import _target_codes
         try:

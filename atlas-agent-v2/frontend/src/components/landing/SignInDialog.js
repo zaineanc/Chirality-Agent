@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { getAccounts } from "../../api/client";
+import { getAccounts, login } from "../../api/client";
 import { C, FONT_DISPLAY, R, tint, ui } from "../../styles/theme";
 import { X } from "lucide-react";
 import Icon from "../common/Icon";
@@ -7,9 +7,11 @@ import Logo from "../common/Logo";
 
 // The mock sign-in (backend/app/routes/auth.py) as a popup card over the front page (user, 2026-12-31: "a popup card
 // that is animated only with the same background"): the front page stays behind, softly blurred; only the card moves
-// (global.css .signin-card, still with reduced motion). The form signs in a test account by its email (no password
-// check); the list below signs one in with a click. Real sign-in replaces both. Esc, the X or a click outside closes.
-//   onSignIn(account), onClose()
+// (global.css .signin-card, still with reduced motion). mode "passwords" (the real sign-in): the form checks the email
+// and password with the backend, which says what went wrong (wrong, expired, too many tries). mode "demo": the form
+// signs in a test account by its email (no password check) and the list below signs one in with a click.
+// Esc, the X or a click outside closes.
+//   mode, onSignIn(account), onClose()
 const OUT_MS = 220;
 const ROLE_WORD = { admin: "Admin", intermediary: "Intermediary", reviewer: "Reviewer", member: "Member" };
 
@@ -17,16 +19,20 @@ function reducedMotion() {
   return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 }
 
-export default function SignInDialog({ onSignIn, onClose }) {
+export default function SignInDialog({ mode, onSignIn, onClose }) {
+  const passwords = mode === "passwords";
   const [accounts, setAccounts] = useState(null);
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [leaving, setLeaving] = useState(false);
   const emailBox = useRef(null);
 
   useEffect(() => {
+    if (passwords) return;
     getAccounts().then(setAccounts).catch(e => setError(e.message));
-  }, []);
+  }, [passwords]);
 
   // play the way out, then close (at once with reduced motion)
   const close = () => {
@@ -57,6 +63,14 @@ export default function SignInDialog({ onSignIn, onClose }) {
 
   const submit = e => {
     e.preventDefault();
+    if (passwords) {
+      setBusy(true);
+      login(email.trim(), password).then(onSignIn).catch(err => {
+        setError(err.message);
+        setBusy(false);
+      });
+      return;
+    }
     const hit = (accounts || []).find(a => a.email && a.email.toLowerCase() === email.trim().toLowerCase());
     if (hit) onSignIn(hit); else setError("No account for that email.");
   };
@@ -77,10 +91,11 @@ export default function SignInDialog({ onSignIn, onClose }) {
               onChange={e => { setEmail(e.target.value); setError(null); }} />
           </label>
           <label style={s.field} htmlFor="signin-password"><span style={ui.label}>Password</span>
-            <input id="signin-password" type="password" autoComplete="current-password" style={s.input} />
+            <input id="signin-password" type="password" autoComplete="current-password" value={password} style={s.input}
+              onChange={e => { setPassword(e.target.value); setError(null); }} />
           </label>
           {error && <div style={s.error}>{error}</div>}
-          <button type="submit" style={{ ...ui.button, ...s.submit }}>Sign in</button>
+          <button type="submit" style={{ ...ui.button, ...s.submit }} disabled={busy}>Sign in</button>
         </form>
 
         {accounts?.length > 0 && (

@@ -18,9 +18,18 @@ const LABELS = [
 ];
 const labelFor = path => LABELS.find(([prefix]) => path.startsWith(prefix))?.[1];
 
-// The signed-in test account (mock sign-in, components/landing/SignInDialog.js): sent with every call; the backend limits a member's data
+// The signed-in test account (mock sign-in, components/landing/SignInDialog.js): sent with every call; the backend limits a member's data.
+// With the real sign-in (passwords) the session cookie goes with every call instead and the header is ignored
 let accountId = null;
 export const setAccount = id => { accountId = id; };
+// passwords mode: a call refused for no session, or past the person's end date, signs the page out (App.js listens)
+let passwords = false;
+export const SIGNED_OUT = "atlas:signed-out";
+function signedOut(status, detail) {
+  if (!passwords) return false;
+  if (status === 401) return true;
+  return status === 403 && typeof detail === "string" && detail.startsWith("Your access has expired");
+}
 const withAccount = options => {
   if (!accountId) return options;
   return { ...options, headers: { ...(options?.headers || {}), "X-Atlas-Account": accountId } };
@@ -30,7 +39,10 @@ const withAccount = options => {
 async function call(path, options) {
   const res = await fetch(`${API}${path}`, withAccount(options));
   const data = await res.json();
-  if (!res.ok) throw backendError(data.detail, res.status);
+  if (!res.ok) {
+    if (signedOut(res.status, data.detail)) window.dispatchEvent(new CustomEvent(SIGNED_OUT, { detail: data.detail }));
+    throw backendError(data.detail, res.status);
+  }
   return anonymize(data);
 }
 // A failed call's error: the backend's message (its detail, or detail.message when the detail carries more, e.g.
@@ -70,6 +82,17 @@ const request = (path, options) => track(labelFor(path), call(path, options));
 
 // The mock sign-in's test accounts
 export const getAccounts = () => call("/auth/accounts");
+// { mode: "passwords" | "demo", account }: the sign-in in use, and who this browser is signed in as (passwords only)
+export async function getSession() {
+  const session = await call("/auth/session");
+  passwords = session.mode === "passwords";
+  return session;
+}
+// The real sign-in: the account (the session cookie set); the error says wrong / expired / too many tries
+export const login = (email, password) => call("/auth/login", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password })
+});
+export const logout = () => call("/auth/logout", { method: "POST" });
 
 // Data age, free requests left, target list, operator summary, latest job
 export const getStatus = () => request("/status");

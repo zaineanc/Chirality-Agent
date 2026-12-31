@@ -132,7 +132,7 @@ function scrollBehaviour() {
 }
 const scrollTo = id => document.getElementById(id)?.scrollIntoView({ behavior: scrollBehaviour(), block: "start" });
 
-export default function LandingPage({ onSignIn }) {
+export default function LandingPage({ mode, onSignIn }) {
   const { theme } = useTheme();
   const [signingIn, setSigningIn] = useState(false);  // the sign-in popup is open
   const openSignIn = () => setSigningIn(true);
@@ -172,7 +172,7 @@ export default function LandingPage({ onSignIn }) {
       {body}
       <Footer onGo={go} />
     </div>
-    {signingIn && <SignInDialog onSignIn={onSignIn} onClose={() => setSigningIn(false)} />}
+    {signingIn && <SignInDialog mode={mode} onSignIn={onSignIn} onClose={() => setSigningIn(false)} />}
     </>
   );
 }

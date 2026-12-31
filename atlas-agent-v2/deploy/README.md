@@ -66,6 +66,26 @@ docker compose logs -f atlas     # the first start warms the map cache: a few mi
 
 Without Docker: `python main.py`, option 1 (setup in the root README).
 
+### Sign-in
+
+Docker turns on Atlas's own sign-in (`ATLAS_SIGN_IN=passwords`): each person has an email, a password (12+
+characters, stored only as a scrypt hash) and an end date, kept in `data/users.json` (never commit or share it).
+Until someone signs in only the front page loads; past their end date they are told whom to contact
+(`ATLAS_CONTACT_EMAIL`). A browser stays signed in for 7 days; five wrong passwords for one email lock it for 15
+minutes. Manage people on the machine (the password is asked for, never typed on the command line):
+
+```bash
+docker compose exec atlas python -m backend.app.users add jane@example.com "Jane Doe" --org "Chirality Research" --role admin --until 2027-06-30
+docker compose exec atlas python -m backend.app.users list
+docker compose exec atlas python -m backend.app.users extend jane@example.com 2027-12-31
+docker compose exec atlas python -m backend.app.users password jane@example.com   # signs out their open browsers
+docker compose exec atlas python -m backend.app.users revoke jane@example.com
+```
+
+Roles: `admin` (runs updates), `intermediary`, `reviewer`, `member` (add `--operator "<target operator>"` for a
+member's own operator on Benchmarks). Add the first admin before inviting anyone. Without Docker:
+`PYTHONPATH=. python -m backend.app.users ...` and `ATLAS_SIGN_IN=passwords` in `.env`.
+
 ### With PostgreSQL (optional)
 
 The tables in a `postgres` container instead of `data/atlas.db`; the volumes stay in `data/lake`. Needs Docker Compose
@@ -105,9 +125,9 @@ After a change to how a source is cleaned (`rules_version`), run the update (ste
 
 ## 8. A public address (later)
 
-Only with the AER's and BC's permission and real sign-in. Caddy in front of Atlas: HTTPS from Let's Encrypt for a
-domain pointing at the machine (ports **80** and **443** open to the internet, everything else closed) and a password
-on the whole site. In `.env`: `ATLAS_DOMAIN`, `ATLAS_USER` and `ATLAS_PASSWORD_HASH` (make the hash with
+Only with the AER's and BC's permission. Caddy in front of Atlas: HTTPS from Let's Encrypt for a domain pointing at
+the machine (ports **80** and **443** open to the internet, everything else closed) and, for now, a second password
+on the whole site in front of Atlas's own sign-in. In `.env`: `ATLAS_DOMAIN`, `ATLAS_USER` and `ATLAS_PASSWORD_HASH` (make the hash with
 `docker run --rm caddy:2-alpine caddy hash-password --plaintext 'the-password'`, keep it in single quotes). Then
 `docker compose --profile public up -d --build`.
 

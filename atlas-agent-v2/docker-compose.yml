@@ -8,6 +8,8 @@ services:
     build: .
     image: atlas:latest
     env_file: .env
+    environment:
+      ATLAS_SIGN_IN: ${ATLAS_SIGN_IN:-passwords}         # the real sign-in (deploy/README.md "Sign-in"); demo = test accounts
     volumes:
       - ./data:/app/data                                # database, Parquet volumes, raw files, caches, exports, uploads
       - ./business_context:/app/business_context:ro      # confidential: company profile, target list, demo accounts
