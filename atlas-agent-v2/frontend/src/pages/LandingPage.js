@@ -8,6 +8,8 @@ import { useTheme } from "../hooks/useTheme";
 import DemoVideo from "../components/landing/DemoVideo";
 import { LandingBackdrop, ScrollProgress, useScrollMotion } from "../components/landing/LandingMotion";
 import Story from "../components/landing/Story";
+import Devices from "../components/landing/Devices";
+import Spotlight from "../components/landing/Spotlight";
 
 // The public front page, before signing in. Redesigned 2026-12-29 (user: "more modern", "avoid a boring grid style
 // design", "get creative with the animations and how the application scrolls") as one scrolled story instead of rows of
@@ -61,9 +63,25 @@ const STEPS = [
     lead: "With the wells and pipelines that went with it.",
     alt: "The Transfers timeline: facilities moved by month, mergers and the largest deals marked" }
 ];
+// two pages in close-up (components/landing/Spotlight.js): what each covers, beside the page itself
+const SPOTLIGHTS = [
+  { id: "landing-incidents", name: "Incidents", image: "incidents", window: "Atlas · Incidents",
+    line: "Every release the regulators record, matched to the company group behind the licence.",
+    covers: [["Regulators", ["AER", "Saskatchewan", "BCER pipelines"]],
+             ["Detail", ["Cause", "Failure type", "Substance", "Volume released", "Volume recovered"]],
+             ["Impact", ["Injuries", "Sensitive areas", "Offsite", "Wildlife"]],
+             ["Map", ["Each release as a point", "Beside the operator's wells"]]],
+    alt: "The Incidents page: releases by month, the largest causes and the log of releases" },
+  { id: "landing-land", name: "Land sales", image: "landsales", window: "Atlas · Land Sales",
+    line: "Crown P&NG parcels offered and sold, who bought them and what they paid.",
+    covers: [["Provinces", ["Alberta", "Saskatchewan", "British Columbia"]],
+             ["Figures", ["Bonus", "Hectares", "$/ha", "By month"]],
+             ["Buyers", ["Every bidder", "Joint bids at their share"]],
+             ["Ahead", ["Alberta parcels offered at the next sales"]],
+             ["Map", ["Parcels shaded by $/ha"]]],
+    alt: "The Land Sales page: figures, bonus by month, the largest buyers and every sale" }
+];
 const MORE = [
-  ["Incidents", "AER releases, searchable by licensee, cause and substance."],
-  ["Land sales", "Crown parcels offered and sold in all three provinces, with the bonus and $/ha."],
   ["Exports", "CSV files with every column described: production, wells, frac jobs, chemicals and land sales."]
 ];
 // Chirality Research's own site: its home, its papers, its services (each opens in a new tab)
@@ -77,7 +95,8 @@ const CREDITS = "Data: Petrinex (© Government of Alberta), Alberta Energy Regul
 // the footer's columns: [heading, [[label, action]]]; an action is a section to scroll to ("#id") or a page ("page:key")
 const FOOTER = [
   ["Atlas", [["Map", "#landing-wells"], ["Shared", "#landing-shared"], ["Operators", "#landing-operators"],
-             ["Benchmarks", "#landing-benchmarks"], ["Transfers", "#landing-transfers"]]],
+             ["Benchmarks", "#landing-benchmarks"], ["Transfers", "#landing-transfers"],
+             ["Incidents", "#landing-incidents"], ["Land sales", "#landing-land"]]],
   ["Company", [["Chirality Research", "https://chiralityresearch.org/"],
                ["Publications", "https://chiralityresearch.org/publications/"],
                ["Services", "https://chiralityresearch.org/services/"], ["Contact", "page:contact"]]],
@@ -195,6 +214,12 @@ function Front({ theme, onSignIn }) {
       <div style={s.storyBox}>
         <Story steps={STEPS} theme={theme} smooth={scrollBehaviour()} />
       </div>
+
+      <Devices theme={theme} />
+
+      <section style={s.spots} aria-label="Incidents and land sales">
+        {SPOTLIGHTS.map((spot, i) => <Spotlight key={spot.id} spot={spot} theme={theme} flip={i % 2 === 1} />)}
+      </section>
 
       <section id="landing-more" style={s.more} aria-label="More in Atlas">
         {MORE.map(([name, line]) => (
@@ -320,7 +345,9 @@ const s = {
   // the story: as wide as the page's column, with room above and below for the first and last steps to reach the line
   storyBox: { ...column, paddingTop: 24, paddingBottom: 24 },
   // three more pages: a list in large type, each name over a rule with its line beside it (under it on a phone)
-  more: { ...column, display: "flex", flexDirection: "column", paddingTop: 72, paddingBottom: 56 },
+  more: { ...column, display: "flex", flexDirection: "column", paddingTop: 0, paddingBottom: 56 },
+  // the two spotlights, one under the other, the window on alternating sides
+  spots: { ...column, display: "flex", flexDirection: "column", paddingTop: 56 },
   moreRow: { display: "grid", gridTemplateColumns: "minmax(0, 7fr) minmax(0, 5fr)", gap: "8px 40px",
              alignItems: "baseline", padding: "22px 0", borderTop: `1px solid ${C.line}` },
   moreName: { margin: 0, fontFamily: FONT_DISPLAY, fontSize: "clamp(34px, 6vw, 76px)", fontWeight: 700, color: C.text,

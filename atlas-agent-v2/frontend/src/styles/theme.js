@@ -32,6 +32,7 @@ export const C = {
   caution: "var(--caution)",         // warnings: overdue sources
   cautionTint: "var(--caution-tint)",
   shadowFloat: "var(--shadow-float)",
+  bezel: "var(--device-bezel)",      // the front page's device frames
   shadowDialog: "var(--shadow-dialog)"
 };
 

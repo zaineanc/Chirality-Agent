@@ -357,6 +357,32 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 640px) {
   .landing-row { grid-template-columns: 1fr !important; }
 }
+/* the spotlights (Spotlight.js): on a narrow screen the window goes under the words */
+@media (max-width: 860px) {
+  .landing-spot { grid-template-columns: 1fr !important; }
+  .landing-spot > figure { order: 0 !important; }
+}
+/* the devices (Devices.js): on a phone the laptop on top, the tablet and the phone side by side under it */
+@media (max-width: 640px) {
+  .landing-devices { aspect-ratio: auto !important; display: grid; grid-template-columns: 65fr 35fr; gap: 14px;
+    align-items: end; }
+  .landing-devices > figure { position: static !important; width: auto !important; }
+  .landing-laptop { grid-column: 1 / -1; }
+}
+/* each device rises into place as the section scrolls up, the laptop first; a spotlight's window tilts flat */
+@keyframes landing-device { from { opacity: 0; transform: translateY(70px); } to { opacity: 1; transform: none; } }
+@keyframes landing-flatten { from { opacity: 0.3; transform: perspective(1400px) rotateX(14deg) translateY(40px); }
+                             to { opacity: 1; transform: none; } }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .landing-device { animation: landing-device linear both; animation-timeline: view(); }
+    .landing-laptop { animation-range: entry 0% cover 35%; }
+    .landing-tablet { animation-range: entry 10% cover 45%; }
+    .landing-phone { animation-range: entry 20% cover 55%; }
+    .landing-spot-shot { transform-origin: center bottom; animation: landing-flatten linear both;
+      animation-timeline: view(); animation-range: entry 0% cover 40%; }
+  }
+}
 /* the sign-in page's backdrop collage (AppBackdrop): on a phone only the two corner screenshots */
 @media (max-width: 640px) { .backdrop-shot-extra { display: none; } }
 
