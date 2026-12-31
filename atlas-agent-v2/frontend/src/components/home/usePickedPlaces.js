@@ -1,11 +1,9 @@
 import { useMemo } from "react";
 import { namedRows } from "../../utils/rows";
 
-const LINK_MIN_M = 25;  // a facility's wells closer than this get no link line (most sit at the facility's own point)
-const metresApart = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180));
-
 // The Map page's picked point on the map: where each point in the view is (data: the view's layers), the wells at
-// the same spot as a picked well, a picked facility's wells and the lines to them, and where to put the highlight
+// the same spot as a picked well, and where to put the highlight (a facility's wells are listed in More details,
+// History; the map no longer rings them: user, 2026-12-31)
 export default function usePickedPlaces(data, picked, detail) {
   // where a well, facility or incident is (from the layers), for the camera and the picked point's highlight
   const places = useMemo(() => {
@@ -24,25 +22,6 @@ export default function usePickedPlaces(data, picked, detail) {
   let siblings = [];
   const wellPlace = picked?.kind === "well" && places.get(`well:${picked.id}`);
   if (wellPlace) siblings = (sameSpot.get(`${wellPlace.lat},${wellPlace.lon}`) || []).filter(w => w.id !== picked.id);
-  // the picked facility's listed wells, ringed on the map
-  const related = useMemo(() => {
-    if (picked?.kind === "facility" && detail.data?.kind === "facility") return detail.data.wells.map(w => w.id);
-    return [];
-  }, [picked, detail.data]);
-  // a picked facility's links to its listed wells: a line to each well drawn elsewhere, and its "N wells" tag
-  const links = useMemo(() => {
-    const at = picked?.kind === "facility" && places.get(`facility:${picked.id}`);
-    if (!at || !related.length) return null;
-    const from = [at.lon, at.lat];
-    const lines = related.map(id => places.get(`well:${id}`)).filter(Boolean)
-      .filter(w => metresApart(w, at) >= LINK_MIN_M)  // wells beside the facility need no line
-      .map(w => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [from, [w.lon, w.lat]] } }));
-    let noun = "well";
-    if (related.length > 1) noun = "wells";
-    const label = { type: "Feature", properties: { label: `${related.length} ${noun}` },
-                    geometry: { type: "Point", coordinates: from } };
-    return { type: "FeatureCollection", features: [...lines, label] };
-  }, [picked, related, places]);
   // the picked point's place: from the map's layers, else from its details (a point outside the view)
   let focus = null;
   if (picked && picked.kind !== "land_sale" && picked.kind !== "right") {  // a parcel or right is outlined instead
@@ -52,5 +31,5 @@ export default function usePickedPlaces(data, picked, detail) {
       focus = { lat: detail.data.lat, lon: detail.data.lon };
     }
   }
-  return { places, siblings, related, links, focus };
+  return { places, siblings, focus };
 }

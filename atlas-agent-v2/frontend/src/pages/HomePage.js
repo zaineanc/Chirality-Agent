@@ -525,7 +525,7 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
     setDrawing(false);
     if (compareTool === "area") setCompareTool("click");
   };
-  const { places, siblings, related, links, focus } = usePickedPlaces(data, picked, detail);
+  const { places, siblings, focus } = usePickedPlaces(data, picked, detail);
   // a point picked in the More details window: its details in the side panel, highlighted, the camera flying to it
   const openFromWindow = (kind, id) => {
     setMore(null);
@@ -824,8 +824,8 @@ export default function HomePage({ statusState, jobState, visible, dataVersion, 
         show={show} colourBy={colourBy}
         operatorColours={operatorColours} altCodes={altCodes} measure={demoMeasure} statuses={statuses} selected={mapSelected} shapes={mapShapes} drawing={drawing}
         flyTo={flyTo} focus={focus} onPick={pick} onShape={onShape}
-        onDrawCancel={onDrawCancel} visible={visible} basemap={basemap} related={related}
-        pickedPipe={pickedPipe} links={links} fitPadding={fitPadding} landSales={land.geojson} landFilter={land.filter}
+        onDrawCancel={onDrawCancel} visible={visible} basemap={basemap}
+        pickedPipe={pickedPipe} fitPadding={fitPadding} landSales={land.geojson} landFilter={land.filter}
         pickedLand={pickedLand} rights={rights.geojson} rightsSoon={rights.soon} pickedRight={pickedRight} />
       {noData && <div className="home-note">No map data for {pickedTargets.join(" and ")}{noDataWhere}</div>}
       {show.pipelines && pipes.data?.partial && (

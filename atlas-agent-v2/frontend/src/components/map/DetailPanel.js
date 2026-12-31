@@ -14,7 +14,7 @@ import { anyValue } from "../../utils/rows";
 
 // The right-hand panel for one clicked point: a well, a facility, a pipeline, an incident or a Crown land sale parcel
 // (GET /map/detail; a parcel's "Wells inside" selects its outline as an area, onSelectArea(rings)). Related points
-// (a well's facilities and nearby incidents, a facility's wells) are links that open their own details.
+// (a well's facilities and nearby incidents) are links that open their own details.
 
 // "water injected" → "Water injected" (labels are written as they show; "Bonus/ha" keeps its lower case)
 const sentenceCase = text => text.charAt(0).toUpperCase() + text.slice(1);
@@ -198,7 +198,6 @@ function Facility({ d, onOpen, onClose, onMore }) {
           })}
         </div>
       )}
-      <Links title="Site wells" onOpen={onOpen} items={d.wells.map(wellLink)} />
     </Panel>
   );
 }

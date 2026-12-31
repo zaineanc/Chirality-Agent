@@ -9,7 +9,7 @@ import RulerControl from "./ruler";
 import {
   BASEMAP_STYLE, WESTERN_CANADA, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
   SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION, SATELLITE_TILES,
-  SATELLITE_MAX_ZOOM, SATELLITE_ATTRIBUTION, RELATED_COLOUR, GRID_COLOUR, ATS_DETAIL_TILES, ATS_DETAIL_FROM, ALBERTA_BOUNDS,
+  SATELLITE_MAX_ZOOM, SATELLITE_ATTRIBUTION, GRID_COLOUR, ATS_DETAIL_TILES, ATS_DETAIL_FROM, ALBERTA_BOUNDS,
   GRID_ATTRIBUTION,
   BORDER_COLOUR, LAND_SALE_BANDS, LAND_SALE_OFFERED, LAND_SALE_UNSOLD, RIGHTS_COLOUR, RIGHTS_EXPIRING } from "../../constants/map";
 
@@ -303,7 +303,7 @@ function stacks(fc) {
 export default function MapView({ data, extent = null, fitKey = null, onView, pipelines, grid = null, show, colourBy, operatorColours,
                                   statuses, selected, shapes, drawing, flyTo, focus, onPick, onShape, onDrawCancel,
                                   visible = true, fitPadding = FIT_PADDING, basemap = "dark",
-                                  related = [], pickedPipe = null, links = null, rate = "day",
+                                  pickedPipe = null, rate = "day",
                                   names = { wells: true, facilities: true, pipelines: true }, altCodes = null, measure = null,
                                   landSales = null, landFilter = null, pickedLand = null,
                                   rights = null, rightsSoon = null, pickedRight = null }) {
@@ -473,19 +473,6 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                    layout: { "text-field": ["to-string", ["get", "stack"]], "text-font": ["Noto Sans Regular"], "text-size": 11,
                              "text-offset": [0.9, -0.9], "text-allow-overlap": true, "text-ignore-placement": true },
                    paint: { "text-color": "#ffffff", "text-halo-color": "#0b0f14", "text-halo-width": 1.4 } });
-      // the picked facility linked to its wells: a dashed line to each (wells at the facility's own point have none) and
-      // a "N wells" tag under the facility
-      m.addSource("links", { type: "geojson", data: empty });
-      m.addLayer({ id: "links-line", type: "line", source: "links", filter: ["!", ["has", "label"]],
-                   paint: { "line-color": RELATED_COLOUR, "line-width": 1.6, "line-dasharray": [2, 1.5] } });
-      m.addLayer({ id: "links-label", type: "symbol", source: "links", filter: ["has", "label"],
-                   layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Regular"], "text-size": 12,
-                             "text-offset": [0, 2.6], "text-allow-overlap": true, "text-ignore-placement": true },
-                   paint: { "text-color": RELATED_COLOUR, "text-halo-color": "#0b0f14", "text-halo-width": 1.8 } });
-      // the picked facility's wells, ringed
-      m.addLayer({ id: "related", type: "circle", source: "wells", filter: ["in", ["get", "_id"], ["literal", []]],
-                   paint: { "circle-radius": r(5, 11), "circle-opacity": 0, "circle-stroke-color": RELATED_COLOUR,
-                            "circle-stroke-width": 2 } });
       m.addLayer({ id: "selected", type: "circle", source: "wells", filter: ["in", ["get", "_id"], ["literal", []]],
                    paint: { "circle-radius": r(4, 10), "circle-opacity": 0, "circle-stroke-color": SELECTION_COLOUR,
                             "circle-stroke-width": 2 } });
@@ -519,7 +506,6 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
                    layout: { "text-field": ["to-string", ["get", "count"]], "text-font": ["Noto Sans Regular"],
                              "text-size": 10, "text-allow-overlap": false },
                    paint: { "text-color": "#ffffff", "text-halo-color": "#0b0f14", "text-halo-width": 1.2 } }, "wells");
-      m.moveLayer("links-label");  // the facility's "N wells" tag above the focus ring and every other layer
       ready.current = true;
       m.fire("atlas:ready");
       report();
@@ -814,7 +800,7 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     ["borders-province", "borders-country"]
       .forEach(id => m.getLayer(id) && m.setLayoutProperty(id, "visibility", visibility(show.borders)));
     m.setLayoutProperty("selected", "visibility", visibility(show.wells));
-    ["well-stack", "related"].forEach(id => m.setLayoutProperty(id, "visibility", visibility(show.wells)));
+    m.setLayoutProperty("well-stack", "visibility", visibility(show.wells));
     Object.entries(NAME_LAYERS).forEach(([layer, id]) => m.getLayer(id)
       && m.setLayoutProperty(id, "visibility", visibility(show[layer] && names[layer] !== false)));
     m.setLayoutProperty("selected-facilities", "visibility", visibility(show.facilities));
@@ -871,10 +857,6 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
     m.getSource("shapes").setData({ type: "FeatureCollection", features: shapes.map(polygon) });
   }), [selected, shapes]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => whenReady(m => m.getSource("links").setData(links || empty)),
-            [links]);  // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => whenReady(m => m.setFilter("related", ["in", ["get", "_id"], ["literal", related]])),
-            [related]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => whenReady(m => {
     if (drawing && ruler.current?.active) ruler.current.toggle(false);
