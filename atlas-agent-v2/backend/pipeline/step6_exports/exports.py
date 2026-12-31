@@ -15,6 +15,7 @@ from ..step4_summaries import operator_summary as S
 from ..step5_monthly import monthly as M
 from . import completions as C
 from . import linked as L
+from . import data_check as D
 from ...db.tables_well_detail import FILED, BC_FILED, column_name
 from ..step_log import say
 
@@ -434,6 +435,13 @@ EXPORTS = [
     Export("linked_transfers", "Completed wells' transfers", "Linked", "Well × facility transfer",
            "The Transfers page's wells, for the completed wells: who held each well when.", L.linked_transfers,
            LINKED_DOCS),
+    Export("data_check", "Data check", "Check", "One row per dataset",
+           "Each dataset Atlas loads: when it was stored, the period it covers, rows, what it joins on, the share of "
+           "wells (and Montney wells) it reaches, the latest checks' warnings, open dead letters and its terms.",
+           D.data_check, D.DOCS),
+    Export("well_match", "Well match", "Check", "One row per well licence (province + licence)",
+           "Every well licence with what links to it on province + licence: completion record, frac disclosures, "
+           "production months, BC water analyses. Unmatched wells are kept.", D.well_match, D.DOCS),
     Export("frac_jobs", "Frac jobs", "Completions", "One row per frac job (AB and BC disclosures)",
            "Each disclosed frac job: water, proppant, stages and its additives (share of the fluid, estimated mass, "
            "biocide), with today's licensee.", C.frac_jobs, FRAC_DOCS),

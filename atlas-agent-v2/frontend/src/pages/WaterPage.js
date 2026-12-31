@@ -13,7 +13,7 @@ import { Filter } from "../components/layout/FilterBar";
 import OperatorSelect from "../components/common/OperatorSelect";
 import useSiteOperator, { shownIn } from "../hooks/useSiteOperator";
 import { PROVINCES } from "../constants/provinces";
-import { compact, whole } from "../utils/units";
+import { compact, whole, BLUE, ORANGE, AQUA } from "../utils/units";
 import useMediaQuery from "../hooks/useMediaQuery";
 import useRemembered from "../hooks/useRemembered";
 import { getIndustryWater } from "../api/client";
@@ -46,7 +46,8 @@ const SOURCES = { fresh: "Fresh", ground: "Ground", saline: "Saline", reused: "R
 const TYPES = [["all", "All"], ["public", "Public"], ["private", "Private"]];
 
 const PAGES = [["operators", "Operators"], ["wells", "Wells"], ["peers", "Peers"], ["sources", "Sources"],
-               ["efficiency", "Efficiency"], ["sharing", "Sharing"], ["permits", "Permits"], ["movements", "Movements"]];
+               ["efficiency", "Efficiency"], ["sharing", "Sharing"], ["permits", "Permits"], ["movements", "Movements"],
+               ["balance", "Balance"]];
 
 function kindLabel(kind) {
   return KINDS[kind] || kind;
@@ -72,7 +73,8 @@ function pagesOf(data) {
     efficiency: Boolean(data.efficiency?.by_year?.length),
     sharing: Boolean(data.sharing?.rows?.length || data.suppliers.length || data.nearby?.rows?.length),
     permits: Boolean(data.permits?.rows?.length),
-    movements: Boolean(data.movements || data.disposal)
+    movements: Boolean(data.movements || data.disposal),
+    balance: Boolean(data.balance?.areas?.length)
   };
   return PAGES.filter(([key]) => has[key]);
 }
@@ -214,6 +216,7 @@ function Board({ data, page, tabs, wide, province, onOperator, onShowOnMap }) {
   if (page === "sharing") body = <SharingPage {...props} />;
   if (page === "permits") body = <PermitsPage {...props} />;
   if (page === "movements") body = <MovementsPage {...props} />;
+  if (page === "balance") body = <BalancePage {...props} />;
   return (
     <>
       {tiles.length > 0 && <div style={s.figures}><StatTiles segmented tiles={tiles} /></div>}
@@ -689,6 +692,93 @@ function MovementsPage({ data, wide, province }) {
         {data.disposal && disposal}
       </>} />
   );
+}
+
+// ── Balance: water used, produced, disposed and injected by area (playbook use case 2) ─────────────────────────
+
+const BALANCE_SERIES = [["demand", "Frac", BLUE], ["produced", "Produced", AQUA], ["disposal", "Disposal", ORANGE],
+                        ["injected", "Injected", "var(--series-4)"]];
+const millions = v => {
+  if (v >= 1e6) return `${Math.round(v / 1e6)}M`;
+  return compact(v);
+};
+const m3 = v => {
+  if (v === 0) return "0";
+  return compact(v);
+};
+
+function BalancePage({ data, wide, province }) {
+  const b = data.balance;
+  const period = `${b.start} to ${b.end} · per yr`;
+  const months = b.monthly.map(m => m.month);
+  const series = BALANCE_SERIES.map(([key, label, color]) => ({ key, label, color, values: b.monthly.map(m => m[key]) }))
+    .filter(line => line.values.some(v => v > 0));
+  const legend = series.map(line => ({ key: line.key, label: line.label, color: line.color }));
+  const rows = b.areas.map(r => ({ ...r, key: `${r.province}|${r.area}` }));
+  const columns = [
+    { key: "area", label: "Area", csv: r => r.area, render: r => <span style={s.strong} title={r.area}>{r.area}</span> },
+    { key: "prov", label: "Prov", width: 52, csv: r => r.province, render: r => r.province, optional: true },
+    { key: "demand", label: "Frac", num: true, width: 92, sort: r => r.demand, csv: r => r.demand,
+      csvLabel: "Frac water (m³/yr)", render: r => m3(r.demand) },
+    { key: "produced", label: "Produced", num: true, width: 92, sort: r => r.produced, csv: r => r.produced,
+      csvLabel: "Produced water (m³/yr)", render: r => m3(r.produced) },
+    { key: "disposal", label: "Disposal", num: true, width: 92, sort: r => r.disposal, csv: r => r.disposal,
+      csvLabel: "Disposal (m³/yr)", render: r => m3(r.disposal), optional: true },
+    { key: "injected", label: "Injected", num: true, width: 92, sort: r => r.injected, csv: r => r.injected,
+      csvLabel: "Injected (m³/yr)", render: r => m3(r.injected), optional: true },
+    { key: "remainder", label: "Remainder", num: true, width: 96, sort: r => r.remainder, csv: r => r.remainder,
+      csvLabel: "Remainder, derived (m³/yr)", render: r => m3(r.remainder), optional: true },
+    { key: "surplus", label: "Surplus", num: true, width: 92, sort: r => r.surplus, csv: r => r.surplus,
+      csvLabel: "Produced less frac (m³/yr)", render: r => m3(r.surplus) },
+    { key: "reused", label: "Reused", num: true, width: 84, sort: r => r.reused, csv: r => r.reused,
+      csvLabel: "Reused, filed (m³/yr)", render: r => dash(r.reused, m3), optional: true },
+    { key: "extra", label: "Reuse", num: true, width: 84, sort: r => r.extra, csv: r => r.extra,
+      csvLabel: "Extra reuse potential, derived (m³/yr)", render: r => m3(r.extra) }
+  ];
+  const points = b.areas.filter(r => r.demand > 0 && r.produced > 0).map(r => ({
+    key: `${r.province}|${r.area}`, label: r.area, x: r.demand, y: r.produced, group: surplusGroup(r) }));
+  const groups = { short: { color: ORANGE, radius: 4 }, surplus: { color: AQUA, radius: 4 } };
+  const pointLegend = [{ key: "surplus", label: "Surplus", color: AQUA }, { key: "short", label: "Short", color: ORANGE }];
+  const t = b.totals;
+  const p = b.prices;
+  const costs = [
+    { key: "disp", label: "Disposal", value: `$${p.disposal}`, sub: `$${p.blended_low}–${p.blended_high} blended / m³` },
+    { key: "net", label: "Net", value: `$${p.net_low}–${p.net_high}`, sub: `/ m³ · fresh $${p.fresh} · treat $${p.treatment}` },
+    { key: "extra", label: "Reuse", value: compact(t.extra), sub: "m³ / yr" },
+    { key: "save", label: "Savings", value: `${millions(t.savings_low)}–${millions(t.savings_high)}`, sub: "$ / yr" }
+  ];
+  return (
+    <Rows wide={wide}
+      top={<>
+        <ChartPanel title="Balance" count={`${b.start} to ${b.end}`} legend={legend} wide={wide}
+          draw={h => <TimeSeriesChart months={months} series={series} unit="m³" formatValue={whole} formatEnd={compact}
+            xTitle="Month" yTitle="m³ / mo" height={h} includeZero />} />
+        {points.length > 0 && (
+          <ChartPanel title="Frac against produced" count="by area · per yr" legend={pointLegend} wide={wide}
+            draw={h => <ScatterChart points={points} groups={groups} height={h} xTitle="Frac (m³/yr)"
+              yTitle="Produced (m³/yr)" />} />
+        )}
+      </>}
+      bottom={<>
+        <Panel title="Areas" count={`${whole(b.area_count)} · ${period}`} wide={wide} grow={2}
+          onSave={() => saveTable(fileName("water-balance", province, b.end), columns, rows)}>
+          <Table columns={columns} rows={rows} wide={wide} />
+        </Panel>
+        <Panel title="Cost" count="Assumed" wide={wide}
+          actions={<InfoTip label="About the cost">
+            Placeholder prices from the Montney playbook, not real costs. Savings per m³ reused = disposal + fresh −
+            treatment. Reuse = the smaller of frac and produced water in the same area and window, less what is
+            already filed as reused (BC files none). Remainder = produced − disposal − injected. Areas, not causes.
+          </InfoTip>}>
+          <StatTiles tiles={costs} />
+        </Panel>
+      </>} />
+  );
+}
+
+function surplusGroup(r) {
+  if (r.produced >= r.demand) return "surplus";
+  return "short";
 }
 
 // Alberta's active disposal wells by holder (AER list), with the median distance from a recent job to the nearest

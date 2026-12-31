@@ -91,6 +91,6 @@ before they are added.
 | View | Status |
 |---|---|
 | Benchmarks additions | Planned |
-| Water → Movements balance | Planned |
+| Water → Balance tab (own tab beside Movements) | Built 2026-12-31: chart, Frac against produced scatter (stands in for the map), area table, Cost panel (fixed placeholder prices; not editable yet; no trucking) |
 | Water → Chemistry, well Details analyses | Planned |
-| Exports data check | Planned |
+| Exports data check | Built 2026-12-31: Check group, `data_check` + `well_match` |

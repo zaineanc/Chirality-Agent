@@ -4,12 +4,13 @@ facilities and operators. Every province through the conformed frac_water table,
 and Petrinex's water movements. Built once per data build, then a few milliseconds a call. Read-only.
 
 water(province, operator, years, formation, source, kind): {provinces, options, by_year, sources, figures, operators,
-suppliers, efficiency, sharing, nearby, movements, permits, disposal, ranking, wells, operator, operator_years}; each
+suppliers, efficiency, sharing, nearby, movements, permits, disposal, ranking, wells, operator, operator_years,
+balance}; each
 part empty when the data has nothing for it (no data, no option). Ranking, wells and operator (one company group
 against its peers) come from water_wells.py. The filters (the page's filter band): years = the window (1, 3 or 5);
 formation (BC target formation, AB pool formation); source = a group of water kinds (SOURCE_KINDS); kind = public or
 private company groups (Snapshot's list). Formation, source and kind narrow the frac water, the jobs and the wells;
-movements, permits and disposal take the province only. Permits: BC's short-term water
+movements, permits, disposal and balance (water_balance.py) take the province only. Permits: BC's short-term water
 use permits in force against the frac water each company used; disposal: Alberta's active disposal wells by holder and
 the distance from each recent job to the nearest."""
 import re
@@ -25,7 +26,7 @@ from ...db import (ab_disposal_wells, aer_frac_disclosures, bc_codes, bc_water_p
                    well_locations)
 from ...db import volume_store as VS
 from ...db.volume_store import Range
-from . import map_data, water_wells
+from . import map_data, water_balance, water_wells
 from .water_wells import _number
 
 FIRST_YEAR = "2014"       # frac water filings are thin before
@@ -480,7 +481,7 @@ def _build(conn):
     return {"fw": fw, "names": names, "by_name": by_name, "jobs": jobs, "efficiency": _efficiency(conn, fw),
             "moves": _movement_rows(conn, month_end), "disposal": _disposal_wells(conn),
             "permits": pd.read_sql(select(bc_water_permits), conn), "wells": water_wells.well_frame(conn, names),
-            "public": _public_groups(), "pages": {}}
+            "balance": water_balance.frame(conn, fw), "public": _public_groups(), "pages": {}}
 
 
 def _public_groups():
@@ -593,7 +594,7 @@ def _page(built, province, operator=None, years=WINDOW_YEARS, formation=None, so
     out = {"provinces": provinces, "province": province, "options": options, "years": years, "by_year": [],
            "sources": [], "figures": None, "operators": [], "suppliers": [], "efficiency": None, "sharing": None,
            "nearby": None, "movements": None, "permits": None, "disposal": None, "ranking": [], "wells": [],
-           "operator": None, "operator_years": []}
+           "operator": None, "operator_years": [], "balance": None}
     parts = None
     if start:
         parts = _parts(fw, jobs, built["names"], start)
@@ -605,6 +606,7 @@ def _page(built, province, operator=None, years=WINDOW_YEARS, formation=None, so
         out["sharing"] = _sharing(jobs, years * 12)
         out["nearby"] = _nearby(jobs)
     out["movements"] = _movements(moves, built["names"])
+    out["balance"] = water_balance.summary(built["balance"], province, years)
     if province in (None, "BC") and len(built["permits"]) and out["figures"]:
         bc = fw[(fw.province == "BC") & (fw.date >= out["figures"]["start"])]
         groups = bc.operator_ba.map(built["names"]).fillna(bc.operator_ba)

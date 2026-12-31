@@ -62,6 +62,8 @@ EXPORT_SOURCES = {
     **{name: ["bcer"] for name in _FILED_BC},
     "aer_frac_water_sources": ["aer"],
     "land_sales": ["ab_land_sales", "saskatchewan", "bc_land_sales"],
+    "data_check": ["petrinex", "aer", "bcer", "saskatchewan", "ogl_canada", "ab_land_sales", "bc_land_sales"],
+    "well_match": ["petrinex", "aer", "bcer"],
     "operator_summary": ["petrinex", "bcer", "aer", "saskatchewan", "ogl_canada"],
     "company_summary": ["petrinex", "bcer", "aer", "saskatchewan", "ogl_canada"],
 }
