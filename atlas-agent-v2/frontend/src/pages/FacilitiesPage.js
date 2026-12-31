@@ -54,8 +54,10 @@ export default function FacilitiesPage({ status, dataVersion, onOperator, onShow
   let shownType = "All";
   if (list?.types.includes(type)) shownType = type;
   // not among the province's operators: every operator, still chosen (no list yet: ask with it)
+  // (a server from before 2026-12-31 sends no names: no picker)
+  const names = list?.names || [];
   let shownOperator = operator;
-  if (list) shownOperator = shownIn(list.names, operator);
+  if (list) shownOperator = shownIn(names, operator);
 
   useEffect(() => {
     let live = true;
@@ -100,10 +102,10 @@ export default function FacilitiesPage({ status, dataVersion, onOperator, onShow
   };
 
   let controls = <Filter label="Rate"><Chips label="Rate" options={RATES} value={rate} onChange={setRate} /></Filter>;
-  if (!openId && list?.names.length > 0) {
+  if (!openId && names.length > 0) {
     controls = (
       <>
-        <OperatorSelect targets={list.names.map(name => ({ name }))} value={shownOperator} onChange={setOperator} all
+        <OperatorSelect targets={names.map(name => ({ name }))} value={shownOperator} onChange={setOperator} all
           labelClassName="filter-label" />
         {controls}
       </>

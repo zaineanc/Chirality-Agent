@@ -49,8 +49,10 @@ export default function WellRankingsPage({ status, dataVersion, onOperator, onSh
   const [error, setError] = useState(null);
   const [operator, setOperator] = useSiteOperator();  // the site's operator (hooks/useSiteOperator.js)
   // not among the province's operators: every operator, still chosen (no data yet: ask with it)
+  // (a server from before 2026-12-31 sends no names: no picker)
+  const names = data?.names || [];
   let shownOperator = operator;
-  if (data) shownOperator = shownIn(data.names, operator);
+  if (data) shownOperator = shownIn(names, operator);
 
   useEffect(() => {
     const wait = setTimeout(() => setWords(query.trim()), SEARCH_WAIT_MS);
@@ -126,8 +128,8 @@ export default function WellRankingsPage({ status, dataVersion, onOperator, onSh
             <Chips label="Province" options={provinceOptions} value={province} onChange={pickProvince} />
           </Filter>
         )}
-        {data && data.names.length > 0 && (
-          <OperatorSelect targets={data.names.map(name => ({ name }))} value={shownOperator}
+        {names.length > 0 && (
+          <OperatorSelect targets={names.map(name => ({ name }))} value={shownOperator}
             onChange={name => { setOperator(name); setFormation(ALL); setField(ALL); }} all labelClassName="filter-label" />
         )}
         {data && data.formations.length > 0 && (
