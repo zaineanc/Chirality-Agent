@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { BASEMAP_STYLE, HAUL_COLOUR, HAUL_WELL_RING, KNOWN_SOURCE_COLOUR, NEAREST_HAUL_COLOUR, SATELLITE_ATTRIBUTION,
-  SATELLITE_MAX_ZOOM, SATELLITE_TILES, SELECTION_COLOUR, WATER_BODY_COLOUR, WATER_TAG_COLOUR } from "../../constants/map";
+import { BASEMAP_STYLE, HAUL_COLOUR, HAUL_WELL_RING, KNOWN_SOURCE_COLOUR, NEAREST_HAUL_COLOUR,
+  SELECTION_COLOUR, WATER_BODY_COLOUR, WATER_TAG_COLOUR } from "../../constants/map";
+import satelliteSource from "../../utils/satellite";
 import { getWaterRoute } from "../../api/client";
 import { whole } from "../../utils/units";
 import useRemembered from "../../hooks/useRemembered";
@@ -51,7 +52,7 @@ export default function RouteMap({ province, licence, wide }) {
   useEffect(() => {
     if (!route || !box.current) return undefined;
     let gone = false;
-    Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl.css")]).then(([lib]) => {
+    Promise.all([import("maplibre-gl"), satelliteSource(), import("maplibre-gl/dist/maplibre-gl.css")]).then(([lib, imagery]) => {
       if (gone || !box.current) return;
       const maplibregl = lib.default;
       map.current?.remove();
@@ -69,7 +70,7 @@ export default function RouteMap({ province, licence, wide }) {
       m.on("load", () => {
         // the credit line starts folded (its ⓘ opens it), not over the map
         m.getContainer().querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
-        addSatellite(m);
+        addSatellite(m, imagery);
         showBase(m, baseNow.current);
         addLayers(m, route);
         addPopups(maplibregl, m);
@@ -205,10 +206,9 @@ function collection(features) {
 
 const BASES = [["satellite", "Satellite"], ["dark", "Dark"]];
 
-// Sentinel-2 imagery under the base map's roads and labels (as on the Map page), hidden on Dark
-function addSatellite(m) {
-  m.addSource("satellite", { type: "raster", tiles: [SATELLITE_TILES], tileSize: 256, maxzoom: SATELLITE_MAX_ZOOM,
-                             attribution: SATELLITE_ATTRIBUTION });
+// The satellite imagery (utils/satellite.js) under the base map's roads and labels (as on the Map page), hidden on Dark
+function addSatellite(m, imagery) {
+  m.addSource("satellite", imagery);
   const first = m.getStyle().layers.find(l => l.type !== "background")?.id;
   m.addLayer({ id: "satellite", type: "raster", source: "satellite", paint: { "raster-fade-duration": 0 } }, first);
 }

@@ -133,6 +133,8 @@ const targetQuery = target => {
   if (!target) return "";
   return `?target=${encodeURIComponent(target)}`;
 };
+// The satellite imagery's source when the server has a MapTiler key, else null (utils/satellite.js)
+export const getSatellite = () => call("/map/satellite");
 export const getMapLayers = (target, province, formation, field, rate, top, has) =>
   request(`/map/layers?${query({ target, province, formation, field, rate, top, has })}`);
 // `signal` (an AbortController's) cancels a request the map no longer needs (it has moved on)

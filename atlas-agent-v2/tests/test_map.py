@@ -1081,3 +1081,16 @@ def test_water_filter_keeps_wells_whose_frac_water_is_in_the_range(map_db):
     assert ids(map_db.has_filter(["frac", "water:-5000"])) == {"00001"}, "every part asked"
     assert ids(map_db.has_filter(["drilling", "water:-5000"])) == set()
     assert map_db.layers(has=map_db.has_filter("water:20000-"))["counts"]["wells"] == 1
+
+
+def test_satellite_imagery_is_maptilers_with_a_key_else_the_default(monkeypatch):
+    """GET /map/satellite: None without ATLAS_MAPTILER_KEY (the maps keep EOX's imagery), MapTiler's tiles with it."""
+    from fastapi.testclient import TestClient
+    from backend.app import server
+    client = TestClient(server.app)
+    monkeypatch.delenv("ATLAS_MAPTILER_KEY", raising=False)
+    assert client.get("/map/satellite").json() is None
+    monkeypatch.setenv("ATLAS_MAPTILER_KEY", "test-key")
+    got = client.get("/map/satellite").json()
+    assert got["tiles"] == ["https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}?key=test-key"]
+    assert got["tileSize"] == 512 and got["maxzoom"] == 22 and "MapTiler" in got["attribution"]

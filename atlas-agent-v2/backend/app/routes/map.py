@@ -103,6 +103,24 @@ def _province(province):
     return province
 
 
+# MapTiler's satellite imagery (1-2 m a pixel; free plan non-commercial, as Atlas is; user, 2026-12-31): its tiles
+# with the key from .env (ATLAS_MAPTILER_KEY). The key reaches every signed-in browser, so restrict it to Atlas's
+# address in MapTiler's dashboard. None without a key: the maps keep EOX's Sentinel-2 (frontend/src/utils/satellite.js).
+MAPTILER_TILES = "https://api.maptiler.com/tiles/satellite-v2/{{z}}/{{x}}/{{y}}?key={key}"
+MAPTILER_CREDIT = ('<a href="https://www.maptiler.com/copyright/" target="_blank">&copy; MapTiler</a> '
+                   '<a href="https://www.openstreetmap.org/copyright" target="_blank">&copy; OpenStreetMap contributors</a>')
+
+
+@router.get("/map/satellite")
+def map_satellite():
+    """The satellite source the maps draw: {tiles, tileSize, maxzoom, attribution}, or None for the default imagery."""
+    import os
+    key = os.getenv("ATLAS_MAPTILER_KEY", "").strip()
+    if not key:
+        return None
+    return {"tiles": [MAPTILER_TILES.format(key=key)], "tileSize": 512, "maxzoom": 22, "attribution": MAPTILER_CREDIT}
+
+
 @router.get("/map/layers")
 def map_layers(request: Request, target: list[str] | None = Query(None), province: str | None = None,
                formation: str | None = None, field: str | None = None, rate: str | None = None, top: int | None = None, has: str | None = None):

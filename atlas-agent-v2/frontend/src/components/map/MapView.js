@@ -8,10 +8,11 @@ import { avgAtRate, BOE_D } from "../../utils/rate";
 import RulerControl from "./ruler";
 import {
   BASEMAP_STYLE, WESTERN_CANADA, STATUS, PRODUCTION, OTHER_COLOUR, FACILITY_COLOUR, INCIDENT_COLOUR, DORMANT_COLOUR, MOVE_COLOUR,
-  SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION, SATELLITE_TILES,
-  SATELLITE_MAX_ZOOM, SATELLITE_ATTRIBUTION, GRID_COLOUR, ATS_DETAIL_TILES, ATS_DETAIL_FROM, ALBERTA_BOUNDS,
+  SELECTION_COLOUR, PIPELINE_COLOUR, PIPELINE_IN_SERVICE, TERRAIN_TILES, TERRAIN_ATTRIBUTION,
+  GRID_COLOUR, ATS_DETAIL_TILES, ATS_DETAIL_FROM, ALBERTA_BOUNDS,
   GRID_ATTRIBUTION,
   BORDER_COLOUR, LAND_SALE_BANDS, LAND_SALE_OFFERED, LAND_SALE_UNSOLD, RIGHTS_COLOUR, RIGHTS_EXPIRING } from "../../constants/map";
+import satelliteSource from "../../utils/satellite";
 
 // The map (MapLibre GL, drawn on the graphics card): one GeoJSON source per layer, built once per data load; colour,
 // filters, the selection outline and drawn shapes change paint properties and filters only, never the data.
@@ -317,6 +318,9 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
   const pinnedPipe = useRef(null);      // the picked pipeline: stays highlighted when the pointer moves off
   const baseLayers = useRef([]);  // the base map style's own layers (not Atlas's), read once it loads
   const satellite = basemap === "satellite";
+  const basemapNow = useRef(basemap);  // the base map shown now, for the imagery that arrives later
+  basemapNow.current = basemap;
+  const satelliteAsked = useRef(false);
   const groundNow = useRef(true);  // hill shading on the drawn base maps (dark, light), not on satellite or none
   groundNow.current = basemap === "dark" || basemap === "light";
   const lightNow = useRef(false);
@@ -836,11 +840,16 @@ export default function MapView({ data, extent = null, fitKey = null, onView, pi
       m.setLayoutProperty(l.id, "visibility", shown);
     });
     atlasOnGround(m, light);
-    if (satellite && !m.getSource("satellite")) {
-      m.addSource("satellite", { type: "raster", tiles: [SATELLITE_TILES], tileSize: 256, maxzoom: SATELLITE_MAX_ZOOM,
-                                 attribution: SATELLITE_ATTRIBUTION });
-      const first = baseLayers.current.find(l => l.type !== "background")?.id;
-      m.addLayer({ id: "satellite", type: "raster", source: "satellite", paint: { "raster-fade-duration": 0 } }, first);
+    // the imagery's source comes from the server (MapTiler with a key, else EOX), added the first time it is shown
+    if (satellite && !satelliteAsked.current) {
+      satelliteAsked.current = true;
+      satelliteSource().then(source => {
+        if (m.getSource("satellite")) return;
+        m.addSource("satellite", source);
+        const first = baseLayers.current.find(l => l.type !== "background")?.id;
+        m.addLayer({ id: "satellite", type: "raster", source: "satellite", paint: { "raster-fade-duration": 0 } }, first);
+        m.setLayoutProperty("satellite", "visibility", visibility(basemapNow.current === "satellite"));
+      });
     }
     if (m.getLayer("satellite")) m.setLayoutProperty("satellite", "visibility", visibility(satellite));
     if (m.getLayer("terrain-shade")) m.setLayoutProperty("terrain-shade", "visibility", visibility(groundNow.current));
